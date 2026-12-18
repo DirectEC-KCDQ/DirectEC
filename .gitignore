@@ -1,0 +1,79 @@
+# --- Android / Gradle / Kotlin ---
+*.apk
+*.aab
+*.ap_
+*.dex
+*.idsig
+.gradle/
+build/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
+signing.properties
+keystore.properties
+
+# --- Rust ---
+target/
+**/target/
+
+# --- Zig ---
+.zig-cache/
+zig-out/
+
+# --- C / C++ / NDK / CMake / Meson ---
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+builddir/
+*.o
+*.obj
+*.a
+*.lo
+*.la
+*.lib
+*.pdb
+# Bloque les binaires compilés non désirés (décommente une exception si besoin)
+*.so
+*.so.*
+*.dll
+*.exe
+
+# --- Artefacts tiers lourds, caches et binaires propriétaires ---
+third_party/downloads/
+third_party/build/
+third_party/upstream_clones/
+steam_client/
+rootfs/
+*.tar
+*.tar.gz
+*.tar.xz
+*.tar.zst
+*.zip
+*.7z
+*.iso
+*.msi
+*.foz
+*.dxvk-cache
+*.vkd3d-cache
+*.bin
+*.dmp
+
+# --- Isolation Clean Room (évite toute contamination accidentelle) ---
+dirty_room_notes/
+re_scratch/
+decompiled/
+
+# --- Secrets, logs, IDE et OS ---
+.env
+.env.*
+*.log
+*.tmp
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
