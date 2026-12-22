@@ -279,7 +279,7 @@ impl Loop {
     fn report(&mut self) -> io::Result<()> {
         for event in self.server.presenter().events() {
             match event {
-                Event::Retired { surface, fence } => self.server.retired(surface, fence)?,
+                Event::Retired { surface, fence } => self.server.retired(surface, fence),
                 Event::Presented {
                     surface,
                     commit,
@@ -299,7 +299,7 @@ impl Loop {
                     commit,
                     fence: None,
                     latch_time,
-                } => self.presented(surface, commit, latch_time)?,
+                } => self.presented(surface, commit, latch_time),
             }
         }
         let mut index = 0;
@@ -313,16 +313,16 @@ impl Loop {
             let awaited = self.awaited.remove(index);
             self.looper.remove(awaited.fence.as_fd());
             let time = signal_time(awaited.fence.as_fd()).unwrap_or(awaited.latch_time);
-            self.presented(awaited.surface, awaited.commit, time)?;
+            self.presented(awaited.surface, awaited.commit, time);
         }
         Ok(())
     }
 
-    fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) -> io::Result<()> {
+    fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) {
         let frames = &self.status.frames;
         let mut frames = frames.lock().unwrap_or_else(PoisonError::into_inner);
         frames.push(surface, time);
         drop(frames);
-        self.server.presented(surface, commit, time)
+        self.server.presented(surface, commit, time);
     }
 }

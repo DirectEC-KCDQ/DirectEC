@@ -305,17 +305,23 @@ impl Session {
         for _ in 0..4 {
             let _ = self.connection.flush();
             self.server.dispatch().unwrap();
-            if let Some(guard) = self.queue.prepare_read() {
-                match guard.read() {
-                    Err(WaylandError::Io(error)) if error.kind() == ErrorKind::WouldBlock => {}
-                    Err(error) => return Err(error.to_string()),
-                    Ok(_) => {}
-                }
-            }
-            self.queue
-                .dispatch_pending(&mut self.app)
-                .map_err(|error| error.to_string())?;
+            self.try_read()?;
         }
+        Ok(())
+    }
+
+    /// Reads what has arrived, without a word to the compositor.
+    fn try_read(&mut self) -> Result<(), String> {
+        if let Some(guard) = self.queue.prepare_read() {
+            match guard.read() {
+                Err(WaylandError::Io(error)) if error.kind() == ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error.to_string()),
+                Ok(_) => {}
+            }
+        }
+        self.queue
+            .dispatch_pending(&mut self.app)
+            .map_err(|error| error.to_string())?;
         Ok(())
     }
 
@@ -616,16 +622,16 @@ fn a_rendered_image_travels_with_its_fences_and_is_never_copied() {
     assert!(shown.acquire.is_none() && shown.target_time.is_none());
 
     let id = shown.surface;
-    session.server.presented(id, 2, 8_000_000_001).unwrap();
-    session.server.retired(id, Some(fence("scan-out"))).unwrap();
+    session.server.presented(id, 2, 8_000_000_001);
+    session.server.retired(id, Some(fence("scan-out")));
     assert_eq!(
         session.log(),
         ["presented 2 at 8.000000001", "released after scan-out"]
     );
-    session.server.retired(id, None).unwrap();
+    session.server.retired(id, None);
     assert_eq!(session.log(), ["release"]);
     // More reports than images are harmless.
-    session.server.retired(id, None).unwrap();
+    session.server.retired(id, None);
     assert!(session.log().is_empty());
 }
 
@@ -791,7 +797,7 @@ fn a_busy_program_is_neither_cut_off_nor_flooded() {
 
     // It reads nothing for a while: a level is loading.
     const MOVEMENTS: usize = 50_000;
-    const KEYS: usize = 2_000;
+    const KEYS: usize = 20_000;
     for _ in 0..MOVEMENTS {
         session.server.input(delta(1.0, 0.0), 5);
         session.server.dispatch().unwrap();
@@ -805,14 +811,16 @@ fn a_busy_program_is_neither_cut_off_nor_flooded() {
     }
     assert!(session.server.wants_vsync());
 
-    let mut log = Vec::new();
+    // Nobody else calls the compositor: it asks for its turn until all is told.
+    session.try_read().unwrap();
     for _ in 0..1000 {
-        log.extend(session.log());
         if !session.server.wants_vsync() {
             break;
         }
+        session.server.dispatch().unwrap();
+        session.try_read().unwrap();
     }
-    log.extend(session.log());
+    let log = session.app.take();
     let moved = |line: &String| {
         let (x, _) = line.strip_prefix("moved ")?.split_once(',')?;
         x.parse::<f64>().ok()

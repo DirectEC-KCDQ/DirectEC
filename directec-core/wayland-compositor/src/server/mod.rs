@@ -359,8 +359,8 @@ pub struct Server<P: Presenter> {
     socket: ListeningSocket,
     state: Compositor<P>,
     is_paused: bool,
-    clients: Vec<Weak<SessionClient>>,
-    /// Some messages may not have left.
+    clients: Vec<(ClientId, Weak<SessionClient>)>,
+    /// Some messages have not left.
     is_behind: bool,
 }
 
@@ -433,10 +433,11 @@ impl<P: Presenter> Server<P> {
             let Ok(socket) = stream.try_clone() else {
                 continue;
             };
-            let client = Arc::new(SessionClient { socket });
-            self.clients.retain(|client| client.strong_count() > 0);
-            self.clients.push(Arc::downgrade(&client));
-            let _ = self.display.handle().insert_client(stream, client);
+            let data = Arc::new(SessionClient { socket });
+            let is_here = Arc::downgrade(&data);
+            if let Ok(client) = self.display.handle().insert_client(stream, data) {
+                self.clients.push((client.id(), is_here));
+            }
         }
         self.state.send_movement_if_read();
         self.display.dispatch_clients(&mut self.state)?;
@@ -444,17 +445,21 @@ impl<P: Presenter> Server<P> {
             self.state.update_focus();
             self.state.present();
         }
-        self.flush()
+        self.flush();
+        Ok(())
     }
 
     /// What a late program has no room for stays here until the next time.
-    fn flush(&mut self) -> io::Result<()> {
-        let is_late = |client: Arc<SessionClient>| client.is_late();
-        self.is_behind = self
-            .clients
-            .iter()
-            .any(|client| client.upgrade().is_some_and(is_late));
-        self.display.flush_clients()
+    fn flush(&mut self) {
+        self.clients.retain(|(_, data)| data.strong_count() > 0);
+        let backend = self.display.backend();
+        self.is_behind = false;
+        for (client, _) in &self.clients {
+            // Any other error means that the program left, as it will be noticed.
+            self.is_behind |= backend
+                .flush(Some(client.clone()))
+                .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock);
+        }
     }
 
     /// Presents the complete picture again, with the next [`Self::dispatch`].
@@ -517,15 +522,15 @@ impl<P: Presenter> Server<P> {
 
     /// The display stopped reading the oldest image of `surface`, or will have
     /// once `fence` is signalled.
-    pub fn retired(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) -> io::Result<()> {
+    pub fn retired(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) {
         self.state.retire(surface, fence);
-        self.flush()
+        self.flush();
     }
 
     /// The image of [`Frame::commit`] appeared at `time`, in nanoseconds.
-    pub fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) -> io::Result<()> {
+    pub fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) {
         self.state.report(surface, commit, time);
-        self.flush()
+        self.flush();
     }
 
     pub fn presenter(&mut self) -> &mut P {
