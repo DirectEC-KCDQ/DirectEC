@@ -1,7 +1,23 @@
 {
   "schema": 1,
-  "revision": 4,
+  "revision": 5,
   "components": [
+    {
+      "id": "fex-2612-directec1",
+      "kind": "fex",
+      "name": "FEX 2612 DirectEC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/components/fex-2612-directec1.wcp",
+      "sha256": "e79da58d151428bddb5d2103947e0b87d6c03c00677dba662504e4b9e4ae3e25",
+      "bytes": 1300822,
+      "license": "MIT",
+      "homepage": "https://github.com/FEX-Emu/FEX",
+      "source": {
+        "name": "fex-2612",
+        "repository": "https://github.com/FEX-Emu/FEX",
+        "commit": "76adaa0f69d5534cd4d6978983d3a165ae39242c"
+      },
+      "required": true
+    },
     {
       "id": "fex-2612",
       "kind": "fex",
@@ -17,7 +33,7 @@
         "repository": "https://github.com/FEX-Emu/FEX",
         "commit": "76adaa0f69d5534cd4d6978983d3a165ae39242c"
       },
-      "required": true
+      "required": false
     },
     {
       "id": "fex-2611",
