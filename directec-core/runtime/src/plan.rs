@@ -194,6 +194,9 @@ pub fn plan(
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
         // Threads wait for each other without the server: see the patches of Wine.
         ("WINEFSYNC", "1".into()),
+        // Images smaller than the screen are enlarged by the display, for nothing. Proton
+        // would draw them again, and does not know the size to give them under Wayland.
+        ("WINE_DISABLE_FULLSCREEN_HACK", "1".into()),
     ];
     env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
     let unix_overlays: Vec<PathBuf> = stack
@@ -508,6 +511,12 @@ mod tests {
         assert_eq!(plan.environment["WINEFSYNC"], "1");
         settings.env.insert("WINEFSYNC".into(), "0".into());
         assert_eq!(launch(&settings, &dmc4()).environment["WINEFSYNC"], "0");
+    }
+
+    #[test]
+    fn the_display_enlarges_the_images_of_games() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert_eq!(plan.environment["WINE_DISABLE_FULLSCREEN_HACK"], "1");
     }
 
     #[test]
