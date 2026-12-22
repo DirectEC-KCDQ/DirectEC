@@ -27,7 +27,7 @@ yet.
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
 | Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application; hosts 17 components with their notices |
-| Wine | being built | `wine.yml` compiles the sources of Valve with two patches; no package yet |
+| Wine | being built | `wine.yml` compiles the sources of Valve with two patches; all but two files compile, no package yet |
 | Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
 
 ## Known gaps
@@ -110,3 +110,7 @@ yet.
   no licence that allows copies and stays at its publisher.
 - 2026-12-22: first builds of Wine: `configure` only looks for `pkg-config` under the
   name of the target, and `amd_ags_x64` needs `libdrm`, which Android does not have.
+- 2026-12-22: third build of Wine, listing every error: two files are left.
+  `dlls/ntdll/unix/loader.c` uses `M_PERTURB`, which only glibc has.
+  `dlls/win32u/opengl.c` uses `framebuffer_surface_funcs` and its helpers outside of the
+  part compiled with EGL: build with the EGL of Android, or guard these uses.
