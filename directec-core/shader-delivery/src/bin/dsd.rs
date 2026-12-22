@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! `dsd`: what the workflow of the repository does with the contributions.
+//!
+//! - `dsd check <zip> <folder>`: checks it, and writes its shaders there as `.spv` files;
+//! - `dsd add <zip> <library> <contributor>`: counts it, and publishes what is ready;
+//! - `dsd verify <library>`: checks everything that is published;
+//! - `dsd public`: the public half of the key.
+//!
+//! The key is in `DSD_SIGNING_KEY`, as 64 hexadecimal digits. `check` does not need it.
+
+use directec_shader_delivery::contribution::Contribution;
+use directec_shader_delivery::foz::{Key, Kind};
+use directec_shader_delivery::manifest::unhex;
+use directec_shader_delivery::pool::Pool;
+use directec_shader_delivery::recipes::shader_code;
+use ed25519_dalek::SigningKey;
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+const USAGE: &str = "usage: dsd check <zip> <folder> | dsd add <zip> <library> <contributor> | \
+                     dsd verify <library> | dsd public";
+
+fn key() -> Result<SigningKey, Box<dyn Error>> {
+    let text = std::env::var("DSD_SIGNING_KEY").map_err(|_| "DSD_SIGNING_KEY is not set")?;
+    let bytes = unhex::<32>(text.trim()).ok_or("DSD_SIGNING_KEY is not a key")?;
+    Ok(SigningKey::from_bytes(&bytes))
+}
+
+/// A folder of its own, deleted at the end.
+struct Work(PathBuf);
+
+impl Work {
+    fn new() -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("dsd-{}", std::process::id()));
+        std::fs::create_dir_all(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn check(path: &Path, folder: &Path) -> Result<(), Box<dyn Error>> {
+    let work = Work::new()?;
+    let mut contribution = Contribution::open(path, &work.0)?;
+    std::fs::create_dir_all(folder)?;
+    let mut shaders = 0;
+    for (index, recipes) in contribution.recipes.iter_mut().enumerate() {
+        let keys: Vec<Key> = recipes.keys().collect();
+        for key in keys.into_iter().filter(|key| key.kind == Kind::Shader) {
+            let code = shader_code(&recipes.content(key)?).ok_or("unreadable shader")?;
+            let bytes: Vec<u8> = code.into_iter().flat_map(u32::to_le_bytes).collect();
+            let name = format!("{index}-{:016x}.spv", key.hash);
+            std::fs::write(folder.join(name), bytes)?;
+            shaders += 1;
+        }
+    }
+    let pipelines: usize = (contribution.recipes.iter())
+        .map(|recipes| recipes.pipelines().len())
+        .sum();
+    println!("{pipelines} pipelines, {shaders} shaders");
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match arguments[..] {
+        ["check", path, folder] => check(path.as_ref(), folder.as_ref()),
+        ["add", path, library, contributor] => {
+            let work = Work::new()?;
+            let mut contribution = Contribution::open(path.as_ref(), &work.0.join("in"))?;
+            let pool = Pool::new(library.as_ref(), key()?);
+            let report = pool.add(&mut contribution, contributor, &work.0.join("out"))?;
+            println!("{}", serde_json::to_string(&report)?);
+            Ok(())
+        }
+        ["verify", library] => {
+            let (manifests, packs) = Pool::new(library.as_ref(), key()?).verify()?;
+            println!("{manifests} manifests, {packs} packs");
+            Ok(())
+        }
+        ["public"] => {
+            let public = key()?.verifying_key();
+            let digits: String = (public.to_bytes().iter())
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            println!("{digits}");
+            Ok(())
+        }
+        _ => Err(USAGE.into()),
+    }
+}

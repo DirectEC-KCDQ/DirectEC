@@ -5,10 +5,12 @@
 use crate::driver::{self, Driver};
 use crate::pipelines::{Keeper, Store, QUIET};
 use crate::platform;
+use crate::recording::{self, Functions, Graphics, Program, Recording};
 use crate::surface::{self, Surface, PRESENT_MODES};
 use crate::swapchain::Swapchain;
 use crate::{chain, extensions, memory};
 use ash::vk::{self, Handle};
+use directec_shader_engine::{Object, Pipelines as PipelineKind};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr};
 use std::path::Path;
@@ -20,6 +22,7 @@ type Function = unsafe extern "system" fn();
 pub struct Instance {
     raw: ash::Instance,
     driver: &'static Driver,
+    program: Option<Program>,
 }
 
 pub struct Device {
@@ -30,6 +33,7 @@ pub struct Device {
     instance: Arc<Instance>,
     physical: vk::PhysicalDevice,
     pipelines: Option<Pipelines>,
+    recording: Option<Recording>,
 }
 
 /// Compiled shaders, kept for a driver that does not do it.
@@ -106,7 +110,9 @@ impl Pipelines {
         device: &ash::Device,
     ) -> Option<Self> {
         let directory = std::env::var_os("DIRECTEC_PIPELINE_CACHE")?;
-        if directory.is_empty() || KEEPS_SHADERS.contains(&driver_id(instance, physical)) {
+        if directory.is_empty()
+            || KEEPS_SHADERS.contains(&driver_properties(instance, physical).driver_id)
+        {
             return None;
         }
         // SAFETY: the physical device belongs to the instance.
@@ -143,8 +149,11 @@ impl Pipelines {
     }
 }
 
-/// The null identifier if the driver does not tell.
-fn driver_id(instance: &Instance, physical: vk::PhysicalDevice) -> vk::DriverId {
+/// Empty if the driver does not tell.
+fn driver_properties(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+) -> vk::PhysicalDeviceDriverProperties<'static> {
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
     // SAFETY: the type is that of both names, and the structures are valid.
@@ -156,7 +165,7 @@ fn driver_id(instance: &Instance, physical: vk::PhysicalDevice) -> vk::DriverId 
             query(physical, &mut properties);
         }
     }
-    driver.driver_id
+    driver
 }
 
 impl Device {
@@ -173,6 +182,27 @@ impl Device {
                 result
             }
             _ => call(cache),
+        }
+    }
+
+    /// Keeps the recipes of the pipelines that were created.
+    ///
+    /// # Safety
+    /// The arguments must be those of the function that returned `result`.
+    unsafe fn keep_pipelines<T>(
+        &self,
+        kind: PipelineKind,
+        infos: *const T,
+        count: u32,
+        output: *const vk::Pipeline,
+        result: vk::Result,
+    ) {
+        if let (vk::Result::SUCCESS, Some(recording)) = (result, &self.recording) {
+            // SAFETY: according to the caller.
+            unsafe {
+                let pipelines = slice(output, count);
+                recording.keep_pipelines(kind, self.raw.handle(), infos, pipelines);
+            }
         }
     }
 
@@ -381,7 +411,14 @@ unsafe extern "system" fn create_instance(
             );
             (handle, raw)
         };
-        INSTANCES.insert(handle, Arc::new(Instance { raw, driver }));
+        // SAFETY: valid according to the application.
+        let program = unsafe { Program::new(info.p_application_info) };
+        let instance = Instance {
+            raw,
+            driver,
+            program,
+        };
+        INSTANCES.insert(handle, Arc::new(instance));
     }
     result
 }
@@ -777,6 +814,7 @@ unsafe extern "system" fn create_device(
     else {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     };
+    let chain = info.p_next;
     info.p_next = without.head();
     // SAFETY: the structure is valid for the call.
     let result =
@@ -787,12 +825,21 @@ unsafe extern "system" fn create_device(
         let handle = unsafe { *output };
         // SAFETY: the device is alive.
         let raw = unsafe { ash::Device::load(instance.raw.fp_v1_0(), handle) };
-        // An application that asks for this extension keeps its shaders itself.
-        let pipelines = (!requested.contains(&c"VK_KHR_pipeline_binary"))
+        // An application that asks for this extension keeps its shaders itself, but the
+        // replay of recipes asks for everything there is.
+        let keeps_shaders = requested.contains(&c"VK_KHR_pipeline_binary")
+            && std::env::var_os("DIRECTEC_SHADER_REPLAY").is_none();
+        let pipelines = (!keeps_shaders)
             .then(|| Pipelines::new(&instance, physical, &raw))
             .flatten();
+        // SAFETY: the structure is valid, with the chain of the application.
+        let recording = unsafe {
+            info.p_next = chain;
+            record(&instance, physical, &raw, &info)
+        };
         let device = Device {
             pipelines,
+            recording,
             buffers: ash::android::external_memory_android_hardware_buffer::Device::new(
                 &instance.raw,
                 &raw,
@@ -806,6 +853,75 @@ unsafe extern "system" fn create_device(
         DEVICES.insert(handle, Arc::new(device));
     }
     result
+}
+
+/// Starts keeping the recipes of the pipelines of a new device.
+///
+/// # Safety
+/// `info` must be the structure of the application.
+unsafe fn record(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+    device: &ash::Device,
+    info: &vk::DeviceCreateInfo<'_>,
+) -> Option<Recording> {
+    if !recording::is_wanted() {
+        return None;
+    }
+    // SAFETY: the structure and its chain are valid, and the types are those of the
+    // names.
+    unsafe {
+        let load = instance.raw.fp_v1_0().get_device_proc_addr;
+        let find = |names: &[&CStr]| {
+            names
+                .iter()
+                .find_map(|name| load(device.handle(), name.as_ptr()))
+        };
+        let identifies = chain::find(
+            info.p_next,
+            vk::StructureType::PHYSICAL_DEVICE_SHADER_MODULE_IDENTIFIER_FEATURES_EXT,
+        )
+        .is_some_and(|features| {
+            let features: *const vk::PhysicalDeviceShaderModuleIdentifierFeaturesEXT<'_> =
+                features.cast();
+            (*features).shader_module_identifier == vk::TRUE
+        });
+        let identify = |name: &CStr| identifies.then(|| find(&[name])).flatten();
+        let functions = Functions {
+            create_render_pass2: std::mem::transmute::<
+                Option<Function>,
+                Option<vk::PFN_vkCreateRenderPass2>,
+            >(find(&[
+                c"vkCreateRenderPass2",
+                c"vkCreateRenderPass2KHR",
+            ])),
+            create_conversion: std::mem::transmute::<
+                Option<Function>,
+                Option<vk::PFN_vkCreateSamplerYcbcrConversion>,
+            >(find(&[
+                c"vkCreateSamplerYcbcrConversion",
+                c"vkCreateSamplerYcbcrConversionKHR",
+            ])),
+            create_ray_tracing: std::mem::transmute::<
+                Option<Function>,
+                Option<vk::PFN_vkCreateRayTracingPipelinesKHR>,
+            >(find(&[c"vkCreateRayTracingPipelinesKHR"])),
+            identify_module: std::mem::transmute::<
+                Option<Function>,
+                Option<vk::PFN_vkGetShaderModuleIdentifierEXT>,
+            >(identify(c"vkGetShaderModuleIdentifierEXT")),
+            identify_code: std::mem::transmute::<
+                Option<Function>,
+                Option<vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT>,
+            >(identify(c"vkGetShaderModuleCreateInfoIdentifierEXT")),
+        };
+        let graphics = Graphics {
+            properties: &instance.raw.get_physical_device_properties(physical),
+            driver: &driver_properties(instance, physical),
+            process: &std::fs::read_to_string("/proc/self/comm").unwrap_or_default(),
+        };
+        Recording::new(instance.program.as_ref(), &graphics, info, functions)
+    }
 }
 
 unsafe extern "system" fn destroy_device(
@@ -839,9 +955,12 @@ unsafe extern "system" fn create_graphics_pipelines(
     };
     let create = device.raw.fp_v1_0().create_graphics_pipelines;
     // SAFETY: valid according to the application.
-    device.compile(cache, |cache| unsafe {
+    let result = device.compile(cache, |cache| unsafe {
         create(handle, cache, count, infos, allocator, output)
-    })
+    });
+    // SAFETY: as above.
+    unsafe { device.keep_pipelines(PipelineKind::Graphics, infos, count, output, result) };
+    result
 }
 
 unsafe extern "system" fn create_compute_pipelines(
@@ -857,9 +976,112 @@ unsafe extern "system" fn create_compute_pipelines(
     };
     let create = device.raw.fp_v1_0().create_compute_pipelines;
     // SAFETY: valid according to the application.
-    device.compile(cache, |cache| unsafe {
+    let result = device.compile(cache, |cache| unsafe {
         create(handle, cache, count, infos, allocator, output)
-    })
+    });
+    // SAFETY: as above.
+    unsafe { device.keep_pipelines(PipelineKind::Compute, infos, count, output, result) };
+    result
+}
+
+unsafe extern "system" fn create_ray_tracing_pipelines(
+    handle: vk::Device,
+    deferred: vk::DeferredOperationKHR,
+    cache: vk::PipelineCache,
+    count: u32,
+    infos: *const vk::RayTracingPipelineCreateInfoKHR<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    output: *mut vk::Pipeline,
+) -> vk::Result {
+    let found = DEVICES.get(handle);
+    let Some((device, create)) = found.and_then(|device| {
+        let create = device.recording.as_ref()?.functions.create_ray_tracing?;
+        Some((device, create))
+    }) else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    // SAFETY: valid according to the application.
+    let result = device.compile(cache, |cache| unsafe {
+        create(handle, deferred, cache, count, infos, allocator, output)
+    });
+    // SAFETY: as above.
+    unsafe { device.keep_pipelines(PipelineKind::RayTracing, infos, count, output, result) };
+    result
+}
+
+/// Defines a function of the driver whose results are recorded.
+macro_rules! recorded {
+    ($name:ident($info:ty) -> $handle:ty, $object:expr, $create:expr) => {
+        unsafe extern "system" fn $name(
+            handle: vk::Device,
+            info: *const $info,
+            allocator: *const vk::AllocationCallbacks<'_>,
+            output: *mut $handle,
+        ) -> vk::Result {
+            let device = DEVICES.get(handle);
+            let create = device.as_deref().and_then($create);
+            let (Some(device), Some(create)) = (device, create) else {
+                return vk::Result::ERROR_INITIALIZATION_FAILED;
+            };
+            // SAFETY: valid according to the application.
+            let result = unsafe { create(handle, info, allocator, output) };
+            if let (vk::Result::SUCCESS, Some(recording)) = (result, &device.recording) {
+                // SAFETY: the driver wrote the handle, for this structure.
+                unsafe { recording.keep($object, *output, info) };
+            }
+            result
+        }
+    };
+}
+
+recorded!(
+    create_sampler(vk::SamplerCreateInfo<'_>) -> vk::Sampler,
+    Object::Sampler,
+    |device| Some(device.raw.fp_v1_0().create_sampler)
+);
+recorded!(
+    create_set_layout(vk::DescriptorSetLayoutCreateInfo<'_>) -> vk::DescriptorSetLayout,
+    Object::SetLayout,
+    |device| Some(device.raw.fp_v1_0().create_descriptor_set_layout)
+);
+recorded!(
+    create_pipeline_layout(vk::PipelineLayoutCreateInfo<'_>) -> vk::PipelineLayout,
+    Object::PipelineLayout,
+    |device| Some(device.raw.fp_v1_0().create_pipeline_layout)
+);
+recorded!(
+    create_render_pass(vk::RenderPassCreateInfo<'_>) -> vk::RenderPass,
+    Object::RenderPass,
+    |device| Some(device.raw.fp_v1_0().create_render_pass)
+);
+recorded!(
+    create_render_pass2(vk::RenderPassCreateInfo2<'_>) -> vk::RenderPass,
+    Object::RenderPass2,
+    |device| device.recording.as_ref()?.functions.create_render_pass2
+);
+recorded!(
+    create_conversion(vk::SamplerYcbcrConversionCreateInfo<'_>) -> vk::SamplerYcbcrConversion,
+    Object::YcbcrConversion,
+    |device| device.recording.as_ref()?.functions.create_conversion
+);
+
+unsafe extern "system" fn create_shader_module(
+    handle: vk::Device,
+    info: *const vk::ShaderModuleCreateInfo<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    output: *mut vk::ShaderModule,
+) -> vk::Result {
+    let Some(device) = DEVICES.get(handle) else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    let create = device.raw.fp_v1_0().create_shader_module;
+    // SAFETY: valid according to the application.
+    let result = unsafe { create(handle, info, allocator, output) };
+    if let (vk::Result::SUCCESS, Some(recording)) = (result, &device.recording) {
+        // SAFETY: the driver wrote the handle, for this structure.
+        unsafe { recording.keep_module(handle, *output, &*info) };
+    }
+    result
 }
 
 // Swapchains
@@ -1141,8 +1363,35 @@ fn intercept_device(name: &[u8]) -> Option<Interception> {
             get_group_surface_present_modes,
             vk::PFN_vkGetDeviceGroupSurfacePresentModesKHR
         )),
-        _ => return None,
+        _ => return intercept_recorded(name),
     })
+}
+
+/// Functions only followed while recipes are kept.
+fn intercept_recorded(name: &[u8]) -> Option<Interception> {
+    if !recording::is_wanted() {
+        return None;
+    }
+    Some(Interception::Wrapped(match name {
+        b"vkCreateSampler" => erase!(create_sampler, vk::PFN_vkCreateSampler),
+        b"vkCreateDescriptorSetLayout" => {
+            erase!(create_set_layout, vk::PFN_vkCreateDescriptorSetLayout)
+        }
+        b"vkCreatePipelineLayout" => erase!(create_pipeline_layout, vk::PFN_vkCreatePipelineLayout),
+        b"vkCreateShaderModule" => erase!(create_shader_module, vk::PFN_vkCreateShaderModule),
+        b"vkCreateRenderPass" => erase!(create_render_pass, vk::PFN_vkCreateRenderPass),
+        b"vkCreateRenderPass2" | b"vkCreateRenderPass2KHR" => {
+            erase!(create_render_pass2, vk::PFN_vkCreateRenderPass2)
+        }
+        b"vkCreateSamplerYcbcrConversion" | b"vkCreateSamplerYcbcrConversionKHR" => {
+            erase!(create_conversion, vk::PFN_vkCreateSamplerYcbcrConversion)
+        }
+        b"vkCreateRayTracingPipelinesKHR" => erase!(
+            create_ray_tracing_pipelines,
+            vk::PFN_vkCreateRayTracingPipelinesKHR
+        ),
+        _ => return None,
+    }))
 }
 
 fn intercept_instance(name: &[u8]) -> Option<Interception> {

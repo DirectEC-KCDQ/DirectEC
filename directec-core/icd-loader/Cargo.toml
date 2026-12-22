@@ -17,6 +17,7 @@ ash = { version = "0.38", default-features = false, features = ["debug", "std"] 
 [target.'cfg(unix)'.dependencies]
 directec-buffer-protocol = { path = "../buffer-protocol", features = ["client"] }
 directec-frame-pacer = { path = "../frame-pacer" }
+directec-shader-engine = { path = "../shader-engine" }
 libc.workspace = true
 rustix = { version = "1", features = ["event", "net", "pipe", "time"] }
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }

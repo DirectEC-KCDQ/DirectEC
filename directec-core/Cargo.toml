@@ -17,6 +17,8 @@ members = [
     "saves",
     "sdl-shim",
     "session",
+    "shader-delivery",
+    "shader-engine",
     "steam",
     "surface-presenter",
     "trampoline",

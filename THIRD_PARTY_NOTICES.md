@@ -16,7 +16,12 @@ license. Copies of full license texts must be placed in `licenses/`.
 | SDL3 | *(TBD)* | 3.4.22 | Zlib | Dynamically loaded host `.so` | `licenses/Zlib-SDL3.txt` |
 | dxil-spirv | *(TBD)* | *(TBD)* | **[À VÉRIFIER dans le LICENSE du commit exact]** | Separate library / PE DLL | `licenses/dxil-spirv.txt` |
 | Oboe | *(TBD)* | *(TBD)* | **[À AUDITER avant gel — Apache 2.0 amont habituel]** | Dynamically loaded / verified in SBOM | `licenses/Oboe.txt` |
-| Fossilize | *(TBD)* | *(TBD)* | **[À AUDITER avant gel — MIT amont habituel]** | Separate tool / library verified in SBOM | `licenses/Fossilize.txt` |
+| Fossilize | https://github.com/ValveSoftware/Fossilize | `556da9ff7d7616704dda515756219ab1dab693ec` | MIT | Submodule `third_party/fossilize`, unmodified, compiled into `libdirectec_vulkan.so` and `libdirectec_replay.so` | `licenses/MIT-Fossilize.txt` |
+| miniz | https://github.com/richgel999/miniz | copy held by Fossilize | MIT | Compiled with Fossilize | `licenses/MIT-miniz.txt` |
+| RapidJSON | https://github.com/miloyip/rapidjson | `8f4c021fa2f1e001d2376095928fc0532adf2ae6` | MIT *(its `bin/jsonchecker` is not used)* | Headers compiled with Fossilize | `licenses/MIT-RapidJSON.txt` |
+| volk | https://github.com/zeux/volk | `8a2387afabdf1336f132e0a8bf38701df9838130` | MIT | Compiled with Fossilize | `licenses/MIT-volk.txt` |
+| SPIRV-Headers | https://github.com/KhronosGroup/SPIRV-Headers | `496543121ce6419f23d6fa5d7194ba66c36212d2` | MIT | Headers compiled with Fossilize | `licenses/MIT-SPIRV-Headers.txt` |
+| ed25519-dalek | https://github.com/dalek-cryptography/curve25519-dalek | see `directec-core/Cargo.lock` | BSD-3-Clause | Linked into `libdirectec.so` | `licenses/BSD-ed25519-dalek.txt` |
 | Outfit (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Outfit.txt` |
 
 ## 2. Copyleft Components (Strict Dynamic Linking or Process Isolation)

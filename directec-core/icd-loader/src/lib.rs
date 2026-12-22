@@ -22,6 +22,8 @@ mod link;
 #[cfg(unix)]
 mod platform;
 #[cfg(unix)]
+mod recording;
+#[cfg(unix)]
 mod surface;
 #[cfg(unix)]
 mod swapchain;
