@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The amount of video memory announced to games.
+//! The video memory announced to games.
 
 use ash::vk;
 
@@ -38,6 +38,31 @@ pub fn clamp_budget(
     {
         if heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL) {
             *available = (*available).min(limit);
+        }
+    }
+}
+
+/// Only announces the access of the processor for the cached types, wherever a
+/// type has a cached equivalent.
+///
+/// The other types are made for processors that gather their writes before sending
+/// them. The writes of an x86 program must stay in order: each one would travel
+/// alone. The memory keeps its place, so that the numbers of the types stay right.
+pub fn prefer_cached(properties: &mut vk::PhysicalDeviceMemoryProperties) {
+    use vk::MemoryPropertyFlags as Flags;
+    let host = Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
+    let count = (properties.memory_type_count as usize).min(properties.memory_types.len());
+    let types = &mut properties.memory_types[..count];
+    for index in 0..count {
+        let vk::MemoryType {
+            property_flags: flags,
+            heap_index: heap,
+        } = types[index];
+        let has_equivalent = types.iter().any(|other| {
+            other.heap_index == heap && other.property_flags == flags | Flags::HOST_CACHED
+        });
+        if flags.contains(host) && !flags.contains(Flags::HOST_CACHED) && has_equivalent {
+            types[index].property_flags = flags & !host;
         }
     }
 }
@@ -82,6 +107,48 @@ mod tests {
         assert_eq!(memory.memory_heaps[0].size, 18 * GIB);
         clamp_heaps(&mut memory, None);
         assert_eq!(memory.memory_heaps[0].size, 18 * GIB);
+    }
+
+    /// Types with these flags, all in the heap 0 but the last one.
+    fn types(flags: &[vk::MemoryPropertyFlags]) -> vk::PhysicalDeviceMemoryProperties {
+        let mut memory = vk::PhysicalDeviceMemoryProperties {
+            memory_type_count: flags.len() as u32,
+            ..Default::default()
+        };
+        for (kind, &flags) in memory.memory_types.iter_mut().zip(flags) {
+            kind.property_flags = flags;
+        }
+        memory.memory_types[flags.len() - 1].heap_index = 1;
+        memory
+    }
+
+    #[test]
+    fn the_processor_only_sees_cached_memory_where_there_is_some() {
+        use vk::MemoryPropertyFlags as Flags;
+        let local = Flags::DEVICE_LOCAL;
+        let cached = local | Flags::HOST_VISIBLE | Flags::HOST_CACHED;
+        let uncached = local | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
+        let both = uncached | Flags::HOST_CACHED;
+        // Those of an Adreno 840, then one alone in its heap.
+        let mut memory = types(&[local, cached, uncached, uncached, both, both, uncached]);
+        prefer_cached(&mut memory);
+        let flags: Vec<_> = memory.memory_types[..7]
+            .iter()
+            .map(|kind| kind.property_flags)
+            .collect();
+        assert_eq!(flags, [local, cached, local, local, both, both, uncached]);
+    }
+
+    #[test]
+    fn uncached_memory_stays_when_it_is_the_only_one() {
+        use vk::MemoryPropertyFlags as Flags;
+        let uncached = Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
+        // Cached memory that must be synchronised by hand does not replace it.
+        let by_hand = Flags::HOST_VISIBLE | Flags::HOST_CACHED;
+        let mut memory = types(&[uncached, by_hand, Flags::empty()]);
+        prefer_cached(&mut memory);
+        assert_eq!(memory.memory_types[0].property_flags, uncached);
+        assert_eq!(memory.memory_types[1].property_flags, by_hand);
     }
 
     #[test]

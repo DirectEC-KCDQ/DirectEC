@@ -11,6 +11,7 @@ pub mod chain;
 pub mod extensions;
 pub mod images;
 pub mod memory;
+pub mod pipelines;
 
 #[cfg(unix)]
 mod driver;

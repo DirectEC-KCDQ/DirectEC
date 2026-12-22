@@ -3,12 +3,15 @@
 //! The Vulkan functions given to applications instead of the driver's.
 
 use crate::driver::{self, Driver};
+use crate::pipelines::{Keeper, Store, QUIET};
+use crate::platform;
 use crate::surface::{self, Surface, PRESENT_MODES};
 use crate::swapchain::Swapchain;
 use crate::{chain, extensions, memory};
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr};
+use std::path::Path;
 use std::ptr;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
@@ -26,7 +29,21 @@ pub struct Device {
     pub fences: ash::khr::external_fence_fd::Device,
     instance: Arc<Instance>,
     physical: vk::PhysicalDevice,
+    pipelines: Option<Pipelines>,
 }
+
+/// Compiled shaders, kept for a driver that does not do it.
+struct Pipelines {
+    cache: vk::PipelineCache,
+    keeper: Keeper,
+}
+
+/// Drivers that keep their compiled shaders themselves.
+const KEEPS_SHADERS: [vk::DriverId; 3] = [
+    vk::DriverId::MESA_TURNIP,
+    vk::DriverId::MESA_PANVK,
+    vk::DriverId::MESA_RADV,
+];
 
 /// Finds our data from the handles of the driver.
 struct Handles<T>(LazyLock<RwLock<HashMap<u64, Arc<T>>>>);
@@ -81,7 +98,84 @@ impl Instance {
     }
 }
 
+impl Pipelines {
+    /// `None` if the driver does this, or if there is nowhere to do it.
+    fn new(
+        instance: &Instance,
+        physical: vk::PhysicalDevice,
+        device: &ash::Device,
+    ) -> Option<Self> {
+        let directory = std::env::var_os("DIRECTEC_PIPELINE_CACHE")?;
+        if directory.is_empty() || KEEPS_SHADERS.contains(&driver_id(instance, physical)) {
+            return None;
+        }
+        // SAFETY: the physical device belongs to the instance.
+        let properties = unsafe { instance.raw.get_physical_device_properties(physical) };
+        // Wine names its processes after the program they run.
+        let program = std::fs::read_to_string("/proc/self/comm").unwrap_or_default();
+        let mut store = Store::new(Path::new(&directory), &program, &properties)
+            .inspect_err(|error| eprintln!("directec-vulkan: shaders not kept: {error}"))
+            .ok()?;
+        let create = |content: &[u8]| {
+            let info = vk::PipelineCacheCreateInfo::default().initial_data(content);
+            // SAFETY: the device is alive, and the driver checks the content.
+            unsafe { device.create_pipeline_cache(&info, None) }
+        };
+        let cache = create(&store.read()).or_else(|_| create(&[])).ok()?;
+        store.accepted();
+        let prepare = || {
+            platform::block_signals();
+            platform::lower_priority();
+        };
+        let content = {
+            let device = device.clone();
+            // SAFETY: `destroy_device` ends the thread before the cache.
+            move || unsafe { device.get_pipeline_cache_data(cache) }.ok()
+        };
+        match Keeper::new(store, QUIET, prepare, content) {
+            Ok(keeper) => Some(Self { cache, keeper }),
+            Err(_) => {
+                // SAFETY: just created, and not used.
+                unsafe { device.destroy_pipeline_cache(cache, None) };
+                None
+            }
+        }
+    }
+}
+
+/// The null identifier if the driver does not tell.
+fn driver_id(instance: &Instance, physical: vk::PhysicalDevice) -> vk::DriverId {
+    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+    let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+    // SAFETY: the type is that of both names, and the structures are valid.
+    unsafe {
+        if let Some(query) = instance.function::<vk::PFN_vkGetPhysicalDeviceProperties2>(&[
+            c"vkGetPhysicalDeviceProperties2",
+            c"vkGetPhysicalDeviceProperties2KHR",
+        ]) {
+            query(physical, &mut properties);
+        }
+    }
+    driver.driver_id
+}
+
 impl Device {
+    /// Compiles with the cache of the application, or with ours if it has none.
+    fn compile(
+        &self,
+        cache: vk::PipelineCache,
+        call: impl FnOnce(vk::PipelineCache) -> vk::Result,
+    ) -> vk::Result {
+        match &self.pipelines {
+            Some(ours) if cache == vk::PipelineCache::null() => {
+                let result = call(ours.cache);
+                ours.keeper.notice();
+                result
+            }
+            _ => call(cache),
+        }
+    }
+
     /// Flags the driver wants on the buffers behind such an image.
     pub fn buffer_usage(&self, create: &vk::ImageCreateInfo<'_>) -> u64 {
         // SAFETY: the physical device belongs to the instance.
@@ -428,6 +522,14 @@ fn memory_limit() -> Option<u64> {
     memory::limit_from(std::env::var("DIRECTEC_VRAM_MB").ok().as_deref())
 }
 
+/// Applies the choices of the player to what the driver announces.
+fn adjust_memory(properties: &mut vk::PhysicalDeviceMemoryProperties) {
+    memory::clamp_heaps(properties, memory_limit());
+    if std::env::var_os("DIRECTEC_HOST_CACHED").is_none_or(|value| value != "0") {
+        memory::prefer_cached(properties);
+    }
+}
+
 unsafe extern "system" fn get_memory_properties(
     physical: vk::PhysicalDevice,
     output: *mut vk::PhysicalDeviceMemoryProperties,
@@ -436,7 +538,7 @@ unsafe extern "system" fn get_memory_properties(
         // SAFETY: valid according to the application.
         unsafe {
             (instance.raw.fp_v1_0().get_physical_device_memory_properties)(physical, output);
-            memory::clamp_heaps(&mut *output, memory_limit());
+            adjust_memory(&mut *output);
         }
     }
 }
@@ -459,14 +561,14 @@ unsafe extern "system" fn get_memory_properties2(
         {
             function(physical, output);
         }
-        let limit = memory_limit();
-        memory::clamp_heaps(&mut (*output).memory_properties, limit);
+        adjust_memory(&mut (*output).memory_properties);
         let budget = chain::find_mut(
             (*output).p_next,
             vk::StructureType::PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT,
         );
         if let Some(budget) = budget {
-            memory::clamp_budget(&mut *budget.cast(), &(*output).memory_properties, limit);
+            let heaps = &(*output).memory_properties;
+            memory::clamp_budget(&mut *budget.cast(), heaps, memory_limit());
         }
     }
 }
@@ -685,7 +787,12 @@ unsafe extern "system" fn create_device(
         let handle = unsafe { *output };
         // SAFETY: the device is alive.
         let raw = unsafe { ash::Device::load(instance.raw.fp_v1_0(), handle) };
+        // An application that asks for this extension keeps its shaders itself.
+        let pipelines = (!requested.contains(&c"VK_KHR_pipeline_binary"))
+            .then(|| Pipelines::new(&instance, physical, &raw))
+            .flatten();
         let device = Device {
+            pipelines,
             buffers: ash::android::external_memory_android_hardware_buffer::Device::new(
                 &instance.raw,
                 &raw,
@@ -709,8 +816,50 @@ unsafe extern "system" fn destroy_device(
         return;
     };
     DEVICES.retain(|key, _| key != handle.as_raw());
+    if let Some(pipelines) = &device.pipelines {
+        pipelines.keeper.finish();
+        // SAFETY: the thread that read it is over, and the application must have
+        // stopped using the device.
+        unsafe { device.raw.destroy_pipeline_cache(pipelines.cache, None) };
+    }
     // SAFETY: valid according to the application.
     unsafe { (device.raw.fp_v1_0().destroy_device)(handle, allocator) }
+}
+
+unsafe extern "system" fn create_graphics_pipelines(
+    handle: vk::Device,
+    cache: vk::PipelineCache,
+    count: u32,
+    infos: *const vk::GraphicsPipelineCreateInfo<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    output: *mut vk::Pipeline,
+) -> vk::Result {
+    let Some(device) = DEVICES.get(handle) else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    let create = device.raw.fp_v1_0().create_graphics_pipelines;
+    // SAFETY: valid according to the application.
+    device.compile(cache, |cache| unsafe {
+        create(handle, cache, count, infos, allocator, output)
+    })
+}
+
+unsafe extern "system" fn create_compute_pipelines(
+    handle: vk::Device,
+    cache: vk::PipelineCache,
+    count: u32,
+    infos: *const vk::ComputePipelineCreateInfo<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    output: *mut vk::Pipeline,
+) -> vk::Result {
+    let Some(device) = DEVICES.get(handle) else {
+        return vk::Result::ERROR_INITIALIZATION_FAILED;
+    };
+    let create = device.raw.fp_v1_0().create_compute_pipelines;
+    // SAFETY: valid according to the application.
+    device.compile(cache, |cache| unsafe {
+        create(handle, cache, count, infos, allocator, output)
+    })
 }
 
 // Swapchains
@@ -960,6 +1109,14 @@ fn intercept_device(name: &[u8]) -> Option<Interception> {
     Some(match name {
         b"vkGetDeviceProcAddr" => Ours(erase!(vkGetDeviceProcAddr, vk::PFN_vkGetDeviceProcAddr)),
         b"vkDestroyDevice" => Wrapped(erase!(destroy_device, vk::PFN_vkDestroyDevice)),
+        b"vkCreateGraphicsPipelines" => Wrapped(erase!(
+            create_graphics_pipelines,
+            vk::PFN_vkCreateGraphicsPipelines
+        )),
+        b"vkCreateComputePipelines" => Wrapped(erase!(
+            create_compute_pipelines,
+            vk::PFN_vkCreateComputePipelines
+        )),
         b"vkCreateSwapchainKHR" => Ours(erase!(create_swapchain, vk::PFN_vkCreateSwapchainKHR)),
         b"vkDestroySwapchainKHR" => Ours(erase!(destroy_swapchain, vk::PFN_vkDestroySwapchainKHR)),
         b"vkGetSwapchainImagesKHR" => Ours(erase!(

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Memory shared with the compositor.
+//! Memory shared with the compositor, and threads added to the game.
 
 use ash::vk;
 use std::io;
@@ -76,3 +76,20 @@ mod imp {
 }
 
 pub use imp::Buffer;
+
+/// Signals are for the threads of Wine, which has handlers that only work there.
+pub fn block_signals() {
+    // SAFETY: the set is initialised by `sigfillset` before being used, and only
+    // the mask of this thread changes.
+    unsafe {
+        let mut signals = std::mem::MaybeUninit::uninit();
+        libc::sigfillset(signals.as_mut_ptr());
+        libc::pthread_sigmask(libc::SIG_SETMASK, signals.as_ptr(), std::ptr::null_mut());
+    }
+}
+
+/// Lets the game go first.
+pub fn lower_priority() {
+    // SAFETY: only concerns this thread.
+    unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 10) };
+}

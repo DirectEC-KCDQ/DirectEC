@@ -3,7 +3,7 @@ name = "directec-icd-loader"
 description = "Vulkan loader opening Android drivers and presenting through the compositor"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.89"
 license-file.workspace = true
 publish.workspace = true
 
@@ -25,9 +25,11 @@ wayland-client = "0.31"
 [target.'cfg(target_os = "android")'.dependencies]
 directec-hardware-buffer = { path = "../hardware-buffer" }
 
+[dev-dependencies]
+tempfile = "3"
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 directec-compositor = { path = "../wayland-compositor" }
-tempfile = "3"
 wayland-protocols = { version = "0.32", features = ["client"] }
 
 [lints]
