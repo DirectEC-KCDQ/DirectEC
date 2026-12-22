@@ -80,6 +80,51 @@ data class Progress(val stage: String, val bytes: Long)
 @Serializable
 data class Usage(val prefix: Long, val cache: Long)
 
+/** What the files of a game say about it. */
+@Serializable
+data class Artwork(
+    val name: String? = null,
+    @SerialName("steam_app") val steamApp: Int? = null,
+    /** Path of a picture that suits a cover. */
+    val picture: String? = null,
+    @SerialName("has_icon") val hasIcon: Boolean = false,
+)
+
+@Serializable
+data class SteamStatus(
+    @SerialName("is_installed") val isInstalled: Boolean,
+    /** Path of the client. */
+    val program: String? = null,
+    val apps: List<SteamEntry> = emptyList(),
+)
+
+@Serializable
+data class SteamEntry(val app: SteamApp, val picture: String? = null)
+
+@Serializable
+data class SteamApp(
+    val id: Int,
+    val name: String,
+    val folder: String,
+    @SerialName("is_installed") val isInstalled: Boolean,
+    val bytes: Long = 0,
+    @SerialName("bytes_to_download") val bytesToDownload: Long = 0,
+    @SerialName("bytes_downloaded") val bytesDownloaded: Long = 0,
+    /** State of the saves, as Steam knew it last. */
+    val cloud: String = "unknown",
+)
+
+/** A copy of the saves of a game. Dates are in milliseconds since 1970. */
+@Serializable
+data class SaveCopy(
+    /** Also when it was made. */
+    val id: Long,
+    val reason: String,
+    val files: Int,
+    val bytes: Long,
+    val modified: Long,
+)
+
 @Serializable
 data class SessionRequest(
     val target: JsonObject,

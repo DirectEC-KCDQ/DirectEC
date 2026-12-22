@@ -62,6 +62,15 @@ fun OptionsScreen(model: AppModel) {
                 )
             }
         }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Aide et confidentialité") {
+                SwitchRow(
+                    "Pochettes en ligne", options.looksForCovers == true, { model.lookForCovers(it) },
+                    "Le nom des jeux sans pochette est envoyé à la boutique Steam, sans compte.",
+                )
+                ActionButton("Revoir les info-bulles", { model.preferences.changeSeenTips(emptySet()) })
+            }
+        }
         hardware?.let {
             item {
                 Panel(Modifier.fillMaxWidth(), "Ce téléphone") {
@@ -75,7 +84,7 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth(), "À propos") {
                 Text("DirectEC ${BuildConfig.VERSION_NAME}")
-                Help("Aucun compte, aucune publicité, aucun pisteur. DirectEC ne se connecte que pour télécharger un composant ou afficher les actualités, et seulement à ta demande.")
+                Help("Aucun compte, aucune publicité, aucun pisteur. DirectEC ne se connecte que pour télécharger un composant, afficher les actualités ou chercher une pochette, et seulement avec ton accord.")
                 ActionButton("Journal Direct Debug", { model.open(Screen.Log) })
                 ActionButton("Licences des composants", { model.open(Screen.About) })
             }

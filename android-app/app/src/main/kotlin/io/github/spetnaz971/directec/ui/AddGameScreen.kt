@@ -66,7 +66,7 @@ private fun PickFolder(model: AppModel) {
     val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { it?.let(model::locate) }
     Panel(Modifier.fillMaxWidth(), "Dossier du jeu") {
         Text("Choisis le dossier qui contient le fichier .exe et toutes les données du jeu.")
-        ActionButton("Parcourir", { picker.launch(null) }, isMain = true, icon = R.drawable.ic_folder)
+        ActionButton("Parcourir", { picker.launch(null) }, Modifier.tip(Tip.Browse), isMain = true, icon = R.drawable.ic_folder)
     }
 }
 

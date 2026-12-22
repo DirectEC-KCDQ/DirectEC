@@ -24,6 +24,8 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "not-installed" -> "Ce composant n'est plus installé."
     "missing-component" -> "Il manque un composant pour lancer ce jeu. Ouvre « Composants » pour l'installer."
     "not-a-program" -> "Ce fichier n'est pas un programme Windows."
+    "damaged-save" -> "Cette copie est abîmée. Rien n'a été changé : choisis-en une autre."
+    "bad-save-archive" -> "Ce fichier ne contient pas de sauvegardes exportées par DirectEC."
     "cancelled" -> "Opération annulée."
     "start-failed" -> "Le jeu n'a pas pu démarrer. Le journal Direct Debug donne la raison."
     "windows-failed" -> "Windows n'a pas démarré. Le journal Direct Debug donne la raison."

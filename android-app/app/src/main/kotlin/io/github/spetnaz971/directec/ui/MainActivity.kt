@@ -29,7 +29,9 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -38,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.session.PlayGame
+import io.github.spetnaz971.directec.session.SessionLaunch
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -56,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
 private val Tab.icon: Int get() = when (this) {
     Tab.Games -> R.drawable.ic_games
+    Tab.Steam -> R.drawable.ic_steam
     Tab.Components -> R.drawable.ic_components
     Tab.News -> R.drawable.ic_news
     Tab.Options -> R.drawable.ic_options
@@ -67,6 +71,7 @@ fun App(model: AppModel) {
     val notice by model.notice.collectAsStateWithLifecycle()
     val session = rememberLauncherForActivityResult(PlayGame()) { model.ended(it) }
     val play = { game: Game -> model.play(game, session::launch).let {} }
+    val anchors = remember { TipAnchors() }
     val screen = screens.last()
 
     BackHandler(screens.size > 1) {
@@ -74,30 +79,44 @@ fun App(model: AppModel) {
         model.back()
     }
     val states = rememberSaveableStateHolder()
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
-        states.SaveableStateProvider(screen.toString()) {
-            if (screen is Screen.Main) {
-                Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }) { Content(model, screen, isWide, play) }
-            } else {
-                Content(model, screen, isWide, play)
+    CompositionLocalProvider(LocalTipAnchors provides anchors) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
+            states.SaveableStateProvider(screen.toString()) {
+                if (screen is Screen.Main) {
+                    Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }) {
+                        Content(model, screen, isWide, play, session::launch)
+                    }
+                } else {
+                    Content(model, screen, isWide, play, session::launch)
+                }
             }
         }
+        // One thing at a time.
+        if (notice == null) TipHost(model, anchors)
     }
     notice?.let { NoticeDialog(it, model) }
 }
 
 @Composable
-private fun Content(model: AppModel, screen: Screen, isWide: Boolean, play: (Game) -> Unit) {
+private fun Content(
+    model: AppModel,
+    screen: Screen,
+    isWide: Boolean,
+    play: (Game) -> Unit,
+    start: (SessionLaunch) -> Unit,
+) {
     when (screen) {
         is Screen.Main -> when (screen.tab) {
             Tab.Games -> GamesScreen(model)
+            Tab.Steam -> SteamScreen(model, start)
             Tab.Components -> ComponentsScreen(model)
             Tab.News -> NewsScreen(model)
             Tab.Options -> OptionsScreen(model)
         }
         is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)
         is Screen.Expert -> ExpertScreen(model, screen.id)
+        is Screen.Saves -> SavesScreen(model, screen.id)
         Screen.AddGame -> AddGameScreen(model)
         Screen.Log -> LogScreen(model)
         Screen.About -> AboutScreen(model)
@@ -109,7 +128,7 @@ private fun Content(model: AppModel, screen: Screen, isWide: Boolean, play: (Gam
 private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
-            NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp), containerColor = MaterialTheme.colorScheme.background) {
+            NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp).tip(Tip.Navigate), containerColor = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxHeight(), Arrangement.Center) {
                     for (tab in Tab.entries) {
                         NavigationRailItem(
@@ -118,7 +137,7 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
                             icon = { Icon(painterResource(tab.icon), null) },
                             label = { Text(tab.label) },
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(4.dp))
                     }
                 }
             }
@@ -127,7 +146,7 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
     } else {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f)) { content() }
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            NavigationBar(Modifier.tip(Tip.Navigate), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 for (tab in Tab.entries) {
                     NavigationBarItem(
                         selected = tab == current,

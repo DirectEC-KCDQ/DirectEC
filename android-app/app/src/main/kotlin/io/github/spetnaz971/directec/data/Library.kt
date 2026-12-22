@@ -17,7 +17,6 @@ import kotlinx.serialization.json.JsonObject
 /** A game of the player. */
 @Serializable
 data class Game(
-    /** Also the name of its Windows environment. */
     val id: String,
     val name: String,
     /** Folder shown to the game as drive G:. */
@@ -36,7 +35,27 @@ data class Game(
     val isCopied: Boolean = false,
     val lastPlayed: Long = 0,
     val playedSeconds: Long = 0,
-)
+    /** Name of its picture in [Covers]. */
+    val cover: String? = null,
+    /** Only the icon of its program: shown small. */
+    val isCoverIcon: Boolean = false,
+    /** Chosen by the player: never replaced by another one. */
+    val isCoverChosen: Boolean = false,
+    /** The store was asked and has nothing better. */
+    val isCoverSearched: Boolean = false,
+    /** Number of the game on Steam. */
+    val steamApp: Int? = null,
+    /** Installed by the Steam client, which starts it. */
+    val isFromSteam: Boolean = false,
+) {
+    /** Name of its Windows environment. Games of Steam share the one of its client. */
+    val prefix: String get() = if (isFromSteam) STEAM_PREFIX else id
+
+    /** Where to look for saves besides Windows. Copies of Steam are about all of its games. */
+    val ownFolder: String? get() = folder.takeUnless { isFromSteam }
+}
+
+const val STEAM_PREFIX = "steam"
 
 /** The games, kept in one file. */
 class Library(private val file: File) {

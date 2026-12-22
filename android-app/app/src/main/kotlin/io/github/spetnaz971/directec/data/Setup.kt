@@ -60,10 +60,9 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
     }
 
     /** Components without which no game starts on this phone. */
-    fun missing(installed: List<Component>, gpu: String): List<CatalogEntry> = catalog.value.components.filter { entry ->
+    fun missing(installed: List<Component>, gpu: String): List<Need> =
         // Any version will do: the player may have imported another one.
-        entry.required && entry.suits(gpu) && installed.none { it.kind == entry.kind }
-    }
+        catalog.value.needs(installed.map { it.kind }.toSet(), gpu)
 
     /** Installs the libraries of the APK, again after each update of theirs. */
     suspend fun installRuntimeLibraries() {

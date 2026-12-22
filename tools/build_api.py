@@ -22,6 +22,14 @@ SCHEMA = 1
 LONGEST_NEWS = 30
 PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".so")
 KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver"}
+# Only those who write a component may provide it, or DirectEC itself when it is built
+# from their sources. Never a repackager: nobody would know what is inside.
+PUBLISHERS = (
+    "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/",
+    "https://github.com/doitsujin/dxvk/releases/download/",
+    "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/",
+    "https://github.com/WinterSnowfall/d7vk/releases/download/",
+)
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -70,7 +78,7 @@ def check_catalog(catalog: dict) -> None:
     for entry in catalog["components"]:
         name = entry["id"]
         require(entry["kind"] in KINDS, f"{name}: unknown kind {entry['kind']}")
-        require(entry["url"].startswith("https://"), f"{name}: not served over HTTPS")
+        require(entry["url"].startswith(PUBLISHERS), f"{name}: not from its publisher: {entry['url']}")
         require(SHA256.fullmatch(entry["sha256"]) is not None and entry["bytes"] > 0, f"{name}: not pinned")
     ids = [entry["id"] for entry in catalog["components"]]
     require(len(ids) == len(set(ids)), "catalog: identifier used twice")
@@ -92,13 +100,23 @@ def text_of(value: dict) -> str:
 
 
 def check() -> None:
-    """The example keeps a small catalogue: the real one is checked, not copied."""
+    """The example has a made up catalogue: the real one is checked, not copied."""
     build([], ROOT / "api/news")
+    example = (ROOT / "api/example.json").read_text(encoding="utf-8")
+    catalog = json.loads(example)["catalog"]
+    check_catalog(catalog)
+    require(bool(catalog["components"]), "api/example.json: a component is expected")
+    stranger = {**catalog["components"][0], "url": "https://github.com/someone/repackaged/releases/download/1/a.zip"}
+    try:
+        check_catalog({**catalog, "components": [stranger]})
+    except Invalid:
+        pass
+    else:
+        raise Invalid("a repackaged component was accepted")
     releases = json.loads((ROOT / "api/example-releases.json").read_text(encoding="utf-8"))
     feed = build(releases, ROOT / "api/news")
     feed["news"] = [a for a in feed["news"] if a["id"].startswith("v")]
-    feed["catalog"]["components"] = feed["catalog"]["components"][:1]
-    example = (ROOT / "api/example.json").read_text(encoding="utf-8")
+    feed["catalog"] = catalog
     require(text_of(feed) == example, "api/example.json is out of date, expected:\n" + text_of(feed))
 
 

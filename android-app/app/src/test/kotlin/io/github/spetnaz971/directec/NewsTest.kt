@@ -4,7 +4,7 @@ package io.github.spetnaz971.directec
 
 import com.sun.net.httpserver.HttpServer
 import io.github.spetnaz971.directec.core.json
-import io.github.spetnaz971.directec.data.Catalog
+import io.github.spetnaz971.directec.data.Feed
 import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.NewsProblem
 import io.github.spetnaz971.directec.data.REQUESTS_PER_HOUR
@@ -131,7 +131,7 @@ class VersionTest {
 
     @Test
     fun `only a safe and more recent catalogue replaces the one of the application`() {
-        val own: Catalog = json.decodeFromString(File("../../third_party/manifests/catalog.json").readText())
+        val own = json.decodeFromString<Feed>(File("../../api/example.json").readText()).catalog!!
         val entry = own.components.first()
         val next = own.copy(
             revision = own.revision + 1,

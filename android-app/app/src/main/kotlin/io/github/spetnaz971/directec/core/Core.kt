@@ -104,6 +104,54 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         put("player", player)
     }
 
+    /** The icon of the program is written to [icon], if it has one. */
+    suspend fun artwork(folder: String, executable: String, icon: String): Artwork = ask("games/artwork") {
+        put("folder", folder)
+        put("executable", executable)
+        put("icon", icon)
+    }
+
+    suspend fun steam(): SteamStatus = ask("steam/status")
+
+    suspend fun saves(prefix: String): List<SaveCopy> = ask("saves/list") { put("prefix", prefix) }
+
+    /** Null if nothing changed since the last copy. */
+    suspend fun keepSaves(prefix: String, folder: String?): SaveCopy? = ask("saves/keep") {
+        put("prefix", prefix)
+        put("folder", folder)
+    }
+
+    suspend fun restoreSaves(prefix: String, folder: String?, id: Long) {
+        request(
+            "saves/restore",
+            buildJsonObject {
+                put("prefix", prefix)
+                put("folder", folder)
+                put("id", id)
+            },
+        )
+    }
+
+    suspend fun exportSaves(prefix: String, id: Long, archive: String) {
+        request(
+            "saves/export",
+            buildJsonObject {
+                put("prefix", prefix)
+                put("id", id)
+                put("archive", archive)
+            },
+        )
+    }
+
+    suspend fun importSaves(prefix: String, archive: String): SaveCopy = ask("saves/import") {
+        put("prefix", prefix)
+        put("archive", archive)
+    }
+
+    suspend fun forgetSaves(prefix: String) {
+        request("saves/forget", buildJsonObject { put("prefix", prefix) })
+    }
+
     suspend fun usage(prefix: String, fingerprint: String): Usage = ask("games/usage") { data(prefix, fingerprint) }
 
     suspend fun clearCache(prefix: String, fingerprint: String) {

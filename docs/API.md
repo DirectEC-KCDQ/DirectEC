@@ -5,8 +5,8 @@ files. Anyone may read them, without an account.
 
 | Address | Content |
 |---|---|
-| `https://raw.githubusercontent.com/Spetnaz971/DirectEC/api/v1/feed.json` | everything, in one request |
-| `https://raw.githubusercontent.com/Spetnaz971/DirectEC/api/v1/components.json` | the catalogue alone |
+| `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/api/v1/feed.json` | everything, in one request |
+| `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/api/v1/components.json` | the catalogue alone |
 
 They only answer while the repository is public.
 
@@ -39,6 +39,9 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
 - **An update**: publish a GitHub release. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz` and
   `.so` files can then be installed from the application, and an `.apk` is announced as
   a new version. GitHub computes the digests.
-- **A component of the catalogue**: change the manifest and increase its `revision`.
+- **A component of the catalogue**: change the manifest and increase its `revision`. Only
+  the addresses of `PUBLISHERS` in [`tools/build_api.py`](../tools/build_api.py) are
+  accepted: the authors of the component, or DirectEC when it is built from their
+  sources. Repackaged files are refused.
 
 The workflow `API` then rebuilds the branch `api`, which must not be edited by hand.

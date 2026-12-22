@@ -405,7 +405,7 @@ impl Core {
             .iter()
             .map(|app| json!({ "app": app, "picture": steam.cover(app.id, STEAM_LANGUAGE) }))
             .collect();
-        json!({ "is_installed": true, "apps": apps })
+        json!({ "is_installed": true, "program": steam.program(), "apps": apps })
     }
 
     fn saves(&self, prefix: &str) -> Result<PathBuf, Failure> {
@@ -709,6 +709,7 @@ mod tests {
         write(picture.clone(), "picture");
         let status = f.call("steam/status", json!({})).unwrap();
         assert_eq!(status["is_installed"], true);
+        assert!(status["program"].as_str().unwrap().ends_with("steam.exe"));
         assert_eq!(status["apps"][0]["app"]["id"], 329_050);
         assert_eq!(status["apps"][0]["app"]["cloud"], "unknown");
         // Compared as paths: the development host has two separators.

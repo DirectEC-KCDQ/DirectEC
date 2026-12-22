@@ -14,13 +14,17 @@ default.
 - There is no telemetry at all, not even an optional one, no account, no crash report
   and no advertising. This replaces the optional telemetry of `DirectEC.md`.
 - DirectEC connects only for something the player asked for: to download a component,
-  or to look at the news. Everything else works offline.
+  to look at the news, to install Steam. Everything else works offline.
+- Covers are looked for on the phone first. The public pages of the Steam store can
+  complete them, but they receive the name of the game: the player is asked once, and
+  nothing is sent before a yes. Only a game of exactly the same name is accepted.
 - News come from a static public API without an account, asked at most 50 times per
   hour. See [docs/API.md](../API.md).
 - The log loses its secrets in one place, `direct_debug::Capture::push`, before a line
   is kept in memory or on disk. What cannot be recognised for sure is hidden too.
 - Steam credentials are only ever typed in the Steam client. DirectEC neither asks for
-  them nor reads its tokens.
+  them nor reads its tokens. The files that hold them are read for the state of the
+  games only, and nothing else of them is kept.
 
 `tools/check_apk.py`, run by VERIFY, refuses an APK that contains a known tracker or asks
 for a permission missing from its list.

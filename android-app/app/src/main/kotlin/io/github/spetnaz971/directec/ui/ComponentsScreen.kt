@@ -60,14 +60,14 @@ fun ComponentsScreen(model: AppModel) {
     val published by model.setup.catalog.collectAsStateWithLifecycle()
     val catalog = published.components.filter { entry ->
         hardware?.let { entry.suits(it.gpu) } == true && installed?.none { it.id == entry.id } == true &&
-            missing?.none { it.id == entry.id } == true
+            missing?.none { it.entry?.id == entry.id } == true
     }
     val known = published.components.map { it.id }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             ScreenTitle("Composants", onBack = null) {
-                ActionButton("Importer", { picker.launch(arrayOf("*/*")) }, icon = R.drawable.ic_add)
+                ActionButton("Importer", { picker.launch(arrayOf("*/*")) }, Modifier.tip(Tip.Components), icon = R.drawable.ic_add)
             }
             Help("Fichiers acceptés : .wcp, .zip (AdrenoTools), .tar.zst, .tar.xz, et .so pour un pilote graphique.")
         }

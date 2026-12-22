@@ -4,8 +4,10 @@ package io.github.spetnaz971.directec
 
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.json
+import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -16,6 +18,20 @@ import kotlinx.serialization.json.put
 /** Answers like the core of a Redmagic 11 Pro would. */
 class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
+
+    /** What the folder of any game holds. */
+    var picture: File? = null
+    var steam = """{"is_installed":false,"apps":[]}"""
+    var hasNewSaves = false
+    val saves = mutableListOf<JsonElement>()
+
+    /** Minutes after a fixed day. */
+    fun save(minutes: Long, reason: String): JsonElement {
+        val time = 1_890_000_000_000 + minutes * 60_000
+        val copy = parse("""{"id":$time,"reason":"$reason","files":3,"bytes":2400000,"modified":$time}""")
+        saves.add(0, copy)
+        return copy
+    }
 
     override fun init(files: String, nativeLibs: String): String = """{"ok":null}"""
 
@@ -46,6 +62,14 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
             """{"is_32bit":true,"main_api":"d3d11","impossible_anti_cheats":[],
                 "game":{"fingerprint":"0123456789abcdef"}}""",
         )
+        "games/artwork" -> parse(
+            """{"name":null,"steam_app":null,"picture":${picture?.let { JsonPrimitive(it.path) }},"has_icon":false}""",
+        )
+        "steam/status" -> parse(steam)
+        "saves/list" -> JsonArray(saves.toList())
+        "saves/keep" -> if (hasNewSaves) save(4_000, "session").also { hasNewSaves = false } else JsonNull
+        "saves/restore" -> save(5_000, "before-restore").let { JsonNull }
+        "saves/forget" -> saves.clear().let { JsonNull }
         "games/usage" -> parse("""{"prefix":734003200,"cache":52428800}""")
         "games/resolve" -> resolve(body.getValue("player").jsonObject)
         else -> null

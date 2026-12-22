@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +30,10 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
@@ -67,22 +70,33 @@ fun GameScreen(model: AppModel, id: String, isWide: Boolean, play: (Game) -> Uni
         ScreenTitle(game.name, model::back)
         if (isWide) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Presentation(game, Modifier.width(240.dp))
+                Presentation(model, game, Modifier.width(200.dp))
                 Column(Modifier.weight(1f), Arrangement.spacedBy(16.dp)) { Controls(model, game, play) }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Controls(model, game, play)
-                Presentation(game, Modifier.fillMaxWidth())
+                Presentation(model, game, Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 @Composable
-private fun Presentation(game: Game, modifier: Modifier) {
+private fun Presentation(model: AppModel, game: Game, modifier: Modifier) {
+    var isChanging by remember { mutableStateOf(false) }
+    val source = remember { MutableInteractionSource() }
+    val shape = MaterialTheme.shapes.large
     Column(modifier, Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.clip(MaterialTheme.shapes.large)) { Cover(game.name, Modifier.fillMaxWidth().aspectRatio(1.6f)) }
+        Surface(
+            { isChanging = true },
+            Modifier.widthIn(max = 240.dp).fillMaxWidth().tip(Tip.Cover).focusFrame(source, shape)
+                .semantics { contentDescription = "Changer la pochette" },
+            shape = shape,
+            interactionSource = source,
+        ) {
+            GameCover(model.covers, game, Modifier.fillMaxWidth().aspectRatio(COVER_RATIO))
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             apiName(game.api)?.let { Badge(it) }
             Badge(if (game.is32Bit) "32 bits" else "64 bits")
@@ -90,6 +104,7 @@ private fun Presentation(game: Game, modifier: Modifier) {
         }
         Help(game.executable)
     }
+    if (isChanging) CoverDialog(model, game) { isChanging = false }
 }
 
 @Composable
@@ -107,11 +122,11 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     ActionButton(
         "Jouer",
         { play(game) },
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).focusRequester(first),
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).focusRequester(first).tip(Tip.Play),
         isMain = true,
         icon = R.drawable.ic_play,
     )
-    Panel(Modifier.fillMaxWidth()) {
+    Panel(Modifier.fillMaxWidth().tip(Tip.Power)) {
         Text("Énergie", style = MaterialTheme.typography.titleMedium)
         Choice(powerModes, resolved?.value("power_mode")?.contentOrNull, {
             model.change(game, mapOf("power_mode" to JsonPrimitive(it)))
@@ -145,8 +160,9 @@ private fun Management(model: AppModel, game: Game) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton("Renommer", { isRenaming = true })
             ActionButton("Vider les caches", { model.clearCache(game).invokeOnCompletion { refresh++ } })
+            ActionButton("Sauvegardes", { model.open(Screen.Saves(game.id)) })
             ActionButton("Direct Debug", { model.open(Screen.Log) })
-            ActionButton("Retirer", { isRemoving = true }, icon = R.drawable.ic_delete)
+            if (!game.isFromSteam) ActionButton("Retirer", { isRemoving = true }, icon = R.drawable.ic_delete)
         }
     }
     if (isRenaming) {
@@ -165,12 +181,21 @@ private fun Management(model: AppModel, game: Game) {
         )
     }
     if (isRemoving) {
+        var keepsSaves by remember { mutableStateOf(true) }
         val files = if (game.isCopied) "Les fichiers copiés dans DirectEC seront supprimés." else "Le dossier du jeu ne sera pas touché."
         AlertDialog(
             onDismissRequest = { isRemoving = false },
             title = { Text("Retirer ${game.name} ?") },
-            text = { Text("$files Les sauvegardes gardées dans Windows seront perdues.") },
-            confirmButton = { ActionButton("Retirer", { model.remove(game) }, isMain = true) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(files)
+                    SwitchRow(
+                        "Garder une copie des sauvegardes", keepsSaves, { keepsSaves = it },
+                        "Elles reviendront si tu ajoutes à nouveau ce jeu.",
+                    )
+                }
+            },
+            confirmButton = { ActionButton("Retirer", { model.remove(game, keepsSaves) }, isMain = true) },
             dismissButton = { ActionButton("Annuler", { isRemoving = false }) },
         )
     }

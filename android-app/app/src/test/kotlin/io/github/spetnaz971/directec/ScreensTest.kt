@@ -3,31 +3,47 @@
 package io.github.spetnaz971.directec
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import io.github.spetnaz971.directec.ui.Screen
 import io.github.spetnaz971.directec.ui.Tab
+import io.github.spetnaz971.directec.ui.Tip
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,7 +55,7 @@ private const val LANDSCAPE = "w896dp-h405dp-land-xxhdpi"
 private const val PORTRAIT = "w405dp-h896dp-port-xxhdpi"
 
 /** Uses the screens like a player, and keeps pictures of them in `build/pictures`. */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = LANDSCAPE)
@@ -59,11 +75,24 @@ class ScreensTest {
         dmc.copy(id = "delta", name = "Delta Force", impossibleAntiCheats = listOf("tencent-ace"), lastPlayed = 0),
     )
 
-    private fun show(backend: Backend, theme: Theme, games: List<Game> = emptyList()): AppModel {
+    /** The store is out of reach: tests never leave the computer. */
+    private val offline = SteamStore { throw IOException("offline") }
+
+    private fun show(
+        backend: Backend,
+        theme: Theme,
+        games: List<Game> = emptyList(),
+        showsTips: Boolean = false,
+        store: SteamStore = offline,
+    ): AppModel {
         val application = ApplicationProvider.getApplicationContext<Application>()
         // Unknown to Robolectric.
         application.applicationInfo.nativeLibraryDir = "/lib"
-        val model = AppModel(application, backend)
+        val model = AppModel(application, backend, store) {
+            // The decoder of the application is unknown to Robolectric on Windows; it has its own tests.
+            BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")
+        }
+        if (!showsTips) model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
         runBlocking { games.forEach { model.library.save(it) } }
         compose.setContent {
             DirectEcTheme(theme) {
@@ -91,7 +120,8 @@ class ScreensTest {
     @Test
     fun `the first launch offers to install what is missing`() {
         show(FakeCore(), Theme.Night)
-        waitFor("Tout installer")
+        waitFor("Préparer DirectEC")
+        waitFor("Windows (Proton)")
         waitFor("Bienvenue")
         picture("first-launch-night")
     }
@@ -180,6 +210,155 @@ class ScreensTest {
         waitFor("Nouvelle version de DirectEC")
         waitFor("turnip-28.tar.zst")
         picture("news-night")
+    }
+
+    /** Something that is clearly a picture, in the shape of a box or of a banner. */
+    private fun drawn(name: String, width: Int, height: Int): File {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val sky = LinearGradient(0f, 0f, 0f, height.toFloat(), 0xFF1B2A6B.toInt(), 0xFFE86A33.toInt(), Shader.TileMode.CLAMP)
+        val canvas = Canvas(bitmap)
+        canvas.drawPaint(Paint().apply { shader = sky })
+        canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 4f, Paint().apply { color = 0xFFFFE9C9.toInt() })
+        val file = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, name)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file
+    }
+
+    @Test
+    fun `covers are found next to the games`() {
+        val core = FakeCore.ready().apply { picture = drawn("cover.png", 600, 900) }
+        val model = show(core, Theme.Night, games)
+        waitUntil { model.library.games.value.all { it.cover != null } }
+        waitFor("Hollow Knight")
+        // Nothing left to look for: no question.
+        compose.onAllNodes(hasText("Chercher automatiquement")).assertCountEquals(0)
+        picture("covers-night")
+    }
+
+    @Test
+    fun `the store is asked only after the player agreed`() {
+        val asked = mutableListOf<String>()
+        val banner = drawn("banner.png", 920, 430).readBytes()
+        val store = SteamStore { url ->
+            synchronized(asked) { asked += url }
+            when {
+                "storesearch" in url -> """{"items":[{"type":"app","name":"Hollow Knight","id":367520}]}""".toByteArray()
+                "GetItems" in url -> (
+                    """{"response":{"store_items":[{"assets":{"asset_url_format":""" +
+                        """"steam/apps/367520/${'$'}{FILENAME}?t=1","header":"header.jpg"}}]}}"""
+                    ).toByteArray()
+                else -> banner
+            }
+        }
+        val model = show(FakeCore.ready(), Theme.Day, games, store = store)
+        waitFor("Des pochettes pour tes jeux ?")
+        assertEquals(emptyList<String>(), asked)
+        picture("cover-question-day")
+        click("Chercher automatiquement")
+        waitUntil { model.library.games.value.all { it.isCoverSearched } }
+        // Only the game of that very name: a wrong cover is worse than none.
+        assertEquals(listOf("hollow"), model.library.games.value.filter { it.cover != null }.map { it.id })
+        assertTrue(asked.any { it.endsWith("steam/apps/367520/header.jpg?t=1") })
+        waitFor("Hollow Knight")
+        picture("covers-day")
+    }
+
+    @Test
+    fun `a cover can be changed`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        model.open(Screen.GamePage(dmc.id))
+        compose.onNodeWithContentDescription("Changer la pochette").performScrollTo().performClick()
+        waitFor("Image du téléphone")
+        val chosen = drawn("mine.png", 400, 600)
+        model.chooseCover(dmc, Uri.fromFile(chosen))
+        val game = { model.library.games.value.first { it.id == dmc.id } }
+        waitUntil { game().isCoverChosen }
+        press("Détection automatique")
+        waitUntil { !game().isCoverChosen }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `Steam is offered, then shows its games`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Steam))
+        waitFor("Installer Steam")
+        picture("steam-install-night")
+        val box = drawn("dmc.png", 600, 900)
+        core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[
+            {"app":{"id":329050,"name":"Devil May Cry 4 Special Edition","folder":"/steam/dmc4","is_installed":true,
+                "bytes":27000000000,"cloud":"synchronized"},"picture":${JsonPrimitive(box.path)}},
+            {"app":{"id":367520,"name":"Hollow Knight","folder":"/steam/hk","is_installed":true,"bytes":7500000000,
+                "cloud":"conflict"}},
+            {"app":{"id":1245620,"name":"Elden Ring","folder":"/steam/er","is_installed":false,
+                "bytes_to_download":50000000000,"bytes_downloaded":20000000000}}]}"""
+        model.refreshSteam()
+        waitFor("Conflit")
+        waitFor("à finir dans Steam")
+        waitUntil { model.library.games.value.size == 2 }
+        runBlocking { model.covers.read(box) }
+        picture("steam-night")
+        val games = model.library.games.value
+        assertEquals(setOf("steam"), games.map { it.prefix }.toSet())
+        // Removed in Steam, removed here.
+        core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[]}"""
+        model.refreshSteam()
+        waitUntil { model.library.games.value.isEmpty() }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `saves can go back in time`() {
+        val core = FakeCore.ready().apply {
+            save(1_000, "session")
+            save(3_000, "session")
+        }
+        val model = show(core, Theme.Day, games)
+        model.open(Screen.Saves(dmc.id))
+        waitFor("Après une partie")
+        picture("saves-day")
+        compose.onAllNodes(hasText("Revenir à cet état"))[1].performScrollTo().performClick()
+        waitFor("Ta partie la plus récente")
+        press("Revenir")
+        waitFor("Sauvegardes remises en place")
+        assertTrue("saves/restore" in core.calls)
+        press("Compris")
+        waitFor("Avant un retour en arrière")
+    }
+
+    @Test
+    fun `saves are copied after a game, even a crashed one`() {
+        val core = FakeCore.ready().apply { hasNewSaves = true }
+        val model = show(core, Theme.Day, games)
+        model.ended(null)
+        waitUntil { core.saves.size == 1 }
+    }
+
+    @Test
+    fun `tips guide the first launch`() {
+        val model = show(FakeCore.ready(), Theme.Night, showsTips = true)
+        waitFor("Découvrir DirectEC  1/4")
+        whole("tip-navigation-night")
+        press("Compris")
+        waitFor("Lancer un jeu  1/3")
+        whole("tip-add-night")
+        press("Compris")
+        waitUntil { model.preferences.seenTips.value == setOf("Navigate", "AddGame") }
+        click("Ajouter un jeu")
+        waitFor("Lancer un jeu  2/3")
+        press("Tout passer")
+        waitUntil { model.preferences.seenTips.value.size == Tip.entries.size }
+        compose.onAllNodes(hasText("Compris")).assertCountEquals(0)
+    }
+
+    /** For what never scrolls. */
+    private fun press(text: String) = compose.onAllNodes(hasText(text))[0].performClick()
+
+    /** With the windows over the screen. */
+    private fun whole(name: String) {
+        compose.waitForIdle()
+        captureScreenRoboImage(File(System.getProperty("directec.pictures"), "$name.png").path)
     }
 
     @Test

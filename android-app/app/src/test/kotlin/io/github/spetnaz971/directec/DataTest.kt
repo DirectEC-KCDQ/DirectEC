@@ -9,9 +9,11 @@ import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.readAnswer
 import io.github.spetnaz971.directec.data.Catalog
+import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
 import io.github.spetnaz971.directec.data.componentKinds
+import io.github.spetnaz971.directec.data.needs
 import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.expertSettings
 import io.github.spetnaz971.directec.data.gameId
@@ -82,10 +84,29 @@ class CatalogTest {
     }
 
     @Test
-    fun `everything a game needs is there`() {
-        val required = catalog.components.filter { it.required && it.suits("Adreno (TM) 840") }.map { it.kind }
-        assertTrue("$required", required.containsAll(listOf("wine", "fex", "dxvk", "vkd3d", "gpu-driver")))
-        assertFalse(catalog.components.any { it.kind == "gpu-driver" && it.suits("Mali-G925") })
+    fun `components come from those who write them`() {
+        for (entry in catalog.components) {
+            // The same list as the tool that publishes the catalogue.
+            assertTrue(entry.url, publishers.any { entry.url.startsWith(it) })
+        }
+    }
+
+    private val publishers = Regex("\"(https://github\\.com/[^\"]+/releases/download/)\"")
+        .findAll(File(repository, "tools/build_api.py").readText()).map { it.groupValues[1] }.toList()
+
+    @Test
+    fun `everything a game needs is offered, or asked to the player`() {
+        val driver = CatalogEntry(
+            "turnip", "gpu-driver", "Turnip", "https://example.com/t.zip", "0".repeat(64), 1, "MIT", "", true, "adreno",
+        )
+        val some = Catalog(1, 1, listOf(driver, driver.copy(id = "dxvk-9", kind = "dxvk", name = "DXVK 9", gpu = null)))
+        val adreno = some.needs(emptySet(), "Adreno (TM) 840")
+        assertEquals(listOf("wine", "fex", "dxvk", "vkd3d", "gpu-driver"), adreno.map { it.kind })
+        assertEquals(listOf("dxvk-9", "turnip"), adreno.mapNotNull { it.entry?.id })
+        assertEquals("Windows (Proton)", adreno.first().name)
+        // The driver of the phone does without one.
+        assertEquals(4, some.needs(emptySet(), "Mali-G925").size)
+        assertEquals(listOf("fex"), some.needs(setOf("wine", "dxvk", "vkd3d", "gpu-driver"), "Adreno (TM) 840").map { it.kind })
     }
 }
 

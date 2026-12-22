@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -24,22 +24,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
-import io.github.spetnaz971.directec.data.CatalogEntry
+import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Need
 
 /** Components to install before the first game, null while unknown. */
 @Composable
-fun missingComponents(model: AppModel): List<CatalogEntry>? {
+fun missingComponents(model: AppModel): List<Need>? {
     val installed by model.setup.installed.collectAsStateWithLifecycle()
     val hardware by model.hardware.collectAsStateWithLifecycle()
     val phone = hardware ?: return null
@@ -49,9 +46,11 @@ fun missingComponents(model: AppModel): List<CatalogEntry>? {
 @Composable
 fun GamesScreen(model: AppModel) {
     val games by model.library.games.collectAsStateWithLifecycle()
+    val options by model.preferences.options.collectAsStateWithLifecycle()
     val missing = missingComponents(model)
+    val wantsCovers = options.looksForCovers == null && games.any { it.cover == null || it.isCoverIcon }
     LazyVerticalGrid(
-        GridCells.Adaptive(150.dp),
+        GridCells.Adaptive(130.dp),
         Modifier.fillMaxSize(),
         contentPadding = screenPadding,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -59,12 +58,13 @@ fun GamesScreen(model: AppModel) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             ScreenTitle("DirectEC", onBack = null) {
-                ActionButton("Ajouter un jeu", model::startImport, isMain = true, icon = R.drawable.ic_add)
+                ActionButton("Ajouter un jeu", model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
             }
         }
         if (!missing.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SetupPanel(model, missing) }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Welcome() }
-        items(games, key = Game::id) { game -> GameCard(game) { model.open(Screen.GamePage(game.id)) } }
+        if (wantsCovers) item(span = { GridItemSpan(maxLineSpan) }) { CoverQuestion(model) }
+        items(games, key = Game::id) { game -> GameCard(model.covers, game) { model.open(Screen.GamePage(game.id)) } }
     }
 }
 
@@ -74,26 +74,35 @@ private fun Welcome() = Panel(Modifier.fillMaxWidth(), "Bienvenue") {
     Help("Tous les jeux fournis avec un fichier .exe et leurs données sont acceptés, sans compte ni publicité.")
 }
 
-/** First steps: everything games need, in one button. */
+/** First steps: what games need, in one button when it can be downloaded. */
 @Composable
-fun SetupPanel(model: AppModel, missing: List<CatalogEntry>) {
+fun SetupPanel(model: AppModel, missing: List<Need>) {
     val states by model.setup.states.collectAsStateWithLifecycle()
-    val isBusy = missing.any { states[it.id].isBusy }
+    val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importComponent) }
+    val offered = missing.mapNotNull { it.entry }
+    val others = missing.filter { it.entry == null }
+    val isBusy = offered.any { states[it.id].isBusy }
     Panel(Modifier.fillMaxWidth(), "Préparer DirectEC") {
-        Text("Il manque ${counted(missing.size, "composant")}, soit ${readableSize(missing.sumOf { it.bytes })} à télécharger.")
-        for (entry in missing) states[entry.id]?.let { InstallProgress(entry.name, it) }
-        ActionButton(
-            if (isBusy) "Installation en cours…" else "Tout installer",
-            { model.install(missing) },
-            isMain = true,
-            isEnabled = !isBusy,
-        )
-        Help("Chaque fichier vient de son éditeur et son empreinte est vérifiée avant l'installation.")
+        if (offered.isNotEmpty()) {
+            Text("Il manque ${counted(offered.size, "composant")}, soit ${readableSize(offered.sumOf { it.bytes })} à télécharger.")
+            for (entry in offered) states[entry.id]?.let { InstallProgress(entry.name, it) }
+            ActionButton(
+                if (isBusy) "Installation en cours…" else "Tout installer",
+                { model.install(offered) },
+                isMain = true,
+                isEnabled = !isBusy,
+            )
+            Help("Chaque fichier vient de son éditeur et son empreinte est vérifiée avant l'installation.")
+        }
+        if (others.isNotEmpty()) {
+            Text("À importer toi-même : ${others.joinToString(", ") { it.name }}.")
+            ActionButton("Importer un composant", { picker.launch(arrayOf("*/*")) }, isMain = offered.isEmpty(), icon = R.drawable.ic_add)
+        }
     }
 }
 
 @Composable
-private fun GameCard(game: Game, onClick: () -> Unit) {
+private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val shape = MaterialTheme.shapes.large
     Surface(
@@ -104,15 +113,16 @@ private fun GameCard(game: Game, onClick: () -> Unit) {
         interactionSource = source,
     ) {
         Column {
-            Cover(game.name, Modifier.fillMaxWidth().aspectRatio(1f))
+            GameCover(covers, game, Modifier.fillMaxWidth().aspectRatio(COVER_RATIO))
             Column(Modifier.padding(14.dp), Arrangement.spacedBy(6.dp)) {
                 Text(
                     game.name,
                     style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (game.isFromSteam) Badge("Steam")
                     if (game.impossibleAntiCheats.isNotEmpty()) {
                         Badge("Anti-triche", isWarning = true)
                     } else {
@@ -121,23 +131,6 @@ private fun GameCard(game: Game, onClick: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-/** Stands for a game: its initials on the colours of DirectEC. */
-@Composable
-fun Cover(name: String, modifier: Modifier = Modifier) {
-    // Always the same for a game, slightly different from its neighbours.
-    val shift = (name.hashCode() and 0xFF) / 255f
-    val top = Color(0xFFFF8A2B).copy(green = 0.42f + 0.16f * shift)
-    val brush = Brush.linearGradient(listOf(top, Color(0xFF6A2300), Color(0xFF120A06)))
-    Box(modifier.background(brush), Alignment.Center) {
-        Text(
-            initials(name),
-            style = MaterialTheme.typography.displayMedium,
-            fontWeight = FontWeight.Black,
-            color = Color.White,
-        )
     }
 }
 

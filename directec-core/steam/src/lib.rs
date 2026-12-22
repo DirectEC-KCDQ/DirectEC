@@ -100,6 +100,11 @@ impl Steam {
         root.join("steam.exe").is_file().then_some(Self { root })
     }
 
+    /// The client itself.
+    pub fn program(&self) -> PathBuf {
+        self.root.join("steam.exe")
+    }
+
     /// The games, last played first. `locate` finds a folder of Windows.
     pub fn apps(&self, locate: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<App> {
         let states = self.cloud_states();

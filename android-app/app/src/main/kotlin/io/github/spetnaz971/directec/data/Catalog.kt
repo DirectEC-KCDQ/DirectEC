@@ -44,6 +44,20 @@ data class Catalog(val schema: Int, val revision: Int, val components: List<Cata
     }
 }
 
+/** Without these, no game starts, or only some of them. */
+private val neededKinds = listOf("wine", "fex", "dxvk", "vkd3d")
+
+/** A component to install. Without an [entry], the player has to import one. */
+data class Need(val kind: String, val entry: CatalogEntry?) {
+    val name: String get() = entry?.name ?: componentKinds.getValue(kind)
+}
+
+/** What is still missing on a phone. The catalogue may add to it, for example a driver. */
+fun Catalog.needs(installedKinds: Set<String>, gpu: String): List<Need> {
+    val offered = components.filter { it.required && it.suits(gpu) }.associateBy { it.kind }
+    return (neededKinds + offered.keys).distinct().filter { it !in installedKinds }.map { Need(it, offered[it]) }
+}
+
 /** Names shown to the player, in the order of the screen. */
 val componentKinds = linkedMapOf(
     "wine" to "Windows (Proton)",
