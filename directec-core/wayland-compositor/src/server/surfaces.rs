@@ -42,6 +42,14 @@ impl Region {
     }
 }
 
+/// Empty for the region of a client that broke the protocol.
+pub(super) fn rectangles(region: &WlRegion) -> Vec<Rect> {
+    region
+        .data::<Region>()
+        .map(Region::rectangles)
+        .unwrap_or_default()
+}
+
 pub(super) struct Pool {
     file: Arc<File>,
     size: AtomicI32,

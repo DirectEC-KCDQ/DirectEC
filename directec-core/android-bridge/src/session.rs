@@ -11,7 +11,7 @@ use directec_runtime::{LaunchPlan, PrefixError, Target};
 use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
-use directec_session::process::{is_guest, stop_all, Exit, Program};
+use directec_session::process::{is_guest, is_running, stop_all, Exit, Program};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io;
@@ -70,6 +70,10 @@ impl Host for AndroidHost {
         self.display.has_windows()
     }
 
+    fn is_running(&self, part: &str) -> bool {
+        is_running(is_guest, part)
+    }
+
     fn is_cancelled(&self) -> bool {
         self.is_cancelled.load(Ordering::Relaxed)
     }
@@ -90,6 +94,7 @@ impl Host for AndroidHost {
             Phase::Preparing => "preparing",
             Phase::Booting => "booting",
             Phase::Running => "running",
+            Phase::Closing => "closing",
         };
         let _ = self.events.send(json!({ "type": "phase", "phase": phase }));
     }
@@ -162,7 +167,15 @@ impl Session {
                 "milliseconds": rumble.milliseconds,
             }));
         })?;
-        let display = Arc::new(Display::start(config, panel.window, panel.size)?);
+        let pointers = sender.clone();
+        let display = Display::start(config, panel.window, panel.size, move |pointer| {
+            let _ = pointers.send(json!({
+                "type": "pointer",
+                "is_locked": pointer.is_locked,
+                "cursor": pointer.cursor,
+            }));
+        })?;
+        let display = Arc::new(display);
         let log = File::create(layout.logs().join("session.log"))?;
         let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));
         let is_cancelled = Arc::new(AtomicBool::new(false));

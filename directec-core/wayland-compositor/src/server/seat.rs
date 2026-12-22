@@ -2,13 +2,16 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! `wl_seat` and `wl_output`: input devices and the monitor.
 
+use super::pointer::{Constraints, Cursor};
+use super::text::TextInput;
 use super::{Compositor, Presenter};
 use crate::input::{InputEvent, Keyboard};
-use crate::scene::SurfaceId;
+use crate::scene::{Rect, SurfaceId};
 use rustix::fs::{memfd_create, MemfdFlags};
 use std::collections::HashMap;
 use std::io::Write;
 use std::os::fd::AsFd;
+use wayland_protocols::wp::relative_pointer::zv1::server::zwp_relative_pointer_v1::ZwpRelativePointerV1;
 use wayland_server::protocol::{
     wl_keyboard::{self, WlKeyboard},
     wl_output::{self, WlOutput},
@@ -21,17 +24,26 @@ use wayland_server::{
     backend::ClientId, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
+/// Pixels in a notch of a wheel, as agreed by Wayland compositors.
+const NOTCH: f64 = 15.0;
+
 #[derive(Default)]
 pub(super) struct Seat {
     keyboards: Vec<WlKeyboard>,
     pointers: Vec<WlPointer>,
+    pub(super) relative_pointers: Vec<ZwpRelativePointerV1>,
     touches: Vec<WlTouch>,
+    pub(super) text_inputs: Vec<TextInput>,
     pub(super) keyboard: Keyboard,
-    keyboard_focus: Option<SurfaceId>,
-    pointer_focus: Option<SurfaceId>,
+    pub(super) keyboard_focus: Option<SurfaceId>,
+    pub(super) pointer_focus: Option<SurfaceId>,
+    pub(super) constraints: Constraints,
+    pub(super) cursor: Cursor,
     /// Buttons held: the surface keeps the pointer until they are released.
     buttons: Vec<u32>,
-    position: (f64, f64),
+    pub(super) position: (f64, f64),
+    /// Scrolled since the last whole notch.
+    scrolled: (f64, f64),
     /// Surface touched by each finger, with its origin on the monitor.
     fingers: HashMap<i32, (SurfaceId, f64, f64)>,
 }
@@ -45,11 +57,13 @@ impl Seat {
             self.pointer_focus = None;
         }
         self.fingers.retain(|_, (surface, ..)| *surface != id);
+        self.constraints.forget(id);
+        self.cursor.forget(id);
     }
 }
 
 /// Devices belonging to the client that owns `surface`.
-fn of_client<'a, I: Resource>(
+pub(super) fn of_client<'a, I: Resource>(
     devices: &'a [I],
     surface: &'a WlSurface,
 ) -> impl Iterator<Item = &'a I> {
@@ -66,7 +80,7 @@ fn end_frame(pointer: &WlPointer) {
 }
 
 impl<P: Presenter> Compositor<P> {
-    fn surface(&self, id: Option<SurfaceId>) -> Option<WlSurface> {
+    pub(super) fn surface(&self, id: Option<SurfaceId>) -> Option<WlSurface> {
         Some(self.surfaces.get(&id?)?.resource.clone())
     }
 
@@ -79,17 +93,17 @@ impl<P: Presenter> Compositor<P> {
                 for keyboard in of_client(&self.seat.keyboards, &old) {
                     keyboard.leave(serial, &old);
                 }
+                self.leave_text_inputs(&old);
             }
             self.seat.keyboard_focus = active;
             if let Some(new) = self.surface(active) {
                 for keyboard in of_client(&self.seat.keyboards, &new) {
                     self.enter_keyboard(keyboard, &new, serial);
                 }
+                self.enter_text_inputs(&new);
             }
         }
-        if self.seat.buttons.is_empty() {
-            self.move_pointer_focus();
-        }
+        self.refresh_pointer_focus();
     }
 
     fn enter_keyboard(&self, keyboard: &WlKeyboard, surface: &WlSurface, serial: u32) {
@@ -110,44 +124,116 @@ impl<P: Presenter> Compositor<P> {
             return false;
         }
         let serial = self.next_serial();
-        if let Some(old) = self.surface(self.seat.pointer_focus) {
-            for pointer in of_client(&self.seat.pointers, &old) {
-                pointer.leave(serial, &old);
+        let old = self.surface(self.seat.pointer_focus);
+        if let Some(old) = &old {
+            for pointer in of_client(&self.seat.pointers, old) {
+                pointer.leave(serial, old);
                 end_frame(pointer);
             }
         }
         self.seat.pointer_focus = focus;
-        if let (Some(new), Some((_, x, y))) = (self.surface(focus), target) {
-            for pointer in of_client(&self.seat.pointers, &new) {
-                pointer.enter(serial, &new, x, y);
+        let new = self.surface(focus);
+        if let (Some(new), Some((_, x, y))) = (&new, target) {
+            for pointer in of_client(&self.seat.pointers, new) {
+                pointer.enter(serial, new, x, y);
                 end_frame(pointer);
             }
         }
+        let is_same_client = old
+            .zip(new)
+            .is_some_and(|(old, new)| old.id().same_client_as(&new.id()));
+        if !is_same_client {
+            self.set_cursor(Cursor::default());
+        }
+        self.update_constraints();
         true
+    }
+
+    /// Moves the pointer, unless the surface below holds it.
+    pub(super) fn place_pointer(&mut self, position: (f64, f64)) {
+        self.seat.position = position;
+        self.scene.move_pointer(position.0, position.1);
+        self.cursor_moved |= self.scene.has_cursor();
+    }
+
+    fn move_pointer(&mut self, position: (f64, f64), time: u32) {
+        let position = self.confine(position);
+        self.place_pointer(position);
+        if self.seat.buttons.is_empty() && self.move_pointer_focus() {
+            return;
+        }
+        let Some((x, y)) = self.pointer_position() else {
+            return;
+        };
+        self.each_pointer(|pointer| pointer.motion(time, x, y));
+    }
+
+    /// The pointer was moved without the player, who may now be on something else.
+    pub(super) fn refresh_pointer_focus(&mut self) {
+        if self.seat.buttons.is_empty() {
+            self.move_pointer_focus();
+        }
+    }
+
+    /// Wine only listens to whole notches, which fingers have to add up to.
+    fn scroll(&mut self, (dx, dy): (f64, f64), time: u32) {
+        let notches = |scrolled: &mut f64, value: f64| {
+            *scrolled += value;
+            let notches = (*scrolled / NOTCH).trunc();
+            *scrolled -= notches * NOTCH;
+            notches as i32
+        };
+        let horizontal = notches(&mut self.seat.scrolled.0, dx);
+        let vertical = notches(&mut self.seat.scrolled.1, dy);
+        self.each_pointer(|pointer| {
+            for (axis, value, notches) in [
+                (wl_pointer::Axis::HorizontalScroll, dx, horizontal),
+                (wl_pointer::Axis::VerticalScroll, dy, vertical),
+            ] {
+                if notches != 0 && pointer.version() >= wl_pointer::EVT_AXIS_DISCRETE_SINCE {
+                    pointer.axis_discrete(axis, notches);
+                }
+                if value != 0.0 {
+                    pointer.axis(time, axis, value);
+                }
+            }
+        });
+    }
+
+    /// Where a surface is on the monitor.
+    pub(super) fn area(&self, id: SurfaceId) -> Option<Rect> {
+        let layers = self.scene.layers();
+        let layer = layers.iter().find(|layer| layer.surface == id)?;
+        Some(layer.target)
     }
 
     /// Position relative to the surface holding the pointer, even outside of it.
     fn pointer_position(&self) -> Option<(f64, f64)> {
-        let focus = self.seat.pointer_focus?;
-        let layers = self.scene.layers();
-        let layer = layers.iter().find(|layer| layer.surface == focus)?;
+        let area = self.area(self.seat.pointer_focus?)?;
         Some((
-            self.seat.position.0 - f64::from(layer.target.x),
-            self.seat.position.1 - f64::from(layer.target.y),
+            self.seat.position.0 - f64::from(area.x),
+            self.seat.position.1 - f64::from(area.y),
         ))
     }
 
     pub(super) fn handle_input(&mut self, event: InputEvent, time: u32) {
         match event {
             InputEvent::PointerMotion { x, y } => {
-                self.seat.position = (x, y);
-                if self.seat.buttons.is_empty() && self.move_pointer_focus() {
+                if !self.is_pointer_locked() {
+                    self.move_pointer((x, y), time);
+                }
+            }
+            InputEvent::PointerDelta { dx, dy } => {
+                self.send_relative((dx, dy), time);
+                if self.is_pointer_locked() {
+                    self.each_pointer(|_| {});
                     return;
                 }
-                let Some((x, y)) = self.pointer_position() else {
-                    return;
-                };
-                self.each_pointer(|pointer| pointer.motion(time, x, y));
+                let (x, y) = self.seat.position;
+                let last = |size: i32| f64::from(size.max(1) - 1);
+                let x = (x + dx).clamp(0.0, last(self.monitor.width));
+                let y = (y + dy).clamp(0.0, last(self.monitor.height));
+                self.move_pointer((x, y), time);
             }
             InputEvent::PointerButton { button, pressed } => {
                 let held = self.seat.buttons.contains(&button);
@@ -163,20 +249,9 @@ impl<P: Presenter> Compositor<P> {
                     wl_pointer::ButtonState::Released
                 };
                 self.each_pointer(|pointer| pointer.button(serial, time, button, state));
-                if self.seat.buttons.is_empty() {
-                    self.move_pointer_focus();
-                }
+                self.refresh_pointer_focus();
             }
-            InputEvent::PointerScroll { dx, dy } => self.each_pointer(|pointer| {
-                for (axis, value) in [
-                    (wl_pointer::Axis::HorizontalScroll, dx),
-                    (wl_pointer::Axis::VerticalScroll, dy),
-                ] {
-                    if value != 0.0 {
-                        pointer.axis(time, axis, value);
-                    }
-                }
-            }),
+            InputEvent::PointerScroll { dx, dy } => self.scroll((dx, dy), time),
             InputEvent::Key { code, pressed } => self.key(code, pressed, time),
             InputEvent::TouchDown { finger, x, y } => {
                 let Some((id, local_x, local_y)) = self.scene.surface_at(x, y) else {
@@ -297,9 +372,15 @@ impl<P: Presenter> Dispatch<WlSeat, ()> for Compositor<P> {
     ) {
         match request {
             wl_seat::Request::GetPointer { id } => {
-                state.seat.pointers.push(init.init(id, ()));
-                // Makes the next motion send `enter` to the new object.
-                state.seat.pointer_focus = None;
+                let pointer = init.init(id, ());
+                let focus = state.surface(state.seat.pointer_focus);
+                let focus = focus.filter(|surface| surface.id().same_client_as(&pointer.id()));
+                if let (Some(surface), Some((x, y))) = (focus, state.pointer_position()) {
+                    let serial = state.next_serial();
+                    pointer.enter(serial, &surface, x, y);
+                    end_frame(&pointer);
+                }
+                state.seat.pointers.push(pointer);
             }
             wl_seat::Request::GetKeyboard { id } => {
                 let keyboard = init.init(id, ());
@@ -325,15 +406,31 @@ impl<P: Presenter> Dispatch<WlSeat, ()> for Compositor<P> {
 
 impl<P: Presenter> Dispatch<WlPointer, ()> for Compositor<P> {
     fn request(
-        _: &mut Self,
+        state: &mut Self,
         _: &Client,
-        _: &WlPointer,
-        _: wl_pointer::Request,
+        pointer: &WlPointer,
+        request: wl_pointer::Request,
         (): &(),
         _: &DisplayHandle,
         _: &mut DataInit<'_, Self>,
     ) {
-        // Cursor images are not shown yet: touch and gamepads need none.
+        if let wl_pointer::Request::SetCursor {
+            surface,
+            hotspot_x,
+            hotspot_y,
+            ..
+        } = request
+        {
+            let id = surface.and_then(|surface| surface.data::<SurfaceId>().copied());
+            if id.is_some_and(|id| state.scene.has_role(id)) {
+                pointer.post_error(wl_pointer::Error::Role, "the surface is a window");
+            } else if state.has_pointer(pointer) {
+                state.set_cursor(match id {
+                    Some(id) => Cursor::Image(id, (hotspot_x, hotspot_y)),
+                    None => Cursor::Hidden,
+                });
+            }
+        }
     }
 
     fn destroyed(state: &mut Self, _: ClientId, pointer: &WlPointer, (): &()) {

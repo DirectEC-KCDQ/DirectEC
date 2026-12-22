@@ -27,7 +27,7 @@ data class Pointer(val isLocked: Boolean, val cursor: String)
 sealed interface SessionState {
     data object Idle : SessionState
 
-    /** `phase` is preparing, booting or running. */
+    /** `phase` is preparing, booting, running or closing. */
     data class Active(val phase: String, val isClosing: Boolean = false) : SessionState
 
     data class Over(val failure: Failure?, val findings: List<Finding>) : SessionState

@@ -10,6 +10,11 @@ pub enum InputEvent {
         x: f64,
         y: f64,
     },
+    /// Movement of a mouse, in its own units.
+    PointerDelta {
+        dx: f64,
+        dy: f64,
+    },
     PointerButton {
         button: u32,
         pressed: bool,
@@ -110,13 +115,20 @@ impl Keyboard {
 /// Keymap sent to clients. Its includes are resolved by libxkbcommon in the
 /// data shipped with Wine, designated by `XKB_CONFIG_ROOT`.
 ///
-/// `layout` is an XKB name such as `fr`; anything unusual falls back to `us`.
+/// `layout` is an XKB name such as `fr`, or `ch(fr)` for a variant; anything
+/// unusual falls back to `us`.
 pub fn keymap(layout: &str) -> String {
-    let safe = (1..=16).contains(&layout.len())
-        && layout
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte == b'_');
-    let layout = if safe { layout } else { "us" };
+    let is_name = |name: &str| {
+        (1..=16).contains(&name.len())
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    };
+    let is_safe = match layout.split_once('(') {
+        Some((name, variant)) => is_name(name) && variant.strip_suffix(')').is_some_and(is_name),
+        None => is_name(layout),
+    };
+    let layout = if is_safe { layout } else { "us" };
     format!(
         "xkb_keymap {{\n\
          xkb_keycodes {{ include \"evdev+aliases(qwerty)\" }};\n\
@@ -164,7 +176,16 @@ mod tests {
     #[test]
     fn a_layout_cannot_inject_keymap_text() {
         assert!(keymap("fr").contains("\"pc+fr+inet(evdev)\""));
-        for hostile in ["", "fr\" }; };", "../x", "a_very_long_layout_name"] {
+        assert!(keymap("ch(fr)").contains("\"pc+ch(fr)+inet(evdev)\""));
+        for hostile in [
+            "",
+            "fr\" }; };",
+            "../x",
+            "a_very_long_layout_name",
+            "ch()",
+            "ch(fr",
+            "ch(fr)+x",
+        ] {
             assert!(keymap(hostile).contains("\"pc+us+inet(evdev)\""));
         }
     }

@@ -24,6 +24,15 @@ struct FakeHost {
     windows: Cell<u32>,
     /// Number of questions before the player leaves.
     cancelled_after: Cell<u32>,
+    /// Number of times the game, then Steam, are still seen.
+    game: Cell<u32>,
+    steam: Cell<u32>,
+}
+
+fn count_down(left: &Cell<u32>) -> bool {
+    let before = left.get();
+    left.set(before.saturating_sub(1));
+    before > 0
 }
 
 impl FakeHost {
@@ -34,6 +43,8 @@ impl FakeHost {
             log: RefCell::default(),
             windows: Cell::new(0),
             cancelled_after: Cell::new(u32::MAX),
+            game: Cell::new(0),
+            steam: Cell::new(0),
         }
     }
 
@@ -58,15 +69,19 @@ impl Host for FakeHost {
     }
 
     fn has_windows(&self) -> bool {
-        let left = self.windows.get();
-        self.windows.set(left.saturating_sub(1));
-        left > 0
+        count_down(&self.windows)
+    }
+
+    fn is_running(&self, part: &str) -> bool {
+        count_down(if part.contains("steamapps") {
+            &self.game
+        } else {
+            &self.steam
+        })
     }
 
     fn is_cancelled(&self) -> bool {
-        let left = self.cancelled_after.get();
-        self.cancelled_after.set(left.saturating_sub(1));
-        left == 0
+        !count_down(&self.cancelled_after)
     }
 
     fn created(&self) {
@@ -79,6 +94,10 @@ impl Host for FakeHost {
 
     fn patience(&self) -> Duration {
         Duration::from_millis(150)
+    }
+
+    fn farewell(&self) -> Duration {
+        Duration::from_millis(500)
     }
 }
 
@@ -197,4 +216,59 @@ fn the_player_can_leave_at_any_time() {
     let log = host.log();
     assert!(log.contains(&"Running".to_owned()));
     assert_eq!(log.last().unwrap(), "stop");
+}
+
+const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
+
+fn steam(root: &Path, app_id: Option<u32>) -> Launch {
+    Launch {
+        target: Target::Steam {
+            big_picture: false,
+            app_id,
+        },
+        ..launch(root)
+    }
+}
+
+/// What happened once Windows was started.
+fn after_running(host: &FakeHost) -> Vec<String> {
+    let log = host.log();
+    let start = log.iter().position(|line| line == "Running").unwrap();
+    log[start + 1..].to_vec()
+}
+
+#[test]
+fn steam_sends_the_saves_once_the_game_ended() {
+    let root = tempfile::tempdir().unwrap();
+    // The first process of Steam ends at once, to be updated.
+    let host = FakeHost::new(BOOT, "exit 0");
+    host.game.set(3);
+    // Still there after the game, and for a while after being asked to end.
+    host.steam.set(3);
+    // Those of Steam, which must not keep the session.
+    host.windows.set(u32::MAX);
+    steam(root.path(), Some(329050)).run(&host).unwrap();
+    let exit = format!("{STEAM} -shutdown");
+    let first = format!("{STEAM} -applaunch 329050");
+    assert_eq!(after_running(&host), [&first, "Closing", &exit, "stop"]);
+    assert_eq!((host.game.get(), host.steam.get()), (0, 0));
+}
+
+#[test]
+fn steam_ends_properly_when_the_player_leaves() {
+    let root = tempfile::tempdir().unwrap();
+    let host = FakeHost::new(BOOT, WAIT);
+    host.cancelled_after.set(30);
+    // It never ends: the session does not wait for ever.
+    host.steam.set(u32::MAX);
+    assert_eq!(steam(root.path(), None).run(&host).unwrap(), None);
+    let exit = format!("{STEAM} -shutdown");
+    assert_eq!(after_running(&host), [STEAM, "Closing", &exit, "stop"]);
+
+    // The player ended it: there is nothing to close.
+    let host = FakeHost::new(BOOT, "exit 0");
+    host.steam.set(2);
+    let exit = steam(root.path(), None).run(&host).unwrap();
+    assert_eq!(exit, Some(Exit::Code(0)));
+    assert_eq!(after_running(&host), [STEAM, "stop"]);
 }

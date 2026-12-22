@@ -238,6 +238,22 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_pointerMot
     });
 }
 
+/// Movement of a mouse held by the game, in its own units.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_pointerDelta(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+    dx: jfloat,
+    dy: jfloat,
+    time: jlong,
+) {
+    let event = InputEvent::PointerDelta {
+        dx: dx.into(),
+        dy: dy.into(),
+    };
+    input(event, time);
+}
+
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_pointerButton(
     _: JNIEnv<'_>,
@@ -282,6 +298,18 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_key(
         pressed: is_pressed != 0,
     };
     input(event, time);
+}
+
+/// Text of the on-screen keyboard, for which there may be no keys.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_commitText(
+    mut env: JNIEnv<'_>,
+    _: JObject<'_>,
+    string: JString<'_>,
+) {
+    if let Ok(string) = text(&mut env, &string) {
+        with(|session| session.display.commit_text(string));
+    }
 }
 
 #[no_mangle]

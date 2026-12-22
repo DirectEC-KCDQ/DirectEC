@@ -85,6 +85,10 @@ class TouchMouseTest {
                 events += "move ${x.toInt()},${y.toInt()}"
             }
 
+            override fun look(dx: Float, dy: Float, time: Long) {
+                events += "look ${dx.toInt()},${dy.toInt()}"
+            }
+
             override fun button(button: Int, isPressed: Boolean, time: Long) {
                 val name = when (button) {
                     BUTTON_LEFT -> "left"
@@ -116,6 +120,19 @@ class TouchMouseTest {
         mouse.move(40f, 0f, 6)
         mouse.up(isLast = true, 10)
         assertEquals(listOf("move 0,0", "left down", "move 30,0", "move 40,0", "left up"), events)
+    }
+
+    @Test
+    fun `a drag looks around while the game holds the mouse`() {
+        mouse.isLocked = true
+        mouse.down(100f, 100f, 0)
+        mouse.move(120f, 100f, 5)
+        mouse.move(125f, 90f, 6)
+        mouse.up(isLast = true, 10)
+        // Landing elsewhere is not a movement.
+        mouse.down(500f, 500f, 20)
+        mouse.up(isLast = true, 25)
+        assertEquals(listOf("look 20,0", "look 5,-10", "left down", "left up"), events)
     }
 
     @Test

@@ -6,18 +6,31 @@
 use directec_buffer_protocol::client::{directec_buffer_manager_v1, directec_surface_sync_v1};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Layer, Rect, SurfaceId};
-use directec_compositor::server::{Frame, Image, Monitor, Presenter, Server};
+use directec_compositor::server::{Frame, Image, Monitor, PointerState, Presenter, Server};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use wayland_client::backend::WaylandError;
+use wayland_client::globals::GlobalList;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry,
-    wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region,
+    wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, QueueHandle, WEnum};
+use wayland_protocols::wp::cursor_shape::v1::client::{
+    wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
+};
+use wayland_protocols::wp::pointer_constraints::zv1::client::{
+    zwp_confined_pointer_v1, zwp_locked_pointer_v1, zwp_pointer_constraints_v1,
+};
+use wayland_protocols::wp::relative_pointer::zv1::client::{
+    zwp_relative_pointer_manager_v1, zwp_relative_pointer_v1,
+};
+use wayland_protocols::wp::text_input::zv3::client::{
+    zwp_text_input_manager_v3, zwp_text_input_v3,
+};
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
@@ -113,6 +126,31 @@ record! {
         wl_pointer::Event::Button { button, state: WEnum::Value(state), .. } => {
             Some(format!("button {button} {state:?}"))
         }
+        wl_pointer::Event::AxisDiscrete { discrete, .. } => Some(format!("notches {discrete}")),
+        wl_pointer::Event::Axis { value, .. } => Some(format!("scroll {value}")),
+        _ => None,
+    };
+    zwp_locked_pointer_v1::ZwpLockedPointerV1 => |_, event| match event {
+        zwp_locked_pointer_v1::Event::Locked => Some("locked".into()),
+        zwp_locked_pointer_v1::Event::Unlocked => Some("unlocked".into()),
+        _ => None,
+    };
+    zwp_confined_pointer_v1::ZwpConfinedPointerV1 => |_, event| match event {
+        zwp_confined_pointer_v1::Event::Confined => Some("confined".into()),
+        zwp_confined_pointer_v1::Event::Unconfined => Some("unconfined".into()),
+        _ => None,
+    };
+    zwp_relative_pointer_v1::ZwpRelativePointerV1 => |_, event| match event {
+        zwp_relative_pointer_v1::Event::RelativeMotion { utime_lo, dx, dy, .. } => {
+            Some(format!("moved {dx},{dy} at {utime_lo}"))
+        }
+        _ => None,
+    };
+    zwp_text_input_v3::ZwpTextInputV3 => |_, event| match event {
+        zwp_text_input_v3::Event::Enter { .. } => Some("text focus".into()),
+        zwp_text_input_v3::Event::Leave { .. } => Some("text blur".into()),
+        zwp_text_input_v3::Event::CommitString { text } => Some(format!("text {text:?}")),
+        zwp_text_input_v3::Event::Done { serial } => Some(format!("done {serial}")),
         _ => None,
     };
     wl_keyboard::WlKeyboard => |app, event| match event {
@@ -187,6 +225,12 @@ delegate_noop!(App: wl_compositor::WlCompositor);
 delegate_noop!(App: wl_subcompositor::WlSubcompositor);
 delegate_noop!(App: wl_subsurface::WlSubsurface);
 delegate_noop!(App: wl_shm_pool::WlShmPool);
+delegate_noop!(App: wl_region::WlRegion);
+delegate_noop!(App: zwp_pointer_constraints_v1::ZwpPointerConstraintsV1);
+delegate_noop!(App: zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1);
+delegate_noop!(App: zwp_text_input_manager_v3::ZwpTextInputManagerV3);
+delegate_noop!(App: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1);
+delegate_noop!(App: wp_cursor_shape_device_v1::WpCursorShapeDeviceV1);
 delegate_noop!(App: wp_viewporter::WpViewporter);
 delegate_noop!(App: wp_viewport::WpViewport);
 delegate_noop!(App: directec_buffer_manager_v1::DirectecBufferManagerV1);
@@ -204,6 +248,7 @@ const MONITOR: Monitor = Monitor {
 struct Session {
     server: Server<Recorder>,
     connection: Connection,
+    globals: GlobalList,
     queue: EventQueue<App>,
     app: App,
     compositor: wl_compositor::WlCompositor,
@@ -242,6 +287,7 @@ impl Session {
             buffers: globals.bind(&handle, 1..=1, ()).unwrap(),
             server,
             connection,
+            globals,
             queue,
             app: App::default(),
             _directory: directory,
@@ -276,6 +322,12 @@ impl Session {
     fn log(&mut self) -> Vec<String> {
         self.pump();
         self.app.take()
+    }
+
+    /// What the client is told after `event`.
+    fn send(&mut self, event: InputEvent) -> Vec<String> {
+        self.server.input(event, 5).unwrap();
+        self.log()
     }
 
     fn recorder(&mut self) -> &mut Recorder {
@@ -626,4 +678,166 @@ fn a_paused_session_keeps_the_last_image_for_later() {
     session.pump();
     assert_eq!(session.recorder().layers.len(), 1);
     assert_eq!(session.recorder().frames.len(), 1);
+}
+
+const fn motion(x: f64, y: f64) -> InputEvent {
+    InputEvent::PointerMotion { x, y }
+}
+
+const fn delta(dx: f64, dy: f64) -> InputEvent {
+    InputEvent::PointerDelta { dx, dy }
+}
+
+#[test]
+fn a_wheel_and_two_fingers_both_give_whole_notches() {
+    let mut session = Session::new();
+    let _pointer = session.seat.get_pointer(&session.queue.handle(), ());
+    let (_surface, _toplevel) = session.window(1920, 1080);
+    session.log();
+    let scroll = |dy| InputEvent::PointerScroll { dx: 0.0, dy };
+    assert_eq!(session.send(scroll(-15.0)), ["notches -1", "scroll -15"]);
+    assert_eq!(session.send(scroll(10.0)), ["scroll 10"]);
+    assert_eq!(session.send(scroll(10.0)), ["notches 1", "scroll 10"]);
+    assert_eq!(session.send(scroll(40.0)), ["notches 3", "scroll 40"]);
+}
+
+#[test]
+fn a_game_can_hold_the_mouse_to_look_around() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let pointer = session.seat.get_pointer(&handle, ());
+    let constraints: zwp_pointer_constraints_v1::ZwpPointerConstraintsV1 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    let movements: zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    session.send(motion(100.0, 100.0));
+    assert!(!session.server.pointer().is_locked);
+
+    let lifetime = zwp_pointer_constraints_v1::Lifetime::Persistent;
+    let locked = constraints.lock_pointer(&surface, &pointer, None, lifetime, &handle, ());
+    let relative = movements.get_relative_pointer(&pointer, &handle, ());
+    assert_eq!(session.log(), ["locked"]);
+    assert!(session.server.pointer().is_locked);
+    assert_eq!(session.send(delta(-3.5, 2.0)), ["moved -3.5,2 at 5000"]);
+    // The pointer itself stays where it was.
+    assert!(session.send(motion(500.0, 500.0)).is_empty());
+
+    // Another window comes and goes.
+    let (_other, dialog) = session.window(1920, 1080);
+    let log = session.log();
+    assert!(log.contains(&"unlocked".to_owned()), "{log:?}");
+    assert!(!session.server.pointer().is_locked);
+    dialog.destroy();
+    let log = session.log();
+    assert!(log.contains(&"locked".to_owned()), "{log:?}");
+
+    // Once free, the pointer is where the game wants it.
+    locked.set_cursor_position_hint(960.0, 540.0);
+    locked.destroy();
+    relative.destroy();
+    session.pump();
+    assert!(!session.server.pointer().is_locked);
+    assert_eq!(session.send(delta(1.0, 1.0)), ["motion 961,541"]);
+    // A mouse does not leave the monitor.
+    assert_eq!(session.send(delta(-5000.0, 9000.0)), ["motion 0,1079"]);
+}
+
+#[test]
+fn a_game_can_keep_the_mouse_in_a_part_of_its_window() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let pointer = session.seat.get_pointer(&handle, ());
+    let constraints: zwp_pointer_constraints_v1::ZwpPointerConstraintsV1 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    // At 560,240 on the monitor.
+    let (surface, _toplevel) = session.window(800, 600);
+    session.send(motion(600.0, 300.0));
+    let region = session.compositor.create_region(&handle, ());
+    region.add(10, 10, 100, 100);
+    let lifetime = zwp_pointer_constraints_v1::Lifetime::Persistent;
+    let confined =
+        constraints.confine_pointer(&surface, &pointer, Some(&region), lifetime, &handle, ());
+    assert_eq!(session.log(), ["confined"]);
+    assert!(!session.server.pointer().is_locked);
+    assert_eq!(session.send(motion(0.0, 0.0)), ["motion 10,10"]);
+    assert_eq!(session.send(delta(500.0, 20.0)), ["motion 109,30"]);
+
+    // Without region, the whole window.
+    confined.set_region(None);
+    session.pump();
+    assert_eq!(session.send(motion(1919.0, 1079.0)), ["motion 799,599"]);
+    confined.destroy();
+    session.pump();
+    assert_eq!(session.send(motion(0.0, 0.0)), ["leave"]);
+
+    // Twice is once too many.
+    constraints.lock_pointer(&surface, &pointer, None, lifetime, &handle, ());
+    constraints.lock_pointer(&surface, &pointer, None, lifetime, &handle, ());
+    let error = session.try_pump().unwrap_err();
+    assert!(error.contains("Protocol error 1"), "{error}");
+}
+
+#[test]
+fn the_cursor_is_the_one_of_the_game() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let pointer = session.seat.get_pointer(&handle, ());
+    let shapes: wp_cursor_shape_manager_v1::WpCursorShapeManagerV1 =
+        session.globals.bind(&handle, 1..=2, ()).unwrap();
+    let device = shapes.get_pointer(&pointer, &handle, ());
+    let (_surface, toplevel) = session.window(1920, 1080);
+    let cursor = |session: &mut Session| {
+        session.pump();
+        session.server.pointer().cursor
+    };
+    assert_eq!(session.server.pointer(), PointerState::default());
+    device.set_shape(1, wp_cursor_shape_device_v1::Shape::Text);
+    assert_eq!(cursor(&mut session), "text");
+
+    let image = session.surface();
+    session.show(&image, 32, 32, [7; 4]);
+    pointer.set_cursor(1, Some(&image), 4, 5);
+    assert_eq!(cursor(&mut session), "none");
+    session.send(motion(100.0, 100.0));
+    // Drawn with the next picture only, however fast the mouse is.
+    assert!(session.server.wants_vsync());
+    session.server.vsync(20).unwrap();
+    session.pump();
+    let target = session.recorder().layers.last().unwrap().target;
+    assert_eq!(target, Rect::new(96, 95, 32, 32));
+    assert!(!session.server.wants_vsync());
+
+    pointer.set_cursor(1, None, 0, 0);
+    assert_eq!(cursor(&mut session), "none");
+    assert_eq!(session.recorder().layers.len(), 1);
+    // The next program starts with an ordinary one.
+    toplevel.destroy();
+    assert_eq!(cursor(&mut session), "default");
+}
+
+#[test]
+fn the_text_of_the_screen_keyboard_reaches_the_program() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let manager: zwp_text_input_manager_v3::ZwpTextInputManagerV3 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    let input = manager.get_text_input(&session.seat, &handle, ());
+    let (_surface, toplevel) = session.window(800, 600);
+    let log = session.log();
+    assert_eq!(log.last().unwrap(), "text focus");
+    // Nothing is written until the program wants it.
+    session.server.commit_text("a").unwrap();
+    assert!(session.log().is_empty());
+
+    input.enable();
+    input.commit();
+    session.pump();
+    session.server.commit_text("Épée €").unwrap();
+    assert_eq!(session.log(), ["text Some(\"Épée €\")", "done 1"]);
+
+    toplevel.destroy();
+    assert_eq!(session.log(), ["text blur"]);
+    session.server.commit_text("b").unwrap();
+    assert!(session.log().is_empty());
 }

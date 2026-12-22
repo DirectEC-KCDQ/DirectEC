@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 const BOOT_LIMIT: Duration = Duration::from_secs(300);
 /// How often the state of the session is examined.
 const TICK: Duration = Duration::from_millis(100);
+/// Parts of the command lines of the Steam client, and of the games it starts.
+const STEAM: &str = "\\steam.exe";
+const STEAM_GAMES: &str = "\\steamapps\\common\\";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -21,6 +24,8 @@ pub enum Phase {
     /// First start of Windows, or first one with another version of Wine.
     Booting,
     Running,
+    /// Steam sends the saves to its servers before it ends.
+    Closing,
 }
 
 #[derive(Debug)]
@@ -74,6 +79,8 @@ pub trait Host {
     /// Ends every process of the session.
     fn stop_all(&self);
     fn has_windows(&self) -> bool;
+    /// Whether a program with `part` in its command line is running.
+    fn is_running(&self, part: &str) -> bool;
     fn is_cancelled(&self) -> bool;
     fn enter(&self, phase: Phase);
     /// The Windows environment is new, and nothing runs in it yet.
@@ -82,6 +89,10 @@ pub trait Host {
     /// the game, then end before it shows anything.
     fn patience(&self) -> Duration {
         Duration::from_secs(8)
+    }
+    /// How long Steam may take to end.
+    fn farewell(&self) -> Duration {
+        Duration::from_secs(45)
     }
 }
 
@@ -102,7 +113,7 @@ impl Launch {
         match &self.target {
             Target::Program { folder, .. } => Some(folder),
             Target::Installer { path } => path.parent(),
-            Target::Steam { .. } | Target::Boot => None,
+            Target::Steam { .. } | Target::SteamExit | Target::Boot => None,
         }
     }
 
@@ -148,6 +159,11 @@ impl Launch {
         }
         host.enter(Phase::Running);
         let program = host.start(&plan).map_err(LaunchError::Start)?;
+        if let Target::Steam { app_id, .. } = self.target {
+            let exit = follow_steam(&program, host, app_id.is_some());
+            self.close_steam(host);
+            return Ok(exit);
+        }
         let exit = wait(&program, host, Duration::MAX);
         let mut quiet_since = Instant::now();
         while !host.is_cancelled() && quiet_since.elapsed() < host.patience() {
@@ -158,6 +174,37 @@ impl Launch {
         }
         Ok(exit)
     }
+
+    /// Killed at once, Steam would lose the saves it did not send yet.
+    fn close_steam(&self, host: &impl Host) {
+        if !host.is_running(STEAM) {
+            return;
+        }
+        host.enter(Phase::Closing);
+        if host.start(&self.plan(&Target::SteamExit)).is_err() {
+            return;
+        }
+        let start = Instant::now();
+        while host.is_running(STEAM) && start.elapsed() < host.farewell() {
+            std::thread::sleep(TICK);
+        }
+    }
+}
+
+/// Waits for the end of the game, or of the client if no game was asked for. The
+/// client starts itself again after its updates: its first process means nothing.
+fn follow_steam(program: &Program, host: &impl Host, has_game: bool) -> Option<Exit> {
+    let mut has_played = false;
+    let mut last_seen = Instant::now();
+    while !host.is_cancelled() && last_seen.elapsed() < host.patience() {
+        std::thread::sleep(TICK);
+        let is_playing = has_game && host.is_running(STEAM_GAMES);
+        has_played |= is_playing;
+        if is_playing || (!has_played && (host.is_running(STEAM) || host.has_windows())) {
+            last_seen = Instant::now();
+        }
+    }
+    program.wait(Duration::ZERO)
 }
 
 /// `None` if the session is cancelled or `limit` is reached before the end.

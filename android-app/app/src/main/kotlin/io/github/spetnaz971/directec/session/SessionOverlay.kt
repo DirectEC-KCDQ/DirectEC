@@ -61,8 +61,10 @@ fun SessionOverlay(
     }
 }
 
-private fun messageOf(state: SessionState): String? = when {
+/** What hides the game while there is nothing to see of it. */
+internal fun messageOf(state: SessionState): String? = when {
     state !is SessionState.Active -> "Ouverture…"
+    state.phase == "closing" -> "Steam envoie tes sauvegardes…\nDirectEC se ferme juste après."
     state.isClosing -> "Fermeture du jeu…"
     state.phase == "preparing" -> "Préparation des composants…"
     state.phase == "booting" -> "Premier démarrage de Windows…\nCela n'arrive qu'une fois par jeu."

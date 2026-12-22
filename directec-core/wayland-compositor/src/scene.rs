@@ -154,6 +154,9 @@ pub struct Scene {
     surfaces: HashMap<SurfaceId, Surface>,
     /// Toplevels and popups from bottom to top.
     stack: Vec<SurfaceId>,
+    pointer: (f64, f64),
+    /// Image of the pointer, with the point of it that designates.
+    cursor: Option<(SurfaceId, (i32, i32))>,
 }
 
 impl Scene {
@@ -162,6 +165,8 @@ impl Scene {
             monitor,
             surfaces: HashMap::new(),
             stack: Vec::new(),
+            pointer: (0.0, 0.0),
+            cursor: None,
         }
     }
 
@@ -180,6 +185,19 @@ impl Scene {
     pub fn remove(&mut self, id: SurfaceId) {
         self.clear_role(id);
         self.surfaces.remove(&id);
+        self.cursor = self.cursor.filter(|&(cursor, _)| cursor != id);
+    }
+
+    pub fn move_pointer(&mut self, x: f64, y: f64) {
+        self.pointer = (x, y);
+    }
+
+    pub fn set_cursor(&mut self, cursor: Option<(SurfaceId, (i32, i32))>) {
+        self.cursor = cursor;
+    }
+
+    pub fn has_cursor(&self) -> bool {
+        self.cursor.is_some()
     }
 
     /// Takes a surface off the screen. Its children stay attached to it.
@@ -372,6 +390,29 @@ impl Scene {
 
     /// Everything visible, from bottom to top.
     pub fn layers(&self) -> Vec<Layer> {
+        let mut layers = self.windows();
+        layers.extend(self.cursor_layer());
+        layers
+    }
+
+    fn cursor_layer(&self) -> Option<Layer> {
+        let (id, (x, y)) = self.cursor?;
+        let content = self.surfaces.get(&id)?.content?;
+        let origin =
+            |position: f64, hotspot: i32| (position.floor() as i32).saturating_sub(hotspot);
+        Some(Layer {
+            surface: id,
+            crop: content.crop,
+            target: Rect::new(
+                origin(self.pointer.0, x),
+                origin(self.pointer.1, y),
+                content.width,
+                content.height,
+            ),
+        })
+    }
+
+    fn windows(&self) -> Vec<Layer> {
         let mut layers = Vec::new();
         for &id in &self.stack {
             if let Some(origin) = self.origin(id, 0) {
@@ -413,7 +454,7 @@ impl Scene {
 
     /// Surface under a point of the monitor, with the point in its coordinates.
     pub fn surface_at(&self, x: f64, y: f64) -> Option<(SurfaceId, f64, f64)> {
-        self.layers().into_iter().rev().find_map(|layer| {
+        self.windows().into_iter().rev().find_map(|layer| {
             if !layer.target.contains(x, y) {
                 return None;
             }
@@ -607,6 +648,22 @@ mod tests {
         scene.get_mut(VIEW).unwrap().input = Some(Vec::new());
         assert_eq!(scene.surface_at(150.0, 160.5), Some((GAME, 150.0, 160.5)));
         assert_eq!(scene.surface_at(1920.0, 0.0), None);
+    }
+
+    #[test]
+    fn the_cursor_is_above_everything_and_receives_nothing() {
+        const CURSOR: SurfaceId = 9;
+        let mut scene = scene_with_game(1920, 1080);
+        scene.add(CURSOR);
+        scene.get_mut(CURSOR).unwrap().content = content(32, 32);
+        scene.move_pointer(100.7, 50.0);
+        scene.set_cursor(Some((CURSOR, (4, 5))));
+        let expected = (CURSOR, Rect::new(96, 45, 32, 32));
+        assert_eq!(targets(&scene).last(), Some(&expected));
+        let (under, ..) = scene.surface_at(100.7, 50.0).unwrap();
+        assert_ne!(under, CURSOR);
+        scene.remove(CURSOR);
+        assert!(!scene.has_cursor());
     }
 
     #[test]

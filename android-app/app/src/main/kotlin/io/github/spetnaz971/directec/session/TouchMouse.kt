@@ -14,6 +14,9 @@ const val BUTTON_EXTRA = 0x114
 interface MouseSink {
     fun move(x: Float, y: Float, time: Long)
 
+    /** Movement of a mouse held by the game. */
+    fun look(dx: Float, dy: Float, time: Long)
+
     fun button(button: Int, isPressed: Boolean, time: Long)
 
     fun scroll(dx: Float, dy: Float, time: Long)
@@ -21,10 +24,13 @@ interface MouseSink {
 
 /**
  * Uses the screen as a mouse: a tap clicks, a drag drags, a long press or a tap
- * with two fingers clicks on the right, and two fingers scroll.
+ * with two fingers clicks on the right, and two fingers scroll. While the game
+ * holds the mouse, a drag looks around.
  */
 class TouchMouse(private val sink: MouseSink, private val slop: Float) {
-    private enum class Gesture { None, Pressing, Dragging, TwoFingers, Scrolling, Done }
+    private enum class Gesture { None, Pressing, Dragging, Looking, TwoFingers, Scrolling, Done }
+
+    var isLocked = false
 
     private var gesture = Gesture.None
     private var startX = 0f
@@ -39,7 +45,9 @@ class TouchMouse(private val sink: MouseSink, private val slop: Float) {
         gesture = Gesture.Pressing
         startX = x
         startY = y
-        sink.move(x, y, time)
+        lastX = x
+        lastY = y
+        if (!isLocked) sink.move(x, y, time)
     }
 
     /** Positions are the middle of both fingers. */
@@ -55,13 +63,17 @@ class TouchMouse(private val sink: MouseSink, private val slop: Float) {
     fun move(x: Float, y: Float, time: Long) {
         val isFar = hypot(x - startX, y - startY) > slop
         when (gesture) {
-            Gesture.Pressing -> if (isFar) {
+            Gesture.Pressing -> if (isFar && isLocked) {
+                gesture = Gesture.Looking
+                look(x, y, time)
+            } else if (isFar) {
                 // The pointer is still where the finger landed: what is there is dragged.
                 sink.button(BUTTON_LEFT, true, time)
                 sink.move(x, y, time)
                 gesture = Gesture.Dragging
             }
             Gesture.Dragging -> sink.move(x, y, time)
+            Gesture.Looking -> look(x, y, time)
             Gesture.TwoFingers -> if (isFar) {
                 gesture = Gesture.Scrolling
                 scroll(x, y, time)
@@ -83,7 +95,7 @@ class TouchMouse(private val sink: MouseSink, private val slop: Float) {
             Gesture.Pressing -> click(BUTTON_LEFT, time)
             Gesture.Dragging -> sink.button(BUTTON_LEFT, false, time)
             Gesture.TwoFingers -> click(BUTTON_RIGHT, time)
-            Gesture.None, Gesture.Scrolling, Gesture.Done -> Unit
+            Gesture.None, Gesture.Looking, Gesture.Scrolling, Gesture.Done -> Unit
         }
         gesture = if (isLast) Gesture.None else Gesture.Done
     }
@@ -97,6 +109,12 @@ class TouchMouse(private val sink: MouseSink, private val slop: Float) {
     private fun click(button: Int, time: Long) {
         sink.button(button, true, time)
         sink.button(button, false, time)
+    }
+
+    private fun look(x: Float, y: Float, time: Long) {
+        sink.look(x - lastX, y - lastY, time)
+        lastX = x
+        lastY = y
     }
 
     /** Contents follow the fingers. */

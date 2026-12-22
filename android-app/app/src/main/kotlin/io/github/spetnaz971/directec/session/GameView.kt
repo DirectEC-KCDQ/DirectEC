@@ -32,6 +32,8 @@ private val MOUSE_BUTTONS = listOf(
 private object CoreMouse : MouseSink {
     override fun move(x: Float, y: Float, time: Long) = NativeCore.pointerMotion(x, y, time)
 
+    override fun look(dx: Float, dy: Float, time: Long) = NativeCore.pointerDelta(dx, dy, time)
+
     override fun button(button: Int, isPressed: Boolean, time: Long) =
         NativeCore.pointerButton(button, isPressed, time)
 
@@ -57,6 +59,7 @@ class GameView(context: Context) : SurfaceView(context) {
     fun setPointer(pointer: Pointer) {
         cursor = PointerIcon.getSystemIcon(context, iconOf(pointer.cursor))
         wantsCapture = pointer.isLocked
+        touchMouse.isLocked = pointer.isLocked
         updateCapture()
     }
 
@@ -128,9 +131,9 @@ class GameView(context: Context) : SurfaceView(context) {
         }
         // Movements since the previous event may have been grouped.
         for (i in 0 until event.historySize) {
-            NativeCore.pointerDelta(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalEventTime(i))
+            CoreMouse.look(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalEventTime(i))
         }
-        if (event.x != 0f || event.y != 0f) NativeCore.pointerDelta(event.x, event.y, event.eventTime)
+        if (event.x != 0f || event.y != 0f) CoreMouse.look(event.x, event.y, event.eventTime)
         updateButtons(event)
         return true
     }

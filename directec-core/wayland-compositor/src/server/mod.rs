@@ -3,9 +3,13 @@
 //! The Wayland side: protocol objects, double-buffered state and commits.
 
 mod hardware;
+mod pointer;
 mod seat;
 mod shell;
 mod surfaces;
+mod text;
+
+pub use pointer::PointerState;
 
 use crate::input::InputEvent;
 use crate::scene::{Content, Crop, Layer, Rect, Scene, SurfaceId};
@@ -18,6 +22,10 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
+use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
+use wayland_protocols::wp::pointer_constraints::zv1::server::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1;
+use wayland_protocols::wp::relative_pointer::zv1::server::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1;
+use wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
 use wayland_protocols::wp::viewporter::server::{wp_viewport, wp_viewporter::WpViewporter};
 use wayland_protocols::xdg::shell::server::xdg_wm_base::XdgWmBase;
 use wayland_server::backend::{ClientData, ClientId, DisconnectReason};
@@ -172,6 +180,9 @@ pub struct Compositor<P: Presenter> {
     /// Scratch space for reading images.
     pixels: Vec<u8>,
     dirty: bool,
+    /// The image of the pointer is to be moved with the next picture. A mouse may
+    /// report a thousand positions per second.
+    cursor_moved: bool,
 }
 
 impl<P: Presenter> Compositor<P> {
@@ -348,6 +359,10 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, WlSeat, ()>(5, ());
         handle.create_global::<Compositor<P>, XdgWmBase, ()>(3, ());
         handle.create_global::<Compositor<P>, WpViewporter, ()>(1, ());
+        handle.create_global::<Compositor<P>, ZwpPointerConstraintsV1, ()>(1, ());
+        handle.create_global::<Compositor<P>, ZwpRelativePointerManagerV1, ()>(1, ());
+        handle.create_global::<Compositor<P>, WpCursorShapeManagerV1, ()>(2, ());
+        handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
         handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(1, ());
         Ok(Self {
             display,
@@ -366,6 +381,7 @@ impl<P: Presenter> Server<P> {
                 keymap: crate::input::keymap(layout),
                 pixels: Vec::new(),
                 dirty: false,
+                cursor_moved: false,
             },
         })
     }
@@ -414,13 +430,19 @@ impl<P: Presenter> Server<P> {
         self.state.scene.active().is_some()
     }
 
-    /// Whether a client waits for [`Self::vsync`].
+    /// How the mouse is to behave.
+    pub fn pointer(&self) -> PointerState {
+        self.state.pointer_state()
+    }
+
+    /// Whether [`Self::vsync`] is waited for.
     pub fn wants_vsync(&self) -> bool {
-        !self.state.frame_callbacks.is_empty()
+        self.state.cursor_moved || !self.state.frame_callbacks.is_empty()
     }
 
     /// Tells clients that it is time to draw. `time` is in milliseconds.
     pub fn vsync(&mut self, time: u32) -> io::Result<()> {
+        self.state.dirty |= std::mem::take(&mut self.state.cursor_moved);
         for callback in self.state.frame_callbacks.drain(..) {
             callback.done(time);
         }
@@ -430,6 +452,12 @@ impl<P: Presenter> Server<P> {
     /// Forwards an input event. `time` is in milliseconds.
     pub fn input(&mut self, event: InputEvent, time: u32) -> io::Result<()> {
         self.state.handle_input(event, time);
+        self.display.flush_clients()
+    }
+
+    /// Gives the text of an on-screen keyboard to the program being used.
+    pub fn commit_text(&mut self, text: &str) -> io::Result<()> {
+        self.state.commit_text(text);
         self.display.flush_clients()
     }
 

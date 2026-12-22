@@ -117,6 +117,17 @@ pub fn is_guest(executable: &Path) -> bool {
     executable.ends_with("bin/linker64")
 }
 
+/// Whether a program of the session has `part` in its command line, whatever the case.
+/// Wine starts every program with its whole path.
+pub fn is_running(is_guest: impl Fn(&Path) -> bool, part: &str) -> bool {
+    let part = part.to_ascii_lowercase();
+    processes(&is_guest).into_iter().any(|id| {
+        let line = fs::read(format!("/proc/{id}/cmdline")).unwrap_or_default();
+        let line = String::from_utf8_lossy(&line).to_ascii_lowercase();
+        line.contains(&part)
+    })
+}
+
 /// Processes whose executable satisfies `is_guest`. The system only shows those
 /// of the application.
 fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {

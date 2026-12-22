@@ -50,6 +50,8 @@ pub enum Target {
         big_picture: bool,
         app_id: Option<u32>,
     },
+    /// Asks the running Steam client to finish its work, then to end.
+    SteamExit,
     /// Prefix creation and updates.
     Boot,
 }
@@ -333,6 +335,10 @@ fn target_arguments(
             arguments.extend(split_arguments(&settings.arguments));
             drive_c.join("Program Files (x86)/Steam")
         }
+        Target::SteamExit => {
+            arguments.extend([STEAM.into(), "-shutdown".into()]);
+            drive_c.join("Program Files (x86)/Steam")
+        }
         Target::Boot => {
             arguments.extend(["wineboot.exe".into(), "-u".into()]);
             drive_c
@@ -570,6 +576,8 @@ mod tests {
             },
         );
         assert_eq!(steam.arguments[2..], ["-gamepadui", "-applaunch", "329050"]);
+        let exit = launch(&Settings::default(), &Target::SteamExit);
+        assert_eq!(exit.arguments[1..], [STEAM, "-shutdown"]);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::looper::Looper;
 use crate::stats::{FrameTimes, Smoothness};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Fit, SurfaceId};
-use directec_compositor::server::{Monitor, Server};
+use directec_compositor::server::{Monitor, PointerState, Server};
 use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use std::io;
@@ -23,6 +23,7 @@ enum Command {
     /// Answered once the window is not used any more.
     Detach(SyncSender<()>),
     Input(InputEvent, u32),
+    Text(String),
     ReleaseKeys(u32),
     Stop,
 }
@@ -54,7 +55,13 @@ pub struct Display {
 
 impl Display {
     /// Returns once programs may connect. `size` is that of `window` in pixels.
-    pub fn start(config: Config, window: Window, size: (i32, i32)) -> io::Result<Self> {
+    /// `on_pointer` is told what the mouse becomes.
+    pub fn start(
+        config: Config,
+        window: Window,
+        size: (i32, i32),
+        on_pointer: impl Fn(PointerState) + Send + 'static,
+    ) -> io::Result<Self> {
         let monitor = (config.monitor.width, config.monitor.height);
         let (commands, received) = channel();
         let (sender, is_ready) = sync_channel(1);
@@ -64,7 +71,8 @@ impl Display {
             .name("directec-display".into())
             .spawn({
                 let (wake, status) = (wake.clone(), status.clone());
-                move || match Loop::new(config, &window, size, received, wake, status) {
+                let on_pointer = Box::new(on_pointer);
+                move || match Loop::new(config, &window, size, received, wake, status, on_pointer) {
                     Ok(mut display) => {
                         let _ = sender.send(Ok(()));
                         if let Err(error) = display.run() {
@@ -144,6 +152,11 @@ impl Display {
         self.send(Command::Input(event, time));
     }
 
+    /// Gives a text to the program being used.
+    pub fn commit_text(&self, text: String) {
+        self.send(Command::Text(text));
+    }
+
     /// To be called when the application loses the focus.
     pub fn release_keys(&self, time: u32) {
         self.send(Command::ReleaseKeys(time));
@@ -174,6 +187,8 @@ struct Loop {
     wake: Arc<OwnedFd>,
     status: Arc<Status>,
     awaited: Vec<Awaited>,
+    pointer: PointerState,
+    on_pointer: Box<dyn Fn(PointerState)>,
 }
 
 impl Loop {
@@ -184,6 +199,7 @@ impl Loop {
         commands: Receiver<Command>,
         wake: Arc<OwnedFd>,
         status: Arc<Status>,
+        on_pointer: Box<dyn Fn(PointerState)>,
     ) -> io::Result<Self> {
         let looper = Looper::new().ok_or_else(|| io::Error::other("no looper"))?;
         let monitor = config.monitor;
@@ -200,6 +216,8 @@ impl Loop {
             wake,
             status,
             awaited: Vec::new(),
+            pointer: PointerState::default(),
+            on_pointer,
         })
     }
 
@@ -221,6 +239,11 @@ impl Loop {
             self.status
                 .has_windows
                 .store(has_windows, Ordering::Relaxed);
+            let pointer = self.server.pointer();
+            if pointer != self.pointer {
+                self.pointer = pointer;
+                (self.on_pointer)(pointer);
+            }
             self.report()?;
             if self.server.wants_vsync() {
                 self.looper.request_vsync();
@@ -245,6 +268,7 @@ impl Loop {
                 let _ = done.send(());
             }
             Command::Input(event, time) => self.server.input(event, time)?,
+            Command::Text(text) => self.server.commit_text(&text)?,
             Command::ReleaseKeys(time) => self.server.release_keys(time)?,
             Command::Stop => return Ok(false),
         }

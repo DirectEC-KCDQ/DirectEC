@@ -4,7 +4,7 @@
 
 use directec_direct_debug::Capture;
 use directec_runtime::LaunchPlan;
-use directec_session::process::{is_guest, stop_all, Exit, Program};
+use directec_session::process::{is_guest, is_running, stop_all, Exit, Program};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -89,7 +89,10 @@ fn detached_processes_are_stopped_too() {
     assert_eq!(parent.wait(LONG), Some(Exit::Code(0)));
     let running = start(&format!("echo ready; {loop_forever}"));
     assert_eq!(running.wait(Duration::from_millis(20)), None);
+    assert!(is_running(is_ours, "READY; While"));
+    assert!(!is_running(is_ours, "steam.exe"));
     assert!(stop_all(is_ours, LONG));
+    assert!(!is_running(is_ours, "ready"));
     assert_eq!(running.wait(LONG), Some(Exit::Signal(15)));
 
     // This one refuses to end.

@@ -5,6 +5,8 @@ package io.github.spetnaz971.directec
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import io.github.spetnaz971.directec.session.SessionState
+import io.github.spetnaz971.directec.session.messageOf
 import io.github.spetnaz971.directec.ui.DayColors
 import io.github.spetnaz971.directec.ui.NightColors
 import io.github.spetnaz971.directec.ui.counted
@@ -13,6 +15,7 @@ import io.github.spetnaz971.directec.ui.readableDate
 import io.github.spetnaz971.directec.ui.readableDuration
 import io.github.spetnaz971.directec.ui.readableSize
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,5 +63,13 @@ class UiTest {
         assertEquals("DMC", initials("Devil May Cry 4"))
         assertEquals("1 composant", counted(1, "composant"))
         assertEquals("5 composants", counted(5, "composant"))
+    }
+
+    @Test
+    fun `the player knows why the game is not shown`() {
+        assertNull(messageOf(SessionState.Active("running")))
+        assertEquals("Fermeture du jeu…", messageOf(SessionState.Active("running", isClosing = true)))
+        // The saves being sent matter more than the game being closed.
+        assertTrue(messageOf(SessionState.Active("closing", isClosing = true))!!.startsWith("Steam envoie"))
     }
 }
