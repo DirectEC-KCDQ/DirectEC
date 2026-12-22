@@ -18,6 +18,7 @@ yet.
 | `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
 | `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
 | `hardware-buffer` | builds for Android | none yet; needs a phone |
+| `gamepad-hub`, `sdl-shim` | tested on Linux | a controller from plug to unplug, used as `winebus.sys` does; exports the 56 functions it loads |
 | `icd-loader` | tested on Linux | real compositor and `libwayland`, fake driver; no Android driver opened yet |
 | `session` | processes tested on Linux | starting and stopping programs; the display thread only builds for Android |
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
@@ -62,3 +63,5 @@ yet.
   first.
 - 2026-12-22: the loader needs nothing from `libadrenotools`: Turnip exports the
   documented `HMI` module and only depends on system libraries.
+- 2026-12-22: `winebus.so` of the chosen Proton has no udev support: SDL, loaded
+  by name, is the only way in for controllers.

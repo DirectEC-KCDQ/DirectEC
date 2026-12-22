@@ -123,6 +123,9 @@ fn launch(root: &Path) -> Launch {
 /// What `wineboot` leaves behind.
 const BOOT: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"";
 
+/// The plan only leaves the folders of Wine and Android in `PATH`.
+const WAIT: &str = "exec /bin/sleep 60";
+
 #[test]
 fn windows_is_started_once_then_the_game_every_time() {
     let root = tempfile::tempdir().unwrap();
@@ -178,12 +181,12 @@ fn a_launcher_may_hand_over_to_the_game() {
 fn the_player_can_leave_at_any_time() {
     let root = tempfile::tempdir().unwrap();
     let launch = launch(root.path());
-    let host = FakeHost::new("sleep 60", "sleep 60");
+    let host = FakeHost::new(WAIT, WAIT);
     host.cancelled_after.set(2);
     assert_eq!(launch.run(&host).unwrap(), None);
     assert_eq!(host.log().last().unwrap(), "stop");
 
-    let host = FakeHost::new(BOOT, "sleep 60");
+    let host = FakeHost::new(BOOT, WAIT);
     host.cancelled_after.set(30);
     assert_eq!(launch.run(&host).unwrap(), None);
     let log = host.log();

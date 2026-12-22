@@ -50,9 +50,12 @@ impl Layout {
     }
 
     /// `(name expected by Wine, library shipped in the APK)`.
-    pub const SHIMS: [(&'static str, &'static str); 2] = [
+    pub const SHIMS: [(&'static str, &'static str); 4] = [
         ("libvulkan.so.1", "libdirectec_vulkan.so"),
         ("libasound.so", "libdirectec_alsa.so"),
+        // Wine tries both names.
+        ("libSDL2-2.0.so", "libdirectec_sdl.so"),
+        ("libSDL2-2.0.so.0", "libdirectec_sdl.so"),
     ];
 
     /// Creates the directories and refreshes the shims. The native library

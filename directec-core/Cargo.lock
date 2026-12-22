@@ -219,6 +219,13 @@ name = "directec-frame-pacer"
 version = "0.1.0"
 
 [[package]]
+name = "directec-gamepad-hub"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
 name = "directec-hardware-buffer"
 version = "0.1.0"
 
@@ -259,6 +266,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "zip",
+]
+
+[[package]]
+name = "directec-sdl-shim"
+version = "0.1.0"
+dependencies = [
+ "directec-gamepad-hub",
+ "rustix",
+ "tempfile",
 ]
 
 [[package]]
