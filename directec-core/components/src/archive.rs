@@ -94,6 +94,26 @@ pub fn extract(
     limits: Limits,
     on_bytes: &mut dyn FnMut(u64) -> bool,
 ) -> Result<()> {
+    extract_mapped(
+        archive,
+        destination,
+        limits,
+        &|path| Some(path.to_path_buf()),
+        on_bytes,
+    )
+}
+
+/// Same as [`extract`], with entries renamed or skipped by `map`.
+///
+/// `map` receives an already normalised relative path. Its result is checked
+/// again, so a careless mapping cannot weaken the guarantees of this module.
+pub fn extract_mapped(
+    archive: &Path,
+    destination: &Path,
+    limits: Limits,
+    map: &dyn Fn(&Path) -> Option<PathBuf>,
+    on_bytes: &mut dyn FnMut(u64) -> bool,
+) -> Result<()> {
     let mut file = File::open(archive)?;
     let format = Format::detect(&mut file)?;
     let mut writer = Writer {
@@ -102,6 +122,7 @@ pub fn extract(
         entries: 0,
         unpacked: 0,
         links: BTreeSet::new(),
+        map,
         on_bytes,
         buffer: vec![0u8; COPY_CHUNK],
     };
@@ -124,16 +145,23 @@ struct Writer<'a> {
     unpacked: u64,
     /// Links created so far, relative to the root.
     links: BTreeSet<PathBuf>,
+    map: &'a dyn Fn(&Path) -> Option<PathBuf>,
     on_bytes: &'a mut dyn FnMut(u64) -> bool,
     buffer: Vec<u8>,
 }
 
-/// Lexically normalises an entry name. `None` means the archive root itself.
+/// Checks a name exactly as stored in an archive, where a backslash is never a
+/// legitimate separator.
 fn entry_path(raw: &Path) -> Result<Option<PathBuf>> {
-    let unsafe_path = || Error::UnsafePath(raw.display().to_string());
     if raw.to_string_lossy().contains(['\\', '\0']) {
-        return Err(unsafe_path());
+        return Err(Error::UnsafePath(raw.display().to_string()));
     }
+    relative_path(raw)
+}
+
+/// Lexically normalises a path. `None` means the archive root itself.
+fn relative_path(raw: &Path) -> Result<Option<PathBuf>> {
+    let unsafe_path = || Error::UnsafePath(raw.display().to_string());
     let mut clean = PathBuf::new();
     for part in raw.components() {
         match part {
@@ -167,6 +195,15 @@ fn link_stays_inside(link: &Path, target: &Path) -> bool {
 }
 
 impl Writer<'_> {
+    /// Destination chosen by the caller, `None` to skip the entry.
+    fn mapped(&self, raw: &Path) -> Result<Option<PathBuf>> {
+        match entry_path(raw)?.and_then(|clean| (self.map)(&clean)) {
+            // Host separators are expected here: the raw name was checked above.
+            Some(path) => relative_path(&path),
+            None => Ok(None),
+        }
+    }
+
     fn count_entry(&mut self) -> Result<()> {
         self.entries += 1;
         if self.entries > self.limits.max_entries {
@@ -215,7 +252,7 @@ impl Writer<'_> {
             let mut entry = entry?;
             self.count_entry()?;
             let raw = entry.path()?.into_owned();
-            let Some(relative) = entry_path(&raw)? else {
+            let Some(relative) = self.mapped(&raw)? else {
                 continue;
             };
             match entry.header().entry_type() {
@@ -236,7 +273,8 @@ impl Writer<'_> {
                         .link_name()?
                         .ok_or_else(|| Error::UnsafePath(raw.display().to_string()))?
                         .into_owned();
-                    let source = entry_path(&target)?
+                    let source = self
+                        .mapped(&target)?
                         .ok_or_else(|| Error::UnsafePath(target.display().to_string()))?;
                     let source = self.resolve(&source)?;
                     let path = self.resolve(&relative)?;
@@ -258,7 +296,7 @@ impl Writer<'_> {
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(to_io)?;
             self.count_entry()?;
-            let Some(relative) = entry_path(Path::new(entry.name()))? else {
+            let Some(relative) = self.mapped(Path::new(entry.name()))? else {
                 continue;
             };
             if entry.is_symlink() {
@@ -419,6 +457,32 @@ mod tests {
             max_unpacked: 1 << 20,
         };
         assert!(matches!(unpack(&tar, few).1, Err(Error::TooLarge(_))));
+    }
+
+    #[test]
+    fn a_mapping_renames_and_skips_but_cannot_escape() {
+        let tar = tar_with(&[
+            (".wine/user.reg", Regular, "", b"reg"),
+            (".wine/dosdevices/z:", Symlink, "/data/elsewhere", b""),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("a.tar");
+        fs::write(&archive, tar).unwrap();
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        let strip = |path: &Path| {
+            let inner = path.strip_prefix(".wine").ok()?;
+            (!inner.starts_with("dosdevices")).then(|| inner.to_path_buf())
+        };
+        extract_mapped(&archive, &out, Limits::default(), &strip, &mut |_| true).unwrap();
+        assert_eq!(fs::read(out.join("user.reg")).unwrap(), b"reg");
+        assert!(!out.join("dosdevices").exists());
+
+        let escape = |_: &Path| Some(PathBuf::from("../outside"));
+        assert!(matches!(
+            extract_mapped(&archive, &out, Limits::default(), &escape, &mut |_| true),
+            Err(Error::UnsafePath(_))
+        ));
     }
 
     #[test]
