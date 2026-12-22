@@ -1,0 +1,26 @@
+[package]
+name = "directec-session"
+description = "Runs a Windows program and shows its windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+directec-direct-debug = { path = "../direct-debug" }
+directec-runtime = { path = "../runtime" }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+directec-compositor = { path = "../wayland-compositor" }
+directec-presenter = { path = "../surface-presenter" }
+rustix = { version = "1", features = ["event"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

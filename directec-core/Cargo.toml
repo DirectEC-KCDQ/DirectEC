@@ -12,6 +12,7 @@ members = [
     "hardware-buffer",
     "icd-loader",
     "runtime",
+    "session",
     "surface-presenter",
     "trampoline",
     "wayland-compositor",

@@ -19,6 +19,7 @@ yet.
 | `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
 | `hardware-buffer` | builds for Android | none yet; needs a phone |
 | `icd-loader` | tested on Linux | real compositor and `libwayland`, fake driver; no Android driver opened yet |
+| `session` | processes tested on Linux | starting and stopping programs; the display thread only builds for Android |
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | JNI and Android application | not started | |

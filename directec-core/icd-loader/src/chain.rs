@@ -4,6 +4,7 @@
 
 use ash::vk;
 use std::ffi::c_void;
+use std::ptr::NonNull;
 
 /// Finds the structure of type `kind`.
 ///
@@ -38,7 +39,7 @@ pub unsafe fn find_mut(head: *mut c_void, kind: vk::StructureType) -> Option<*mu
 pub struct Without {
     /// The modified links with their original targets, in order.
     modified: Vec<(
-        *mut vk::BaseInStructure<'static>,
+        NonNull<vk::BaseInStructure<'static>>,
         *const vk::BaseInStructure<'static>,
     )>,
     head: *const c_void,
@@ -60,25 +61,29 @@ impl Without {
             modified: Vec::new(),
             head,
         };
-        let mut previous: *mut vk::BaseInStructure<'static> = std::ptr::null_mut();
-        let mut current = head.cast::<vk::BaseInStructure<'static>>();
-        // SAFETY: every link of a valid chain starts with these two fields.
-        while let Some(&link) = unsafe { current.as_ref() } {
-            if !kinds.contains(&link.s_type) {
-                previous = current.cast_mut();
-            } else if previous.is_null() {
-                without.head = link.p_next.cast();
-            } else {
-                if !is_writable(previous.cast()) {
+        // The last link that stays, `None` while there is none.
+        let mut previous: Option<NonNull<vk::BaseInStructure<'static>>> = None;
+        let mut current = NonNull::new(head.cast::<vk::BaseInStructure<'static>>().cast_mut());
+        while let Some(link) = current {
+            // SAFETY: every link of a valid chain starts with these two fields.
+            let vk::BaseInStructure { s_type, p_next, .. } = unsafe { link.read() };
+            if !kinds.contains(&s_type) {
+                previous = Some(link);
+            } else if let Some(previous) = previous {
+                if !is_writable(previous.as_ptr().cast()) {
                     return None;
                 }
                 // SAFETY: `previous` is a link of the chain, and writable.
                 unsafe {
-                    without.modified.push((previous, (*previous).p_next));
-                    (*previous).p_next = link.p_next;
+                    without
+                        .modified
+                        .push((previous, (*previous.as_ptr()).p_next));
+                    (*previous.as_ptr()).p_next = p_next;
                 }
+            } else {
+                without.head = p_next.cast();
             }
-            current = link.p_next;
+            current = NonNull::new(p_next.cast_mut());
         }
         Some(without)
     }
@@ -94,7 +99,7 @@ impl Drop for Without {
         for &(link, next) in self.modified.iter().rev() {
             // SAFETY: checked and modified by `new`, whose caller keeps the chain
             // alive.
-            unsafe { (*link).p_next = next }
+            unsafe { (*link.as_ptr()).p_next = next }
         }
     }
 }

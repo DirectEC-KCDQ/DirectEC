@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! The thread linking Wine, the screen and the player.
+
+use crate::looper::Looper;
+use directec_compositor::input::InputEvent;
+use directec_compositor::scene::{Fit, SurfaceId};
+use directec_compositor::server::{Monitor, Server};
+use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
+use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
+use std::io;
+use std::os::fd::{AsFd, OwnedFd};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+
+enum Command {
+    Attach(Window, (i32, i32)),
+    Resize((i32, i32)),
+    /// Answered once the window is not used any more.
+    Detach(SyncSender<()>),
+    Input(InputEvent, u32),
+    ReleaseKeys(u32),
+    Stop,
+}
+
+pub struct Config {
+    /// Where Wine looks for the compositor.
+    pub socket: PathBuf,
+    pub monitor: Monitor,
+    /// XKB name of the keyboard layout.
+    pub keyboard_layout: String,
+}
+
+/// A running compositor. Its methods may be called from any thread.
+pub struct Display {
+    commands: Mutex<Sender<Command>>,
+    wake: Arc<OwnedFd>,
+    monitor: (i32, i32),
+    fit: Mutex<Fit>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Display {
+    /// Returns once programs may connect. `size` is that of `window` in pixels.
+    pub fn start(config: Config, window: Window, size: (i32, i32)) -> io::Result<Self> {
+        let monitor = (config.monitor.width, config.monitor.height);
+        let (commands, received) = channel();
+        let (sender, is_ready) = sync_channel(1);
+        let wake = Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
+        let thread = std::thread::Builder::new()
+            .name("directec-display".into())
+            .spawn({
+                let wake = wake.clone();
+                move || match Loop::new(config, &window, size, received, wake) {
+                    Ok(mut display) => {
+                        let _ = sender.send(Ok(()));
+                        if let Err(error) = display.run() {
+                            eprintln!("directec-display: {error}");
+                        }
+                    }
+                    Err(error) => {
+                        let _ = sender.send(Err(error));
+                    }
+                }
+            })?;
+        is_ready
+            .recv()
+            .unwrap_or_else(|_| Err(io::Error::other("the display thread crashed")))?;
+        Ok(Self {
+            commands: Mutex::new(commands),
+            wake,
+            monitor,
+            fit: Mutex::new(Fit::new(monitor, size)),
+            thread: Some(thread),
+        })
+    }
+
+    fn send(&self, command: Command) {
+        let commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
+        // Both only fail once the thread is gone.
+        let _ = commands.send(command);
+        let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
+    }
+
+    fn set_size(&self, size: (i32, i32)) {
+        *self.fit.lock().unwrap_or_else(PoisonError::into_inner) = Fit::new(self.monitor, size);
+    }
+
+    /// Shows the session in a new window.
+    pub fn attach(&self, window: Window, size: (i32, i32)) {
+        self.set_size(size);
+        self.send(Command::Attach(window, size));
+    }
+
+    pub fn resize(&self, size: (i32, i32)) {
+        self.set_size(size);
+        self.send(Command::Resize(size));
+    }
+
+    /// Returns once the window may be destroyed.
+    pub fn detach(&self) {
+        let (sender, is_done) = sync_channel(1);
+        self.send(Command::Detach(sender));
+        let _ = is_done.recv();
+    }
+
+    /// Converts a point of the window, `None` outside of the monitor.
+    pub fn to_monitor(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        self.fit
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .to_monitor(x, y, self.monitor)
+    }
+
+    /// `time` is in milliseconds.
+    pub fn input(&self, event: InputEvent, time: u32) {
+        self.send(Command::Input(event, time));
+    }
+
+    /// To be called when the application loses the focus.
+    pub fn release_keys(&self, time: u32) {
+        self.send(Command::ReleaseKeys(time));
+    }
+}
+
+impl Drop for Display {
+    fn drop(&mut self) {
+        self.send(Command::Stop);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A picture handed to the display, whose time is not known yet.
+struct Awaited {
+    fence: OwnedFd,
+    surface: SurfaceId,
+    commit: u32,
+    latch_time: u64,
+}
+
+struct Loop {
+    looper: Looper,
+    server: Server<SurfacePresenter>,
+    commands: Receiver<Command>,
+    wake: Arc<OwnedFd>,
+    awaited: Vec<Awaited>,
+}
+
+impl Loop {
+    fn new(
+        config: Config,
+        window: &Window,
+        size: (i32, i32),
+        commands: Receiver<Command>,
+        wake: Arc<OwnedFd>,
+    ) -> io::Result<Self> {
+        let looper = Looper::new().ok_or_else(|| io::Error::other("no looper"))?;
+        let monitor = config.monitor;
+        let presenter = SurfacePresenter::new(window, size, (monitor.width, monitor.height))?;
+        let mut server = Server::new(config.socket, monitor, &config.keyboard_layout, presenter)?;
+        looper.add(wake.as_ref().as_fd())?;
+        looper.add(server.listening_fd())?;
+        looper.add(server.clients_fd())?;
+        looper.add(server.presenter().events_fd())?;
+        Ok(Self {
+            looper,
+            server,
+            commands,
+            wake,
+            awaited: Vec::new(),
+        })
+    }
+
+    fn run(&mut self) -> io::Result<()> {
+        loop {
+            if let Some(time) = self.looper.wait()? {
+                // Wayland wants milliseconds, which may wrap around.
+                self.server.vsync((time / 1_000_000) as u32)?;
+            }
+            // Read first: a command arriving later wakes the thread again.
+            let _ = rustix::io::read(&self.wake, &mut [0; 8]);
+            while let Ok(command) = self.commands.try_recv() {
+                if !self.execute(command)? {
+                    return Ok(());
+                }
+            }
+            self.server.dispatch()?;
+            self.report()?;
+            if self.server.wants_vsync() {
+                self.looper.request_vsync();
+            }
+        }
+    }
+
+    /// Returns `false` when the session is over.
+    fn execute(&mut self, command: Command) -> io::Result<bool> {
+        match command {
+            Command::Attach(window, size) => {
+                self.server.presenter().attach(&window, size)?;
+                self.server.set_paused(false);
+            }
+            Command::Resize(size) => {
+                self.server.presenter().resize(size);
+                self.server.refresh();
+            }
+            Command::Detach(done) => {
+                self.server.set_paused(true);
+                self.server.presenter().detach();
+                let _ = done.send(());
+            }
+            Command::Input(event, time) => self.server.input(event, time)?,
+            Command::ReleaseKeys(time) => self.server.release_keys(time)?,
+            Command::Stop => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// Tells the games what became of their images.
+    fn report(&mut self) -> io::Result<()> {
+        for event in self.server.presenter().events() {
+            match event {
+                Event::Retired { surface, fence } => self.server.retired(surface, fence)?,
+                Event::Presented {
+                    surface,
+                    commit,
+                    fence: Some(fence),
+                    latch_time,
+                } => {
+                    self.looper.add(fence.as_fd())?;
+                    self.awaited.push(Awaited {
+                        fence,
+                        surface,
+                        commit,
+                        latch_time,
+                    });
+                }
+                Event::Presented {
+                    surface,
+                    commit,
+                    fence: None,
+                    latch_time,
+                } => self.server.presented(surface, commit, latch_time)?,
+            }
+        }
+        let mut index = 0;
+        while let Some(awaited) = self.awaited.get(index) {
+            let mut fds = [PollFd::new(&awaited.fence, PollFlags::IN)];
+            if matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0)) {
+                index += 1;
+                continue;
+            }
+            // Order matters: a game expects its frames one after the other.
+            let awaited = self.awaited.remove(index);
+            self.looper.remove(awaited.fence.as_fd());
+            let time = signal_time(awaited.fence.as_fd()).unwrap_or(awaited.latch_time);
+            self.server
+                .presented(awaited.surface, awaited.commit, time)?;
+        }
+        Ok(())
+    }
+}

@@ -404,6 +404,16 @@ impl<P: Presenter> Server<P> {
         self.display.flush_clients()
     }
 
+    /// Presents the complete picture again, with the next [`Self::dispatch`].
+    pub fn refresh(&mut self) {
+        self.state.dirty = true;
+    }
+
+    /// Whether a client waits for [`Self::vsync`].
+    pub fn wants_vsync(&self) -> bool {
+        !self.state.frame_callbacks.is_empty()
+    }
+
     /// Tells clients that it is time to draw. `time` is in milliseconds.
     pub fn vsync(&mut self, time: u32) -> io::Result<()> {
         for callback in self.state.frame_callbacks.drain(..) {

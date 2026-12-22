@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! Starts, watches and stops the processes of Wine.
+
+use directec_direct_debug::Capture;
+use directec_runtime::LaunchPlan;
+use std::fs;
+use std::io;
+use std::os::unix::process::ExitStatusExt;
+use std::path::Path;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Code(i32),
+    /// Killed by this signal.
+    Signal(i32),
+    /// The system could not tell.
+    Unknown,
+}
+
+impl From<ExitStatus> for Exit {
+    fn from(status: ExitStatus) -> Self {
+        match (status.code(), status.signal()) {
+            (Some(code), _) => Self::Code(code),
+            (None, Some(signal)) => Self::Signal(signal),
+            (None, None) => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    exit: Mutex<Option<Exit>>,
+    changed: Condvar,
+}
+
+impl State {
+    fn exit(&self) -> MutexGuard<'_, Option<Exit>> {
+        self.exit.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A started program. Dropping this does not stop it.
+pub struct Program {
+    id: u32,
+    state: Arc<State>,
+}
+
+impl Program {
+    /// Starts `plan`, whose output goes to `capture`.
+    pub fn start(plan: &LaunchPlan, capture: &Arc<Capture>) -> io::Result<Self> {
+        let mut child = Command::new(&plan.program)
+            .args(&plan.arguments)
+            // Nothing of the application may leak into the program.
+            .env_clear()
+            .envs(&plan.environment)
+            .current_dir(&plan.working_directory)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        // Each stream is read by its own thread, until every process that
+        // inherited it is gone. This may be long after the program ended.
+        if let Some(stream) = child.stdout.take() {
+            read("directec-out", stream, capture.clone())?;
+        }
+        if let Some(stream) = child.stderr.take() {
+            read("directec-err", stream, capture.clone())?;
+        }
+        let id = child.id();
+        let state = Arc::new(State::default());
+        let watched = state.clone();
+        std::thread::Builder::new()
+            .name("directec-wait".into())
+            .spawn(move || {
+                let exit = child.wait().map_or(Exit::Unknown, Exit::from);
+                *watched.exit() = Some(exit);
+                watched.changed.notify_all();
+            })?;
+        Ok(Self { id, state })
+    }
+
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// Waits for the end of the program, `None` if it is still running.
+    pub fn wait(&self, timeout: Duration) -> Option<Exit> {
+        *self
+            .state
+            .changed
+            .wait_timeout_while(self.state.exit(), timeout, |exit| exit.is_none())
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+    }
+}
+
+fn read(
+    name: &str,
+    stream: impl io::Read + Send + 'static,
+    capture: Arc<Capture>,
+) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _ = capture.pump(stream);
+        })?;
+    Ok(())
+}
+
+/// Whether an executable is the system linker, through which every program of a
+/// session is started, and nothing else of the application.
+pub fn is_guest(executable: &Path) -> bool {
+    executable.ends_with("bin/linker64")
+}
+
+/// Processes whose executable satisfies `is_guest`. The system only shows those
+/// of the application.
+fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
+    let Ok(entries) = fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry.file_name().to_str()?.parse().ok()?;
+            let executable = fs::read_link(entry.path().join("exe")).ok()?;
+            is_guest(&executable).then_some(id)
+        })
+        .collect()
+}
+
+/// Ends every process satisfying `is_guest`, and tells whether all did.
+///
+/// Wine detaches its server and its services from the program, hence the search.
+/// The server saves the registry when asked to end; those still alive after
+/// `grace` are killed.
+pub fn stop_all(is_guest: impl Fn(&Path) -> bool, grace: Duration) -> bool {
+    let signal_all = |signal| {
+        let remaining = processes(&is_guest);
+        for &id in &remaining {
+            // SAFETY: no memory is involved. The process may have ended since, in
+            // which case the call fails.
+            unsafe { libc::kill(id, signal) };
+        }
+        remaining.is_empty()
+    };
+    if signal_all(libc::SIGTERM) {
+        return true;
+    }
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        if processes(&is_guest).is_empty() {
+            return true;
+        }
+    }
+    // A process being killed may start another one meanwhile.
+    for _ in 0..50 {
+        if signal_all(libc::SIGKILL) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}

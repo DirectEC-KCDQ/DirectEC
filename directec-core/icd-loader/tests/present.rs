@@ -10,8 +10,9 @@ use directec_compositor::server::{Frame, Image, Monitor, Presenter, Server};
 use directec_vulkan::{install, vkGetDeviceProcAddr, vkGetInstanceProcAddr, Driver};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::fs::File;
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Write};
 use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
+use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::ptr;
@@ -27,14 +28,15 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 fn fence(content: &str) -> OwnedFd {
     let mut file = tempfile::tempfile().unwrap();
     file.write_all(content.as_bytes()).unwrap();
-    file.rewind().unwrap();
     file.into()
 }
 
+/// Copies of a file share its position, which fences do not have: every reader
+/// starts from the beginning.
 fn read(fence: OwnedFd) -> String {
-    let mut content = String::new();
-    File::from(fence).read_to_string(&mut content).unwrap();
-    content
+    let mut content = [0; 32];
+    let length = File::from(fence).read_at(&mut content, 0).unwrap();
+    String::from_utf8(content[..length].to_vec()).unwrap()
 }
 
 // The driver
@@ -976,4 +978,5 @@ fn a_dead_compositor_does_not_freeze_the_game() {
         vk::Result::ERROR_SURFACE_LOST_KHR
     );
     game.destroy_swapchain(swapchain);
+    game.finish();
 }

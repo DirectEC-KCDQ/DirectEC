@@ -416,9 +416,12 @@ fn frame_callbacks_follow_the_display() {
     session.log();
     let _callback = surface.frame(&session.queue.handle(), ());
     surface.commit();
+    assert!(!session.server.wants_vsync());
     assert!(session.log().is_empty());
+    assert!(session.server.wants_vsync());
     session.server.vsync(1234).unwrap();
     assert_eq!(session.log(), ["frame 1234"]);
+    assert!(!session.server.wants_vsync());
     session.server.vsync(1240).unwrap();
     assert!(session.log().is_empty());
 }

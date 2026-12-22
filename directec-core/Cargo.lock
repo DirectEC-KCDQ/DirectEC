@@ -262,6 +262,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "directec-session"
+version = "0.1.0"
+dependencies = [
+ "directec-compositor",
+ "directec-direct-debug",
+ "directec-presenter",
+ "directec-runtime",
+ "libc",
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "directec-trampoline"
 version = "0.1.0"
 dependencies = [

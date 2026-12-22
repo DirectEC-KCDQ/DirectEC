@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+#![cfg(target_os = "linux")]
+
+use directec_direct_debug::Capture;
+use directec_runtime::LaunchPlan;
+use directec_session::process::{is_guest, stop_all, Exit, Program};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const LONG: Duration = Duration::from_secs(10);
+
+fn plan(program: &Path, arguments: &[&str]) -> LaunchPlan {
+    LaunchPlan {
+        program: program.to_owned(),
+        arguments: arguments.iter().map(|&text| text.to_owned()).collect(),
+        environment: [("ONLY".to_owned(), "this".to_owned())].into(),
+        working_directory: "/".into(),
+        translator32: String::new(),
+        translator64: String::new(),
+    }
+}
+
+fn shell(script: &str) -> LaunchPlan {
+    plan(Path::new("/bin/sh"), &["-c", script])
+}
+
+/// The output is read by other threads.
+fn wait_for(capture: &Capture, text: &str) {
+    let deadline = Instant::now() + LONG;
+    while Instant::now() < deadline {
+        let events = capture.events_after(0, 100);
+        if events.iter().any(|event| event.text.contains(text)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{text:?} was never captured");
+}
+
+#[test]
+fn output_and_exit_code_are_reported() {
+    let capture = Arc::new(Capture::new(100));
+    let script = "echo \"out $ONLY $HOME.\"; echo problem >&2; exit 3";
+    let program = Program::start(&shell(script), &capture).unwrap();
+    assert_eq!(program.wait(LONG), Some(Exit::Code(3)));
+    // The variables of the application are not passed on.
+    wait_for(&capture, "out this .");
+    wait_for(&capture, "problem");
+}
+
+#[test]
+fn a_missing_program_is_an_error() {
+    let capture = Arc::new(Capture::new(100));
+    assert!(Program::start(&plan(Path::new("/nowhere/wine"), &[]), &capture).is_err());
+}
+
+#[test]
+fn a_killed_program_tells_the_signal() {
+    let capture = Arc::new(Capture::new(100));
+    let program = Program::start(&shell("kill -9 $$"), &capture).unwrap();
+    assert_eq!(program.wait(LONG), Some(Exit::Signal(9)));
+}
+
+#[test]
+fn detached_processes_are_stopped_too() {
+    // A copy, so that only the processes of this test are found.
+    let directory = tempfile::tempdir().unwrap();
+    let guest = directory.path().join("guest");
+    std::fs::copy("/bin/sh", &guest).unwrap();
+    let guest = guest.canonicalize().unwrap();
+    let is_ours = |executable: &Path| executable == guest;
+    let start = |script: &str| {
+        let capture = Arc::new(Capture::new(100));
+        let program = Program::start(&plan(&guest, &["-c", script]), &capture).unwrap();
+        wait_for(&capture, "ready");
+        program
+    };
+
+    // The first one leaves a child behind, like Wine does with its server.
+    let loop_forever = "while :; do sleep 0.05; done";
+    let parent = start(&format!("({loop_forever}) & echo ready"));
+    assert_eq!(parent.wait(LONG), Some(Exit::Code(0)));
+    let running = start(&format!("echo ready; {loop_forever}"));
+    assert_eq!(running.wait(Duration::from_millis(20)), None);
+    assert!(stop_all(is_ours, LONG));
+    assert_eq!(running.wait(LONG), Some(Exit::Signal(15)));
+
+    // This one refuses to end.
+    let stubborn = start(&format!("trap '' TERM; echo ready; {loop_forever}"));
+    assert!(stop_all(is_ours, Duration::from_millis(100)));
+    assert_eq!(stubborn.wait(LONG), Some(Exit::Signal(9)));
+    assert!(stop_all(is_ours, Duration::ZERO));
+}
+
+#[test]
+fn only_programs_started_through_the_linker_are_guests() {
+    assert!(is_guest(Path::new(
+        "/apex/com.android.runtime/bin/linker64"
+    )));
+    assert!(is_guest(Path::new("/system/bin/linker64")));
+    assert!(!is_guest(Path::new("/system/bin/app_process64")));
+}
