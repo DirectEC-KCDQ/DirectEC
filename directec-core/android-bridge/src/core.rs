@@ -703,7 +703,7 @@ mod tests {
         let profile = f
             .directory
             .path()
-            .join("files/prefixes/dmc4/drive_c/users/xuser/Saved Games/a.sav");
+            .join("files/prefixes/dmc4/drive_c/users/steamuser/Saved Games/a.sav");
         write(profile.clone(), "mission 9");
         write(folder.join("save/1.sav"), "slot");
         let game = json!({ "prefix": "dmc4", "fingerprint": "0123", "folder": folder });

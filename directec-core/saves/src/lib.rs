@@ -12,7 +12,7 @@
 
 mod place;
 
-pub use place::{Place, USER};
+pub use place::Place;
 
 use place::{Found, LARGEST_COPY, LARGEST_FILE, MOST_FILES};
 use serde::{Deserialize, Serialize};

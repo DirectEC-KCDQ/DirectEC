@@ -58,7 +58,7 @@ fn write(path: &Path, text: &str) {
 #[test]
 fn saves_are_found_and_the_rest_is_left() {
     let f = Fixture::new();
-    let user = f.place.prefix.join("drive_c/users/xuser");
+    let user = f.place.prefix.join("drive_c/users/steamuser");
     for name in [
         "Documents/My Games/DMC4/save.dat",
         "Saved Games/a.sav",
@@ -102,6 +102,19 @@ fn saves_are_found_and_the_rest_is_left() {
     for name in names {
         assert!(f.path(&name).is_file(), "{name}");
     }
+}
+
+#[test]
+fn the_player_has_the_name_this_wine_gave() {
+    let f = Fixture::new();
+    let users = f.place.prefix.join("drive_c/users");
+    write(&users.join("Public/Documents/a.sav"), "shared");
+    write(&users.join("u0_a123/Saved Games/a.sav"), "mine");
+    assert_eq!(f.read("user/Saved Games/a.sav").unwrap(), "mine");
+    assert_eq!(f.keep().unwrap().files, 2);
+    // Proton came later: this is where the game now reads.
+    fs::create_dir(users.join("steamuser")).unwrap();
+    assert_eq!(f.read("user/Saved Games/a.sav"), None);
 }
 
 #[test]
@@ -300,7 +313,7 @@ fn archives_of_others_are_not_trusted() {
 fn links_are_followed_only_inside_of_the_game() {
     use std::os::unix::fs::symlink;
     let f = Fixture::new();
-    let user = f.place.prefix.join("drive_c/users/xuser");
+    let user = f.place.prefix.join("drive_c/users/steamuser");
     let photos = f.place.prefix.with_file_name("photos");
     write(&photos.join("me.jpg"), "photo");
     write(&f.place.prefix.join("home/Documents/a.sav"), "save");

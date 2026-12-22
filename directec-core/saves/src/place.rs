@@ -9,24 +9,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Name of the player in Windows.
-pub const USER: &str = "xuser";
+/// Name of the player in the Windows of Proton. Other builds of Wine choose theirs.
+const PLAYER: &str = "steamuser";
 /// Anything larger is not a save.
 pub(crate) const LARGEST_FILE: u64 = 64 << 20;
 pub(crate) const LARGEST_COPY: u64 = 1 << 30;
 pub(crate) const MOST_FILES: usize = 20_000;
 const DEEPEST: usize = 24;
 
-/// Name in copies, then folder in the Windows environment.
-const FOLDERS: [(&str, &str); 7] = [
-    ("user/Documents", "drive_c/users/xuser/Documents"),
-    ("user/Saved Games", "drive_c/users/xuser/Saved Games"),
-    ("user/Roaming", "drive_c/users/xuser/AppData/Roaming"),
-    ("user/Local", "drive_c/users/xuser/AppData/Local"),
-    ("user/LocalLow", "drive_c/users/xuser/AppData/LocalLow"),
-    ("public/Documents", "drive_c/users/Public/Documents"),
-    ("programdata", "drive_c/ProgramData"),
-];
 /// The folder of the game itself, of which only the saves are read.
 const GAME: &str = "game";
 /// How far from the program old games keep their saves.
@@ -93,6 +83,37 @@ fn is_plain(part: &str) -> bool {
 }
 
 impl Place {
+    /// Folder of the player in Windows.
+    fn player(&self) -> PathBuf {
+        let users = self.prefix.join("drive_c/users");
+        let usual = users.join(PLAYER);
+        if usual.exists() {
+            return usual;
+        }
+        let known = fs::read_dir(users).into_iter().flatten().flatten();
+        known
+            .filter(|user| !user.file_name().eq_ignore_ascii_case("public"))
+            .map(|user| user.path())
+            .filter(|user| user.is_dir())
+            .min()
+            .unwrap_or(usual)
+    }
+
+    /// Name in copies, then folder in the Windows environment.
+    fn folders(&self) -> [(&'static str, PathBuf); 7] {
+        let player = self.player();
+        let drive = self.prefix.join("drive_c");
+        [
+            ("user/Documents", player.join("Documents")),
+            ("user/Saved Games", player.join("Saved Games")),
+            ("user/Roaming", player.join("AppData/Roaming")),
+            ("user/Local", player.join("AppData/Local")),
+            ("user/LocalLow", player.join("AppData/LocalLow")),
+            ("public/Documents", drive.join("users/Public/Documents")),
+            ("programdata", drive.join("ProgramData")),
+        ]
+    }
+
     /// Where a file of a copy goes, None if DirectEC would not have copied it:
     /// copies may come from someone else.
     pub(crate) fn path_of(&self, name: &str) -> Option<PathBuf> {
@@ -113,9 +134,9 @@ impl Place {
                 .any(|folder| is_save_folder(folder))
                 .then(|| game.join(inner));
         }
-        FOLDERS.iter().find_map(|(known, folder)| {
+        self.folders().iter().find_map(|(known, folder)| {
             let inner = name.strip_prefix(known)?.strip_prefix('/')?;
-            Some(self.prefix.join(folder).join(inner))
+            Some(folder.join(inner))
         })
     }
 
@@ -144,9 +165,9 @@ impl Place {
     pub(crate) fn scan(&self) -> Scan {
         let mut scan = Scan::default();
         let prefix = fs::canonicalize(&self.prefix).unwrap_or_else(|_| self.prefix.clone());
-        for (name, folder) in FOLDERS {
+        for (name, folder) in self.folders() {
             // Windows links some of them to the home folder.
-            let Ok(folder) = fs::canonicalize(prefix.join(folder)) else {
+            let Ok(folder) = fs::canonicalize(folder) else {
                 continue;
             };
             let is_new = !scan.roots.iter().any(|known| folder.starts_with(known));
