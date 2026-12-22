@@ -9,11 +9,13 @@
 #![forbid(unsafe_code)]
 
 mod game;
+mod library;
 mod pe;
 mod profile;
 mod settings;
 
 pub use game::{inspect, AntiCheat, Engine, GameReport, GraphicsApi};
+pub use library::{find_executables, Executable};
 pub use pe::{Arch, PeError, PeInfo};
 pub use profile::{Decision, GpuFamily, Hardware, ProfileDb, ProfileError, Resolved};
 pub use settings::{

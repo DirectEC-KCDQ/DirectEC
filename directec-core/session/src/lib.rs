@@ -10,3 +10,4 @@ pub mod launch;
 mod looper;
 #[cfg(unix)]
 pub mod process;
+pub mod stats;

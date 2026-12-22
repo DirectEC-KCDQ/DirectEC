@@ -3,6 +3,7 @@
 //! The thread linking Wine, the screen and the player.
 
 use crate::looper::Looper;
+use crate::stats::{FrameTimes, Smoothness};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Fit, SurfaceId};
 use directec_compositor::server::{Monitor, Server};
@@ -11,6 +12,7 @@ use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -33,12 +35,20 @@ pub struct Config {
     pub keyboard_layout: String,
 }
 
+/// What the other threads may know of the session.
+#[derive(Default)]
+struct Status {
+    has_windows: AtomicBool,
+    frames: Mutex<FrameTimes>,
+}
+
 /// A running compositor. Its methods may be called from any thread.
 pub struct Display {
     commands: Mutex<Sender<Command>>,
     wake: Arc<OwnedFd>,
     monitor: (i32, i32),
     fit: Mutex<Fit>,
+    status: Arc<Status>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -48,12 +58,13 @@ impl Display {
         let monitor = (config.monitor.width, config.monitor.height);
         let (commands, received) = channel();
         let (sender, is_ready) = sync_channel(1);
+        let status = Arc::new(Status::default());
         let wake = Arc::new(eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?);
         let thread = std::thread::Builder::new()
             .name("directec-display".into())
             .spawn({
-                let wake = wake.clone();
-                move || match Loop::new(config, &window, size, received, wake) {
+                let (wake, status) = (wake.clone(), status.clone());
+                move || match Loop::new(config, &window, size, received, wake, status) {
                     Ok(mut display) => {
                         let _ = sender.send(Ok(()));
                         if let Err(error) = display.run() {
@@ -73,6 +84,7 @@ impl Display {
             wake,
             monitor,
             fit: Mutex::new(Fit::new(monitor, size)),
+            status,
             thread: Some(thread),
         })
     }
@@ -114,6 +126,19 @@ impl Display {
             .to_monitor(x, y, self.monitor)
     }
 
+    /// Whether a program shows something.
+    pub fn has_windows(&self) -> bool {
+        self.status.has_windows.load(Ordering::Relaxed)
+    }
+
+    pub fn smoothness(&self) -> Smoothness {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        let now = now.tv_sec as u64 * 1_000_000_000 + now.tv_nsec as u64;
+        let frames = &self.status.frames;
+        let frames = frames.lock().unwrap_or_else(PoisonError::into_inner);
+        frames.smoothness(now)
+    }
+
     /// `time` is in milliseconds.
     pub fn input(&self, event: InputEvent, time: u32) {
         self.send(Command::Input(event, time));
@@ -147,6 +172,7 @@ struct Loop {
     server: Server<SurfacePresenter>,
     commands: Receiver<Command>,
     wake: Arc<OwnedFd>,
+    status: Arc<Status>,
     awaited: Vec<Awaited>,
 }
 
@@ -157,6 +183,7 @@ impl Loop {
         size: (i32, i32),
         commands: Receiver<Command>,
         wake: Arc<OwnedFd>,
+        status: Arc<Status>,
     ) -> io::Result<Self> {
         let looper = Looper::new().ok_or_else(|| io::Error::other("no looper"))?;
         let monitor = config.monitor;
@@ -171,6 +198,7 @@ impl Loop {
             server,
             commands,
             wake,
+            status,
             awaited: Vec::new(),
         })
     }
@@ -189,6 +217,10 @@ impl Loop {
                 }
             }
             self.server.dispatch()?;
+            let has_windows = self.server.has_windows();
+            self.status
+                .has_windows
+                .store(has_windows, Ordering::Relaxed);
             self.report()?;
             if self.server.wants_vsync() {
                 self.looper.request_vsync();
@@ -243,7 +275,7 @@ impl Loop {
                     commit,
                     fence: None,
                     latch_time,
-                } => self.server.presented(surface, commit, latch_time)?,
+                } => self.presented(surface, commit, latch_time)?,
             }
         }
         let mut index = 0;
@@ -257,9 +289,16 @@ impl Loop {
             let awaited = self.awaited.remove(index);
             self.looper.remove(awaited.fence.as_fd());
             let time = signal_time(awaited.fence.as_fd()).unwrap_or(awaited.latch_time);
-            self.server
-                .presented(awaited.surface, awaited.commit, time)?;
+            self.presented(awaited.surface, awaited.commit, time)?;
         }
         Ok(())
+    }
+
+    fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) -> io::Result<()> {
+        let frames = &self.status.frames;
+        let mut frames = frames.lock().unwrap_or_else(PoisonError::into_inner);
+        frames.push(surface, time);
+        drop(frames);
+        self.server.presented(surface, commit, time)
     }
 }

@@ -19,7 +19,7 @@ libc.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 directec-compositor = { path = "../wayland-compositor" }
 directec-presenter = { path = "../surface-presenter" }
-rustix = { version = "1", features = ["event"] }
+rustix = { version = "1", features = ["event", "time"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 tempfile = "3"

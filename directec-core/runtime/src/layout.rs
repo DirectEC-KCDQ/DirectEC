@@ -39,6 +39,10 @@ impl Layout {
         self.files.join("tmp")
     }
 
+    pub fn logs(&self) -> PathBuf {
+        self.files.join("logs")
+    }
+
     /// Links giving the libraries of the APK the names Wine expects.
     pub fn shims(&self) -> PathBuf {
         self.files.join("shims")
@@ -67,6 +71,7 @@ impl Layout {
             self.run(),
             self.home(),
             self.tmp(),
+            self.logs(),
             self.shims(),
         ] {
             std::fs::create_dir_all(directory)?;

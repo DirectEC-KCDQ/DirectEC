@@ -5,7 +5,7 @@ use crate::layout::Layout;
 use directec_auto_profiler::{Settings, TranslationPreset, Translator, Tristate};
 use directec_components::Component;
 use directec_direct_debug::Verbosity;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// Installed components selected for a launch.
@@ -37,7 +37,8 @@ impl Stack {
 }
 
 /// What to start inside the prefix.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Target {
     /// Any program, with its folder reachable as drive `G:`.
     Program { folder: PathBuf, executable: String },

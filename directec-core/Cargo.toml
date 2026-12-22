@@ -3,6 +3,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "android-bridge",
     "audio-oboe-bridge",
     "auto-profiler",
     "buffer-protocol",

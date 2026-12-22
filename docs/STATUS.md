@@ -20,10 +20,11 @@ yet.
 | `hardware-buffer` | builds for Android | none yet; needs a phone |
 | `gamepad-hub`, `sdl-shim` | tested on Linux | a controller from plug to unplug, used as `winebus.sys` does; exports the 56 functions it loads |
 | `icd-loader` | tested on Linux | real compositor and `libwayland`, fake driver; no Android driver opened yet |
-| `session` | processes tested on Linux | starting and stopping programs; the display thread only builds for Android |
+| `session` | tested on Linux | whole sessions with a shell instead of Wine; the display thread only builds for Android |
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
-| JNI and Android application | not started | |
+| `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
+| Android application | not started | |
 
 ## Known gaps
 

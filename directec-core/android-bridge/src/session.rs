@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! A running session: programs, screen, controllers and log.
+
+use crate::core::{monitor_size, Core, Failure, SessionRequest};
+use directec_compositor::server::Monitor;
+use directec_direct_debug::Capture;
+use directec_gamepad_hub::{Hub, SOCKET};
+use directec_presenter::Window;
+use directec_runtime::{LaunchPlan, PrefixError};
+use directec_session::display::{Config, Display};
+use directec_session::launch::{Host, Launch, LaunchError, Phase};
+use directec_session::process::{is_guest, stop_all, Exit, Program};
+use serde_json::{json, Value};
+use std::fs::File;
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// Time left to Windows to save its registry.
+const GRACE: Duration = Duration::from_secs(5);
+const LOG_EVENTS: usize = 5_000;
+const LOG_BYTES: u64 = 16 << 20;
+
+/// The window given by the application.
+pub struct Panel {
+    pub window: Window,
+    pub size: (i32, i32),
+    /// In millihertz.
+    pub refresh: i32,
+}
+
+pub struct Session {
+    pub display: Arc<Display>,
+    pub pads: Hub,
+    pub capture: Arc<Capture>,
+    events: Mutex<Receiver<Value>>,
+    is_cancelled: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+struct AndroidHost {
+    display: Arc<Display>,
+    capture: Arc<Capture>,
+    is_cancelled: Arc<AtomicBool>,
+    events: Sender<Value>,
+}
+
+impl Host for AndroidHost {
+    fn start(&self, plan: &LaunchPlan) -> io::Result<Program> {
+        Program::start(plan, &self.capture)
+    }
+
+    fn stop_all(&self) {
+        stop_all(is_guest, GRACE);
+    }
+
+    fn has_windows(&self) -> bool {
+        self.display.has_windows()
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.is_cancelled.load(Ordering::Relaxed)
+    }
+
+    fn enter(&self, phase: Phase) {
+        let phase = match phase {
+            Phase::Preparing => "preparing",
+            Phase::Booting => "booting",
+            Phase::Running => "running",
+        };
+        let _ = self.events.send(json!({ "type": "phase", "phase": phase }));
+    }
+}
+
+impl From<LaunchError> for Failure {
+    fn from(error: LaunchError) -> Self {
+        match error {
+            LaunchError::Prefix(PrefixError::Io(error)) => error.into(),
+            LaunchError::Prefix(PrefixError::Archive(error)) => error.into(),
+            LaunchError::Start(error) => Self::new("start-failed", error),
+            error @ LaunchError::Boot(_) => Self::new("windows-failed", error),
+        }
+    }
+}
+
+fn describe(exit: Option<Exit>) -> Value {
+    match exit {
+        Some(Exit::Code(code)) => json!({ "code": code }),
+        Some(Exit::Signal(signal)) => json!({ "signal": signal }),
+        Some(Exit::Unknown) | None => Value::Null,
+    }
+}
+
+impl Session {
+    pub fn start(
+        core: &Core,
+        request: SessionRequest,
+        panel: Panel,
+        keyboard_layout: String,
+    ) -> Result<Self, Failure> {
+        let layout = core.layout().clone();
+        layout.prepare()?;
+        let launch = Launch {
+            stack: core.stack(&request)?,
+            prefix: core.prefix(&request)?,
+            layout: layout.clone(),
+            settings: request.settings,
+            fingerprint: request.fingerprint,
+            target: request.target,
+        };
+        let (width, height) = monitor_size(&launch.settings, panel.size);
+        let config = Config {
+            socket: layout.run().join("wayland-0"),
+            monitor: Monitor {
+                width,
+                height,
+                refresh: panel.refresh,
+            },
+            keyboard_layout,
+        };
+        let (sender, events) = channel();
+        let rumbles = sender.clone();
+        let pads = Hub::new(&layout.run().join(SOCKET), move |rumble| {
+            let _ = rumbles.send(json!({
+                "type": "rumble",
+                "slot": rumble.slot,
+                "low": rumble.low,
+                "high": rumble.high,
+                "milliseconds": rumble.milliseconds,
+            }));
+        })?;
+        let display = Arc::new(Display::start(config, panel.window, panel.size)?);
+        let log = File::create(layout.logs().join("session.log"))?;
+        let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));
+        let is_cancelled = Arc::new(AtomicBool::new(false));
+        let host = AndroidHost {
+            display: display.clone(),
+            capture: capture.clone(),
+            is_cancelled: is_cancelled.clone(),
+            events: sender,
+        };
+        let thread = std::thread::Builder::new()
+            .name("directec-session".into())
+            .spawn(move || {
+                let event = match launch.run(&host) {
+                    Ok(exit) => json!({ "type": "ended", "exit": describe(exit) }),
+                    Err(error) => json!({ "type": "failed", "error": Failure::from(error) }),
+                };
+                let _ = host.events.send(event);
+            })?;
+        Ok(Self {
+            display,
+            pads,
+            capture,
+            events: Mutex::new(events),
+            is_cancelled,
+            thread: Some(thread),
+        })
+    }
+
+    /// Waits for something to tell the application.
+    pub fn next_event(&self, timeout: Duration) -> Option<Value> {
+        let events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
+        events.recv_timeout(timeout).ok()
+    }
+
+    /// Returns at once; the last event tells when it is done.
+    pub fn cancel(&self) {
+        self.is_cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn log(&self, after: u64, limit: usize) -> Value {
+        json!({
+            "events": self.capture.events_after(after, limit),
+            "findings": self.capture.findings(),
+            "totals": self.capture.totals(),
+        })
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.cancel();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}

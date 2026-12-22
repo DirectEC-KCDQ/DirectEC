@@ -1,0 +1,36 @@
+[package]
+name = "directec-bridge"
+description = "What the Android application calls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+name = "directec"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+directec-auto-profiler = { path = "../auto-profiler" }
+directec-components = { path = "../components" }
+directec-runtime = { path = "../runtime" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+directec-compositor = { path = "../wayland-compositor" }
+directec-direct-debug = { path = "../direct-debug" }
+directec-gamepad-hub = { path = "../gamepad-hub" }
+directec-presenter = { path = "../surface-presenter" }
+directec-session = { path = "../session" }
+jni = { version = "0.21.1", default-features = false }
+libc.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

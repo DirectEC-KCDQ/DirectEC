@@ -67,7 +67,7 @@ type OnComplete = unsafe extern "C" fn(*mut c_void, *mut ASurfaceTransactionStat
 
 #[link(name = "android")]
 extern "C" {
-    fn ANativeWindow_acquire(window: *mut ANativeWindow);
+    fn ANativeWindow_fromSurface(env: *mut c_void, surface: *mut c_void) -> *mut ANativeWindow;
     fn ANativeWindow_release(window: *mut ANativeWindow);
 
     fn ASurfaceControl_createFromWindow(
@@ -205,20 +205,20 @@ pub struct Window(NonNull<ANativeWindow>);
 unsafe impl Send for Window {}
 
 impl Window {
-    /// Shares a window, usually given by `ANativeWindow_fromSurface`.
+    /// The window behind an `android.view.Surface`. `None` once it is released.
     ///
     /// # Safety
-    /// `window` must be valid during the call.
-    pub unsafe fn share(window: NonNull<ANativeWindow>) -> Self {
-        // SAFETY: valid according to the caller.
-        unsafe { ANativeWindow_acquire(window.as_ptr()) };
-        Self(window)
+    /// `env` must be the JNI environment of this thread, and `surface` a valid
+    /// reference to a `Surface`.
+    pub unsafe fn from_surface(env: *mut c_void, surface: *mut c_void) -> Option<Self> {
+        // SAFETY: valid according to the caller. The reference returned is ours.
+        NonNull::new(unsafe { ANativeWindow_fromSurface(env, surface) }).map(Self)
     }
 }
 
 impl Drop for Window {
     fn drop(&mut self) {
-        // SAFETY: `share` acquired this reference.
+        // SAFETY: `from_surface` acquired this reference.
         unsafe { ANativeWindow_release(self.0.as_ptr()) }
     }
 }
