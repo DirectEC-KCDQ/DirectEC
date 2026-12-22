@@ -25,7 +25,7 @@ import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Setting
-import io.github.spetnaz971.directec.data.expertSettings
+import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.textToVariables
 import io.github.spetnaz971.directec.data.variablesToText
 import kotlinx.serialization.json.JsonElement
@@ -35,16 +35,16 @@ import kotlinx.serialization.json.contentOrNull
 
 /** Everything that can be changed. What the player leaves alone follows the profiles. */
 @Composable
-fun ExpertScreen(model: AppModel, id: String) {
+fun EngineScreen(model: AppModel, id: String) {
     val games by model.library.games.collectAsStateWithLifecycle()
     val installed by model.setup.installed.collectAsStateWithLifecycle()
     val game = games.find { it.id == id } ?: return
     val resolved = resolvedSettings(model, game)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Réglages experts", model::back) }
-        item { Help("${game.name}. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.") }
+        item { ScreenTitle("Moteur PC", model::back) }
+        item { Help("${game.name}. Pris en compte au prochain lancement. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.") }
         if (resolved != null) {
-            items(expertSettings, key = { it.title }) { group ->
+            items(engineSettings, key = { it.title }) { group ->
                 Panel(Modifier.fillMaxWidth(), group.title) {
                     for (setting in group.settings) {
                         SettingRow(setting, game, resolved, installed.orEmpty()) { model.change(game, it) }

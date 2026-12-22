@@ -135,7 +135,7 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
         Choice(frameRateCaps, resolved?.value("fps_cap")?.intOrNull, {
             model.change(game, mapOf("fps_cap" to JsonPrimitive(it)))
         })
-        ActionButton("Réglages experts", { model.open(Screen.Expert(game.id)) }, icon = R.drawable.ic_options)
+        ActionButton("Moteur PC", { model.open(Screen.Engine(game.id)) }, icon = R.drawable.ic_options)
     }
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
         Panel(Modifier.fillMaxWidth(), "Choisi pour ce téléphone") { for (reason in it) Text("•  $reason") }

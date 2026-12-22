@@ -87,7 +87,7 @@ sealed interface Screen {
 
     data class GamePage(val id: String) : Screen
 
-    data class Expert(val id: String) : Screen
+    data class Engine(val id: String) : Screen
 
     data class Saves(val id: String) : Screen
 
@@ -575,7 +575,7 @@ class AppModel @JvmOverloads constructor(
         val value = remedy.value
         when {
             remedy.type == "change-setting" && key != null && value != null -> change(game, mapOf(key to valueOf(value)))
-            remedy.type == "change-driver" -> open(Screen.Expert(game.id))
+            remedy.type == "change-driver" -> open(Screen.Engine(game.id))
         }
     }
 

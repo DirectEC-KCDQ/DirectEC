@@ -131,7 +131,7 @@ private fun Content(
             Tab.Options -> OptionsScreen(model)
         }
         is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)
-        is Screen.Expert -> ExpertScreen(model, screen.id)
+        is Screen.Engine -> EngineScreen(model, screen.id)
         is Screen.Saves -> SavesScreen(model, screen.id)
         is Screen.Shaders -> ShadersScreen(model, screen.id)
         Screen.AddGame -> AddGameScreen(model)

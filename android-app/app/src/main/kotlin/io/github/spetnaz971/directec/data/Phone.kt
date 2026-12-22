@@ -14,6 +14,7 @@ import kotlin.math.roundToInt
 
 /** Below, touching and moving feel heavy whatever the game does. */
 private const val LOWEST_REFRESH = 60
+private const val LOWEST_LIMIT = 24
 
 private fun isMultiple(refresh: Float, rate: Int): Boolean {
     val ratio = refresh / rate
@@ -28,6 +29,17 @@ fun refreshFor(rates: List<Float>, limit: Int, savesPower: Boolean): Float? {
     val comfortable = rates.filter { it > LOWEST_REFRESH - 1 }.ifEmpty { rates }
     val fitting = comfortable.filter { limit > 0 && isMultiple(it, limit) }.ifEmpty { comfortable }
     return if (savesPower) fitting.minOrNull() else fitting.maxOrNull()
+}
+
+/**
+ * What the limit can become during a game started with [atStart], on a screen at [refresh] Hz.
+ * A frame stays for whole periods of the screen, and the libraries of the game never go over
+ * the limit they were started with.
+ */
+fun liveLimits(refresh: Int, atStart: Int): List<Pair<Int, String>> {
+    val rates = (1..4).map { refresh / it }.filter { it >= LOWEST_LIMIT && (atStart == 0 || it < atStart) }
+    val first = atStart to if (atStart == 0) "Sans limite" else "$atStart"
+    return listOf(first) + rates.map { it to "$it" }
 }
 
 /** The mode for such a game, at the current resolution. */

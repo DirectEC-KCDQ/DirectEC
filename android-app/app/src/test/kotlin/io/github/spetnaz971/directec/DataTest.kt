@@ -15,7 +15,7 @@ import io.github.spetnaz971.directec.data.Library
 import io.github.spetnaz971.directec.data.componentKinds
 import io.github.spetnaz971.directec.data.needs
 import io.github.spetnaz971.directec.data.download
-import io.github.spetnaz971.directec.data.expertSettings
+import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.gameId
 import io.github.spetnaz971.directec.data.isPlainName
 import io.github.spetnaz971.directec.data.pathOfDocument
@@ -116,7 +116,7 @@ class SettingsTest {
     @Test
     fun `settings exist in the core`() {
         val source = File(repository, "directec-core/auto-profiler/src/settings.rs").readText()
-        for (setting in expertSettings.flatMap { it.settings }) {
+        for (setting in engineSettings.flatMap { it.settings }) {
             for (key in setting.keys) assertTrue(key, "pub $key:" in source)
         }
     }

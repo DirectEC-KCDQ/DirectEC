@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -29,19 +30,24 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.NativeCore
+import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val METER_PERIOD_MS = 500L
+private const val PRESS_MS = 60L
 
 /** The screen of a running game, in a process of its own. */
 class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
@@ -60,6 +66,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var wantsTouchPad by mutableStateOf(false)
     private var smoothness by mutableStateOf(Smoothness())
     private var isPreparing = false
+    private var limits = emptyList<Pair<Int, String>>()
+    private var limit by mutableIntStateOf(0)
+    private var phone by mutableStateOf("")
+    private var isPhoneHot by mutableStateOf(false)
+    private var findings by mutableStateOf(emptyList<Finding>())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,6 +124,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         val limit = settings["fps_cap"]?.jsonPrimitive?.intOrNull ?: 0
         val mode = modeFor(display ?: return, limit, savesPower)
         refresh = (mode.refreshRate * 1000).roundToInt()
+        limits = liveLimits(mode.refreshRate.roundToInt(), limit)
+        this.limit = limit
         window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             preferredDisplayModeId = mode.modeId
@@ -142,12 +155,36 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    if (showsMeter && SessionHost.isActive) {
+                    if ((showsMeter || isMenuOpen) && SessionHost.isActive) {
                         smoothness = json.decodeFromString(NativeCore.smoothness())
                     }
+                    if (isMenuOpen) look()
                     delay(METER_PERIOD_MS)
                 }
             }
+        }
+    }
+
+    /** What the side bar says besides the game. */
+    private fun look() {
+        phone = phoneState(this)
+        isPhoneHot = isHot(this)
+        if (SessionHost.isActive) findings = json.decodeFromString<SessionLog>(NativeCore.log(0, 1)).findings
+    }
+
+    private fun limitFrameRate(rate: Int) {
+        limit = rate
+        NativeCore.limitFrameRate(rate)
+    }
+
+    /** Long enough for games that only look at the keys once per frame. */
+    private fun press(keys: List<Int>) {
+        setMenu(false)
+        val codes = keys.mapNotNull(::codeOf)
+        lifecycleScope.launch {
+            for (code in codes) NativeCore.key(code, true, SystemClock.uptimeMillis())
+            delay(PRESS_MS)
+            for (code in codes.reversed()) NativeCore.key(code, false, SystemClock.uptimeMillis())
         }
     }
 
@@ -165,6 +202,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun setMenu(isOpen: Boolean) {
         if (isOpen == isMenuOpen) return
         isMenuOpen = isOpen
+        if (isOpen) look()
         val time = SystemClock.uptimeMillis()
         NativeCore.releaseKeys(time)
         controllers.release()
@@ -194,8 +232,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             name = launch.name,
             state = state,
             smoothness = smoothness.takeIf { showsMeter },
-            isMenuOpen = isMenuOpen,
-            showsTouchPad = wantsTouchPad,
+            sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
                 resume = { setMenu(false) },
                 openKeyboard = {
@@ -209,9 +246,24 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     SessionHost.close()
                 },
                 skipShaders = SessionHost::skipShaders,
+                limitFrameRate = ::limitFrameRate,
+                press = ::press,
             ),
         )
     }
+
+    private fun sidebar() = SidebarState(
+        name = launch.name,
+        smoothness = smoothness,
+        phone = phone,
+        isHot = isPhoneHot,
+        showsMeter = showsMeter,
+        showsTouchPad = wantsTouchPad,
+        limits = limits,
+        limit = limit,
+        deliversShaders = launch.request.settings["shader_delivery"]?.jsonPrimitive?.booleanOrNull != false,
+        findings = findings,
+    )
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 

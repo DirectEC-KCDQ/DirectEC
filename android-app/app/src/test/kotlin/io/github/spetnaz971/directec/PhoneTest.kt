@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.KeyboardLayout
+import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.data.refreshFor
 import io.github.spetnaz971.directec.session.Phone
 import io.github.spetnaz971.directec.session.phoneForWindows
@@ -42,6 +43,15 @@ class RefreshTest {
         // Slower rates are for videos and the lock screen.
         assertEquals(60f, refreshFor(listOf(1f, 30f, 60f), 30, savesPower = true))
         assertEquals(50f, refreshFor(listOf(48f, 50f), 0, savesPower = false))
+    }
+
+    @Test
+    fun `only true limits are offered during a game`() {
+        // At 144 Hz, 60 would become 48 without a word.
+        assertEquals(listOf(0, 144, 72, 48, 36), liveLimits(144, 0).map { it.first })
+        assertEquals(listOf(60, 40, 30), liveLimits(120, 60).map { it.first })
+        assertEquals(listOf(0 to "Sans limite", 60 to "60", 30 to "30"), liveLimits(60, 0))
+        assertEquals(listOf(30 to "30"), liveLimits(60, 30))
     }
 }
 

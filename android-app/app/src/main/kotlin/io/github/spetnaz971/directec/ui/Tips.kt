@@ -57,7 +57,7 @@ enum class Tip(val lesson: Lesson, val text: String) {
     Play(
         Lesson.Launch,
         "Un bouton suffit. La première fois, Windows se prépare pendant quelques instants. " +
-            "En jeu, le menu s'ouvre avec le geste Retour, ou Select et Start ensemble.",
+            "En jeu, la barre latérale s'ouvre avec le geste Retour, ou Select et Start ensemble.",
     ),
     Cover(Lesson.Discover, "La pochette est trouvée toute seule. Touche-la pour mettre la tienne."),
     Power(

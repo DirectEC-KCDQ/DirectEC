@@ -31,14 +31,18 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.Finding
+import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
+import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.session.SessionActions
 import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.ShaderProgress
+import io.github.spetnaz971.directec.session.SidebarState
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
@@ -174,11 +178,20 @@ class ScreensTest {
     }
 
     @Test
-    fun `expert settings can be changed and given back`() {
+    fun `the engine of a game can be changed and given back`() {
         val model = show(FakeCore.ready(), Theme.Day, games)
-        model.open(Screen.Expert(dmc.id))
-        waitFor("Échelle de rendu")
-        picture("expert-day")
+        model.open(Screen.Engine(dmc.id))
+        // First of all, and before the game starts.
+        waitFor("Direct Shader Delivery")
+        picture("engine-day")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Direct Shader Delivery"))
+        click("Direct Shader Delivery")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["shader_delivery"].toString() == "false" }
+        waitFor("Auto")
+        click("Auto")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
+        list.performScrollToNode(hasText("Échelle de rendu"))
         click("75 %")
         waitFor("Auto")
         val player = { model.library.games.value.first { it.id == dmc.id }.player }
@@ -378,16 +391,44 @@ class ScreensTest {
     @Test
     fun `the start of a game can skip the shaders`() {
         var skipped = 0
-        val actions = SessionActions({}, {}, {}, {}, {}, { skipped++ })
+        val actions = SessionActions({}, {}, {}, {}, {}, { skipped++ }, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Night) {
-                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, false, true, actions)
+                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, null, actions)
             }
         }
         waitFor("320 / 900")
         picture("session-shaders")
         press("Passer")
         assertEquals(1, skipped)
+    }
+
+    @Test
+    fun `the side bar changes the game being played`() {
+        val done = mutableListOf<String>()
+        val actions = SessionActions(
+            { done += "resume" }, {}, {}, {}, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
+        )
+        val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
+        val sidebar = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, showsMeter = false,
+            showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, deliversShaders = true, findings = listOf(finding),
+        )
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, sidebar, actions) }
+        }
+        waitFor("Reprendre")
+        picture("sidebar-night")
+        click("48")
+        click("Alt + Entrée")
+        waitFor("Mémoire presque pleine")
+        click("Fermer le jeu")
+        waitFor("sera perdu")
+        picture("sidebar-closing-night")
+        click("Rester")
+        click("Fermer le jeu")
+        click("Fermer")
+        assertEquals(listOf("limit 48", "keys 2", "close"), done)
     }
 
     @Test

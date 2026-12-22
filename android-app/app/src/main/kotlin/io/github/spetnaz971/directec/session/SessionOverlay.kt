@@ -2,23 +2,17 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.session
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,11 +23,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.ui.ActionButton
-import io.github.spetnaz971.directec.ui.SwitchRow
 import io.github.spetnaz971.directec.ui.grouped
 import java.util.Locale
 
@@ -44,16 +36,20 @@ class SessionActions(
     val toggleTouchPad: () -> Unit,
     val close: () -> Unit,
     val skipShaders: () -> Unit,
+    /** 0 is no limit. */
+    val limitFrameRate: (Int) -> Unit,
+    /** Codes of `KeyEvent`, pressed together. */
+    val press: (List<Int>) -> Unit,
 )
 
-/** What is shown over the game: its start, the meter and the menu. */
+/** What is shown over the game: its start, the meter and the side bar. */
 @Composable
 fun SessionOverlay(
     name: String,
     state: SessionState,
     smoothness: Smoothness?,
-    isMenuOpen: Boolean,
-    showsTouchPad: Boolean,
+    /** Null when it is closed. */
+    sidebar: SidebarState?,
     actions: SessionActions,
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -61,11 +57,11 @@ fun SessionOverlay(
         val isPreparing = state is SessionState.Active && state.phase == "shaders" && !state.isClosing
         if (message != null) {
             Waiting(name, message, isCounted = isPreparing && state.shaders != null) {
-                if (isPreparing) Shaders(state.shaders, isMenuOpen, actions.skipShaders)
+                if (isPreparing) Shaders(state.shaders, sidebar != null, actions.skipShaders)
             }
         }
         if (smoothness != null && message == null) Meter(smoothness, Modifier.align(Alignment.TopStart))
-        if (isMenuOpen) Menu(name, smoothness != null, showsTouchPad, actions, Modifier.align(Alignment.CenterEnd))
+        if (sidebar != null) SessionSidebar(sidebar, actions)
     }
 }
 
@@ -122,39 +118,4 @@ private fun Meter(smoothness: Smoothness, modifier: Modifier) {
         fontFamily = FontFamily.Monospace,
         style = MaterialTheme.typography.labelLarge,
     )
-}
-
-@Composable
-private fun Menu(
-    name: String,
-    showsMeter: Boolean,
-    showsTouchPad: Boolean,
-    actions: SessionActions,
-    modifier: Modifier,
-) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { first.requestFocus() }
-    BackHandler(onBack = actions.resume)
-    Surface(
-        modifier.fillMaxHeight().widthIn(max = 360.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
-    ) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            ActionButton("Reprendre", actions.resume, Modifier.focusRequester(first), isMain = true)
-            ActionButton("Clavier à l'écran", actions.openKeyboard)
-            SwitchRow("Compteur de fluidité", showsMeter, { actions.toggleMeter() })
-            SwitchRow("Manette tactile", showsTouchPad, { actions.toggleTouchPad() })
-            Row(Modifier.padding(top = 12.dp)) { ActionButton("Fermer le jeu", actions.close) }
-            Text(
-                "Manette : appuie sur Back et Start ensemble pour ouvrir ce menu.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
 }

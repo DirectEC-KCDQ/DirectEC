@@ -64,7 +64,31 @@ val powerModes = listOf("battery" to "Batterie", "balanced" to "Équilibré", "p
 
 val frameRateCaps = listOf(0 to "Sans limite", 30 to "30", 40 to "40", 60 to "60", 90 to "90", 120 to "120", 144 to "144")
 
-val expertSettings = listOf(
+/** The menu "Moteur PC" of a game: its shaders, its components, then everything else. */
+val engineSettings = listOf(
+    SettingGroup(
+        "Shaders",
+        listOf(
+            Setting.Toggle(
+                "shader_delivery",
+                "Direct Shader Delivery",
+                "Retient les shaders du jeu et les prépare avant de jouer. Supprime la plupart des saccades.",
+            ),
+        ),
+    ),
+    SettingGroup(
+        "Composants",
+        listOf(
+            Setting.Component("gpu_driver", "gpu-driver", "Pilote graphique", "Le pilote du téléphone, ou un pilote Turnip."),
+            Setting.Component("wine", "wine", "Windows", "Version de Proton."),
+            Setting.Component("dxvk", "dxvk", "DXVK", "Direct3D 8 à 11."),
+            Setting.Component("vkd3d", "vkd3d", "VKD3D-Proton", "Direct3D 12."),
+            Setting.Component("d7vk", "d7vk", "D7VK", "Direct3D 1 à 7."),
+            Setting.Component("fex", "fex", "FEX", "Traduction du processeur."),
+            Setting.Component("wowbox64", "wowbox64", "WowBox64", "Traduction 32 bits."),
+            Setting.Component("box64ec", "box64ec", "Box64EC", "Traduction 64 bits."),
+        ),
+    ),
     SettingGroup(
         "Image",
         listOf(
@@ -91,11 +115,6 @@ val expertSettings = listOf(
                 "Compression UBWC (Adreno)",
                 "Économise la mémoire et la batterie. À désactiver si l'image est corrompue.",
                 "auto" to "Automatique", "off" to "Désactivée",
-            ),
-            Setting.Toggle(
-                "shader_delivery",
-                "Direct Shader Delivery",
-                "Retient les shaders du jeu et les prépare avant de jouer. Supprime la plupart des saccades.",
             ),
             Setting.Toggle(
                 "async_cache",
@@ -142,19 +161,6 @@ val expertSettings = listOf(
                 "Variables du moteur",
                 "Options de FEX ou de Box64, utilisées par le préréglage Personnalisé.",
             ),
-        ),
-    ),
-    SettingGroup(
-        "Versions des composants",
-        listOf(
-            Setting.Component("gpu_driver", "gpu-driver", "Pilote graphique", "Le pilote du téléphone, ou un pilote Turnip."),
-            Setting.Component("wine", "wine", "Windows", "Version de Proton."),
-            Setting.Component("dxvk", "dxvk", "DXVK", "Direct3D 8 à 11."),
-            Setting.Component("vkd3d", "vkd3d", "VKD3D-Proton", "Direct3D 12."),
-            Setting.Component("d7vk", "d7vk", "D7VK", "Direct3D 1 à 7."),
-            Setting.Component("fex", "fex", "FEX", "Traduction du processeur."),
-            Setting.Component("wowbox64", "wowbox64", "WowBox64", "Traduction 32 bits."),
-            Setting.Component("box64ec", "box64ec", "Box64EC", "Traduction 64 bits."),
         ),
     ),
     SettingGroup(
