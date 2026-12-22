@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! The part of the NDK used here. Declarations follow `surface_control.h`,
-//! `hardware_buffer.h`, `native_window.h` and `sync.h`.
+//! `native_window.h` and `sync.h`.
 
 use directec_compositor::scene::Rect;
+use directec_hardware_buffer::{AHardwareBuffer, HardwareBuffer};
 use std::ffi::{c_char, c_int, c_void, CStr};
-use std::io;
-use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::ptr::{self, NonNull};
 
@@ -31,29 +30,11 @@ struct ASurfaceTransactionStats {
 }
 
 #[repr(C)]
-struct AHardwareBuffer {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
 struct ARect {
     left: i32,
     top: i32,
     right: i32,
     bottom: i32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Description {
-    width: u32,
-    height: u32,
-    layers: u32,
-    format: u32,
-    usage: u64,
-    stride: u32,
-    reserved0: u32,
-    reserved1: u64,
 }
 
 /// `struct sync_file_info` of `linux/sync_file.h`.
@@ -78,10 +59,6 @@ struct SyncFenceInfo {
     timestamp: u64,
 }
 
-const FORMAT_R8G8B8A8: u32 = 1;
-const USAGE_CPU_WRITE_OFTEN: u64 = 3 << 4;
-const USAGE_GPU_SAMPLED_IMAGE: u64 = 1 << 8;
-const USAGE_COMPOSER_OVERLAY: u64 = 1 << 11;
 const TRANSPARENCY_TRANSLUCENT: i8 = 1;
 const TRANSPARENCY_OPAQUE: i8 = 2;
 const DATASPACE_SRGB: i32 = 142_671_872;
@@ -174,28 +151,6 @@ extern "C" {
     ) -> c_int;
 }
 
-#[link(name = "nativewindow")]
-extern "C" {
-    fn AHardwareBuffer_allocate(
-        description: *const Description,
-        buffer: *mut *mut AHardwareBuffer,
-    ) -> c_int;
-    fn AHardwareBuffer_release(buffer: *mut AHardwareBuffer);
-    fn AHardwareBuffer_describe(buffer: *const AHardwareBuffer, description: *mut Description);
-    fn AHardwareBuffer_lock(
-        buffer: *mut AHardwareBuffer,
-        usage: u64,
-        fence: i32,
-        rect: *const ARect,
-        address: *mut *mut c_void,
-    ) -> c_int;
-    fn AHardwareBuffer_unlock(buffer: *mut AHardwareBuffer, fence: *mut i32) -> c_int;
-    fn AHardwareBuffer_recvHandleFromUnixSocket(
-        socket: c_int,
-        buffer: *mut *mut AHardwareBuffer,
-    ) -> c_int;
-}
-
 #[link(name = "sync")]
 extern "C" {
     fn sync_file_info(fd: i32) -> *mut SyncFileInfo;
@@ -265,108 +220,6 @@ impl Drop for Window {
     fn drop(&mut self) {
         // SAFETY: `share` acquired this reference.
         unsafe { ANativeWindow_release(self.0.as_ptr()) }
-    }
-}
-
-/// An image in graphics memory.
-#[derive(Debug)]
-pub struct HardwareBuffer(NonNull<AHardwareBuffer>);
-
-// SAFETY: `AHardwareBuffer` is reference counted and usable from any thread.
-unsafe impl Send for HardwareBuffer {}
-// SAFETY: as above; the methods writing to it take `&self`, but the NDK allows
-// concurrent locks.
-unsafe impl Sync for HardwareBuffer {}
-
-impl HardwareBuffer {
-    /// An image the processor writes and the display reads.
-    pub fn for_uploads(size: (i32, i32)) -> Option<Self> {
-        let description = Description {
-            width: u32::try_from(size.0).ok()?,
-            height: u32::try_from(size.1).ok()?,
-            layers: 1,
-            format: FORMAT_R8G8B8A8,
-            usage: USAGE_CPU_WRITE_OFTEN | USAGE_GPU_SAMPLED_IMAGE | USAGE_COMPOSER_OVERLAY,
-            stride: 0,
-            reserved0: 0,
-            reserved1: 0,
-        };
-        let mut buffer = ptr::null_mut();
-        // SAFETY: both pointers are valid for the call.
-        let status = unsafe { AHardwareBuffer_allocate(&description, &mut buffer) };
-        (status == 0).then(|| NonNull::new(buffer).map(Self))?
-    }
-
-    /// Receives an image shared by another process. The socket must not block.
-    pub fn receive(socket: BorrowedFd<'_>) -> Option<Self> {
-        let mut buffer = ptr::null_mut();
-        // SAFETY: the descriptor is open and the pointer valid for the call. On
-        // success, the caller owns a reference.
-        let status =
-            unsafe { AHardwareBuffer_recvHandleFromUnixSocket(socket.as_raw_fd(), &mut buffer) };
-        (status == 0).then(|| NonNull::new(buffer).map(Self))?
-    }
-
-    fn describe(&self) -> Description {
-        let mut description = MaybeUninit::uninit();
-        // SAFETY: the buffer is alive, and the function fills the structure.
-        unsafe {
-            AHardwareBuffer_describe(self.0.as_ptr(), description.as_mut_ptr());
-            description.assume_init()
-        }
-    }
-
-    /// Whether SurfaceFlinger can show it as an image of this size.
-    pub fn is_displayable(&self, size: (i32, i32)) -> bool {
-        let description = self.describe();
-        (
-            i32::try_from(description.width),
-            i32::try_from(description.height),
-        ) == (Ok(size.0), Ok(size.1))
-            && description.layers == 1
-            && description.usage & USAGE_GPU_SAMPLED_IMAGE != 0
-    }
-
-    /// Lets `write` fill the pixels of an image made by [`Self::for_uploads`],
-    /// given with the length of a line in bytes. Nothing may be reading it.
-    pub fn write(&self, write: impl FnOnce(&mut [u8], usize)) -> io::Result<()> {
-        let description = self.describe();
-        let stride = description.stride as usize * 4;
-        let mut address = ptr::null_mut();
-        // SAFETY: the buffer is alive, was allocated with this usage, and the
-        // pointers are valid for the call.
-        let status = unsafe {
-            AHardwareBuffer_lock(
-                self.0.as_ptr(),
-                USAGE_CPU_WRITE_OFTEN,
-                -1,
-                ptr::null(),
-                &mut address,
-            )
-        };
-        if status != 0 || address.is_null() {
-            return Err(io::Error::from_raw_os_error(-status));
-        }
-        let length = stride * description.height as usize;
-        // SAFETY: while locked, the buffer is mapped at `address`, `height`
-        // lines of `stride` pixels of four bytes.
-        write(
-            unsafe { std::slice::from_raw_parts_mut(address.cast(), length) },
-            stride,
-        );
-        // SAFETY: locked above; without a fence pointer, the call waits until
-        // the pixels are visible to the display.
-        match unsafe { AHardwareBuffer_unlock(self.0.as_ptr(), ptr::null_mut()) } {
-            0 => Ok(()),
-            status => Err(io::Error::from_raw_os_error(-status)),
-        }
-    }
-}
-
-impl Drop for HardwareBuffer {
-    fn drop(&mut self) {
-        // SAFETY: this type owns one reference.
-        unsafe { AHardwareBuffer_release(self.0.as_ptr()) }
     }
 }
 
@@ -512,12 +365,7 @@ impl Transaction {
         let acquire = acquire.map_or(-1, IntoRawFd::into_raw_fd);
         // SAFETY: all objects are alive, and Android closes the fence.
         unsafe {
-            ASurfaceTransaction_setBuffer(
-                self.raw(),
-                control.0.as_ptr(),
-                buffer.0.as_ptr(),
-                acquire,
-            );
+            ASurfaceTransaction_setBuffer(self.raw(), control.0.as_ptr(), buffer.as_ptr(), acquire);
             ASurfaceTransaction_setBufferTransparency(self.raw(), control.0.as_ptr(), transparency);
         }
     }

@@ -11,6 +11,7 @@ publish.workspace = true
 directec-compositor = { path = "../wayland-compositor" }
 
 [target.'cfg(target_os = "android")'.dependencies]
+directec-hardware-buffer = { path = "../hardware-buffer" }
 rustix = { version = "1", features = ["event", "fs"] }
 
 [lints]

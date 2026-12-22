@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Turns pictures into transactions, and their results into events.
 
-use crate::ndk::{Control, HardwareBuffer, Stats, Transaction, Window};
+use crate::ndk::{Control, Stats, Transaction, Window};
 use crate::pixels::convert;
 use crate::placement::{Change, Placements};
 use crate::pool::{Pool, SlotId};
 use directec_compositor::scene::{Fit, Layer, Rect, SurfaceId};
 use directec_compositor::server::{Frame, Image, Presenter};
+use directec_hardware_buffer::{
+    HardwareBuffer, FORMAT_R8G8B8A8, USAGE_CPU_WRITE_OFTEN, USAGE_DISPLAY,
+};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
 use std::collections::HashMap;
@@ -224,7 +227,9 @@ impl Presenter for SurfacePresenter {
     fn import(&mut self, socket: OwnedFd, size: (i32, i32)) -> Option<HardwareBuffer> {
         let flags = fcntl_getfl(&socket).ok()?;
         fcntl_setfl(&socket, flags | OFlags::NONBLOCK).ok()?;
-        HardwareBuffer::receive(socket.as_fd()).filter(|buffer| buffer.is_displayable(size))
+        HardwareBuffer::receive(socket.as_fd())
+            .ok()
+            .filter(|buffer| buffer.is_displayable(size))
     }
 
     fn upload(&mut self, surface: SurfaceId, image: Image<'_>) {
@@ -234,9 +239,9 @@ impl Presenter for SurfacePresenter {
         else {
             return;
         };
-        let slot = self
-            .pool
-            .take(size, is_signalled, || HardwareBuffer::for_uploads(size));
+        let slot = self.pool.take(size, is_signalled, || {
+            HardwareBuffer::allocate(size, FORMAT_R8G8B8A8, USAGE_CPU_WRITE_OFTEN | USAGE_DISPLAY)
+        });
         let Some((slot, buffer)) = slot else {
             return;
         };

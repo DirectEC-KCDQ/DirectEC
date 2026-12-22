@@ -15,6 +15,6 @@ mod ndk;
 mod presenter;
 
 #[cfg(target_os = "android")]
-pub use ndk::{signal_time, HardwareBuffer, Window};
+pub use ndk::{signal_time, Window};
 #[cfg(target_os = "android")]
 pub use presenter::{Event, SurfacePresenter};

@@ -1,0 +1,34 @@
+[package]
+name = "directec-icd-loader"
+description = "Vulkan loader opening Android drivers and presenting through the compositor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+name = "directec_vulkan"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["debug", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+directec-buffer-protocol = { path = "../buffer-protocol", features = ["client"] }
+directec-frame-pacer = { path = "../frame-pacer" }
+libc.workspace = true
+rustix = { version = "1", features = ["event", "net", "pipe", "time"] }
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-client = "0.31"
+
+[target.'cfg(target_os = "android")'.dependencies]
+directec-hardware-buffer = { path = "../hardware-buffer" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+directec-compositor = { path = "../wayland-compositor" }
+tempfile = "3"
+wayland-protocols = { version = "0.32", features = ["client"] }
+
+[lints]
+workspace = true

@@ -41,5 +41,7 @@ jobs:
           linker="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
           test -x "$linker"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$linker" >> "$GITHUB_ENV"
+      - name: Install the Wayland library used by Wine
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwayland-client0
       - name: VERIFY
         run: bash tools/verify.sh

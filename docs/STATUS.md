@@ -17,7 +17,8 @@ yet.
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
 | `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
 | `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
-| `icd-loader` | not started | |
+| `hardware-buffer` | builds for Android | none yet; needs a phone |
+| `icd-loader` | tested on Linux | real compositor and `libwayland`, fake driver; no Android driver opened yet |
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | JNI and Android application | not started | |
@@ -58,3 +59,5 @@ yet.
   `ASurfaceTransactionStats_getPreviousReleaseFenceFd` is given a control missing
   from the statistics; the header does not say so. The presenter checks the list
   first.
+- 2026-12-22: the loader needs nothing from `libadrenotools`: Turnip exports the
+  documented `HMI` module and only depends on system libraries.

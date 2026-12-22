@@ -9,6 +9,8 @@ members = [
     "components",
     "direct-debug",
     "frame-pacer",
+    "hardware-buffer",
+    "icd-loader",
     "runtime",
     "surface-presenter",
     "trampoline",
