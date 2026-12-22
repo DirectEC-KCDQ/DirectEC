@@ -22,6 +22,7 @@ double milliseconds(void);
 HANDLE start_self(const char *arguments, HANDLE output);
 
 #define CHECK(condition) ((condition) ? (void)0 : failed(__FILE__, __LINE__, #condition))
+#define GOOD(result) CHECK(SUCCEEDED(result))
 #define COUNT(array) (sizeof(array) / sizeof *(array))
 #if defined(__i386__) || defined(__x86_64__)
 #define HAS_X86 1
@@ -55,6 +56,9 @@ HANDLE start_self(const char *arguments, HANDLE output);
     X(direct3d11) \
     X(direct3d12) \
     X(window) \
+    X(screen9) \
+    X(screen11) \
+    X(screen12) \
     X(gamepad)
 
 #define DECLARE(name) void test_##name(void);
@@ -64,10 +68,15 @@ TESTS(DECLARE)
 // The other side of `test_processes`, in another process.
 int child_main(int count, char **arguments);
 
+// The panel of the bench.
+#define PANEL_WIDTH 1280
+#define PANEL_HEIGHT 720
 // A window with four colors, and what the panel shows of it: see window.c.
 HWND open_window(DWORD style, int x, int y, int width, int height);
+void live(int duration);
 unsigned char *take_picture(const char *name);
 int color_at(const unsigned char *picture, int x, int y);
+void check_four_colors(const char *name, int x, int y, int width, int height);
 
 // A web server of this process, see `serve`: returns its port.
 unsigned short start_server(void);

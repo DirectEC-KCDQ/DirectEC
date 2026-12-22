@@ -13,7 +13,6 @@
 #include <dxgi1_4.h>
 
 enum { SIDE = 64 };
-#define GOOD(result) CHECK(SUCCEEDED(result))
 
 static const char program[] =
     "Texture2D image : register(t0);\n"

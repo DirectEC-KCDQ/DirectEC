@@ -33,6 +33,7 @@ pub const FORMAT_B8G8R8A8: u32 = 5;
 pub const FORMAT_R16G16B16A16_FLOAT: u32 = 0x16;
 pub const FORMAT_R10G10B10A2: u32 = 0x2b;
 
+pub const USAGE_CPU_READ_OFTEN: u64 = 3;
 pub const USAGE_CPU_WRITE_OFTEN: u64 = 3 << 4;
 const USAGE_GPU_SAMPLED_IMAGE: u64 = 1 << 8;
 pub const USAGE_GPU_COLOR_OUTPUT: u64 = 1 << 9;
@@ -162,31 +163,51 @@ impl HardwareBuffer {
     /// Only for images of four bytes per pixel allocated with
     /// [`USAGE_CPU_WRITE_OFTEN`]. Nothing may be reading the image.
     pub fn write(&self, write: impl FnOnce(&mut [u8], usize)) -> io::Result<()> {
-        let description = self.describe();
-        if !matches!(description.format, FORMAT_R8G8B8A8 | FORMAT_B8G8R8A8) {
+        let format = self.describe().format;
+        if !matches!(format, FORMAT_R8G8B8A8 | FORMAT_B8G8R8A8) {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        let stride = description.stride as usize * 4;
+        self.lock(USAGE_CPU_WRITE_OFTEN, |address, length, stride| {
+            // SAFETY: see `lock`; nothing else uses the pixels.
+            write(
+                unsafe { std::slice::from_raw_parts_mut(address, length) },
+                stride,
+            );
+        })
+    }
+
+    /// Gives the pixels to `read`, with the length of a line in bytes and the
+    /// format. Only for images allocated with [`USAGE_CPU_READ_OFTEN`]. Nothing may
+    /// be writing the image.
+    pub fn read(&self, read: impl FnOnce(&[u8], usize, u32)) -> io::Result<()> {
+        let format = self.describe().format;
+        self.lock(USAGE_CPU_READ_OFTEN, |address, length, stride| {
+            // SAFETY: see `lock`; nothing writes the pixels.
+            read(
+                unsafe { std::slice::from_raw_parts(address, length) },
+                stride,
+                format,
+            );
+        })
+    }
+
+    /// Calls `access` with the address of the pixels, valid until it returns, their
+    /// number of bytes and that of a line.
+    fn lock(&self, usage: u64, access: impl FnOnce(*mut u8, usize, usize)) -> io::Result<()> {
+        let description = self.describe();
+        let pixel = match description.format {
+            FORMAT_R16G16B16A16_FLOAT => 8,
+            _ => 4,
+        };
+        let stride = description.stride as usize * pixel;
         let mut address = ptr::null_mut();
         // SAFETY: the buffer is alive and the pointers valid for the call; Android
         // refuses the lock if the image was allocated without this usage.
         check(unsafe {
-            AHardwareBuffer_lock(
-                self.0.as_ptr(),
-                USAGE_CPU_WRITE_OFTEN,
-                -1,
-                ptr::null(),
-                &mut address,
-            )
+            AHardwareBuffer_lock(self.0.as_ptr(), usage, -1, ptr::null(), &mut address)
         })?;
         if !address.is_null() {
-            let length = stride * description.height as usize;
-            // SAFETY: while locked, the image is mapped at `address`: `height`
-            // lines of `stride` pixels of four bytes.
-            write(
-                unsafe { std::slice::from_raw_parts_mut(address.cast(), length) },
-                stride,
-            );
+            access(address.cast(), stride * description.height as usize, stride);
         }
         // SAFETY: locked above; without a fence pointer, the call waits until the
         // pixels are visible to the display.

@@ -36,7 +36,8 @@ zip = { version = "6", default-features = false, features = ["deflate"] }
 
 # For the bench, which replaces the application.
 [target.'cfg(target_os = "android")'.dev-dependencies]
-rustix = { version = "1", features = ["event"] }
+directec-hardware-buffer = { path = "../hardware-buffer" }
+rustix = { version = "1", features = ["event", "fs", "time"] }
 
 [lints]
 workspace = true

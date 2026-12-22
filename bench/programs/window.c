@@ -6,7 +6,7 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 
-enum { RED = 0xff0000, GREEN = 0x00ff00, BLUE = 0x0000ff, WHITE = 0xffffff, PANEL_WIDTH = 1280, PANEL_HEIGHT = 720 };
+enum { RED = 0xff0000, GREEN = 0x00ff00, BLUE = 0x0000ff, WHITE = 0xffffff };
 
 // What the window received.
 static struct {
@@ -74,18 +74,20 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARA
 }
 
 // Handles messages for a while, as the loop of a game.
-static void live(int duration)
+void live(int duration)
 {
     double end = milliseconds() + duration;
+    double left = duration;
     MSG message;
 
-    for (double left = duration; left > 0; left = end - milliseconds()) {
-        MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)left + 1, QS_ALLINPUT);
+    do {
+        if (duration) MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)left + 1, QS_ALLINPUT);
         while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-    }
+        left = end - milliseconds();
+    } while (left > 0);
 }
 
 // What the player does takes a moment to arrive.
@@ -315,7 +317,7 @@ static void check_raw_input(HWND window)
 }
 
 // The window fills this part of the panel, and nothing else is there.
-static void check_four_colors(const char *name, int x, int y, int width, int height)
+void check_four_colors(const char *name, int x, int y, int width, int height)
 {
     enum { EDGE = 3 };
     static const int colors[] = { RED, GREEN, BLUE, WHITE };

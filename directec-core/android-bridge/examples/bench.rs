@@ -30,17 +30,20 @@ mod android {
     use directec_compositor::server::{Frame, Image, Monitor, Presenter, Server};
     use directec_direct_debug::{Capture, Source};
     use directec_gamepad_hub::{Hub, Pad, SOCKET};
+    use directec_hardware_buffer::{self as graphics, HardwareBuffer};
     use directec_runtime::LaunchPlan;
     use directec_session::launch::{Host, Launch, Phase};
     use directec_session::process::{is_guest, is_running, stop_all, Exit, Program};
     use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
+    use rustix::fs::{fcntl_getfl, fcntl_setfl, OFlags};
+    use rustix::time::{clock_gettime, ClockId};
     use serde::Deserialize;
     use serde_json::json;
     use std::cell::Cell;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, VecDeque};
     use std::error::Error;
     use std::io::{self, Write};
-    use std::os::fd::OwnedFd;
+    use std::os::fd::{AsFd, OwnedFd};
     use std::path::{Path, PathBuf};
     use std::process::ExitCode;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -329,8 +332,12 @@ mod android {
         pictures: &Path,
     ) -> io::Result<()> {
         let start = Instant::now();
+        // The same instant, as games know it.
+        let clock = clock_gettime(ClockId::Monotonic);
+        let clock = clock.tv_sec as u64 * 1_000_000_000 + clock.tv_nsec as u64;
         let period = Duration::from_nanos(16_666_667);
         let mut next = start + period;
+        let mut asked = Vec::new();
         loop {
             let left = next.saturating_duration_since(Instant::now());
             let left = Timespec {
@@ -352,14 +359,22 @@ mod android {
             for command in commands.try_iter() {
                 match command {
                     Command::Input(event, time) => server.input(event, time),
-                    Command::Picture(name) => {
-                        let file = pictures.join(format!("{name}.ppm"));
-                        server.presenter().save(&file)?;
-                    }
+                    Command::Picture(name) => asked.push(pictures.join(format!("{name}.ppm"))),
                 }
             }
             if Instant::now() >= next {
+                let time = clock + (next - start).as_nanos() as u64;
                 next += period;
+                let turn = server.presenter().turn(time);
+                for surface in turn.retired {
+                    server.retired(surface, None);
+                }
+                for (surface, commit) in turn.presented {
+                    server.presented(surface, commit, time);
+                }
+                for file in asked.drain(..) {
+                    server.presenter().save(&file)?;
+                }
                 server.vsync(start.elapsed().as_millis() as u32);
             }
             server.dispatch()?;
@@ -375,10 +390,99 @@ mod android {
         bytes: Vec<u8>,
     }
 
+    impl Pixels {
+        /// What a game drew, `width` and `height` being the size of the image.
+        fn read(image: &HardwareBuffer, (width, height): (i32, i32)) -> Option<Self> {
+            let mut bytes = Vec::new();
+            let read = image.read(|pixels, stride, format| {
+                let size = if format == graphics::FORMAT_R16G16B16A16_FLOAT {
+                    8
+                } else {
+                    4
+                };
+                for line in pixels.chunks(stride).take(height as usize) {
+                    for pixel in line.chunks_exact(size).take(width as usize) {
+                        bytes.extend(color_of(pixel, format));
+                    }
+                }
+            });
+            read.ok().map(|()| Self {
+                width,
+                height,
+                has_alpha: false,
+                bytes,
+            })
+        }
+    }
+
+    /// B, G, R and a fourth byte.
+    fn color_of(pixel: &[u8], format: u32) -> [u8; 4] {
+        match (format, pixel) {
+            (graphics::FORMAT_R8G8B8A8, &[red, green, blue, _]) => [blue, green, red, 255],
+            (graphics::FORMAT_R10G10B10A2, &[a, b, c, d]) => {
+                let pixel = u32::from_le_bytes([a, b, c, d]);
+                let part = |shift: u32| (pixel >> shift >> 2) as u8;
+                [part(20), part(10), part(0), 255]
+            }
+            (graphics::FORMAT_R16G16B16A16_FLOAT, half) => {
+                // Linear, one being the white of ordinary images.
+                let part = |at: usize| {
+                    let half = u16::from_le_bytes([half[at], half[at + 1]]);
+                    let (exponent, fraction) = (i32::from(half >> 10 & 31), f32::from(half & 1023));
+                    let linear = match (half >> 15, exponent) {
+                        (1, _) => 0.0,
+                        (_, 0) => fraction / 1024.0 * 2f32.powi(-14),
+                        _ => (1.0 + fraction / 1024.0) * 2f32.powi(exponent - 15),
+                    };
+                    let encoded = if linear <= 0.003_130_8 {
+                        linear * 12.92
+                    } else {
+                        1.055 * linear.powf(1.0 / 2.4) - 0.055
+                    };
+                    (encoded * 255.0).round().clamp(0.0, 255.0) as u8
+                };
+                [part(4), part(2), part(0), 255]
+            }
+            (_, &[blue, green, red, _]) => [blue, green, red, 255],
+            _ => [0, 0, 0, 255],
+        }
+    }
+
+    enum Content {
+        Copied(Pixels),
+        /// Drawn by the graphics processor, with the size it was announced with.
+        Rendered(Arc<Rendered>),
+    }
+
+    struct Rendered {
+        image: HardwareBuffer,
+        size: (i32, i32),
+    }
+
+    /// A picture to come, as SurfaceFlinger gets it.
+    struct Change {
+        layers: Vec<Layer>,
+        frames: Vec<Frame<Rendered>>,
+        uploads: Vec<(SurfaceId, Pixels)>,
+        gone: Vec<SurfaceId>,
+    }
+
+    /// What one turn of the screen did.
+    #[derive(Default)]
+    struct Turn {
+        retired: Vec<SurfaceId>,
+        presented: Vec<(SurfaceId, u32)>,
+    }
+
     struct Picture {
         size: (i32, i32),
-        surfaces: HashMap<SurfaceId, Pixels>,
+        surfaces: HashMap<SurfaceId, Content>,
         layers: Vec<Layer>,
+        /// In order.
+        waiting: VecDeque<Change>,
+        /// For the next change.
+        uploads: Vec<(SurfaceId, Pixels)>,
+        gone: Vec<SurfaceId>,
     }
 
     impl Picture {
@@ -387,15 +491,50 @@ mod android {
                 size: (monitor.width, monitor.height),
                 surfaces: HashMap::new(),
                 layers: Vec::new(),
+                waiting: VecDeque::new(),
+                uploads: Vec::new(),
+                gone: Vec::new(),
             }
         }
 
-        fn color(&self, x: i32, y: i32) -> [u8; 3] {
+        /// Shows everything whose time has come. `now` is in nanoseconds.
+        fn turn(&mut self, now: u64) -> Turn {
+            let mut turn = Turn::default();
+            let is_early = |change: &Change| {
+                let targets = change.frames.iter().filter_map(|frame| frame.target_time);
+                targets.max().is_some_and(|target| target > now)
+            };
+            while let Some(change) = self.waiting.pop_front_if(|change| !is_early(change)) {
+                let mut replace = |surface, content| {
+                    let old = match content {
+                        Some(content) => self.surfaces.insert(surface, content),
+                        None => self.surfaces.remove(&surface),
+                    };
+                    if let Some(Content::Rendered(_)) = old {
+                        turn.retired.push(surface);
+                    }
+                };
+                for surface in change.gone {
+                    replace(surface, None);
+                }
+                for (surface, pixels) in change.uploads {
+                    replace(surface, Some(Content::Copied(pixels)));
+                }
+                for frame in change.frames {
+                    replace(frame.surface, Some(Content::Rendered(frame.image)));
+                    turn.presented.push((frame.surface, frame.commit));
+                }
+                self.layers = change.layers;
+            }
+            turn
+        }
+
+        fn color(&self, surfaces: &HashMap<SurfaceId, &Pixels>, x: i32, y: i32) -> [u8; 3] {
             let mut color = [0; 3];
             for layer in &self.layers {
                 let (area, crop) = (layer.target, layer.crop);
                 let (dx, dy) = (x - area.x, y - area.y);
-                let Some(pixels) = self.surfaces.get(&layer.surface) else {
+                let Some(pixels) = surfaces.get(&layer.surface) else {
                     continue;
                 };
                 if dx < 0 || dy < 0 || dx >= area.width || dy >= area.height {
@@ -425,10 +564,24 @@ mod android {
 
         fn save(&self, file: &Path) -> io::Result<()> {
             let (width, height) = self.size;
+            let mut read = Vec::new();
+            let mut surfaces = HashMap::new();
+            for (&surface, content) in &self.surfaces {
+                match content {
+                    Content::Copied(pixels) => drop(surfaces.insert(surface, pixels)),
+                    Content::Rendered(rendered) => {
+                        match Pixels::read(&rendered.image, rendered.size) {
+                            Some(pixels) => read.push((surface, pixels)),
+                            None => println!("bench: an image cannot be read"),
+                        }
+                    }
+                }
+            }
+            surfaces.extend(read.iter().map(|(surface, pixels)| (*surface, pixels)));
             let mut image = format!("P6\n{width} {height}\n255\n").into_bytes();
             for y in 0..height {
                 for x in 0..width {
-                    image.extend(self.color(x, y));
+                    image.extend(self.color(&surfaces, x, y));
                 }
             }
             std::fs::write(file, image)
@@ -436,11 +589,15 @@ mod android {
     }
 
     impl Presenter for Picture {
-        type Hardware = ();
+        type Hardware = Rendered;
 
-        /// There is no graphics memory here.
-        fn import(&mut self, _: OwnedFd, _: (i32, i32)) -> Option<()> {
-            None
+        fn import(&mut self, socket: OwnedFd, size: (i32, i32)) -> Option<Rendered> {
+            let flags = fcntl_getfl(&socket).ok()?;
+            fcntl_setfl(&socket, flags | OFlags::NONBLOCK).ok()?;
+            HardwareBuffer::receive(socket.as_fd())
+                .ok()
+                .filter(|image| image.is_displayable(size))
+                .map(|image| Rendered { image, size })
         }
 
         fn upload(&mut self, surface: SurfaceId, image: Image<'_>) {
@@ -457,15 +614,21 @@ mod android {
                 has_alpha: image.has_alpha,
                 bytes,
             };
-            self.surfaces.insert(surface, pixels);
+            self.uploads.push((surface, pixels));
         }
 
         fn forget(&mut self, surface: SurfaceId) {
-            self.surfaces.remove(&surface);
+            self.uploads.retain(|(other, _)| *other != surface);
+            self.gone.push(surface);
         }
 
-        fn present(&mut self, layers: &[Layer], _: Vec<Frame<()>>) {
-            self.layers = layers.to_vec();
+        fn present(&mut self, layers: &[Layer], frames: Vec<Frame<Rendered>>) {
+            self.waiting.push_back(Change {
+                layers: layers.to_vec(),
+                frames,
+                uploads: std::mem::take(&mut self.uploads),
+                gone: std::mem::take(&mut self.gone),
+            });
         }
     }
 }

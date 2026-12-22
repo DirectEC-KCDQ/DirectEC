@@ -211,6 +211,7 @@ dependencies = [
  "directec-compositor",
  "directec-direct-debug",
  "directec-gamepad-hub",
+ "directec-hardware-buffer",
  "directec-presenter",
  "directec-runtime",
  "directec-saves",
