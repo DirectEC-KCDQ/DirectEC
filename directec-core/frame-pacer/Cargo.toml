@@ -1,0 +1,11 @@
+[package]
+name = "directec-frame-pacer"
+description = "Control-theory frame pacing, independent from any graphics API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
