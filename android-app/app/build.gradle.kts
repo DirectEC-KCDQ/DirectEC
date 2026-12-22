@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 import java.util.Properties
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     alias(libs.plugins.android.application)
@@ -66,6 +68,11 @@ android {
             // Pictures of the screens, to look at: they are not compared.
             test.systemProperty("roborazzi.test.record", "true")
             test.systemProperty("directec.pictures", layout.buildDirectory.dir("pictures").get().asFile.path)
+            // verify.sh is quiet: without this, it would not say which test failed.
+            test.testLogging.quiet {
+                events(TestLogEvent.FAILED)
+                exceptionFormat = TestExceptionFormat.FULL
+            }
             System.getenv("DIRECTEC_MAVEN_LOCAL")?.let { test.systemProperty("maven.repo.local", it) }
         }
     }
