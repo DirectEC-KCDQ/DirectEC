@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! The life of a session, from the preparation of Windows to the last window.
+
+use crate::process::{Exit, Program};
+use directec_auto_profiler::Settings;
+use directec_runtime::{plan, LaunchPlan, Layout, Prefix, PrefixError, Stack, Target};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The first start of Windows takes some ten seconds on a recent phone.
+const BOOT_LIMIT: Duration = Duration::from_secs(300);
+/// How often the state of the session is examined.
+const TICK: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Files and settings of the Windows environment.
+    Preparing,
+    /// First start of Windows, or first one with another version of Wine.
+    Booting,
+    Running,
+}
+
+#[derive(Debug)]
+pub enum LaunchError {
+    Prefix(PrefixError),
+    /// The program could not be started.
+    Start(io::Error),
+    /// Windows did not start: how its process ended, `None` if it hangs.
+    Boot(Option<Exit>),
+}
+
+impl std::fmt::Display for LaunchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Prefix(error) => error.fmt(f),
+            Self::Start(error) => write!(f, "program not started: {error}"),
+            Self::Boot(Some(exit)) => write!(f, "Windows did not start: {exit:?}"),
+            Self::Boot(None) => f.write_str("Windows did not start in time"),
+        }
+    }
+}
+
+impl std::error::Error for LaunchError {}
+
+impl From<PrefixError> for LaunchError {
+    fn from(error: PrefixError) -> Self {
+        Self::Prefix(error)
+    }
+}
+
+impl From<io::Error> for LaunchError {
+    fn from(error: io::Error) -> Self {
+        Self::Prefix(error.into())
+    }
+}
+
+/// What to run, everything being chosen.
+pub struct Launch {
+    pub layout: Layout,
+    pub stack: Stack,
+    pub settings: Settings,
+    pub prefix: PathBuf,
+    /// Names the caches of the game.
+    pub fingerprint: String,
+    pub target: Target,
+}
+
+/// What a session needs from its surroundings.
+pub trait Host {
+    fn start(&self, plan: &LaunchPlan) -> io::Result<Program>;
+    /// Ends every process of the session.
+    fn stop_all(&self);
+    fn has_windows(&self) -> bool;
+    fn is_cancelled(&self) -> bool;
+    fn enter(&self, phase: Phase);
+    /// How long a session without program nor window is kept. Launchers start
+    /// the game, then end before it shows anything.
+    fn patience(&self) -> Duration {
+        Duration::from_secs(8)
+    }
+}
+
+impl Launch {
+    fn plan(&self, target: &Target) -> LaunchPlan {
+        plan(
+            &self.layout,
+            &self.stack,
+            &self.settings,
+            &self.prefix,
+            &self.fingerprint,
+            target,
+        )
+    }
+
+    /// Folder shown to the program as drive `G:`.
+    fn folder(&self) -> Option<&Path> {
+        match &self.target {
+            Target::Program { folder, .. } => Some(folder),
+            Target::Installer { path } => path.parent(),
+            Target::Steam { .. } | Target::Boot => None,
+        }
+    }
+
+    /// Runs the session to its end. `None` if it was cancelled before the program
+    /// was started.
+    pub fn run(&self, host: &impl Host) -> Result<Option<Exit>, LaunchError> {
+        let result = self.run_programs(host);
+        // Including the services Windows leaves behind.
+        host.stop_all();
+        result
+    }
+
+    fn run_programs(&self, host: &impl Host) -> Result<Option<Exit>, LaunchError> {
+        host.enter(Phase::Preparing);
+        // A session killed by the system leaves processes, whose registry would
+        // overwrite the one prepared here.
+        host.stop_all();
+        self.layout.prepare()?;
+        let prefix = Prefix::new(&self.prefix);
+        prefix.create(&self.stack.wine)?;
+        prefix.map_drives(self.folder())?;
+        let plan = self.plan(&self.target);
+        let update = prefix.update(&self.stack, &self.settings, &plan)?;
+        for directory in ["cpu", "gpu"] {
+            let cache = self.layout.cache(&self.fingerprint).join(directory);
+            std::fs::create_dir_all(cache)?;
+        }
+        if update.needs_boot {
+            host.enter(Phase::Booting);
+            let boot = host
+                .start(&self.plan(&Target::Boot))
+                .map_err(LaunchError::Start)?;
+            match wait(&boot, host, BOOT_LIMIT) {
+                Some(Exit::Code(0)) => prefix.mark_booted(&self.stack.wine)?,
+                _ if host.is_cancelled() => return Ok(None),
+                exit => return Err(LaunchError::Boot(exit)),
+            }
+        }
+        if host.is_cancelled() {
+            return Ok(None);
+        }
+        host.enter(Phase::Running);
+        let program = host.start(&plan).map_err(LaunchError::Start)?;
+        let exit = wait(&program, host, Duration::MAX);
+        let mut quiet_since = Instant::now();
+        while !host.is_cancelled() && quiet_since.elapsed() < host.patience() {
+            std::thread::sleep(TICK);
+            if host.has_windows() {
+                quiet_since = Instant::now();
+            }
+        }
+        Ok(exit)
+    }
+}
+
+/// `None` if the session is cancelled or `limit` is reached before the end.
+fn wait(program: &Program, host: &impl Host, limit: Duration) -> Option<Exit> {
+    let start = Instant::now();
+    while !host.is_cancelled() && start.elapsed() < limit {
+        if let Some(exit) = program.wait(TICK) {
+            return Some(exit);
+        }
+    }
+    None
+}

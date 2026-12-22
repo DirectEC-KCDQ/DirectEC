@@ -265,6 +265,8 @@ dependencies = [
 name = "directec-session"
 version = "0.1.0"
 dependencies = [
+ "directec-auto-profiler",
+ "directec-components",
  "directec-compositor",
  "directec-direct-debug",
  "directec-presenter",

@@ -129,6 +129,11 @@ pub struct Settings {
     pub wine: String,
     pub dxvk: String,
     pub vkd3d: String,
+    pub d7vk: String,
+    pub fex: String,
+    pub wowbox64: String,
+    pub box64ec: String,
+    /// `system` selects the driver of the phone.
     pub gpu_driver: String,
     /// Keep Wine's own Direct3D instead of DXVK.
     pub use_wined3d: bool,
@@ -182,6 +187,10 @@ impl Default for Settings {
             wine: String::new(),
             dxvk: String::new(),
             vkd3d: String::new(),
+            d7vk: String::new(),
+            fex: String::new(),
+            wowbox64: String::new(),
+            box64ec: String::new(),
             gpu_driver: String::new(),
             use_wined3d: false,
             ubwc: Tristate::Auto,

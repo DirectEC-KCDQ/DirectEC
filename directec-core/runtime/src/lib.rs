@@ -16,8 +16,10 @@ mod layout;
 mod plan;
 mod prefix;
 mod registry;
+mod select;
 
 pub use layout::Layout;
 pub use plan::{plan, split_arguments, LaunchPlan, Stack, Target};
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};
 pub use registry::{RegistryFile, Value};
+pub use select::{Missing, SYSTEM_DRIVER};

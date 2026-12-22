@@ -8,6 +8,8 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
+directec-auto-profiler = { path = "../auto-profiler" }
+directec-components = { path = "../components" }
 directec-direct-debug = { path = "../direct-debug" }
 directec-runtime = { path = "../runtime" }
 

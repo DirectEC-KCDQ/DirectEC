@@ -409,6 +409,11 @@ impl<P: Presenter> Server<P> {
         self.state.dirty = true;
     }
 
+    /// Whether a program shows something.
+    pub fn has_windows(&self) -> bool {
+        self.state.scene.active().is_some()
+    }
+
     /// Whether a client waits for [`Self::vsync`].
     pub fn wants_vsync(&self) -> bool {
         !self.state.frame_callbacks.is_empty()

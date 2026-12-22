@@ -4,6 +4,8 @@
 
 #[cfg(target_os = "android")]
 pub mod display;
+#[cfg(unix)]
+pub mod launch;
 #[cfg(target_os = "android")]
 mod looper;
 #[cfg(unix)]
