@@ -1,0 +1,50 @@
+# Project status
+
+Append to the journal, never rewrite it. A line is only marked as working with the
+proof named next to it. "Tested" means automated tests; nothing has run on a phone
+yet.
+
+## Components
+
+| Part | State | Proof |
+|---|---|---|
+| `frame-pacer` | tested | unit tests |
+| `components` | tested | unit tests, import of 9 real packages |
+| `auto-profiler` | tested | unit tests; not run on a commercial game yet |
+| `direct-debug` | tested | unit tests |
+| `runtime` | tested | unit tests; never launched Wine yet |
+| `trampoline` | builds for Android | unit tests of the decisions only |
+| `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
+| `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
+| Private buffer protocol, `icd-loader` | not started | |
+| Compositor output with `ASurfaceControl` | not started | |
+| `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
+| JNI and Android application | not started | |
+
+## Known gaps
+
+- `DIRECTEC_AUDIO=opensl` is set by the launch plan but not read by the audio bridge,
+  which always uses AAudio.
+- The compositor lacks pointer lock, relative motion, clipboard, text input and
+  cursor images. Mouse-look in games needs the first two.
+- `tools/verify.sh` does not run the client tests of the compositor on Windows; the
+  CI does.
+- CodeQL only runs while the repository is public, see ADR 2.
+
+## Next milestones
+
+1. Buffer protocol, Vulkan loader and Android output: first image.
+2. Android application: import of a program with its folder, launch.
+3. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
+   and pushed.
+
+## Journal
+
+- 2026-12-22: launch through the system linker decided (ADR 1). `runtime` failed on a
+  Windows host because `Path::join("c:")` replaces the whole path; fixed by naming the
+  drive before joining.
+- 2026-12-22: two worktrees sharing one Cargo target directory mixed up their
+  artefacts. Use one target directory per worktree.
+- 2026-12-22: the NDK does not promise that AAudio callbacks stop once
+  `AAudioStream_close` returns; the audio bridge guards against late ones.
+- 2026-12-22: CodeQL on `1d6f103`: no alert, 29 Rust rules and 23 workflow rules.
