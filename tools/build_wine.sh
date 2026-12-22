@@ -69,7 +69,7 @@ if [ ! -f "$build/Makefile" ]; then
         CC="$compiler" AR="$llvm/llvm-ar" RANLIB="$llvm/llvm-ranlib" STRIP="$llvm/llvm-strip" \
         CFLAGS="-O2" CROSSCFLAGS="-O2" CPPFLAGS="-I$sysroot/include" \
         LDFLAGS="-L$sysroot/lib -Wl,-rpath-link,$sysroot/lib -Wl,-z,max-page-size=16384" \
-        PKG_CONFIG_LIBDIR="$sysroot/lib/pkgconfig:$sysroot/share/pkgconfig" \
+        PKG_CONFIG="$(command -v pkg-config)" PKG_CONFIG_LIBDIR="$sysroot/lib/pkgconfig:$sysroot/share/pkgconfig" \
         ac_cv_lib_soname_vulkan="libvulkan.so.1" ac_cv_lib_soname_SDL2="libSDL2-2.0.so" \
         "$source/configure" --host=aarch64-linux-android --with-wine-tools="$tools" \
         --prefix=/wine --exec-prefix=/wine --libdir=/wine/lib \
