@@ -26,6 +26,11 @@ impl Layout {
         self.files.join("prefixes")
     }
 
+    /// A Windows environment as this Wine makes it, that new games start from.
+    pub fn model(&self, wine: &str) -> PathBuf {
+        self.files.join("windows").join(wine)
+    }
+
     /// Sockets live here. Kept short: a Unix socket path is limited to 107 bytes.
     pub fn run(&self) -> PathBuf {
         self.files.join("run")

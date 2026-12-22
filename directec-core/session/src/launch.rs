@@ -83,7 +83,7 @@ pub trait Host {
     fn is_running(&self, part: &str) -> bool;
     fn is_cancelled(&self) -> bool;
     fn enter(&self, phase: Phase);
-    /// The Windows environment is new, and nothing runs in it yet.
+    /// The Windows environment is new and ready, and nothing runs in it yet.
     fn created(&self) {}
     /// How long a session without program nor window is kept. Launchers start
     /// the game, then end before it shows anything.
@@ -133,9 +133,8 @@ impl Launch {
         host.stop_all();
         self.layout.prepare()?;
         let prefix = Prefix::new(&self.prefix);
-        if prefix.create(&self.stack.wine)? {
-            host.created();
-        }
+        let model = self.layout.model(&self.stack.wine.id);
+        let was_missing = prefix.create(&self.stack.wine, &model)?;
         prefix.map_drives(self.folder())?;
         let plan = self.plan(&self.target);
         let update = prefix.update(&self.stack, &self.settings, &plan)?;
@@ -145,14 +144,23 @@ impl Launch {
         }
         if update.needs_boot {
             host.enter(Phase::Booting);
+            prefix.before_boot(&self.stack.wine)?;
             let boot = host
                 .start(&self.plan(&Target::Boot))
                 .map_err(LaunchError::Start)?;
             match wait(&boot, host, BOOT_LIMIT) {
-                Some(Exit::Code(0)) => prefix.mark_booted(&self.stack.wine)?,
+                Some(Exit::Code(0)) => {
+                    // The server only writes the registry when it ends.
+                    host.stop_all();
+                    let model = update.is_new.then_some(model.as_path());
+                    prefix.after_boot(&self.stack.wine, model)?;
+                }
                 _ if host.is_cancelled() => return Ok(None),
                 exit => return Err(LaunchError::Boot(exit)),
             }
+        }
+        if was_missing || update.is_new {
+            host.created();
         }
         if host.is_cancelled() {
             return Ok(None);

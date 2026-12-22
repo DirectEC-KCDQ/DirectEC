@@ -160,9 +160,11 @@ fn windows_is_started_once_then_the_game_every_time() {
         [
             "Preparing",
             "stop",
-            "created",
             "Booting",
             "wineboot.exe -u",
+            // Its server writes the registry.
+            "stop",
+            "created",
             "Running",
             "G:\\game.exe",
             "stop"
@@ -185,6 +187,7 @@ fn a_failed_start_of_windows_is_reported_and_tried_again() {
         assert!(matches!(error, LaunchError::Boot(Some(Exit::Code(1)))));
         let log = host.log();
         assert!(log.contains(&"Booting".to_owned()));
+        assert!(!log.contains(&"created".to_owned()));
         assert!(!log.contains(&"Running".to_owned()));
         assert_eq!(log.last().unwrap(), "stop");
     }

@@ -17,6 +17,7 @@ mod plan;
 mod prefix;
 mod registry;
 mod select;
+mod windows;
 
 pub use layout::Layout;
 pub use plan::{plan, split_arguments, LaunchPlan, Stack, Target};

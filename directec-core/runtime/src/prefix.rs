@@ -5,11 +5,12 @@
 use crate::layout::replace_link;
 use crate::plan::{LaunchPlan, Stack};
 use crate::registry::{RegistryFile, Value};
+use crate::windows::{self, Windows};
 use directec_auto_profiler::{AudioBackend, Settings};
 use directec_components::archive::extract_mapped;
 use directec_components::{Component, Limits, Target as FileTarget};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ pub struct PrefixUpdate {
     pub files_copied: usize,
     /// The prefix is new or comes from another Wine build: run `wineboot -u`.
     pub needs_boot: bool,
+    /// Windows never started here.
+    pub is_new: bool,
 }
 
 pub struct Prefix {
@@ -91,9 +94,9 @@ impl Prefix {
         self.path.join("system.reg").exists()
     }
 
-    /// Creates the prefix from the template of the Wine package. False if it was
-    /// already there.
-    pub fn create(&self, wine: &Component) -> Result<bool, PrefixError> {
+    /// Creates the prefix from `model`, see [`Self::after_boot`], or from the template
+    /// of the Wine package. False if it was already there.
+    pub fn create(&self, wine: &Component, model: &Path) -> Result<bool, PrefixError> {
         if self.exists() {
             return Ok(false);
         }
@@ -108,7 +111,9 @@ impl Prefix {
             .wine
             .as_ref()
             .and_then(|layout| layout.prefix_pack.as_ref());
-        if let Some(pack) = template {
+        if model.join("system.reg").exists() {
+            windows::copy(model, &staging, &self.path, &|_| true)?;
+        } else if let Some(pack) = template {
             extract_mapped(
                 &wine.path.join(pack),
                 &staging,
@@ -212,6 +217,7 @@ impl Prefix {
             }
         }
 
+        let windows = self.windows(&stack.wine);
         let mut copied = 0;
         for (destination, (source, digest)) in &wanted {
             let path = self.path.join(destination);
@@ -221,18 +227,25 @@ impl Prefix {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            // Removed first: the previous file may be a link created by Wine.
-            remove_if_present(&path)?;
-            fs::copy(source, &path)?;
+            if windows.is_shared {
+                replace_link(source, &path)?;
+            } else {
+                // Removed first: writing through a link would change what it leads to.
+                remove_if_present(&path)?;
+                fs::copy(source, &path)?;
+            }
             copied += 1;
         }
         for obsolete in stamp.files.keys().filter(|f| !wanted.contains_key(*f)) {
-            // Without the file, Wine falls back to its built-in module.
             remove_if_present(&self.path.join(obsolete))?;
+            if let Ok(path) = Path::new(obsolete).strip_prefix("drive_c") {
+                windows.restore(path)?;
+            }
         }
 
         self.write_registry(settings)?;
         let needs_boot = stamp.wine != stack.wine.id;
+        let is_new = stamp.wine.is_empty();
         self.write_stamp(&Stamp {
             wine: stamp.wine,
             files: wanted
@@ -243,16 +256,72 @@ impl Prefix {
         Ok(PrefixUpdate {
             files_copied: copied,
             needs_boot,
+            is_new,
         })
     }
 
-    /// Records that `wineboot -u` succeeded with this Wine build.
-    pub fn mark_booted(&self, wine: &Component) -> io::Result<()> {
-        let stamp = Stamp {
-            wine: wine.id.clone(),
-            ..self.read_stamp()
-        };
+    fn windows<'a>(&self, wine: &'a Component) -> Windows<'a> {
+        Windows {
+            drive: self.path.join("drive_c"),
+            wine: &wine.path,
+            is_shared: wine.info.wine.as_ref().is_some_and(|w| w.shares_files),
+        }
+    }
+
+    /// To call before `wineboot -u`.
+    pub fn before_boot(&self, wine: &Component) -> io::Result<()> {
+        self.windows(wine).before_boot()
+    }
+
+    /// Records that `wineboot -u` succeeded with this Wine build, once the server has
+    /// written the registry. The result is kept in `model` for the next games: they need
+    /// no boot.
+    pub fn after_boot(&self, wine: &Component, model: Option<&Path>) -> io::Result<()> {
+        let windows = self.windows(wine);
+        windows.after_boot()?;
+        let mut stamp = self.read_stamp();
+        stamp.wine.clone_from(&wine.id);
+        if let Some(model) = model.filter(|model| windows.is_shared && !model.exists()) {
+            self.keep(wine, &stamp, model)?;
+        }
+        // Last: an interruption starts Windows again.
         self.write_stamp(&stamp)
+    }
+
+    /// Without the components, which are those that this game chose.
+    fn keep(&self, wine: &Component, stamp: &Stamp, model: &Path) -> io::Result<()> {
+        let Some(models) = model.parent() else {
+            return Ok(());
+        };
+        let staging = models.join(".new");
+        if staging.exists() {
+            fs::remove_dir_all(&staging)?;
+        }
+        let chosen: HashSet<&Path> = stamp.files.keys().map(Path::new).collect();
+        // The last one is where its server listens, which nobody else may enter.
+        let own = ["dosdevices", STAMP, ".wineserver"].map(Path::new);
+        windows::copy(&self.path, &staging, model, &|path| {
+            !own.contains(&path) && !chosen.contains(path)
+        })?;
+        let copy = Self::new(&staging);
+        for path in &chosen {
+            if let Ok(path) = path.strip_prefix("drive_c") {
+                copy.windows(wine).restore(path)?;
+            }
+        }
+        copy.write_stamp(&Stamp {
+            wine: stamp.wine.clone(),
+            files: BTreeMap::new(),
+        })?;
+        // Those of the packages that were removed.
+        let packages = wine.path.parent();
+        for entry in fs::read_dir(models)?.flatten() {
+            let is_known = packages.is_some_and(|p| p.join(entry.file_name()).exists());
+            if !is_known && entry.path() != staging {
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+        fs::rename(staging, model)
     }
 
     fn write_registry(&self, settings: &Settings) -> io::Result<()> {
@@ -379,6 +448,7 @@ mod tests {
                 ),
                 ("bin/wineserver", b""),
                 ("lib/wine/aarch64-unix/winewayland.so", b""),
+                ("lib/wine/i386-windows/d3d9.dll", b"wined3d"),
                 ("p.zip", &template),
             ],
         );
@@ -453,6 +523,12 @@ mod tests {
         }
     }
 
+    fn create(f: &Fixture) -> bool {
+        fs::create_dir_all(f.layout.prefixes()).unwrap();
+        let model = f.layout.model(&f.stack.wine.id);
+        f.prefix.create(&f.stack.wine, &model).unwrap()
+    }
+
     fn update(f: &Fixture, settings: &Settings) -> PrefixUpdate {
         let launch = plan(
             &f.layout,
@@ -468,8 +544,7 @@ mod tests {
     #[test]
     fn a_prefix_is_created_from_the_template_without_foreign_links() {
         let f = fixture();
-        fs::create_dir_all(f.layout.prefixes()).unwrap();
-        f.prefix.create(&f.stack.wine).unwrap();
+        create(&f);
         assert!(f.prefix.exists());
         assert!(f
             .prefix
@@ -485,14 +560,13 @@ mod tests {
         f.prefix.map_drives(Some(Path::new("/games/dmc4"))).unwrap();
         let drives = fs::read_dir(f.prefix.path().join("dosdevices")).unwrap();
         assert_eq!(drives.count(), 3);
-        assert!(!f.prefix.create(&f.stack.wine).unwrap());
+        assert!(!create(&f));
     }
 
     #[test]
     fn each_game_has_its_own_home() {
         let f = fixture();
-        fs::create_dir_all(f.layout.prefixes()).unwrap();
-        assert!(f.prefix.create(&f.stack.wine).unwrap());
+        assert!(create(&f));
         let home = |prefix: &Path| {
             let settings = Settings::default();
             let plan = plan(&f.layout, &f.stack, &settings, prefix, "id", &Target::Boot);
@@ -540,18 +614,18 @@ mod tests {
     #[test]
     fn components_are_copied_once_and_removed_when_unselected() {
         let f = fixture();
-        fs::create_dir_all(f.layout.prefixes()).unwrap();
-        f.prefix.create(&f.stack.wine).unwrap();
+        create(&f);
         let first = update(&f, &Settings::default());
         assert_eq!(first.files_copied, 6);
-        assert!(first.needs_boot);
-        f.prefix.mark_booted(&f.stack.wine).unwrap();
+        assert!(first.needs_boot && first.is_new);
+        f.prefix.after_boot(&f.stack.wine, None).unwrap();
         let second = update(&f, &Settings::default());
         assert_eq!(
             second,
             PrefixUpdate {
                 files_copied: 0,
-                needs_boot: false
+                needs_boot: false,
+                is_new: false,
             }
         );
 
@@ -564,14 +638,16 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(!d3d9.exists());
+        // Games do not start without a file there.
+        assert_eq!(fs::read(&d3d9).unwrap(), b"wined3d");
+        let only_ours = f.prefix.path().join("drive_c/windows/system32/d3d9.dll");
+        assert!(!only_ours.exists());
     }
 
     #[test]
     fn the_translators_are_installed_under_the_names_wine_loads() {
         let f = fixture();
-        fs::create_dir_all(f.layout.prefixes()).unwrap();
-        f.prefix.create(&f.stack.wine).unwrap();
+        create(&f);
         let system32 = f.prefix.path().join("drive_c/windows/system32");
         let loaded = |translator32, translator64| {
             let settings = Settings {
@@ -602,8 +678,7 @@ mod tests {
     #[test]
     fn the_registry_selects_our_drivers() {
         let f = fixture();
-        fs::create_dir_all(f.layout.prefixes()).unwrap();
-        f.prefix.create(&f.stack.wine).unwrap();
+        create(&f);
         update(
             &f,
             &Settings {
@@ -614,5 +689,199 @@ mod tests {
         let text = fs::read_to_string(f.prefix.path().join("user.reg")).unwrap();
         assert!(text.contains("\"Graphics\"=\"wayland\""));
         assert!(text.contains("\"Audio\"=\"directaudio\""));
+    }
+
+    /// A Wine that protects its files, with the given version.
+    #[cfg(unix)]
+    fn sharing_wine(f: &Fixture, version: &str) -> Component {
+        let profile = format!(
+            r#"{{"type":"Proton","versionName":"{version}",
+                "wine":{{"binPath":"bin","libPath":"lib","sharesFiles":true}}}}"#
+        );
+        let kernel = format!("kernel of {version}");
+        let setup = "[Fonts]\n11,,kernel32.dll\n[FakeDllsWin64]\n10,,hh.exe\n; 11,,gone.dll\n\
+                     12,,*.sys\n11,,*\n[Other]\n";
+        let archive = package(
+            &f.layout.files,
+            "sharing.zip",
+            &[
+                ("profile.json", profile.as_bytes()),
+                ("bin/wineserver", b""),
+                ("lib/wine/aarch64-unix/winewayland.so", b""),
+                ("lib/wine/aarch64-windows/kernel32.dll", kernel.as_bytes()),
+                ("lib/wine/aarch64-windows/d3d9.dll", b"wined3d"),
+                ("lib/wine/aarch64-windows/hh.exe", b"help"),
+                ("lib/wine/aarch64-windows/cng.sys", b"driver"),
+                ("lib/wine/aarch64-windows/comctl32_v6.dll", b"controls"),
+                (
+                    &format!("lib/wine/aarch64-windows/only{version}.dll"),
+                    b"new",
+                ),
+                ("lib/wine/i386-windows/kernel32.dll", b"kernel 32"),
+                ("lib/wine/i386-windows/krnl386.exe16", b"kernel 16"),
+                ("share/wine/wine.inf", setup.as_bytes()),
+                ("share/wine/nls/c_1252.nls", b"letters"),
+                ("share/wine/fonts/arial.ttf", b"font"),
+            ],
+        );
+        let store = Store::open(f.layout.components()).unwrap();
+        install(&store, &archive)
+    }
+
+    #[cfg(unix)]
+    fn write(path: &Path, content: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn games_share_the_files_of_windows() {
+        let mut f = fixture();
+        f.stack.wine = sharing_wine(&f, "12");
+        let wine = f.stack.wine.clone();
+        let model = f.layout.model(&wine.id);
+        assert!(create(&f));
+        assert!(update(&f, &Settings::default()).is_new);
+        f.prefix.before_boot(&wine).unwrap();
+
+        let drive = f.prefix.path().join("drive_c");
+        let system = drive.join("windows/system32");
+        let link = |path: &Path| fs::read_link(path).unwrap();
+        let of_wine = |name: &str| wine.path.join("lib/wine").join(name);
+        let kernel = system.join("kernel32.dll");
+        assert_eq!(link(&kernel), of_wine("aarch64-windows/kernel32.dll"));
+        // Left to the setup of Wine, or chosen by the player.
+        for name in ["hh.exe", "cng.sys"] {
+            assert!(!system.join(name).exists(), "{name}");
+        }
+        let old = drive.join("windows/syswow64/krnl386.exe");
+        assert!(fs::symlink_metadata(&old).is_err());
+        assert_eq!(fs::read(system.join("d3d9.dll")).unwrap(), b"64");
+
+        // What wineboot does.
+        write(
+            &f.prefix.path().join("system.reg"),
+            "WINE REGISTRY Version 2\n",
+        );
+        write(&f.prefix.path().join(".wineserver/lock"), "");
+        write(&drive.join("windows/hh.exe"), "help");
+        write(&system.join("drivers/cng.sys"), "driver");
+        write(&system.join("c_1252.nls"), "letters");
+        write(&drive.join("windows/winsxs/v6/comctl32.dll"), "controls");
+        write(&system.join("cng.sys"), "of the game");
+        let documents = drive.join("users/steamuser/Documents");
+        fs::create_dir_all(documents.parent().unwrap()).unwrap();
+        let home = f.prefix.path().join("home/Documents");
+        std::os::unix::fs::symlink(&home, &documents).unwrap();
+        f.prefix.map_drives(Some(Path::new("/games/a"))).unwrap();
+        f.prefix.after_boot(&wine, Some(&model)).unwrap();
+
+        for (path, original) in [
+            ("windows/hh.exe", "lib/wine/aarch64-windows/hh.exe"),
+            (
+                "windows/system32/drivers/cng.sys",
+                "lib/wine/aarch64-windows/cng.sys",
+            ),
+            ("windows/system32/c_1252.nls", "share/wine/nls/c_1252.nls"),
+            (
+                "windows/winsxs/v6/comctl32.dll",
+                "lib/wine/aarch64-windows/comctl32_v6.dll",
+            ),
+            ("windows/Fonts/arial.ttf", "share/wine/fonts/arial.ttf"),
+        ] {
+            assert_eq!(link(&drive.join(path)), wine.path.join(original), "{path}");
+        }
+        // Same name, other content.
+        assert_eq!(fs::read(system.join("cng.sys")).unwrap(), b"of the game");
+
+        // The next game starts at once, with its own folders and its own components.
+        let second = Prefix::new(f.layout.prefixes().join("second"));
+        assert!(second.create(&wine, &model).unwrap());
+        let drive = second.path().join("drive_c");
+        assert_eq!(
+            link(&drive.join("windows/hh.exe")),
+            of_wine("aarch64-windows/hh.exe")
+        );
+        assert!(!second.path().join(".wineserver").exists());
+        let documents = link(&drive.join("users/steamuser/Documents"));
+        assert_eq!(documents, second.path().join("home/Documents"));
+        assert!(documents.is_dir());
+        assert_eq!(
+            fs::read_dir(second.path().join("dosdevices"))
+                .unwrap()
+                .count(),
+            0
+        );
+        let d3d9 = drive.join("windows/system32/d3d9.dll");
+        assert_eq!(fs::read(&d3d9).unwrap(), b"wined3d");
+        f.prefix = second;
+        let now = update(&f, &Settings::default());
+        assert!(!now.needs_boot && !now.is_new && now.files_copied > 0);
+        assert_eq!(fs::read(&d3d9).unwrap(), b"64");
+        let settings = Settings {
+            use_wined3d: true,
+            ..Default::default()
+        };
+        update(&f, &settings);
+        assert_eq!(link(&d3d9), of_wine("aarch64-windows/d3d9.dll"));
+        // Nothing was written through the links.
+        assert_eq!(
+            fs::read(of_wine("aarch64-windows/d3d9.dll")).unwrap(),
+            b"wined3d"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_environment_follows_another_wine() {
+        let mut f = fixture();
+        f.stack.wine = sharing_wine(&f, "12");
+        create(&f);
+        update(&f, &Settings::default());
+        f.prefix.before_boot(&f.stack.wine).unwrap();
+        write(
+            &f.prefix.path().join("system.reg"),
+            "WINE REGISTRY Version 2\n",
+        );
+        let model = f.layout.model(&f.stack.wine.id);
+        f.prefix.after_boot(&f.stack.wine, Some(&model)).unwrap();
+        let system = f.prefix.path().join("drive_c/windows/system32");
+        assert!(system.join("only12.dll").exists());
+
+        let next = sharing_wine(&f, "13");
+        let old = std::mem::replace(&mut f.stack.wine, next);
+        let settings = Settings::default();
+        let now = update(&f, &settings);
+        assert!(now.needs_boot && !now.is_new);
+        f.prefix.before_boot(&f.stack.wine).unwrap();
+        assert_eq!(
+            fs::read(system.join("kernel32.dll")).unwrap(),
+            b"kernel of 13"
+        );
+        assert!(system.join("only13.dll").exists());
+        assert!(fs::symlink_metadata(system.join("only12.dll")).is_err());
+
+        // A model lives as long as its package.
+        let next = f.layout.model(&f.stack.wine.id);
+        f.prefix.after_boot(&f.stack.wine, Some(&next)).unwrap();
+        assert!(next.join("system.reg").exists() && model.exists());
+        fs::remove_dir_all(&next).unwrap();
+        fs::remove_dir_all(&old.path).unwrap();
+        f.prefix.after_boot(&f.stack.wine, Some(&next)).unwrap();
+        assert!(next.join("system.reg").exists() && !model.exists());
+
+        // One that would write through the links.
+        f.stack.wine = fixture().stack.wine;
+        f.stack.wine.path = f.layout.components().join("wine/11");
+        assert!(update(&f, &settings).needs_boot);
+        f.prefix.before_boot(&f.stack.wine).unwrap();
+        for name in ["kernel32.dll", "only13.dll"] {
+            assert!(fs::symlink_metadata(system.join(name)).is_err(), "{name}");
+        }
+        assert!(fs::read_dir(f.prefix.path().join("drive_c/windows/Fonts"))
+            .unwrap()
+            .next()
+            .is_none());
     }
 }
