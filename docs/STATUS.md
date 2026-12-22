@@ -2,7 +2,8 @@
 
 Append to the journal, never rewrite it. A line is only marked as working with the
 proof named next to it. "Tested" means automated tests; nothing has run on a phone
-yet.
+yet. "The bench" is the user space of Android 16 on an ARM64 server, with Wine, FEX and a
+software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 
 ## Components
 
@@ -12,25 +13,27 @@ yet.
 | `components` | tested | unit tests, import of the 17 real packages of the catalogue without its Wine |
 | `auto-profiler` | tested | unit tests; not run on a commercial game yet |
 | `direct-debug` | tested | unit tests |
-| `runtime` | tested | unit tests; never launched Wine yet |
+| `runtime` | tested on the bench | unit tests; starts Wine and test programs for x86, x86-64 and ARM64 |
 | `trampoline` | builds for Android | unit tests of the decisions; refused system calls tested on Linux with a real seccomp filter |
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
 | `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
 | `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
 | `hardware-buffer` | builds for Android | none yet; needs a phone |
 | `gamepad-hub`, `sdl-shim` | tested on Linux | a controller from plug to unplug, used as `winebus.sys` does; exports the 56 functions it loads |
-| `icd-loader` | tested on Linux | real compositor and `libwayland`, fake driver; no Android driver opened yet |
+| `icd-loader` | tested on the bench | real compositor and `libwayland`; Direct3D programs drawn with a software driver; no driver of a phone opened yet |
 | `shader-engine`, `shader-delivery` | tested on Android 16 without a phone | whole sessions on an ARM64 server with a software driver: 64 pipelines of Direct3D 11 and 12 test programs recorded, compiled before the next start, and compiled again after a change of driver; those shaders accepted by `spirv-val`. No commercial game, no Adreno yet, and the gain in smoothness is not measured |
-| Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow has not run on GitHub yet |
+| Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow only runs on GitHub once it is on `main` |
 | Side bar in game, live frame limit | tested on a computer | screen tests; the limit through a real Wayland connection on Linux; never seen over a running game |
-| `session` | tested on Linux | whole sessions with a shell instead of Wine; the display thread only builds for Android |
+| Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
+| `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
 | `saves` | tested | unit tests, including archives made to escape their folder; the test of links only runs on Linux |
 | `steam` | tested | unit tests; the names of its states come from the Windows client; no library was available to read a real installed game |
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
-| Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application; hosts 17 components with their notices |
-| Wine | being built | `wine.yml` compiles the sources of Valve with two patches; all but two files compile, no package yet |
+| Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application. Out of reach while the repository is private |
+| Wine | builds | `wine.yml` makes the package of Proton 11 with twelve patches; not hosted yet: the source code of its LGPL libraries has to go with it |
+| FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
 
 ## Known gaps
@@ -41,21 +44,21 @@ yet.
   theirs.
 - `tools/verify.sh` does not run the client tests of the compositor on Windows; the
   CI does.
-- The settings frame rate cap, GPU turbo, resource type, BCn, HDR and page file are not
-  applied yet. The application does not show them, except the frame rate cap.
-- Videos inside games need GStreamer and FFmpeg, which are not packaged yet.
+- During a game, the frame limit can only go below the one it was started with, by whole
+  refresh periods of the screen.
+- The settings GPU turbo, resource type, BCn, HDR and page file are not
+  applied yet. The application does not show them.
+- Videos inside games: GStreamer and FFmpeg are in the package of Wine, never tried yet.
 - CodeQL only runs while the repository is public, see ADR 2.
 
-- The catalogue has no Wine yet: its authors only publish sources for Android, and the
-  packages found elsewhere draw on an X server, which DirectEC does not have. It has to
-  be built by DirectEC. Until then, a Wine with a Wayland driver can be imported, and
-  no game starts without one.
+- The catalogue has no Wine yet: the package made by `wine.yml` has to be imported by
+  hand, and no game starts without one.
 - Turnip for the Adreno 8xx is an experiment of its author: DirectEC uses the driver of
   the phone unless the player asks for it.
 
 ## Next milestones
 
-1. A Wine package out of `wine.yml`, then in the catalogue, with its source code.
+1. The Wine package in the catalogue, with its source code.
 2. The settings that have no effect yet, then `optiframegen` and `cores64`
    (accepted only once it meets [CORES64.md](CORES64.md)).
 3. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
@@ -118,3 +121,12 @@ yet.
   `dlls/ntdll/unix/loader.c` uses `M_PERTURB`, which only glibc has.
   `dlls/win32u/opengl.c` uses `framebuffer_surface_funcs` and its helpers outside of the
   part compiled with EGL: build with the EGL of Android, or guard these uses.
+- 2026-12-22: a native Vulkan game with more than two images ready went over the limit of
+  the player: nothing held it back, and DXVK hid this by limiting itself. Found by the
+  test of the live limit; the loader now makes the game wait.
+- 2026-12-22: the version of a protocol is also written in tests that only run on Linux:
+  VERIFY passed on Windows and the CI failed. Changes of the protocol go through all the
+  Linux tests before a push.
+- 2026-12-22: five of the seven emojis are the files of Google (Noto, CC BY 4.0). The
+  origin of the processor and of the pointing hand is not known yet: to settle before
+  any public release.
