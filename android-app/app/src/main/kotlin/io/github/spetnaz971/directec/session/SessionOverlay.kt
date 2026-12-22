@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +25,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.ui.ActionButton
+import io.github.spetnaz971.directec.ui.Emoji
+import io.github.spetnaz971.directec.ui.EmojiView
 import io.github.spetnaz971.directec.ui.grouped
 import java.util.Locale
 
@@ -48,6 +49,8 @@ fun SessionOverlay(
     name: String,
     state: SessionState,
     smoothness: Smoothness?,
+    /** The game runs, but has not drawn anything yet. */
+    isLaunching: Boolean,
     /** Null when it is closed. */
     sidebar: SidebarState?,
     actions: SessionActions,
@@ -56,10 +59,12 @@ fun SessionOverlay(
         val message = messageOf(state)
         val isPreparing = state is SessionState.Active && state.phase == "shaders" && !state.isClosing
         if (message != null) {
-            Waiting(name, message, isCounted = isPreparing && state.shaders != null) {
+            Waiting(name, message, emojiOf(state), Modifier.background(Color.Black)) {
                 if (isPreparing) Shaders(state.shaders, sidebar != null, actions.skipShaders)
             }
         }
+        // The game shows through: nothing can hide it if its pictures were not noticed.
+        if (isLaunching && message == null && sidebar == null) Waiting(name, "Lancement imminent…", Emoji.Launch)
         if (smoothness != null && message == null) Meter(smoothness, Modifier.align(Alignment.TopStart))
         if (sidebar != null) SessionSidebar(sidebar, actions)
     }
@@ -76,15 +81,22 @@ internal fun messageOf(state: SessionState): String? = when {
     else -> null
 }
 
+private fun emojiOf(state: SessionState): Emoji = when {
+    state !is SessionState.Active || state.isClosing -> Emoji.Loading
+    state.phase == "booting" -> Emoji.Setup
+    state.phase == "shaders" -> Emoji.Shaders
+    else -> Emoji.Loading
+}
+
 @Composable
-private fun Waiting(name: String, message: String, isCounted: Boolean, more: @Composable () -> Unit) {
+private fun Waiting(name: String, message: String, emoji: Emoji, modifier: Modifier = Modifier, more: @Composable () -> Unit = {}) {
     Column(
-        Modifier.fillMaxSize().background(Color.Black),
+        modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(name, style = MaterialTheme.typography.headlineMedium, color = Color.White)
-        if (!isCounted) CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        EmojiView(emoji)
         Text(message, color = Color.White.copy(alpha = 0.8f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         more()
     }

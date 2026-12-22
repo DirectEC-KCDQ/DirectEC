@@ -41,6 +41,7 @@ import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -48,6 +49,10 @@ import kotlinx.serialization.json.jsonPrimitive
 
 private const val METER_PERIOD_MS = 500L
 private const val PRESS_MS = 60L
+private const val PICTURE_PERIOD_MS = 100L
+
+/** A game that shows nothing for so long may be waiting for the player. */
+private const val LAUNCH_MS = 45_000L
 
 /** The screen of a running game, in a process of its own. */
 class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
@@ -66,6 +71,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var wantsTouchPad by mutableStateOf(false)
     private var smoothness by mutableStateOf(Smoothness())
     private var isPreparing = false
+    private var wasRunning = false
+    private var isLaunching by mutableStateOf(false)
     private var limits = emptyList<Pair<Int, String>>()
     private var limit by mutableIntStateOf(0)
     private var phone by mutableStateOf("")
@@ -143,6 +150,9 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun observe() {
         lifecycleScope.launch {
             SessionHost.state.collect { state ->
+                val isRunning = state is SessionState.Active && state.phase == "running"
+                if (isRunning && !wasRunning) awaitPicture()
+                wasRunning = isRunning
                 overlay.visibility = if (needsOverlay(state)) View.VISIBLE else View.GONE
                 setPreparing(state is SessionState.Active && state.phase == "shaders")
                 if (state is SessionState.Over) finishWith(state)
@@ -156,7 +166,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     if ((showsMeter || isMenuOpen) && SessionHost.isActive) {
-                        smoothness = json.decodeFromString(NativeCore.smoothness())
+                        smoothness = readSmoothness()
                     }
                     if (isMenuOpen) look()
                     delay(METER_PERIOD_MS)
@@ -164,6 +174,20 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
     }
+
+    /** Between the start of the game and what it first draws, the screen would be black. */
+    private fun awaitPicture() {
+        isLaunching = true
+        lifecycleScope.launch {
+            withTimeoutOrNull(LAUNCH_MS) {
+                while (SessionHost.isActive && readSmoothness().fps == 0.0) delay(PICTURE_PERIOD_MS)
+            }
+            isLaunching = false
+            overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun readSmoothness(): Smoothness = json.decodeFromString(NativeCore.smoothness())
 
     /** What the side bar says besides the game. */
     private fun look() {
@@ -190,7 +214,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Without anything over it, the game goes straight to the screen. */
     private fun needsOverlay(state: SessionState): Boolean =
-        isMenuOpen || showsMeter || state !is SessionState.Active || state.phase != "running" || state.isClosing
+        isMenuOpen || showsMeter || isLaunching || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
     /** A controller can press the button that starts the game at once. */
     private fun setPreparing(isPreparing: Boolean) {
@@ -232,6 +256,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             name = launch.name,
             state = state,
             smoothness = smoothness.takeIf { showsMeter },
+            isLaunching = isLaunching,
             sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
                 resume = { setMenu(false) },

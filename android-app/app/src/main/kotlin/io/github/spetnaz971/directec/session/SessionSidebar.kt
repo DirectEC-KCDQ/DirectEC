@@ -44,6 +44,8 @@ import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
+import io.github.spetnaz971.directec.ui.Emoji
+import io.github.spetnaz971.directec.ui.EmojiRow
 import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SwitchRow
@@ -105,15 +107,13 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
         shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(16.dp)) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(state.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Help(state.phone)
                 if (state.isHot) {
-                    Text(
-                        "Le téléphone chauffe : une limite d'images plus basse le soulage.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    EmojiRow(Emoji.Hot) {
+                        Text("Le téléphone chauffe : une limite d'images plus basse le soulage.", color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
             ActionButton("Reprendre", actions.resume, Modifier.fillMaxWidth().focusRequester(first), isMain = true)

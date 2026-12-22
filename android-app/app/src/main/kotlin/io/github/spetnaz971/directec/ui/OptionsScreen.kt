@@ -39,7 +39,7 @@ fun OptionsScreen(model: AppModel) {
     val hardware by model.hardware.collectAsStateWithLifecycle()
     val change = model.preferences::change
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Réglages", onBack = null) }
+        item { ScreenTitle("Réglages", onBack = null, emoji = Emoji.Settings) }
         item {
             Panel(Modifier.fillMaxWidth(), "Apparence") {
                 Choice(Theme.entries.map { it to it.label }, options.theme, { change { old -> old.copy(theme = it) } })
@@ -137,6 +137,13 @@ fun AboutScreen(model: AppModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle("Licences", model::back) }
         item { Text("DirectEC télécharge ces logiciels libres chez leurs éditeurs. Merci à leurs auteurs.") }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Noto Emoji animés") {
+                Text("Dessins de Google, sous licence CC BY 4.0. DirectEC les a réduits et convertis en WebP.")
+                ActionButton("Page du projet", { links.openUri("https://googlefonts.github.io/noto-emoji-animation/") })
+                ActionButton("Licence", { links.openUri("https://creativecommons.org/licenses/by/4.0/deed.fr") })
+            }
+        }
         items(catalog.components, key = { it.id }) {
             Panel(Modifier.fillMaxWidth(), it.name) {
                 Text("Licence ${it.license}")

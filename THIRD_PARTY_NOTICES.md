@@ -9,7 +9,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | Component | Upstream URL | Commit / Version | License | Integration Boundary | License File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Box64 / WowBox64 | *(TBD)* | *(TBD)* | MIT | Separate PE DLL (`wowbox64.dll` / `box64ec.dll`) | `licenses/MIT-Box64.txt` |
-| FEX-Emu | *(TBD)* | *(TBD)* | MIT | Separate PE DLL (`libarm64ecfex.dll` / `libwow64fex.dll`) | `licenses/MIT-FEX.txt` |
+| FEX-Emu 2612 | https://github.com/FEX-Emu/FEX | `76adaa0f69d5534cd4d6978983d3a165ae39242c` | MIT | Separate PE DLL (`libarm64ecfex.dll` / `libwow64fex.dll`), built by `tools/build_fex.sh` with `patches/fex` | `licenses/MIT-FEX.txt` |
 | Mesa Turnip / PanVK / RADV Xclipse | *(TBD)* | *(TBD)* | MIT *(check variants in SBOM)* | Dynamically loaded `.so` via clean-room ICD loader | `licenses/MIT-Mesa.txt` |
 | DXVK 3.x | *(TBD)* | *(TBD)* | Zlib / libpng | Separate PE DLL | `licenses/Zlib-DXVK.txt` |
 | D7VK | *(TBD)* | *(TBD)* | Zlib / libpng | Separate PE DLL | `licenses/Zlib-D7VK.txt` |
@@ -23,6 +23,8 @@ license. Copies of full license texts must be placed in `licenses/`.
 | SPIRV-Headers | https://github.com/KhronosGroup/SPIRV-Headers | `496543121ce6419f23d6fa5d7194ba66c36212d2` | MIT | Headers compiled with Fossilize | `licenses/MIT-SPIRV-Headers.txt` |
 | ed25519-dalek | https://github.com/dalek-cryptography/curve25519-dalek | see `directec-core/Cargo.lock` | BSD-3-Clause | Linked into `libdirectec.so` | `licenses/BSD-ed25519-dalek.txt` |
 | Outfit (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Outfit.txt` |
+| Noto Animated Emoji (thermometer, hourglass, rocket, books, gear) | https://googlefonts.github.io/noto-emoji-animation/ | GIF files compared with fonts.gstatic.com on 2026-12-22 | CC BY 4.0, Google | Pictures of the application, made smaller and converted to WebP | `licenses/CC-BY-4.0.txt` |
+| Animated processor and pointing hand | *supplied by the owner of the project* | *(TBD)* | *(TBD: to be confirmed before a public release)* | `emoji_setup.webp`, `emoji_blocked.webp` | |
 
 ## 2. Copyleft Components (Strict Dynamic Linking or Process Isolation)
 

@@ -116,7 +116,9 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     if (game.impossibleAntiCheats.isNotEmpty()) {
         Panel(Modifier.fillMaxWidth(), "Multijoueur bloqué") {
             val names = game.impossibleAntiCheats.joinToString(", ") { antiCheatName(it) }
-            Text("$names installe un pilote dans Windows, ce qu'Android ne permet pas. Seul le mode hors ligne peut fonctionner.")
+            EmojiRow(Emoji.Blocked) {
+                Text("$names installe un pilote dans Windows, ce qu'Android ne permet pas. Seul le mode hors ligne peut fonctionner.")
+            }
         }
     }
     ActionButton(

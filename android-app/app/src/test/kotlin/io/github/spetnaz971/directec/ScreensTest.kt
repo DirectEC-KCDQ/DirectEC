@@ -10,10 +10,16 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -394,13 +400,38 @@ class ScreensTest {
         val actions = SessionActions({}, {}, {}, {}, {}, { skipped++ }, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Night) {
-                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, null, actions)
+                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, false, null, actions)
             }
         }
         waitFor("320 / 900")
         picture("session-shaders")
         press("Passer")
         assertEquals(1, skipped)
+    }
+
+    @Test
+    fun `each step of the start has its emoji`() {
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, {})
+        var phase by mutableStateOf("preparing")
+        var isLaunching by mutableStateOf(true)
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    SessionOverlay(dmc.name, SessionState.Active(phase), null, isLaunching, null, actions)
+                }
+            }
+        }
+        waitFor("Préparation des composants")
+        picture("session-preparing")
+        phase = "booting"
+        waitFor("Premier démarrage de Windows")
+        picture("session-booting")
+        phase = "running"
+        waitFor("Lancement imminent")
+        picture("session-launching")
+        // The game drew something: nothing is left over it.
+        isLaunching = false
+        waitUntil { compose.onAllNodes(hasText("Lancement imminent", substring = true)).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -415,7 +446,7 @@ class ScreensTest {
             showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, deliversShaders = true, findings = listOf(finding),
         )
         compose.setContent {
-            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, sidebar, actions) }
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar, actions) }
         }
         waitFor("Reprendre")
         picture("sidebar-night")

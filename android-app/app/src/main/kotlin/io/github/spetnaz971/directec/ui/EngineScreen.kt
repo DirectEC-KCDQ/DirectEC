@@ -41,7 +41,7 @@ fun EngineScreen(model: AppModel, id: String) {
     val game = games.find { it.id == id } ?: return
     val resolved = resolvedSettings(model, game)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Moteur PC", model::back) }
+        item { ScreenTitle("Moteur PC", model::back, emoji = Emoji.Settings) }
         item { Help("${game.name}. Pris en compte au prochain lancement. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.") }
         if (resolved != null) {
             items(engineSettings, key = { it.title }) { group ->

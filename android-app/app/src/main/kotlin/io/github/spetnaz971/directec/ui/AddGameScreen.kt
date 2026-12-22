@@ -52,8 +52,10 @@ fun AddGameScreen(model: AppModel) {
             is Import.Copying -> item { Copying(step, model::cancelImport) }
             Import.Searching -> item {
                 Panel(Modifier.fillMaxWidth()) {
-                    Text("Recherche du programme…")
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    EmojiRow(Emoji.Setup) {
+                        Text("Recherche du programme…")
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                 }
             }
             is Import.Choosing -> executables(step) { model.add(step, it) }
@@ -119,12 +121,14 @@ private fun ChooseWay(model: AppModel, located: Import.Located) {
 
 @Composable
 private fun Copying(state: Import.Copying, onCancel: () -> Unit) = Panel(Modifier.fillMaxWidth(), "Copie du jeu") {
-    if (state.total > 0) {
-        Text("${readableSize(state.copied)} sur ${readableSize(state.total)}")
-        LinearProgressIndicator({ state.copied.toFloat() / state.total }, Modifier.fillMaxWidth())
-    } else {
-        Text("Lecture du dossier…")
-        LinearProgressIndicator(Modifier.fillMaxWidth())
+    EmojiRow(Emoji.Loading) {
+        if (state.total > 0) {
+            Text("${readableSize(state.copied)} sur ${readableSize(state.total)}")
+            LinearProgressIndicator({ state.copied.toFloat() / state.total }, Modifier.fillMaxWidth())
+        } else {
+            Text("Lecture du dossier…")
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
     }
     ActionButton("Annuler", onCancel)
 }

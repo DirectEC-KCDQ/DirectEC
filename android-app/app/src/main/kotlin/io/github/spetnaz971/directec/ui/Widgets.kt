@@ -123,6 +123,17 @@ fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Compos
     }
 }
 
+/** Text with an emoji before it. */
+@Composable
+fun EmojiRow(emoji: Emoji, content: @Composable ColumnScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth(),
+    Arrangement.spacedBy(12.dp),
+    Alignment.CenterVertically,
+) {
+    EmojiView(emoji, size = 36.dp)
+    Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp), content = content)
+}
+
 @Composable
 fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: String? = null) {
     val source = remember { MutableInteractionSource() }
@@ -193,7 +204,13 @@ private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit) {
 
 /** Title of a screen, with the way back. */
 @Composable
-fun ScreenTitle(title: String, onBack: (() -> Unit)?, isHome: Boolean = false, actions: @Composable () -> Unit = {}) {
+fun ScreenTitle(
+    title: String,
+    onBack: (() -> Unit)?,
+    isHome: Boolean = false,
+    emoji: Emoji? = null,
+    actions: @Composable () -> Unit = {},
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 48.dp),
         Arrangement.spacedBy(12.dp),
@@ -201,6 +218,7 @@ fun ScreenTitle(title: String, onBack: (() -> Unit)?, isHome: Boolean = false, a
     ) {
         if (onBack != null) IconAction(R.drawable.ic_back, "Retour", onBack)
         if (isHome) Image(painterResource(R.drawable.logo_symbol), null, Modifier.height(44.dp))
+        if (emoji != null) EmojiView(emoji, size = 36.dp)
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1)
         actions()
     }
