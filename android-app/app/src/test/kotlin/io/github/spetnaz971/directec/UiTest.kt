@@ -8,7 +8,10 @@ import androidx.compose.ui.graphics.luminance
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.messageOf
 import io.github.spetnaz971.directec.ui.DayColors
+import io.github.spetnaz971.directec.ui.DayLight
+import io.github.spetnaz971.directec.ui.Light
 import io.github.spetnaz971.directec.ui.NightColors
+import io.github.spetnaz971.directec.ui.NightLight
 import io.github.spetnaz971.directec.ui.counted
 import io.github.spetnaz971.directec.ui.initials
 import io.github.spetnaz971.directec.ui.readableDate
@@ -23,8 +26,8 @@ class UiTest {
     /** Text must stay readable for everyone: 4.5 is the AA level of WCAG. */
     @Test
     fun `texts stand out in both modes`() {
-        for (colors in listOf(NightColors, DayColors)) {
-            for ((name, text, background) in pairs(colors)) {
+        for ((colors, light) in listOf(NightColors to NightLight, DayColors to DayLight)) {
+            for ((name, text, background) in pairs(colors) + pairs(colors, light)) {
                 val ratio = contrast(text, background)
                 assertTrue("$name: $ratio", ratio >= 4.5f)
             }
@@ -44,6 +47,13 @@ class UiTest {
             Triple("error", error, surfaceContainer),
         )
     }
+
+    private fun pairs(colors: ColorScheme, light: Light): List<Triple<String, Color, Color>> = listOf(
+        Triple("top of the main button", colors.onPrimary, light.mainTop),
+        Triple("bottom of the main button", colors.onPrimary, light.mainBottom),
+        Triple("help at the top of a panel", colors.onSurfaceVariant, light.panelTop),
+        Triple("help at the bottom of a panel", colors.onSurfaceVariant, light.panelBottom),
+    )
 
     private fun contrast(a: Color, b: Color): Float {
         val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()

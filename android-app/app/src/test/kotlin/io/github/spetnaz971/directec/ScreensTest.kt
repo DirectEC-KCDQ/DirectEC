@@ -16,6 +16,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -23,12 +25,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.ui.App
@@ -43,6 +47,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -233,6 +238,10 @@ class ScreensTest {
         // Nothing left to look for: no question.
         compose.onAllNodes(hasText("Chercher automatiquement")).assertCountEquals(0)
         picture("covers-night")
+        // The colours of the game are all around its page.
+        model.open(Screen.GamePage(dmc.id))
+        waitFor("Mémoire abondante")
+        picture("game-cover-night")
     }
 
     @Test
@@ -367,5 +376,13 @@ class ScreensTest {
         model.open(Screen.Main(Tab.Options))
         waitFor("Apparence")
         picture("options-day")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Licences des composants"))
+        compose.onNodeWithContentDescription("Logo de DirectEC").assertIsDisplayed()
+        picture("about-day")
+        list.performScrollToNode(hasText("Animation d'ouverture"))
+        click("Animation d'ouverture")
+        waitUntil { !model.preferences.options.value.playsOpening }
+        assertFalse(Preferences(ApplicationProvider.getApplicationContext()).options.value.playsOpening)
     }
 }

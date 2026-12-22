@@ -35,6 +35,8 @@ data class Options(
     val actsAsXbox: Boolean = true,
     /** Whether Steam may be asked for covers, null as long as the player did not say. */
     val looksForCovers: Boolean? = null,
+    /** The animation of the logo, when the application starts. */
+    val playsOpening: Boolean = true,
 )
 
 /** Preferences of the player. Sessions receive a copy, their process being another one. */
@@ -61,6 +63,7 @@ class Preferences(context: Context) {
             putBoolean("meter", options.showsMeter)
             putBoolean("touch-pad", options.showsTouchPad)
             putBoolean("xbox", options.actsAsXbox)
+            putBoolean("opening", options.playsOpening)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
         }
     }
@@ -75,6 +78,7 @@ class Preferences(context: Context) {
             showsTouchPad = store.getBoolean("touch-pad", default.showsTouchPad),
             actsAsXbox = store.getBoolean("xbox", default.actsAsXbox),
             looksForCovers = if (store.contains("online-covers")) store.getBoolean("online-covers", false) else null,
+            playsOpening = store.getBoolean("opening", default.playsOpening),
         )
     }
 }

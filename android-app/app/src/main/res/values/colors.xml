@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="background">#0A0A0B</color>
-    <color name="icon_background">#0A0A0B</color>
+    <!-- The first image of the opening. -->
+    <color name="opening_wall">#DDDBD3</color>
 </resources>

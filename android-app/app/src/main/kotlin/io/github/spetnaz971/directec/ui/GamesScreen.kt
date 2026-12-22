@@ -4,9 +4,11 @@ package io.github.spetnaz971.directec.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,14 +55,14 @@ fun GamesScreen(model: AppModel) {
     val missing = missingComponents(model)
     val wantsCovers = options.looksForCovers == null && games.any { it.cover == null || it.isCoverIcon }
     LazyVerticalGrid(
-        GridCells.Adaptive(130.dp),
+        GridCells.Adaptive(140.dp),
         Modifier.fillMaxSize(),
         contentPadding = screenPadding,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            ScreenTitle("DirectEC", onBack = null) {
+            ScreenTitle("DirectEC", onBack = null, isHome = true) {
                 ActionButton("Ajouter un jeu", model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
             }
         }
@@ -101,37 +106,48 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
     }
 }
 
+/** The cover is the card: its name lies on its lower part, always readable. */
 @Composable
 private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val shape = MaterialTheme.shapes.large
     Surface(
         onClick,
-        Modifier.fillMaxWidth().focusFrame(source, shape, growth = 1.05f),
+        Modifier.fillMaxWidth().aspectRatio(COVER_RATIO).focusFrame(source, shape, growth = 1.05f).raised(shape),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Brush.verticalGradient(listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF)))),
         interactionSource = source,
     ) {
-        Column {
-            GameCover(covers, game, Modifier.fillMaxWidth().aspectRatio(COVER_RATIO))
-            Column(Modifier.padding(14.dp), Arrangement.spacedBy(6.dp)) {
-                Text(
-                    game.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (game.isFromSteam) Badge("Steam")
-                    if (game.impossibleAntiCheats.isNotEmpty()) {
-                        Badge("Anti-triche", isWarning = true)
-                    } else {
-                        apiName(game.api)?.let { Badge(it) }
-                    }
+        Box {
+            GameCover(covers, game, Modifier.fillMaxSize(), isTitled = true)
+            Box(Modifier.fillMaxSize().background(Shade))
+            Row(Modifier.padding(10.dp), Arrangement.spacedBy(6.dp)) {
+                if (game.isFromSteam) CoverBadge("Steam")
+                if (game.impossibleAntiCheats.isNotEmpty()) {
+                    Badge("Anti-triche", isWarning = true)
+                } else {
+                    apiName(game.api)?.let { CoverBadge(it) }
                 }
             }
+            Text(
+                game.name,
+                Modifier.align(Alignment.BottomStart).padding(14.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
+}
+
+private val Shade = Brush.verticalGradient(0f to Color(0x40000000), 0.25f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Color(0xB8000000), 1f to Color(0xE6000000))
+
+/** Readable on any picture. */
+@Composable
+private fun CoverBadge(text: String) = Surface(shape = MaterialTheme.shapes.small, color = Color(0xB3120A06), contentColor = Color(0xFFFFDCC4)) {
+    Text(text, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable

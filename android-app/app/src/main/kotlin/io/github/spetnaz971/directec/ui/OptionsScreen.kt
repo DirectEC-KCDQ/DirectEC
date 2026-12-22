@@ -4,22 +4,29 @@ package io.github.spetnaz971.directec.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.BuildConfig
+import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Theme
 
@@ -36,6 +43,10 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth(), "Apparence") {
                 Choice(Theme.entries.map { it to it.label }, options.theme, { change { old -> old.copy(theme = it) } })
+                SwitchRow(
+                    "Animation d'ouverture", options.playsOpening,
+                    { change { old -> old.copy(playsOpening = it) } }, "Deux secondes. Touche l'écran pour la passer.",
+                )
             }
         }
         item {
@@ -83,6 +94,10 @@ fun OptionsScreen(model: AppModel) {
         }
         item {
             Panel(Modifier.fillMaxWidth(), "À propos") {
+                // On white: a part of its name is dark.
+                Surface(shape = MaterialTheme.shapes.medium, color = Color.White) {
+                    Image(painterResource(R.drawable.logo), "Logo de DirectEC", Modifier.padding(16.dp).height(120.dp))
+                }
                 Text("DirectEC ${BuildConfig.VERSION_NAME}")
                 Help("Aucun compte, aucune publicité, aucun pisteur. DirectEC ne se connecte que pour télécharger un composant, afficher les actualités ou chercher une pochette, et seulement avec ton accord.")
                 ActionButton("Journal Direct Debug", { model.open(Screen.Log) })

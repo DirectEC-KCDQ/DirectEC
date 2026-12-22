@@ -17,6 +17,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | dxil-spirv | *(TBD)* | *(TBD)* | **[À VÉRIFIER dans le LICENSE du commit exact]** | Separate library / PE DLL | `licenses/dxil-spirv.txt` |
 | Oboe | *(TBD)* | *(TBD)* | **[À AUDITER avant gel — Apache 2.0 amont habituel]** | Dynamically loaded / verified in SBOM | `licenses/Oboe.txt` |
 | Fossilize | *(TBD)* | *(TBD)* | **[À AUDITER avant gel — MIT amont habituel]** | Separate tool / library verified in SBOM | `licenses/Fossilize.txt` |
+| Outfit (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Outfit.txt` |
 
 ## 2. Copyleft Components (Strict Dynamic Linking or Process Isolation)
 

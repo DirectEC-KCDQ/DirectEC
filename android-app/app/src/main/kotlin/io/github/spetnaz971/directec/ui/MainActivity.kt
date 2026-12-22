@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import android.animation.ValueAnimator
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -30,10 +31,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,10 +53,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Not when the screen was only turned, nor for those who switched the animations of Android off.
+        val opens = savedInstanceState == null && ValueAnimator.areAnimatorsEnabled() && model.preferences.options.value.playsOpening
         setContent {
             val options by model.preferences.options.collectAsStateWithLifecycle()
+            var isOpening by remember { mutableStateOf(opens) }
+            // Android remembers it for the next start: the wall of the animation, or the colours of the application.
+            LaunchedEffect(options.playsOpening) {
+                splashScreen.setSplashScreenTheme(if (options.playsOpening) R.style.DirectEC else R.style.DirectEC_Plain)
+            }
             DirectEcTheme(options.theme) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(model) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    App(model, isCovered = isOpening)
+                    if (isOpening) Opening({ isOpening = false })
+                }
             }
         }
     }
@@ -66,7 +81,7 @@ private val Tab.icon: Int get() = when (this) {
 }
 
 @Composable
-fun App(model: AppModel) {
+fun App(model: AppModel, isCovered: Boolean = false) {
     val screens by model.screens.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
     val session = rememberLauncherForActivityResult(PlayGame()) { model.ended(it) }
@@ -79,6 +94,7 @@ fun App(model: AppModel) {
         model.back()
     }
     val states = rememberSaveableStateHolder()
+    Ambient(model, screen)
     CompositionLocalProvider(LocalTipAnchors provides anchors) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
@@ -93,9 +109,9 @@ fun App(model: AppModel) {
             }
         }
         // One thing at a time.
-        if (notice == null) TipHost(model, anchors)
+        if (notice == null && !isCovered) TipHost(model, anchors)
     }
-    notice?.let { NoticeDialog(it, model) }
+    if (!isCovered) notice?.let { NoticeDialog(it, model) }
 }
 
 @Composable
@@ -128,7 +144,7 @@ private fun Content(
 private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
-            NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp).tip(Tip.Navigate), containerColor = MaterialTheme.colorScheme.background) {
+            NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp).tip(Tip.Navigate), containerColor = Color.Transparent) {
                 Column(Modifier.fillMaxHeight(), Arrangement.Center) {
                     for (tab in Tab.entries) {
                         NavigationRailItem(
