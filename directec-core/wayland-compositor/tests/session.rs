@@ -183,6 +183,7 @@ record! {
             nanoseconds,
             ..
         } => Some(format!("presented {commit} at {seconds_low}.{nanoseconds:09}")),
+        directec_surface_sync_v1::Event::FrameRate { limit } => Some(format!("limit {limit}")),
         _ => None,
     };
     xdg_toplevel::XdgToplevel => |_, event| match event {
@@ -284,7 +285,7 @@ impl Session {
             shell: globals.bind(&handle, 1..=3, ()).unwrap(),
             viewporter: globals.bind(&handle, 1..=1, ()).unwrap(),
             seat: globals.bind(&handle, 5..=5, ()).unwrap(),
-            buffers: globals.bind(&handle, 1..=1, ()).unwrap(),
+            buffers: globals.bind(&handle, 1..=2, ()).unwrap(),
             server,
             connection,
             globals,
@@ -639,6 +640,24 @@ fn a_rendered_image_travels_with_its_fences_and_is_never_copied() {
     // More reports than images are harmless.
     session.server.retired(id, None);
     assert!(session.log().is_empty());
+}
+
+#[test]
+fn the_limit_chosen_during_a_game_reaches_every_surface() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let _sync = session.buffers.get_surface_sync(&surface, &handle, ());
+    // The limit the game was started with is its own business.
+    assert!(!session.log().iter().any(|line| line.starts_with("limit")));
+    session.server.limit_frame_rate(60);
+    assert_eq!(session.log(), ["limit 60"]);
+    // Also those that come later.
+    let other = session.surface();
+    let _other = session.buffers.get_surface_sync(&other, &handle, ());
+    assert_eq!(session.log(), ["limit 60"]);
+    session.server.limit_frame_rate(0);
+    assert_eq!(session.log(), ["limit 0", "limit 0"]);
 }
 
 #[test]

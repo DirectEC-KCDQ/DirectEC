@@ -183,6 +183,17 @@ impl Pacer {
         self.pending.len() >= self.config.max_queued.max(1) as usize
     }
 
+    /// With a ceiling, when a game that just handed a frame over may go on.
+    ///
+    /// Known without any answer of the compositor, which does not show the
+    /// frames of a hidden game: it is never more than a few frames away.
+    pub fn resume_at(&self) -> Option<Nanos> {
+        self.config.target_fps?;
+        let step = self.period * f64::from(self.divisor);
+        let ahead = step * f64::from(self.config.max_queued.max(1) - 1);
+        Some(self.last_present_at? - ahead as Nanos)
+    }
+
     /// Reports a vsync observed by the choreographer.
     pub fn on_vsync(&mut self, vsync: Nanos) {
         if self.vsync_anchor != 0 {

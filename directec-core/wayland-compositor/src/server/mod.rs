@@ -179,6 +179,8 @@ pub struct Compositor<P: Presenter> {
     next_surface: SurfaceId,
     serial: u32,
     frame_callbacks: Vec<WlCallback>,
+    /// Chosen during the session: `None` until then.
+    frame_rate: Option<u32>,
     seat: seat::Seat,
     keymap: String,
     /// Scratch space for reading images.
@@ -385,7 +387,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, ZwpRelativePointerManagerV1, ()>(1, ());
         handle.create_global::<Compositor<P>, WpCursorShapeManagerV1, ()>(2, ());
         handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
-        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(1, ());
+        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(2, ());
         Ok(Self {
             display,
             socket,
@@ -401,6 +403,7 @@ impl<P: Presenter> Server<P> {
                 next_surface: 0,
                 serial: 0,
                 frame_callbacks: Vec::new(),
+                frame_rate: None,
                 seat: seat::Seat::default(),
                 keymap: crate::input::keymap(layout),
                 pixels: Vec::new(),
@@ -499,6 +502,12 @@ impl<P: Presenter> Server<P> {
         if !self.is_paused {
             self.state.pass_hidden_images(time);
         }
+    }
+
+    /// Changes the highest frame rate of the games, 0 for none, with the next
+    /// [`Self::dispatch`].
+    pub fn limit_frame_rate(&mut self, limit: u32) {
+        self.state.limit_frame_rate(limit);
     }
 
     /// Forwards an input event, with the next [`Self::dispatch`]. `time` is in

@@ -98,6 +98,15 @@ impl<P: Presenter> Compositor<P> {
         }
     }
 
+    pub(super) fn limit_frame_rate(&mut self, limit: u32) {
+        self.frame_rate = Some(limit);
+        let syncs = self
+            .surfaces
+            .values()
+            .filter_map(|state| state.sync.as_ref());
+        syncs.for_each(|sync| tell_limit(sync, limit));
+    }
+
     pub(super) fn retire(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) {
         let Some(queue) = self.on_screen.get_mut(&surface) else {
             return;
@@ -128,6 +137,12 @@ impl<P: Presenter> Compositor<P> {
         if let Some(sync) = sync {
             report(sync, commit, time);
         }
+    }
+}
+
+fn tell_limit(sync: &DirectecSurfaceSyncV1, limit: u32) {
+    if sync.version() >= directec_surface_sync_v1::EVT_FRAME_RATE_SINCE {
+        sync.frame_rate(limit);
     }
 }
 
@@ -181,6 +196,7 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
             directec_buffer_manager_v1::Request::GetSurfaceSync { id, surface } => {
                 let surface = surface.data::<SurfaceId>().copied().unwrap_or_default();
                 let sync = init.init(id, surface);
+                let limit = state.frame_rate;
                 let Some(state) = state.surfaces.get_mut(&surface) else {
                     return;
                 };
@@ -188,8 +204,12 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
                     resource.post_error(Error::SyncExists, "the surface has a sync object");
                     return;
                 }
-                state.sync = Some(sync);
+                let sync = state.sync.insert(sync);
                 state.commits = 0;
+                // Games replace their surfaces when they change of resolution.
+                if let Some(limit) = limit {
+                    tell_limit(sync, limit);
+                }
             }
             _ => {}
         }

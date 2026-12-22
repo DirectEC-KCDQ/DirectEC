@@ -171,6 +171,33 @@ fn two_frames_never_target_the_same_vsync() {
 }
 
 #[test]
+fn a_game_without_any_brake_keeps_to_the_ceiling() {
+    let mut pacer = Pacer::new(PacerConfig {
+        refresh_period: HZ120,
+        ..Default::default()
+    });
+    pacer.on_vsync(1_000_000_000);
+    pacer.plan(1_001_000_000);
+    assert_eq!(pacer.resume_at(), None);
+    pacer.reconfigure(PacerConfig {
+        target_fps: Some(60.0),
+        ..*pacer.config()
+    });
+    // Nothing tells the game that its frames were shown.
+    let mut now = 1_002_000_000;
+    let mut shown = Vec::new();
+    for _ in 0..100 {
+        shown.push(pacer.plan(now).present_at);
+        let resumes = pacer.resume_at().unwrap();
+        assert!(resumes - now <= 3 * HZ60);
+        now = now.max(resumes) + 100_000;
+    }
+    for interval in intervals(&shown) {
+        assert!((interval - 2 * HZ120).abs() < 1_000, "interval {interval}");
+    }
+}
+
+#[test]
 fn losing_the_surface_forgets_pending_frames() {
     let mut pacer = Pacer::new(PacerConfig::default());
     pacer.on_vsync(1_000_000_000);

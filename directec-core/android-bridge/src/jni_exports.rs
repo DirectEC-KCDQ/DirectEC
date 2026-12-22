@@ -155,6 +155,17 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_skipShader
     with(Session::skip_shaders);
 }
 
+/// Highest frame rate of the running game, 0 for none.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_limitFrameRate(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+    limit: jint,
+) {
+    let limit = u32::try_from(limit).unwrap_or(0);
+    with(|session| session.display.limit_frame_rate(limit));
+}
+
 /// Ends the session, which may take a few seconds.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_closeSession(

@@ -978,6 +978,32 @@ fn the_limit_of_the_player_wins_over_the_mode_of_the_game() {
 }
 
 #[test]
+fn the_limit_can_change_during_the_game() {
+    let game = Game::new();
+    let swapchain = game.swapchain(vk::PresentModeKHR::IMMEDIATE, vk::SwapchainKHR::null());
+    let next = || {
+        let index = game.acquire(swapchain, u64::MAX).unwrap();
+        assert_eq!(game.present(swapchain, index, 0), vk::Result::SUCCESS);
+        let frame = game.session.frame();
+        let surface = frame.surface;
+        game.session
+            .run(move |server| server.retired(surface, None));
+        frame.target_time
+    };
+    // The message crosses two threads: a few frames may still leave without it.
+    let becomes = |is_limited: bool| (0..1000).any(|_| next().is_some() == is_limited);
+    assert_eq!(next(), None);
+    game.session.run(|server| server.limit_frame_rate(72));
+    assert!(becomes(true));
+    let times: Vec<_> = (0..3).map(|_| next().unwrap()).collect();
+    assert!(times.windows(2).all(|pair| pair[1] - pair[0] > 13_000_000));
+    game.session.run(|server| server.limit_frame_rate(0));
+    assert!(becomes(false));
+    game.destroy_swapchain(swapchain);
+    game.finish();
+}
+
+#[test]
 fn a_dead_compositor_does_not_freeze_the_game() {
     let mut game = Game::new();
     let swapchain = game.swapchain(vk::PresentModeKHR::FIFO, vk::SwapchainKHR::null());

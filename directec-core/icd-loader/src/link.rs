@@ -48,7 +48,11 @@ pub struct Submission<'a> {
 
 /// Reads the highest frame rate wanted by the player.
 fn limit_from(value: Option<&str>) -> Option<f64> {
-    let rate: u32 = value?.trim().parse().ok()?;
+    limit_of(value?.trim().parse().ok()?)
+}
+
+/// By convention, 0 is no limit.
+fn limit_of(rate: u32) -> Option<f64> {
     (rate > 0).then_some(f64::from(rate))
 }
 
@@ -107,7 +111,7 @@ impl Link {
             registry_queue_init::<Events>(&connection).map_err(|error| error.to_string())?;
         let handle = queue.handle();
         let manager: DirectecBufferManagerV1 = globals
-            .bind(&handle, 1..=1, ())
+            .bind(&handle, 1..=2, ())
             .map_err(|error| format!("not running under DirectEC: {error}"))?;
         let _output: wl_output::WlOutput = globals
             .bind(&handle, 1..=1, ())
@@ -179,8 +183,10 @@ impl Link {
         timeline.commits = timeline.commits.wrapping_add(1);
         let commit = timeline.commits;
         timeline.presented.expect(commit, frame.present_id);
+        let mut resumes = None;
         if frame.is_paced || timeline.pacer.config().target_fps.is_some() {
             let plan = timeline.pacer.plan(now());
+            resumes = timeline.pacer.resume_at();
             timeline.planned.push_back((commit, plan.frame_id));
             let time = u64::try_from(plan.desired_present_time).unwrap_or(0);
             let (high, low, nanoseconds) = split_time(time);
@@ -195,9 +201,13 @@ impl Link {
         drop(timeline);
         match self.connection.flush() {
             // The thread sends the rest.
-            Err(WaylandError::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
-            result => result,
+            Err(WaylandError::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => {}
+            result => result?,
         }
+        // Without this, a game with many images would go over its limit.
+        let wait = resumes.map_or(0, |resumes| resumes - now());
+        std::thread::sleep(Duration::from_nanos(u64::try_from(wait).unwrap_or(0)));
+        Ok(())
     }
 
     /// Waits until the frame carrying `present_id` was displayed. `None` if the
@@ -312,6 +322,14 @@ impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
                 }
                 drop(timeline);
                 events.common.changed.notify_all();
+            }
+            directec_surface_sync_v1::Event::FrameRate { limit } => {
+                let mut timeline = events.common.timeline();
+                let config = PacerConfig {
+                    target_fps: limit_of(limit),
+                    ..*timeline.pacer.config()
+                };
+                timeline.pacer.reconfigure(config);
             }
             _ => {}
         }

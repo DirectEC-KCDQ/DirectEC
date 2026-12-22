@@ -5,7 +5,7 @@
     Copyright (c) 2026 Spetnaz971. All rights reserved.
   </copyright>
 
-  <interface name="directec_buffer_manager_v1" version="1">
+  <interface name="directec_buffer_manager_v1" version="2">
     <description summary="images living in graphics memory">
       Private to DirectEC: spoken between its Vulkan loader and its compositor.
     </description>
@@ -31,7 +31,7 @@
     </request>
   </interface>
 
-  <interface name="directec_surface_sync_v1" version="1">
+  <interface name="directec_surface_sync_v1" version="2">
     <description summary="fences and timing of a surface">
       Requests are double-buffered: they apply to the next wl_surface.commit.
     </description>
@@ -61,6 +61,12 @@
       <arg name="seconds_high" type="uint"/>
       <arg name="seconds_low" type="uint"/>
       <arg name="nanoseconds" type="uint"/>
+    </event>
+    <event name="frame_rate" since="2">
+      <description summary="the player changed the highest frame rate">
+        Replaces the limit the program was started with.
+      </description>
+      <arg name="limit" type="uint" summary="in frames per second, 0 without limit"/>
     </event>
   </interface>
 </protocol>

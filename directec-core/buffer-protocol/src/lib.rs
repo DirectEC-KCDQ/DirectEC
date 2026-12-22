@@ -3,6 +3,9 @@
 //! Bindings generated from `protocol/directec-buffer-v1.xml`, and the clock
 //! format both sides use.
 
+// Cargo does not see the file the macros below read: a change would be ignored.
+const _: &str = include_str!("../protocol/directec-buffer-v1.xml");
+
 /// Generated code does not follow the lints of the project.
 #[cfg(all(unix, feature = "client"))]
 #[allow(clippy::all, clippy::undocumented_unsafe_blocks, missing_docs)]
