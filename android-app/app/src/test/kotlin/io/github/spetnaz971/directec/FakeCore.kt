@@ -50,7 +50,8 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
             component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { installed += it }
         }
-        "jobs/progress", "jobs/cancel", "components/remove", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
+        "components/remove" -> installed.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
+        "jobs/progress", "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
         "hardware/probe" -> parse(
             """{"page_size":4096,"cpu_features":["asimd"],"gpu":"Adreno (TM) 840","vulkan":"1.4.0","bc_textures":true}""",
         )

@@ -86,7 +86,9 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
         val isCurrent = stamp.exists() && stamp.readText() == hash &&
             core.components().any { it.kind == "runtime-libs" }
         if (!isCurrent) {
-            core.install("runtime-libs", archive.path, hash, null)
+            val current = core.install("runtime-libs", archive.path, hash, null)
+            // The libraries of an older application would only take room.
+            core.components().filter { it.kind == current.kind && it.id != current.id }.forEach { core.remove(it) }
             stamp.writeText(hash)
         }
         archive.delete()
