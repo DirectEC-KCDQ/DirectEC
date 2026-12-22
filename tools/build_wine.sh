@@ -84,12 +84,9 @@ if [ ! -f "$build/Makefile" ]; then
     media_libs="-L$media/lib -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--start-group"
     media_libs+=" $(find "$media/lib" -name '*.a' | sort | tr '\n' ' ')-Wl,--end-group"
     media_libs+=" -lEGL -lGLESv2 -landroid -llog -latomic -ldl -lm"
-    # No phone has larger pages. The usual alignment, 64 KB, triples the size of small libraries.
-    alignment="-Wl,--section-alignment,0x4000,--file-alignment,0x4000"
     (cd "$build" && PATH="$path" \
         CC="$compiler" AR="$llvm/llvm-ar" RANLIB="$llvm/llvm-ranlib" STRIP="$llvm/llvm-strip" \
         CFLAGS="-O2" CROSSCFLAGS="-O2" CPPFLAGS="-I$sysroot/include" \
-        aarch64_LDFLAGS="$alignment" arm64ec_LDFLAGS="$alignment" \
         LDFLAGS="-L$sysroot/lib -Wl,-rpath-link,$sysroot/lib -Wl,-z,max-page-size=16384 -Wl,--rosegment" \
         PKG_CONFIG="$(command -v pkg-config)" PKG_CONFIG_LIBDIR="$sysroot/lib/pkgconfig:$sysroot/share/pkgconfig" \
         ac_cv_lib_soname_vulkan="libvulkan.so.1" ac_cv_lib_soname_SDL2="libSDL2-2.0.so" \
