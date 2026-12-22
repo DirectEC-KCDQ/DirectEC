@@ -185,10 +185,7 @@ impl<P: Presenter> Compositor<P> {
             return;
         };
         change(window);
-        let (configured, at_origin) = (window.configured, window.maximised || window.fullscreen);
-        if let Some(surface) = self.scene.get_mut(id) {
-            surface.fullscreen = at_origin;
-        }
+        let configured = window.configured;
         self.dirty = true;
         if configured {
             self.configure(id);

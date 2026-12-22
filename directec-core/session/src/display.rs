@@ -225,7 +225,7 @@ impl Loop {
         loop {
             if let Some(time) = self.looper.wait()? {
                 // Wayland wants milliseconds, which may wrap around.
-                self.server.vsync((time / 1_000_000) as u32)?;
+                self.server.vsync((time / 1_000_000) as u32);
             }
             // Read first: a command arriving later wakes the thread again.
             let _ = rustix::io::read(&self.wake, &mut [0; 8]);
@@ -267,9 +267,9 @@ impl Loop {
                 self.server.presenter().detach();
                 let _ = done.send(());
             }
-            Command::Input(event, time) => self.server.input(event, time)?,
-            Command::Text(text) => self.server.commit_text(&text)?,
-            Command::ReleaseKeys(time) => self.server.release_keys(time)?,
+            Command::Input(event, time) => self.server.input(event, time),
+            Command::Text(text) => self.server.commit_text(&text),
+            Command::ReleaseKeys(time) => self.server.release_keys(time),
             Command::Stop => return Ok(false),
         }
         Ok(true)

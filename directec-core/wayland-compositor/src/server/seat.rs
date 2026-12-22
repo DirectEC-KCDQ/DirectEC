@@ -4,7 +4,7 @@
 
 use super::pointer::{Constraints, Cursor};
 use super::text::TextInput;
-use super::{Compositor, Presenter};
+use super::{Compositor, Presenter, SessionClient};
 use crate::input::{InputEvent, Keyboard};
 use crate::scene::{Rect, SurfaceId};
 use rustix::fs::{memfd_create, MemfdFlags};
@@ -27,6 +27,15 @@ use wayland_server::{
 /// Pixels in a notch of a wheel, as agreed by Wayland compositors.
 const NOTCH: f64 = 15.0;
 
+/// Movements of the mouse to tell in one event: a mouse may report thousands per
+/// second, and a program that is busy would find as many messages waiting.
+#[derive(Default)]
+struct Movement {
+    delta: Option<(f64, f64)>,
+    has_moved: bool,
+    time: u32,
+}
+
 #[derive(Default)]
 pub(super) struct Seat {
     keyboards: Vec<WlKeyboard>,
@@ -42,6 +51,7 @@ pub(super) struct Seat {
     /// Buttons held: the surface keeps the pointer until they are released.
     buttons: Vec<u32>,
     pub(super) position: (f64, f64),
+    movement: Movement,
     /// Scrolled since the last whole notch.
     scrolled: (f64, f64),
     /// Surface touched by each finger, with its origin on the monitor.
@@ -49,6 +59,11 @@ pub(super) struct Seat {
 }
 
 impl Seat {
+    /// Whether the program was not told everything yet.
+    pub(super) fn has_movement(&self) -> bool {
+        self.movement.has_moved || self.movement.delta.is_some()
+    }
+
     pub(super) fn forget(&mut self, id: SurfaceId) {
         if self.keyboard_focus == Some(id) {
             self.keyboard_focus = None;
@@ -70,6 +85,13 @@ pub(super) fn of_client<'a, I: Resource>(
     devices
         .iter()
         .filter(|device| device.id().same_client_as(&surface.id()))
+}
+
+/// Whether the client of `surface` has many messages to read.
+fn is_late(surface: &WlSurface) -> bool {
+    let client = surface.client();
+    let data = client.as_ref().and_then(Client::get_data::<SessionClient>);
+    data.is_some_and(SessionClient::is_late)
 }
 
 /// `wl_pointer.frame` and touch frames group events; pointers of version 5 only.
@@ -123,6 +145,9 @@ impl<P: Presenter> Compositor<P> {
         if focus == self.seat.pointer_focus {
             return false;
         }
+        // `enter` tells the new position.
+        self.seat.movement.has_moved = false;
+        self.send_movement();
         let serial = self.next_serial();
         let old = self.surface(self.seat.pointer_focus);
         if let Some(old) = &old {
@@ -162,10 +187,39 @@ impl<P: Presenter> Compositor<P> {
         if self.seat.buttons.is_empty() && self.move_pointer_focus() {
             return;
         }
-        let Some((x, y)) = self.pointer_position() else {
-            return;
-        };
-        self.each_pointer(|pointer| pointer.motion(time, x, y));
+        self.seat.movement.has_moved = true;
+        self.seat.movement.time = time;
+    }
+
+    /// Tells the program how the mouse moved since the last time.
+    pub(super) fn send_movement(&mut self) {
+        let Movement {
+            delta,
+            has_moved,
+            time,
+        } = std::mem::take(&mut self.seat.movement);
+        if let Some(delta) = delta {
+            self.send_relative(delta, time);
+        }
+        let position = self
+            .pointer_position()
+            .filter(|_| has_moved && !self.is_pointer_locked());
+        if delta.is_some() || position.is_some() {
+            self.each_pointer(|pointer| {
+                if let Some((x, y)) = position {
+                    pointer.motion(time, x, y);
+                }
+            });
+        }
+    }
+
+    /// The same, unless the program is too busy to read it: it then finds the
+    /// whole movement in one message.
+    pub(super) fn send_movement_if_read(&mut self) {
+        let focus = self.surface(self.seat.pointer_focus);
+        if self.seat.has_movement() && !focus.is_some_and(|surface| is_late(&surface)) {
+            self.send_movement();
+        }
     }
 
     /// The pointer was moved without the player, who may now be on something else.
@@ -217,6 +271,13 @@ impl<P: Presenter> Compositor<P> {
     }
 
     pub(super) fn handle_input(&mut self, event: InputEvent, time: u32) {
+        if !matches!(
+            event,
+            InputEvent::PointerMotion { .. } | InputEvent::PointerDelta { .. }
+        ) {
+            // What the player aimed at comes before the shot.
+            self.send_movement();
+        }
         match event {
             InputEvent::PointerMotion { x, y } => {
                 if !self.is_pointer_locked() {
@@ -224,9 +285,10 @@ impl<P: Presenter> Compositor<P> {
                 }
             }
             InputEvent::PointerDelta { dx, dy } => {
-                self.send_relative((dx, dy), time);
+                let sum = self.seat.movement.delta.get_or_insert_default();
+                *sum = (sum.0 + dx, sum.1 + dy);
+                self.seat.movement.time = time;
                 if self.is_pointer_locked() {
-                    self.each_pointer(|_| {});
                     return;
                 }
                 let (x, y) = self.seat.position;

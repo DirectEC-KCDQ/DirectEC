@@ -326,7 +326,7 @@ impl Session {
 
     /// What the client is told after `event`.
     fn send(&mut self, event: InputEvent) -> Vec<String> {
-        self.server.input(event, 5).unwrap();
+        self.server.input(event, 5);
         self.log()
     }
 
@@ -412,6 +412,11 @@ fn a_window_is_configured_then_shown_in_the_centre() {
     session.pump();
     let target = session.recorder().layers[0].target;
     assert_eq!(target, Rect::new(0, 0, 1920, 1080));
+    // An old game asked for a screen of 4 by 3.
+    session.show(&surface, 1440, 1080, [0; 4]);
+    session.pump();
+    let target = session.recorder().layers[0].target;
+    assert_eq!(target, Rect::new(240, 0, 1440, 1080));
 
     toplevel.destroy();
     xdg_surface.destroy();
@@ -471,10 +476,10 @@ fn frame_callbacks_follow_the_display() {
     assert!(!session.server.wants_vsync());
     assert!(session.log().is_empty());
     assert!(session.server.wants_vsync());
-    session.server.vsync(1234).unwrap();
+    session.server.vsync(1234);
     assert_eq!(session.log(), ["frame 1234"]);
     assert!(!session.server.wants_vsync());
-    session.server.vsync(1240).unwrap();
+    session.server.vsync(1240);
     assert!(session.log().is_empty());
 }
 
@@ -499,7 +504,7 @@ fn input_reaches_the_window_in_its_own_coordinates() {
     assert!(session.app.keymap.contains("pc+fr+inet(evdev)"));
 
     let send = |session: &mut Session, event| {
-        session.server.input(event, 5).unwrap();
+        session.server.input(event, 5);
         session.log()
     };
     let motion = |x, y| InputEvent::PointerMotion { x, y };
@@ -522,7 +527,7 @@ fn input_reaches_the_window_in_its_own_coordinates() {
     );
     assert_eq!(send(&mut session, key(30, true)), ["key 30 Pressed"]);
     assert!(send(&mut session, key(30, true)).is_empty());
-    session.server.release_keys(6).unwrap();
+    session.server.release_keys(6);
     assert_eq!(
         session.log(),
         ["key 42 Released", "mods 0 0", "key 30 Released"]
@@ -744,6 +749,82 @@ fn a_game_can_hold_the_mouse_to_look_around() {
 }
 
 #[test]
+fn movements_are_told_together_and_before_a_click() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let pointer = session.seat.get_pointer(&handle, ());
+    let movements: zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    let _relative = movements.get_relative_pointer(&pointer, &handle, ());
+    let (_surface, _toplevel) = session.window(1920, 1080);
+    session.send(motion(100.0, 100.0));
+    for _ in 0..3 {
+        session.server.input(delta(0.5, 2.0), 5);
+    }
+    let press = InputEvent::PointerButton {
+        button: 272,
+        pressed: true,
+    };
+    assert_eq!(
+        session.send(press),
+        [
+            "moved 1.5,6 at 5000",
+            "motion 101.5,106",
+            "button 272 Pressed"
+        ]
+    );
+    assert!(!session.server.wants_vsync());
+}
+
+#[test]
+fn a_busy_program_is_neither_cut_off_nor_flooded() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let pointer = session.seat.get_pointer(&handle, ());
+    let _keyboard = session.seat.get_keyboard(&handle, ());
+    let movements: zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    let _relative = movements.get_relative_pointer(&pointer, &handle, ());
+    let (_surface, _toplevel) = session.window(1920, 1080);
+    session.send(motion(0.0, 0.0));
+    session.log();
+
+    // It reads nothing for a while: a level is loading.
+    const MOVEMENTS: usize = 50_000;
+    const KEYS: usize = 2_000;
+    for _ in 0..MOVEMENTS {
+        session.server.input(delta(1.0, 0.0), 5);
+        session.server.dispatch().unwrap();
+    }
+    for index in 0..KEYS {
+        let pressed = index % 2 == 0;
+        session
+            .server
+            .input(InputEvent::Key { code: 30, pressed }, 5);
+        session.server.dispatch().unwrap();
+    }
+    assert!(session.server.wants_vsync());
+
+    let mut log = Vec::new();
+    for _ in 0..1000 {
+        log.extend(session.log());
+        if !session.server.wants_vsync() {
+            break;
+        }
+    }
+    log.extend(session.log());
+    let moved = |line: &String| {
+        let (x, _) = line.strip_prefix("moved ")?.split_once(',')?;
+        x.parse::<f64>().ok()
+    };
+    let movements: Vec<_> = log.iter().filter_map(moved).collect();
+    assert_eq!(movements.iter().sum::<f64>(), MOVEMENTS as f64);
+    assert!(movements.len() < 1000, "{}", movements.len());
+    let keys = log.iter().filter(|line| line.starts_with("key ")).count();
+    assert_eq!(keys, KEYS);
+}
+
+#[test]
 fn a_game_can_keep_the_mouse_in_a_part_of_its_window() {
     let mut session = Session::new();
     let handle = session.queue.handle();
@@ -802,7 +883,7 @@ fn the_cursor_is_the_one_of_the_game() {
     session.send(motion(100.0, 100.0));
     // Drawn with the next picture only, however fast the mouse is.
     assert!(session.server.wants_vsync());
-    session.server.vsync(20).unwrap();
+    session.server.vsync(20);
     session.pump();
     let target = session.recorder().layers.last().unwrap().target;
     assert_eq!(target, Rect::new(96, 95, 32, 32));
@@ -827,17 +908,17 @@ fn the_text_of_the_screen_keyboard_reaches_the_program() {
     let log = session.log();
     assert_eq!(log.last().unwrap(), "text focus");
     // Nothing is written until the program wants it.
-    session.server.commit_text("a").unwrap();
+    session.server.commit_text("a");
     assert!(session.log().is_empty());
 
     input.enable();
     input.commit();
     session.pump();
-    session.server.commit_text("Épée €").unwrap();
+    session.server.commit_text("Épée €");
     assert_eq!(session.log(), ["text Some(\"Épée €\")", "done 1"]);
 
     toplevel.destroy();
     assert_eq!(session.log(), ["text blur"]);
-    session.server.commit_text("b").unwrap();
+    session.server.commit_text("b");
     assert!(session.log().is_empty());
 }

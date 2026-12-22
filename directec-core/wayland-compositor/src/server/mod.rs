@@ -17,11 +17,13 @@ use directec_buffer_protocol::server::{
     directec_buffer_manager_v1::DirectecBufferManagerV1,
     directec_surface_sync_v1::DirectecSurfaceSyncV1,
 };
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use wayland_protocols::wp::cursor_shape::v1::server::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1;
 use wayland_protocols::wp::pointer_constraints::zv1::server::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1;
 use wayland_protocols::wp::relative_pointer::zv1::server::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1;
@@ -329,8 +331,22 @@ impl<P: Presenter> Compositor<P> {
     }
 }
 
-/// Nothing is attached to clients: they all belong to the same session.
-struct SessionClient;
+/// How many bytes wait for a program that does not read them. Only a program
+/// which will never read again leaves so many: it is disconnected.
+const PATIENCE: usize = 1 << 20;
+
+struct SessionClient {
+    /// The connection, to know what the program has not read.
+    socket: UnixStream,
+}
+
+impl SessionClient {
+    /// Unix sockets accept more until a quarter of their space is used.
+    fn is_late(&self) -> bool {
+        let mut fds = [PollFd::new(&self.socket, PollFlags::OUT)];
+        matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+    }
+}
 
 impl ClientData for SessionClient {
     fn initialized(&self, _: ClientId) {}
@@ -343,6 +359,9 @@ pub struct Server<P: Presenter> {
     socket: ListeningSocket,
     state: Compositor<P>,
     is_paused: bool,
+    clients: Vec<Weak<SessionClient>>,
+    /// Some messages may not have left.
+    is_behind: bool,
 }
 
 impl<P: Presenter> Server<P> {
@@ -352,6 +371,7 @@ impl<P: Presenter> Server<P> {
         let display = Display::new().map_err(io::Error::other)?;
         let socket = ListeningSocket::bind_absolute(socket).map_err(io::Error::other)?;
         let handle = display.handle();
+        handle.set_default_max_buffer_size(PATIENCE);
         handle.create_global::<Compositor<P>, WlCompositor, ()>(4, ());
         handle.create_global::<Compositor<P>, WlSubcompositor, ()>(1, ());
         handle.create_global::<Compositor<P>, WlShm, ()>(1, ());
@@ -368,6 +388,8 @@ impl<P: Presenter> Server<P> {
             display,
             socket,
             is_paused: false,
+            clients: Vec::new(),
+            is_behind: false,
             state: Compositor {
                 scene: Scene::new((monitor.width, monitor.height)),
                 monitor,
@@ -403,20 +425,35 @@ impl<P: Presenter> Server<P> {
         self.state.dirty |= !is_paused;
     }
 
-    /// Accepts clients, executes their requests and presents the result.
+    /// Accepts clients, executes their requests, presents the result, and sends
+    /// everything there is to tell them.
     pub fn dispatch(&mut self) -> io::Result<()> {
         while let Some(stream) = self.socket.accept()? {
             // Failing to register one client must not end the session.
-            let _ = self
-                .display
-                .handle()
-                .insert_client(stream, Arc::new(SessionClient));
+            let Ok(socket) = stream.try_clone() else {
+                continue;
+            };
+            let client = Arc::new(SessionClient { socket });
+            self.clients.retain(|client| client.strong_count() > 0);
+            self.clients.push(Arc::downgrade(&client));
+            let _ = self.display.handle().insert_client(stream, client);
         }
+        self.state.send_movement_if_read();
         self.display.dispatch_clients(&mut self.state)?;
         if !self.is_paused && std::mem::take(&mut self.state.dirty) {
             self.state.update_focus();
             self.state.present();
         }
+        self.flush()
+    }
+
+    /// What a late program has no room for stays here until the next time.
+    fn flush(&mut self) -> io::Result<()> {
+        let is_late = |client: Arc<SessionClient>| client.is_late();
+        self.is_behind = self
+            .clients
+            .iter()
+            .any(|client| client.upgrade().is_some_and(is_late));
         self.display.flush_clients()
     }
 
@@ -437,32 +474,36 @@ impl<P: Presenter> Server<P> {
 
     /// Whether [`Self::vsync`] is waited for.
     pub fn wants_vsync(&self) -> bool {
-        self.state.cursor_moved || !self.state.frame_callbacks.is_empty()
+        self.state.cursor_moved
+            || self.is_behind
+            || self.state.seat.has_movement()
+            || !self.state.frame_callbacks.is_empty()
     }
 
-    /// Tells clients that it is time to draw. `time` is in milliseconds.
-    pub fn vsync(&mut self, time: u32) -> io::Result<()> {
+    /// Tells clients that it is time to draw, with the next [`Self::dispatch`].
+    /// `time` is in milliseconds.
+    pub fn vsync(&mut self, time: u32) {
         self.state.dirty |= std::mem::take(&mut self.state.cursor_moved);
         for callback in self.state.frame_callbacks.drain(..) {
             callback.done(time);
         }
-        self.display.flush_clients()
     }
 
-    /// Forwards an input event. `time` is in milliseconds.
-    pub fn input(&mut self, event: InputEvent, time: u32) -> io::Result<()> {
+    /// Forwards an input event, with the next [`Self::dispatch`]. `time` is in
+    /// milliseconds.
+    pub fn input(&mut self, event: InputEvent, time: u32) {
         self.state.handle_input(event, time);
-        self.display.flush_clients()
     }
 
-    /// Gives the text of an on-screen keyboard to the program being used.
-    pub fn commit_text(&mut self, text: &str) -> io::Result<()> {
+    /// Gives the text of an on-screen keyboard to the program being used, with
+    /// the next [`Self::dispatch`].
+    pub fn commit_text(&mut self, text: &str) {
         self.state.commit_text(text);
-        self.display.flush_clients()
     }
 
-    /// Releases every key, when the application loses the focus.
-    pub fn release_keys(&mut self, time: u32) -> io::Result<()> {
+    /// Releases every key, when the application loses the focus, with the next
+    /// [`Self::dispatch`].
+    pub fn release_keys(&mut self, time: u32) {
         for code in self.state.seat.keyboard.pressed().to_vec() {
             self.state.handle_input(
                 InputEvent::Key {
@@ -472,20 +513,19 @@ impl<P: Presenter> Server<P> {
                 time,
             );
         }
-        self.display.flush_clients()
     }
 
     /// The display stopped reading the oldest image of `surface`, or will have
     /// once `fence` is signalled.
     pub fn retired(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) -> io::Result<()> {
         self.state.retire(surface, fence);
-        self.display.flush_clients()
+        self.flush()
     }
 
     /// The image of [`Frame::commit`] appeared at `time`, in nanoseconds.
     pub fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) -> io::Result<()> {
         self.state.report(surface, commit, time);
-        self.display.flush_clients()
+        self.flush()
     }
 
     pub fn presenter(&mut self) -> &mut P {

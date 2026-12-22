@@ -132,8 +132,6 @@ pub struct Surface {
     pub window: Option<Rect>,
     /// `None` accepts input everywhere.
     pub input: Option<Vec<Rect>>,
-    /// Placed at the origin of the monitor, for maximised windows as well.
-    pub fullscreen: bool,
     /// Subsurfaces from bottom to top. The surface's own content is drawn
     /// between those `below` and the others.
     children: Vec<SurfaceId>,
@@ -370,8 +368,9 @@ impl Scene {
             .window
             .unwrap_or(Rect::new(0, 0, content.width, content.height));
         match surface.role {
-            Role::Toplevel if surface.fullscreen => Some((-window.x, -window.y)),
             // Windows are centred: Wayland does not tell where Wine wants them.
+            // So are the fullscreen ones, smaller than the monitor when the game
+            // asks for a screen of another shape.
             Role::Toplevel => Some((
                 ((self.monitor.0 - window.width) / 2).max(0) - window.x,
                 ((self.monitor.1 - window.height) / 2).max(0) - window.y,
@@ -557,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_is_centred_and_a_fullscreen_one_fills_the_monitor() {
+    fn a_window_is_centred_and_a_bigger_one_starts_at_the_corner() {
         let mut scene = scene_with_game(800, 600);
         assert_eq!(targets(&scene), [(GAME, Rect::new(560, 240, 800, 600))]);
         // Shadows around the window do not shift it.
@@ -565,8 +564,8 @@ mod tests {
         assert_eq!(scene.layers()[0].target.x, 560);
         let game = scene.get_mut(GAME).unwrap();
         game.window = None;
-        game.fullscreen = true;
-        assert_eq!(targets(&scene), [(GAME, Rect::new(0, 0, 800, 600))]);
+        game.content = content(1920, 1200);
+        assert_eq!(targets(&scene), [(GAME, Rect::new(0, 0, 1920, 1200))]);
     }
 
     #[test]
