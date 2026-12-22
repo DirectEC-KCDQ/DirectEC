@@ -23,6 +23,8 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+/// The coarsest time of a file system: two seconds, on FAT cards.
+const TICK_MS: u64 = 2_000;
 const KEPT: usize = 12;
 const LIST: &str = "directec-saves.json";
 const SCHEMA: u32 = 1;
@@ -241,7 +243,11 @@ impl Vault {
         let last = self.copies().0.into_iter().next();
         let mut files = Vec::with_capacity(found.len());
         for file in found {
-            let known = last.iter().flat_map(|copy| &copy.files).find(|known| {
+            // A file written around the time of the last copy may have changed since
+            // without a new time: only its content can tell.
+            let is_settled = |copy: &&Copy| file.modified.saturating_add(TICK_MS) < copy.id;
+            let settled = last.iter().filter(is_settled);
+            let known = settled.flat_map(|copy| &copy.files).find(|known| {
                 (&known.name, known.bytes, known.modified)
                     == (&file.name, file.bytes, file.modified)
                     && self.content(&known.sha256).exists()

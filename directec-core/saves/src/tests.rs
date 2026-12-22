@@ -161,6 +161,19 @@ fn a_damaged_copy_changes_nothing() {
 }
 
 #[test]
+fn a_change_right_after_a_copy_is_seen() {
+    let f = Fixture::new();
+    let now = std::time::SystemTime::now();
+    // Same size, and the same time for a file system that counts in ticks.
+    for state in ["state 1", "state 2"] {
+        f.write(PROFILE, state);
+        let file = File::options().write(true).open(f.path(PROFILE));
+        file.unwrap().set_modified(now).unwrap();
+        assert!(f.keep().is_some(), "{state}");
+    }
+}
+
+#[test]
 fn only_the_last_copies_are_kept() {
     let f = Fixture::new();
     f.write("user/Saved Games/settings.ini", "always the same");
