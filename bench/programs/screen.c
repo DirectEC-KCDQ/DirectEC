@@ -351,7 +351,6 @@ static void check_api(const struct Api *api)
     if (!api->open(window, PANEL_WIDTH, PANEL_HEIGHT)) return;
     show(api, 5, 1);
     check_four_colors("full", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
-    check_pace(api);
 
     // Games that draw less than the screen has.
     GOOD(api->resize(640, 360));
@@ -381,6 +380,12 @@ static void check_api(const struct Api *api)
         show(api, 5, 1);
         check_four_colors("back", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
     }
+
+    // Small enough for a machine that draws without a graphics processor.
+    SetWindowPos(window, HWND_TOP, 0, 0, 320, 180, 0);
+    live(100);
+    GOOD(api->resize(320, 180));
+    check_pace(api);
     api->close();
     DestroyWindow(window);
 }

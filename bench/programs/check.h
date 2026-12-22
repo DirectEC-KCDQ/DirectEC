@@ -30,6 +30,19 @@ HANDLE start_self(const char *arguments, HANDLE output);
 #define HAS_X86 0
 #endif
 
+// DXVK and VKD3D-Proton exist for the programs of PCs only.
+#if defined(__aarch64__) && !defined(__arm64ec__)
+#define DIRECT3D_TESTS(X)
+#else
+#define DIRECT3D_TESTS(X) \
+    X(direct3d9) \
+    X(direct3d11) \
+    X(direct3d12) \
+    X(screen9) \
+    X(screen11) \
+    X(screen12)
+#endif
+
 #define TESTS(X) \
     X(system) \
     X(language) \
@@ -52,14 +65,9 @@ HANDLE start_self(const char *arguments, HANDLE output);
     X(folders) \
     X(fonts) \
     X(pictures) \
-    X(direct3d9) \
-    X(direct3d11) \
-    X(direct3d12) \
     X(window) \
-    X(screen9) \
-    X(screen11) \
-    X(screen12) \
-    X(gamepad)
+    X(gamepad) \
+    DIRECT3D_TESTS(X)
 
 #define DECLARE(name) void test_##name(void);
 TESTS(DECLARE)

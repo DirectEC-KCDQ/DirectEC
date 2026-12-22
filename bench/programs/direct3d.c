@@ -11,6 +11,7 @@
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <dxgi1_4.h>
+#include "compute.h"
 
 enum { SIDE = 64 };
 
@@ -25,9 +26,7 @@ static const char program[] =
     "    corner.at = at;\n"
     "    return corner;\n"
     "}\n"
-    "float4 pixel(Corner corner) : SV_Target { return image.Sample(nearest, corner.at) * tint; }\n"
-    "RWStructuredBuffer<uint> results : register(u0);\n"
-    "[numthreads(64, 1, 1)] void compute(uint3 id : SV_DispatchThreadID) { results[id.x] = id.x * id.x + 7; }\n";
+    "float4 pixel(Corner corner) : SV_Target { return image.Sample(nearest, corner.at) * tint; }\n";
 
 // The half below the diagonal, then one block of BC1: red on the left, green on the right.
 static const float corners[3][4] = { { -1, 1, 0, 0 }, { 1, -1, 1, 1 }, { -1, -1, 0, 1 } };
@@ -241,7 +240,7 @@ void test_direct3d11(void)
     ID3D11InputLayout *input = NULL;
     ID3D11VertexShader *vertex = NULL;
     ID3D11PixelShader *pixel = NULL;
-    ID3D11ComputeShader *compute = NULL;
+    ID3D11ComputeShader *computer = NULL;
     GOOD(ID3D11Device_CreateTexture2D(device, &surface, NULL, &target));
     GOOD(ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)target, NULL, &view));
     surface.BindFlags = 0;
@@ -265,8 +264,7 @@ void test_direct3d11(void)
     GOOD(ID3D11Device_CreateInputLayout(device, layout, COUNT(layout), code.bytes, code.size, &input));
     code = compile(program, "pixel", "ps_5_0");
     GOOD(ID3D11Device_CreatePixelShader(device, code.bytes, code.size, NULL, &pixel));
-    code = compile(program, "compute", "cs_5_0");
-    GOOD(ID3D11Device_CreateComputeShader(device, code.bytes, code.size, NULL, &compute));
+    GOOD(ID3D11Device_CreateComputeShader(device, compute, sizeof compute, NULL, &computer));
 
     D3D11_VIEWPORT port = { 0, 0, SIDE, SIDE, 0, 1 };
     UINT stride = sizeof *corners, offset = 0;
@@ -283,7 +281,7 @@ void test_direct3d11(void)
     ID3D11DeviceContext_PSSetSamplers(context, 0, 1, &sampler);
     ID3D11DeviceContext_PSSetConstantBuffers(context, 0, 1, &constant_buffer);
     ID3D11DeviceContext_Draw(context, 3, 0);
-    ID3D11DeviceContext_CSSetShader(context, compute, NULL, 0);
+    ID3D11DeviceContext_CSSetShader(context, computer, NULL, 0);
     ID3D11DeviceContext_CSSetUnorderedAccessViews(context, 0, 1, &written, NULL);
     ID3D11DeviceContext_Dispatch(context, 4, 1, 1);
     ID3D11DeviceContext_CopyResource(context, (ID3D11Resource *)copy, (ID3D11Resource *)target);
@@ -351,10 +349,13 @@ void test_direct3d12(void)
     ID3D12Device *device = NULL;
     D3D12_FEATURE_DATA_D3D12_OPTIONS options = { 0 };
     D3D12_FEATURE_DATA_SHADER_MODEL model = { D3D_SHADER_MODEL_6_6 };
+    D3D_FEATURE_LEVEL lowest = GetEnvironmentVariableA("DIRECTEC_BENCH", NULL, 0) ? D3D_FEATURE_LEVEL_11_0
+                                                                                  : D3D_FEATURE_LEVEL_12_0;
     HRESULT result = E_FAIL;
 
     CHECK(create && serialize);
-    if (create) result = create(NULL, D3D_FEATURE_LEVEL_12_0, &IID_ID3D12Device, (void **)&device);
+    // The software driver of the bench has a part of level 12_0 only.
+    if (create) result = create(NULL, lowest, &IID_ID3D12Device, (void **)&device);
     if (FAILED(result)) say("  D3D12CreateDevice: %#lx", result);
     CHECK(device != NULL);
     if (!device) return;

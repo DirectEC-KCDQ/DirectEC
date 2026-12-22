@@ -325,7 +325,7 @@ void check_four_colors(const char *name, int x, int y, int width, int height)
 
     for (int i = 0; picture && i < 4; i++) {
         BOOL right = i % 2, low = i / 2;
-        const POINT inside[] = { { x + (right ? width - 1 - EDGE : EDGE), y + (low ? height - 1 - EDGE : EDGE) },
+        const POINT inside[] = { { x + (right ? width - 1 : 0), y + (low ? height - 1 : 0) },
                                  { x + width / 2 + (right ? EDGE : -EDGE), y + height / 2 + (low ? EDGE : -EDGE) } };
         for (int j = 0; j < 2; j++) {
             int color = color_at(picture, inside[j].x, inside[j].y);
@@ -333,8 +333,8 @@ void check_four_colors(const char *name, int x, int y, int width, int height)
             CHECK(color == colors[i]);
         }
     }
-    const POINT outside[] = { { x - EDGE, y + height / 2 }, { x + width + EDGE, y + height / 2 }, { x + width / 2, y - EDGE },
-                              { x + width / 2, y + height + EDGE } };
+    const POINT outside[] = { { x - 1, y + height / 2 }, { x + width, y + height / 2 }, { x + width / 2, y - 1 },
+                              { x + width / 2, y + height } };
     for (int i = 0; picture && i < 4; i++) {
         if (outside[i].x < 0 || outside[i].x >= PANEL_WIDTH || outside[i].y < 0 || outside[i].y >= PANEL_HEIGHT) continue;
         int color = color_at(picture, outside[i].x, outside[i].y);

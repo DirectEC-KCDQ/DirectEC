@@ -12,8 +12,10 @@
 #include <android/hardware_buffer.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <link.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,8 +34,9 @@ enum {
     // Known to Android, although missing from the header.
     FORMAT_B8G8R8A8 = 5,
     LARGEST_PAGE = 16384,
-    // How the driver aligns its lines.
-    LINE = 64,
+    // The driver draws in blocks of this side, and keeps room for whole tiles.
+    BLOCK = 4,
+    TILE = 64,
 };
 
 struct AHardwareBuffer {
@@ -61,7 +64,7 @@ static uint32_t pixel_size(uint32_t format)
 // The driver may write whole tiles, beyond the last line.
 static size_t buffer_size(const AHardwareBuffer_Desc *desc)
 {
-    size_t lines = ((size_t)desc->height + 2 * LINE - 1) / LINE * LINE;
+    size_t lines = ((size_t)desc->height + 2 * TILE - 1) / TILE * TILE;
     size_t size = desc->stride * (size_t)pixel_size(desc->format) * lines;
 
     return (size + LARGEST_PAGE - 1) / LARGEST_PAGE * LARGEST_PAGE;
@@ -97,11 +100,10 @@ EXPORT int AHardwareBuffer_isSupported(const AHardwareBuffer_Desc *desc)
 EXPORT int AHardwareBuffer_allocate(const AHardwareBuffer_Desc *wanted, AHardwareBuffer **output)
 {
     AHardwareBuffer_Desc desc = *wanted;
-    uint32_t pixel = pixel_size(desc.format);
     int file;
 
     if (!AHardwareBuffer_isSupported(wanted)) return -EINVAL;
-    desc.stride = (desc.width * pixel + LINE - 1) / LINE * LINE / pixel;
+    desc.stride = (desc.width + BLOCK - 1) / BLOCK * BLOCK;
     if ((file = memfd_create("image", MFD_CLOEXEC)) < 0) return -errno;
     if (ftruncate(file, buffer_size(&desc))) {
         int error = errno;
@@ -343,7 +345,12 @@ static VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *info, cons
     VkResult result = next.CreateInstance(info, allocator, instance);
 
     if (result) return result;
-#define LOAD(name) next.name = (PFN_vk##name)next.GetInstanceProcAddr(*instance, "vk" #name);
+    // An instance of an older version knows fewer of them.
+#define LOAD(name) \
+    { \
+        PFN_vk##name function = (PFN_vk##name)next.GetInstanceProcAddr(*instance, "vk" #name); \
+        if (function) next.name = function; \
+    }
     INSTANCE(LOAD)
 #undef LOAD
     return VK_SUCCESS;
@@ -368,7 +375,11 @@ static VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, const VkDevic
     result = next.CreateDevice(physical, &info, allocator, device);
     free(names);
     if (result) return result;
-#define LOAD(name) next.name = (PFN_vk##name)next.GetDeviceProcAddr(*device, "vk" #name);
+#define LOAD(name) \
+    { \
+        PFN_vk##name function = (PFN_vk##name)next.GetDeviceProcAddr(*device, "vk" #name); \
+        if (function) next.name = function; \
+    }
     DEVICE(LOAD)
 #undef LOAD
     next.GetDeviceQueue(*device, info.pQueueCreateInfos->queueFamilyIndex, 0, &queue);
@@ -614,11 +625,53 @@ static PFN_vkVoidFunction VKAPI_CALL GetDeviceProcAddr(VkDevice device, const ch
     return function ? function : next.GetDeviceProcAddr(device, name);
 }
 
+static int ignore_signal(int number, const struct sigaction *action, struct sigaction *old)
+{
+    (void)number;
+    (void)action;
+    if (old) *old = (struct sigaction){ .sa_handler = SIG_DFL };
+    return 0;
+}
+
+// This build of the driver takes SIGUSR2 to end its threads. Wine needs it.
+static int leave_signals(struct dl_phdr_info *module, size_t size, void *address)
+{
+    const ElfW(Dyn) *item = NULL;
+    const ElfW(Sym) *symbols = NULL;
+    const ElfW(Rela) *slots = NULL;
+    const char *names = NULL;
+    size_t count = 0, page = getpagesize();
+    int is_driver = 0;
+
+    (void)size;
+    for (int i = 0; i < module->dlpi_phnum; i++) {
+        const ElfW(Phdr) *part = &module->dlpi_phdr[i];
+        if (part->p_type == PT_DYNAMIC) item = (void *)(module->dlpi_addr + part->p_vaddr);
+        if (part->p_type == PT_LOAD && (uintptr_t)address - module->dlpi_addr - part->p_vaddr < part->p_memsz) is_driver = 1;
+    }
+    if (!is_driver || !item) return 0;
+    for (; item->d_tag != DT_NULL; item++) {
+        const void *place = (void *)(module->dlpi_addr + item->d_un.d_ptr);
+        if (item->d_tag == DT_SYMTAB) symbols = place;
+        if (item->d_tag == DT_STRTAB) names = place;
+        if (item->d_tag == DT_JMPREL) slots = place;
+        if (item->d_tag == DT_PLTRELSZ) count = item->d_un.d_val / sizeof *slots;
+    }
+    for (size_t i = 0; i < count; i++) {
+        void **slot = (void **)(module->dlpi_addr + slots[i].r_offset);
+        if (strcmp(names + symbols[ELF64_R_SYM(slots[i].r_info)].st_name, "sigaction")) continue;
+        if (mprotect((void *)((uintptr_t)slot / page * page), page, PROT_READ | PROT_WRITE)) return 1;
+        *slot = (void *)ignore_signal;
+    }
+    return 1;
+}
+
 static void open_driver(void)
 {
     void *library = dlopen(DRIVER, RTLD_NOW | RTLD_LOCAL);
 
     if (library) next.GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(library, "vk_icdGetInstanceProcAddr");
+    if (next.GetInstanceProcAddr) dl_iterate_phdr(leave_signals, (void *)next.GetInstanceProcAddr);
     if (!next.GetInstanceProcAddr) {
         fprintf(stderr, "bench driver: %s\n", dlerror());
         return;
