@@ -909,8 +909,7 @@ fn frames_go_to_the_display_and_come_back() {
     assert_eq!(game.acquire(swapchain, 5_000_000), Err(vk::Result::TIMEOUT));
     calls(|calls| calls.fences.clear());
     game.session
-        .run(move |server| server.retired(surface, Some(fence("scan-out"))))
-        .unwrap();
+        .run(move |server| server.retired(surface, Some(fence("scan-out"))));
     assert_eq!(game.acquire(swapchain, u64::MAX), Ok(0));
     // Both objects of the game follow the fence of the display.
     assert_eq!(calls(|calls| calls.semaphores.clone()), ["scan-out"]);
@@ -921,8 +920,7 @@ fn frames_go_to_the_display_and_come_back() {
         vk::Result::TIMEOUT
     );
     game.session
-        .run(move |server| server.presented(surface, 2, 123_456_789))
-        .unwrap();
+        .run(move |server| server.presented(surface, 2, 123_456_789));
     assert_eq!(game.wait(swapchain, 2, SECOND), vk::Result::SUCCESS);
     assert_eq!(game.wait(swapchain, 3, Duration::ZERO), vk::Result::TIMEOUT);
     game.destroy_swapchain(swapchain);
@@ -953,8 +951,7 @@ fn a_resized_game_replaces_its_swapchain() {
     // The image of the destroyed swapchain comes back to nobody.
     let surface = second.surface;
     game.session
-        .run(move |server| server.retired(surface, None))
-        .unwrap();
+        .run(move |server| server.retired(surface, None));
     assert!(game.acquire(new, 0).is_ok());
     game.destroy_swapchain(new);
     game.finish();

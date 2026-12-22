@@ -310,19 +310,25 @@ impl Session {
         Ok(())
     }
 
-    /// Reads what has arrived, without a word to the compositor.
+    /// Reads all that has arrived, without a word to the compositor. The library of
+    /// the system, used when the loader is compiled too, reads one buffer at a time.
     fn try_read(&mut self) -> Result<(), String> {
-        if let Some(guard) = self.queue.prepare_read() {
-            match guard.read() {
-                Err(WaylandError::Io(error)) if error.kind() == ErrorKind::WouldBlock => {}
-                Err(error) => return Err(error.to_string()),
-                Ok(_) => {}
+        loop {
+            if let Some(guard) = self.queue.prepare_read() {
+                match guard.read() {
+                    Err(WaylandError::Io(error)) if error.kind() == ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error.to_string()),
+                    Ok(_) => {}
+                }
+            }
+            let read = self
+                .queue
+                .dispatch_pending(&mut self.app)
+                .map_err(|error| error.to_string())?;
+            if read == 0 {
+                return Ok(());
             }
         }
-        self.queue
-            .dispatch_pending(&mut self.app)
-            .map_err(|error| error.to_string())?;
-        Ok(())
     }
 
     fn log(&mut self) -> Vec<String> {
