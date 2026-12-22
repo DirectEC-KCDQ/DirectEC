@@ -51,6 +51,9 @@ HANDLE start_self(const char *arguments, HANDLE output);
     X(folders) \
     X(fonts) \
     X(pictures) \
+    X(direct3d9) \
+    X(direct3d11) \
+    X(direct3d12) \
     X(window) \
     X(gamepad)
 
