@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! Declarative rules turning a game and a device into [`Settings`].
+
+use crate::game::{Engine, GameReport, GraphicsApi};
+use crate::pe::Arch;
+use crate::settings::Settings;
+use ed25519_dalek::{Signature, VerifyingKey};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Facts about the phone, collected once by the Android side.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hardware {
+    /// `Build.SOC_MODEL`, for example `SM8850`.
+    pub soc: String,
+    /// Vulkan device name of the system driver.
+    pub gpu: String,
+    pub ram_mb: u32,
+    pub android_api: u32,
+    pub page_size: u32,
+    pub refresh_hz: f64,
+    pub display_width: u32,
+    pub display_height: u32,
+    pub hdr: bool,
+    /// The system driver samples BC1 to BC7 textures.
+    pub bc_textures: bool,
+    /// CPU features as listed by the kernel.
+    pub cpu_features: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GpuFamily {
+    Adreno6xx,
+    Adreno7xx,
+    Adreno8xx,
+    Mali,
+    Xclipse,
+    Powervr,
+    Other,
+}
+
+impl Hardware {
+    pub fn gpu_family(&self) -> GpuFamily {
+        let gpu = self.gpu.to_ascii_lowercase();
+        if gpu.contains("adreno") {
+            let model = gpu
+                .split(|c: char| !c.is_ascii_digit())
+                .find(|part| part.len() == 3);
+            return match model.and_then(|m| m.chars().next()) {
+                Some('6') => GpuFamily::Adreno6xx,
+                Some('7') => GpuFamily::Adreno7xx,
+                Some('8') => GpuFamily::Adreno8xx,
+                _ => GpuFamily::Other,
+            };
+        }
+        if gpu.contains("mali") || gpu.contains("immortalis") {
+            GpuFamily::Mali
+        } else if gpu.contains("xclipse") {
+            GpuFamily::Xclipse
+        } else if gpu.contains("powervr") || gpu.contains("img ") {
+            GpuFamily::Powervr
+        } else {
+            GpuFamily::Other
+        }
+    }
+}
+
+/// All conditions present must hold. An absent condition always holds.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Condition {
+    executable: Vec<String>,
+    fingerprint: Vec<String>,
+    engine: Vec<Engine>,
+    /// Matches when the game uses at least one of these.
+    api: Vec<GraphicsApi>,
+    arch: Option<Arch>,
+    gpu: Vec<GpuFamily>,
+    soc: Vec<String>,
+    ram_below_mb: Option<u32>,
+    ram_at_least_mb: Option<u32>,
+    bc_textures: Option<bool>,
+    uses_wmv: Option<bool>,
+    steam_drm: Option<bool>,
+}
+
+impl Condition {
+    fn holds(&self, game: &GameReport, hardware: &Hardware) -> bool {
+        fn listed<T: PartialEq>(list: &[T], value: &T) -> bool {
+            list.is_empty() || list.contains(value)
+        }
+        listed(&self.executable, &game.executable)
+            && listed(&self.fingerprint, &game.fingerprint)
+            && listed(&self.engine, &game.engine)
+            && (self.api.is_empty() || self.api.iter().any(|a| game.apis.contains(a)))
+            && self.arch.is_none_or(|a| a == game.pe.arch)
+            && listed(&self.gpu, &hardware.gpu_family())
+            && listed(&self.soc, &hardware.soc)
+            && self
+                .ram_below_mb
+                .is_none_or(|limit| hardware.ram_mb < limit)
+            && self
+                .ram_at_least_mb
+                .is_none_or(|limit| hardware.ram_mb >= limit)
+            && self.bc_textures.is_none_or(|b| b == hardware.bc_textures)
+            && self.uses_wmv.is_none_or(|b| b == game.uses_wmv)
+            && self.steam_drm.is_none_or(|b| b == game.pe.steam_drm)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    #[serde(default)]
+    when: Condition,
+    set: Map<String, Value>,
+    /// Shown to the player, in French.
+    reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileDb {
+    schema: u32,
+    pub revision: u32,
+    rules: Vec<Rule>,
+}
+
+/// One setting changed from its default, and why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Decision {
+    pub key: String,
+    pub value: Value,
+    pub reason: String,
+    pub by_player: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Resolved {
+    pub settings: Settings,
+    pub decisions: Vec<Decision>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProfileError {
+    Invalid(String),
+    UnsupportedSchema(u32),
+    BadSignature,
+}
+
+impl std::fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(why) => write!(f, "invalid profile: {why}"),
+            Self::UnsupportedSchema(v) => write!(f, "unsupported profile schema {v}"),
+            Self::BadSignature => f.write_str("profile signature does not match"),
+        }
+    }
+}
+
+impl std::error::Error for ProfileError {}
+
+const SCHEMA: u32 = 1;
+const PLAYER_REASON: &str = "Choix du joueur";
+
+impl ProfileDb {
+    /// The database shipped inside the APK, covered by the APK signature.
+    pub fn builtin() -> Result<Self, ProfileError> {
+        Self::parse(include_bytes!("../profiles.json"))
+    }
+
+    /// Accepts a downloaded database only if it was signed by DirectEC.
+    pub fn from_signed(
+        json: &[u8],
+        signature: &[u8; 64],
+        public_key: &[u8; 32],
+    ) -> Result<Self, ProfileError> {
+        VerifyingKey::from_bytes(public_key)
+            .and_then(|key| key.verify_strict(json, &Signature::from_bytes(signature)))
+            .map_err(|_| ProfileError::BadSignature)?;
+        Self::parse(json)
+    }
+
+    fn parse(json: &[u8]) -> Result<Self, ProfileError> {
+        let db: Self =
+            serde_json::from_slice(json).map_err(|e| ProfileError::Invalid(e.to_string()))?;
+        if db.schema != SCHEMA {
+            return Err(ProfileError::UnsupportedSchema(db.schema));
+        }
+        // A rule with a typo must fail here, not at game launch.
+        for rule in &db.rules {
+            merge(&Settings::default(), &rule.set)?;
+        }
+        Ok(db)
+    }
+
+    /// Applies matching rules in order, then `player` (a partial settings object).
+    pub fn resolve(
+        &self,
+        game: &GameReport,
+        hardware: &Hardware,
+        player: &Map<String, Value>,
+    ) -> Result<Resolved, ProfileError> {
+        let mut combined = Map::new();
+        let mut decisions: Vec<Decision> = Vec::new();
+        let sources = self
+            .rules
+            .iter()
+            .filter(|rule| rule.when.holds(game, hardware))
+            .map(|rule| (&rule.set, rule.reason.as_str(), false))
+            .chain(std::iter::once((player, PLAYER_REASON, true)));
+        for (set, reason, by_player) in sources {
+            for (key, value) in set {
+                match (combined.get_mut(key), value) {
+                    // Maps (environment, DLL overrides) accumulate.
+                    (Some(Value::Object(current)), Value::Object(added)) => {
+                        current.extend(added.clone());
+                    }
+                    _ => {
+                        combined.insert(key.clone(), value.clone());
+                    }
+                }
+                decisions.retain(|d| &d.key != key);
+                decisions.push(Decision {
+                    key: key.clone(),
+                    value: combined[key].clone(),
+                    reason: reason.to_owned(),
+                    by_player,
+                });
+            }
+        }
+        Ok(Resolved {
+            settings: merge(&Settings::default(), &combined)?.sanitised(),
+            decisions,
+        })
+    }
+}
+
+fn merge(base: &Settings, changes: &Map<String, Value>) -> Result<Settings, ProfileError> {
+    let invalid = |e: serde_json::Error| ProfileError::Invalid(e.to_string());
+    let mut value = serde_json::to_value(base).map_err(invalid)?;
+    if let Value::Object(fields) = &mut value {
+        fields.extend(changes.clone());
+    }
+    serde_json::from_value(value).map_err(invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pe::PeInfo;
+    use crate::settings::{BcnMode, TranslationPreset, Translator};
+    use ed25519_dalek::{Signer, SigningKey};
+    use std::collections::BTreeSet;
+
+    fn game(arch: Arch, apis: &[GraphicsApi], engine: Engine) -> GameReport {
+        GameReport {
+            executable: "game.exe".into(),
+            fingerprint: "00".into(),
+            pe: PeInfo {
+                arch,
+                console: false,
+                dll: false,
+                dotnet: false,
+                large_address_aware: true,
+                timestamp: 0,
+                size_of_image: 0,
+                imports: vec![],
+                steam_drm: false,
+            },
+            apis: apis.iter().copied().collect(),
+            engine,
+            anti_cheats: BTreeSet::new(),
+            uses_steam: false,
+            uses_wmv: false,
+            redistributables: BTreeSet::new(),
+        }
+    }
+
+    fn redmagic() -> Hardware {
+        Hardware {
+            soc: "SM8850".into(),
+            gpu: "Adreno (TM) 840".into(),
+            ram_mb: 23_216,
+            android_api: 36,
+            bc_textures: true,
+            ..Default::default()
+        }
+    }
+
+    fn object(json: &str) -> Map<String, Value> {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn the_shipped_database_is_valid() {
+        let db = ProfileDb::builtin().unwrap();
+        assert!(db.revision >= 1);
+        assert!(db.rules.iter().all(|r| !r.reason.is_empty()));
+    }
+
+    #[test]
+    fn gpu_families_are_told_apart() {
+        let family = |gpu: &str| {
+            Hardware {
+                gpu: gpu.into(),
+                ..Default::default()
+            }
+            .gpu_family()
+        };
+        assert_eq!(family("Adreno (TM) 840"), GpuFamily::Adreno8xx);
+        assert_eq!(family("Turnip Adreno (TM) 740"), GpuFamily::Adreno7xx);
+        assert_eq!(family("Adreno (TM) 660"), GpuFamily::Adreno6xx);
+        assert_eq!(family("Mali-G78"), GpuFamily::Mali);
+        assert_eq!(family("Immortalis-G925"), GpuFamily::Mali);
+        assert_eq!(family("Samsung Xclipse 950"), GpuFamily::Xclipse);
+        assert_eq!(family("SwiftShader"), GpuFamily::Other);
+    }
+
+    #[test]
+    fn mali_devices_get_a_bounded_memory_budget() {
+        let db = ProfileDb::builtin().unwrap();
+        let mali = Hardware {
+            gpu: "Mali-G715".into(),
+            ram_mb: 12_000,
+            ..Default::default()
+        };
+        let resolved = db
+            .resolve(
+                &game(Arch::X64, &[GraphicsApi::D3d12], Engine::Unreal),
+                &mali,
+                &Map::new(),
+            )
+            .unwrap();
+        assert_eq!(resolved.settings.vram_limit_mb, 4096);
+        assert!(resolved
+            .decisions
+            .iter()
+            .any(|d| d.key == "vram_limit_mb" && !d.by_player));
+    }
+
+    #[test]
+    fn the_player_always_has_the_last_word() {
+        let db = ProfileDb::builtin().unwrap();
+        let player =
+            object(r#"{"translation_preset":"extreme","translator32":"box64","fps_cap":60}"#);
+        let resolved = db
+            .resolve(
+                &game(Arch::X86, &[GraphicsApi::D3d9], Engine::MtFramework),
+                &redmagic(),
+                &player,
+            )
+            .unwrap();
+        assert_eq!(
+            resolved.settings.translation_preset,
+            TranslationPreset::Extreme
+        );
+        assert_eq!(resolved.settings.translator32, Translator::Box64);
+        assert_eq!(resolved.settings.fps_cap, 60);
+        let by_player = resolved.decisions.iter().filter(|d| d.by_player).count();
+        assert_eq!(by_player, 3);
+    }
+
+    #[test]
+    fn environment_entries_accumulate() {
+        let db: ProfileDb = serde_json::from_str(
+            r#"{"schema":1,"revision":1,"rules":[
+                {"set":{"env":{"A":"1","B":"1"}},"reason":"x"},
+                {"set":{"env":{"B":"2"}},"reason":"y"}]}"#,
+        )
+        .unwrap();
+        let resolved = db
+            .resolve(
+                &game(Arch::X64, &[], Engine::Unknown),
+                &redmagic(),
+                &object(r#"{"env":{"C":"3"}}"#),
+            )
+            .unwrap();
+        let env: Vec<_> = resolved.settings.env.into_iter().collect();
+        assert_eq!(
+            env,
+            [("A", "1"), ("B", "2"), ("C", "3")].map(|(k, v)| (k.to_owned(), v.to_owned()))
+        );
+    }
+
+    #[test]
+    fn mistakes_in_rules_are_rejected_at_load_time() {
+        for rule in [
+            r#"{"set":{"no_such_setting":1},"reason":"x"}"#,
+            r#"{"set":{"bcn_mode":"banana"},"reason":"x"}"#,
+            r#"{"when":{"engin":["unity"]},"set":{},"reason":"x"}"#,
+        ] {
+            let json = format!(r#"{{"schema":1,"revision":1,"rules":[{rule}]}}"#);
+            assert!(matches!(
+                ProfileDb::parse(json.as_bytes()),
+                Err(ProfileError::Invalid(_))
+            ));
+        }
+        assert!(matches!(
+            ProfileDb::parse(br#"{"schema":9,"revision":1,"rules":[]}"#),
+            Err(ProfileError::UnsupportedSchema(9))
+        ));
+    }
+
+    #[test]
+    fn only_signed_updates_are_accepted() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let json = br#"{"schema":1,"revision":2,"rules":[]}"#;
+        let signature = key.sign(json).to_bytes();
+        let public = key.verifying_key().to_bytes();
+        assert_eq!(
+            ProfileDb::from_signed(json, &signature, &public)
+                .unwrap()
+                .revision,
+            2
+        );
+        let tampered = br#"{"schema":1,"revision":3,"rules":[]}"#;
+        assert_eq!(
+            ProfileDb::from_signed(tampered, &signature, &public).unwrap_err(),
+            ProfileError::BadSignature
+        );
+    }
+
+    #[test]
+    fn out_of_range_values_are_clamped() {
+        let db: ProfileDb =
+            serde_json::from_str(r#"{"schema":1,"revision":1,"rules":[]}"#).unwrap();
+        let resolved = db
+            .resolve(
+                &game(Arch::X64, &[], Engine::Unknown),
+                &redmagic(),
+                &object(r#"{"render_scale":5000,"sharpness":900,"bcn_mode":"none"}"#),
+            )
+            .unwrap();
+        assert_eq!(resolved.settings.render_scale, 200);
+        assert_eq!(resolved.settings.sharpness, 100);
+        assert_eq!(resolved.settings.bcn_mode, BcnMode::None);
+    }
+}

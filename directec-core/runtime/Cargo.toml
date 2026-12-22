@@ -1,0 +1,22 @@
+[package]
+name = "directec-runtime"
+description = "Builds Wine prefixes and launch plans from resolved settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+directec-auto-profiler = { path = "../auto-profiler" }
+directec-components = { path = "../components" }
+directec-direct-debug = { path = "../direct-debug" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true
