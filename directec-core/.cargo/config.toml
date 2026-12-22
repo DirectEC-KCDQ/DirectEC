@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# Android 15 and later ship on devices with 16 KB pages.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

@@ -186,6 +186,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "directec-trampoline"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "ed25519"
 version = "2.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

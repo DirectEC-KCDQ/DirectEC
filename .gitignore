@@ -89,3 +89,6 @@ Thumbs.db
 android-app/app/src/main/jniLibs/
 android-app/app/src/main/assets/runtime/
 out/
+
+# Local knowledge graph
+graphify-out/

@@ -8,6 +8,7 @@ members = [
     "direct-debug",
     "frame-pacer",
     "runtime",
+    "trampoline",
 ]
 
 [workspace.package]
