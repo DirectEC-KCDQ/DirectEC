@@ -12,5 +12,6 @@ mod hardware;
 mod jni_exports;
 #[cfg(target_os = "android")]
 mod session;
+mod shaders;
 
 pub use crate::core::{monitor_size, Core, Failure, Phone, SessionRequest};

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Requests of the application, except those of a running session.
 
+use crate::shaders;
 use directec_auto_profiler::{
     find_cover, find_executables, icon, inspect, product_name, GameReport, Hardware, PeError,
     ProfileDb, ProfileError, Settings,
@@ -9,6 +10,7 @@ use directec_auto_profiler::{
 use directec_components::{Error as ComponentError, InstallRequest, Kind, Progress, Store};
 use directec_runtime::{plan, LaunchPlan, Layout, Missing, Prefix, Stack, Target};
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
+use directec_shader_delivery::Error as ShaderError;
 use directec_steam::{app_of, Steam};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -77,6 +79,18 @@ impl From<SaveError> for Failure {
     }
 }
 
+impl From<ShaderError> for Failure {
+    fn from(error: ShaderError) -> Self {
+        let code = match error {
+            ShaderError::Io(error) => return error.into(),
+            ShaderError::NothingToShare => "nothing-to-share",
+            ShaderError::BadSignature => "bad-signature",
+            _ => "bad-shaders",
+        };
+        Self::new(code, error)
+    }
+}
+
 impl From<ProfileError> for Failure {
     fn from(error: ProfileError) -> Self {
         Self::new("bad-profile", error)
@@ -109,6 +123,9 @@ pub struct SessionRequest {
     pub fingerprint: String,
     /// Name of the graphics processor.
     pub gpu: String,
+    /// Fingerprint of the system.
+    #[serde(default)]
+    pub build: String,
 }
 
 /// What Windows needs to know about the phone.
@@ -158,12 +175,12 @@ fn read<T: DeserializeOwned>(request: &str) -> Result<T, Failure> {
     serde_json::from_str(request).map_err(|error| Failure::new("bad-request", error))
 }
 
-fn answer(value: impl Serialize) -> Result<Value, Failure> {
+pub(crate) fn answer(value: impl Serialize) -> Result<Value, Failure> {
     serde_json::to_value(value).map_err(|error| Failure::new("internal", error))
 }
 
 /// Names become folders: nothing may lead outside of the one of DirectEC.
-fn check_name(name: &str) -> Result<&str, Failure> {
+pub(crate) fn check_name(name: &str) -> Result<&str, Failure> {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if name.is_empty() || name.len() > 64 || !name.chars().all(is_plain) {
         return Err(Failure::new(
@@ -360,6 +377,11 @@ impl Core {
                 remove_folder(&prefix)?;
                 answer(remove_folder(&cache)?)
             }
+            "shaders/status" => shaders::status(self, &read(request)?),
+            "shaders/offer" => shaders::offer(self, &read(request)?),
+            "shaders/receive" => shaders::receive(self, &read(request)?),
+            "shaders/export" => shaders::export(self, &read(request)?),
+            "shaders/delete" => shaders::delete(self, &read(request)?),
             "session/preview" => answer(self.preview(&read(request)?)?),
             #[cfg(target_os = "android")]
             "hardware/probe" => answer(crate::hardware::probe()),

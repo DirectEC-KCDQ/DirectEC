@@ -146,6 +146,15 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_cancelSess
     with(Session::cancel);
 }
 
+/// Starts the game at once, whatever shaders are left to compile.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_skipShaders(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+) {
+    with(Session::skip_shaders);
+}
+
 /// Ends the session, which may take a few seconds.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_closeSession(

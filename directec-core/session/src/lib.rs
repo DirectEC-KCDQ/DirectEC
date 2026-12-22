@@ -10,4 +10,6 @@ pub mod launch;
 mod looper;
 #[cfg(unix)]
 pub mod process;
+#[cfg(unix)]
+mod shaders;
 pub mod stats;

@@ -12,6 +12,7 @@ directec-auto-profiler = { path = "../auto-profiler" }
 directec-components = { path = "../components" }
 directec-direct-debug = { path = "../direct-debug" }
 directec-runtime = { path = "../runtime" }
+directec-shader-delivery = { path = "../shader-delivery" }
 libc.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

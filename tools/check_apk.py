@@ -15,7 +15,14 @@ import sys
 import zipfile
 
 PAGE = 0x4000
-LIBRARIES = {"directec", "directec_alsa", "directec_sdl", "directec_trampoline", "directec_vulkan"}
+LIBRARIES = {
+    "directec",
+    "directec_alsa",
+    "directec_replay",
+    "directec_sdl",
+    "directec_trampoline",
+    "directec_vulkan",
+}
 ASSETS = {"assets/runtime/catalog.json", "assets/runtime/runtime-libs.zip"}
 PERMISSIONS = {
     "INTERNET",

@@ -9,8 +9,11 @@ use directec_direct_debug::Capture;
 use directec_runtime::{LaunchPlan, Layout, Stack, Target};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
 use directec_session::process::{Exit, Program};
+use directec_shader_delivery::foz::Writer;
 use std::cell::{Cell, RefCell};
+use std::fs::Permissions;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,6 +30,7 @@ struct FakeHost {
     /// Number of times the game, then Steam, are still seen.
     game: Cell<u32>,
     steam: Cell<u32>,
+    is_impatient: bool,
 }
 
 fn count_down(left: &Cell<u32>) -> bool {
@@ -45,6 +49,7 @@ impl FakeHost {
             cancelled_after: Cell::new(u32::MAX),
             game: Cell::new(0),
             steam: Cell::new(0),
+            is_impatient: false,
         }
     }
 
@@ -90,6 +95,18 @@ impl Host for FakeHost {
 
     fn enter(&self, phase: Phase) {
         self.log.borrow_mut().push(format!("{phase:?}"));
+    }
+
+    fn compiled(&self, done: usize, total: usize) {
+        self.log.borrow_mut().push(format!("{done}/{total}"));
+    }
+
+    fn is_impatient(&self) -> bool {
+        self.is_impatient
+    }
+
+    fn note(&self, text: &str) {
+        self.log.borrow_mut().push(format!("note: {text}"));
     }
 
     fn patience(&self) -> Duration {
@@ -140,6 +157,7 @@ fn launch(root: &Path) -> Launch {
             folder: game,
             executable: "game.exe".into(),
         },
+        build: "build".into(),
     }
 }
 
@@ -175,6 +193,58 @@ fn windows_is_started_once_then_the_game_every_time() {
         host.log(),
         ["Preparing", "stop", "Running", "G:\\game.exe", "stop"]
     );
+}
+
+/// A game with two known shaders, once Windows was started. `script` stands for the
+/// program that compiles them.
+fn with_shaders(root: &Path, script: &str) -> Launch {
+    let launch = launch(root);
+    launch.run(&FakeHost::new(BOOT, "exit 0")).unwrap();
+    let folder = launch.layout.cache("id").join("shaders/dxvk-3.2.1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut recipes = Writer::create(&folder.join("recorded.1.foz")).unwrap();
+    for key in ["7.0000000000000001", "6.0000000000000002"] {
+        recipes.add(key.parse().unwrap(), b"{}").unwrap();
+    }
+    recipes.finish().unwrap();
+    let program = launch.layout.native_libs.join("libdirectec_replay.so");
+    std::fs::create_dir_all(&launch.layout.native_libs).unwrap();
+    std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+    launch
+}
+
+const COMPILE: &str = "echo begin 0 0; echo end 0 0 compiled; echo begin 0 1; \
+                       echo end 0 1 compiled; echo done";
+
+#[test]
+fn the_known_shaders_are_compiled_before_the_game_starts() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_shaders(root.path(), COMPILE);
+    let host = FakeHost::new(BOOT, "exit 0");
+    launch.run(&host).unwrap();
+    let start = ["Preparing", "stop"];
+    let end = ["Running", "G:\\game.exe", "stop"];
+    let shaders = ["Shaders", "0/2", "1/2", "2/2"];
+    assert_eq!(host.log(), [&start[..], &shaders, &end].concat());
+    // There is nothing left to do.
+    launch.run(&host).unwrap();
+    assert_eq!(host.log(), [&start[..], &end].concat());
+}
+
+#[test]
+fn a_game_starts_even_without_its_shaders() {
+    for (script, is_impatient) in [("exit 1", false), ("read line", true)] {
+        let root = tempfile::tempdir().unwrap();
+        let launch = with_shaders(root.path(), script);
+        let mut host = FakeHost::new(BOOT, "exit 5");
+        host.is_impatient = is_impatient;
+        assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(5)));
+        let log = host.log();
+        assert!(log.contains(&"Running".to_owned()), "{log:?}");
+        let has_note = log.iter().any(|line| line.starts_with("note:"));
+        assert_eq!(has_note, !is_impatient, "{log:?}");
+    }
 }
 
 #[test]

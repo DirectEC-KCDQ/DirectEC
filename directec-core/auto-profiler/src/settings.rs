@@ -140,6 +140,9 @@ pub struct Settings {
 
     pub ubwc: Tristate,
     pub async_cache: bool,
+    /// Direct Shader Delivery: keep how the game makes its shaders, and compile them again
+    /// before it starts whenever the driver changed.
+    pub shader_delivery: bool,
     pub gpu_turbo: bool,
     /// Reported video memory in MiB, 0 for the driver's own figure.
     pub vram_limit_mb: u32,
@@ -197,6 +200,7 @@ impl Default for Settings {
             use_wined3d: false,
             ubwc: Tristate::Auto,
             async_cache: true,
+            shader_delivery: true,
             gpu_turbo: false,
             vram_limit_mb: 0,
             bcn_mode: BcnMode::Auto,

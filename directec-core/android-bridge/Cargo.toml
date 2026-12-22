@@ -16,6 +16,7 @@ directec-auto-profiler = { path = "../auto-profiler" }
 directec-components = { path = "../components" }
 directec-runtime = { path = "../runtime" }
 directec-saves = { path = "../saves" }
+directec-shader-delivery = { path = "../shader-delivery" }
 directec-steam = { path = "../steam" }
 serde = { workspace = true }
 serde_json = { workspace = true }

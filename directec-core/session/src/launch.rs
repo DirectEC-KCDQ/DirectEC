@@ -23,6 +23,8 @@ pub enum Phase {
     Preparing,
     /// First start of Windows, or first one with another version of Wine.
     Booting,
+    /// Shaders are compiled, so that the game does not have to stop for them.
+    Shaders,
     Running,
     /// Steam sends the saves to its servers before it ends.
     Closing,
@@ -71,6 +73,8 @@ pub struct Launch {
     /// Names the caches of the game.
     pub fingerprint: String,
     pub target: Target,
+    /// Fingerprint of the system, which the driver of the phone comes with.
+    pub build: String,
 }
 
 /// What a session needs from its surroundings.
@@ -83,6 +87,14 @@ pub trait Host {
     fn is_running(&self, part: &str) -> bool;
     fn is_cancelled(&self) -> bool;
     fn enter(&self, phase: Phase);
+    /// How many shaders of the game are compiled.
+    fn compiled(&self, _done: usize, _total: usize) {}
+    /// Whether the player prefers to play at once.
+    fn is_impatient(&self) -> bool {
+        false
+    }
+    /// Something for the log.
+    fn note(&self, _text: &str) {}
     /// The Windows environment is new and ready, and nothing runs in it yet.
     fn created(&self) {}
     /// How long a session without program nor window is kept. Launchers start
@@ -162,6 +174,10 @@ impl Launch {
         if was_missing || update.is_new {
             host.created();
         }
+        if host.is_cancelled() {
+            return Ok(None);
+        }
+        crate::shaders::prepare(self, &plan, host);
         if host.is_cancelled() {
             return Ok(None);
         }

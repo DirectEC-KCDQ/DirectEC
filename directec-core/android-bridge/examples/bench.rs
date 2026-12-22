@@ -106,6 +106,7 @@ mod android {
             settings: request.settings,
             fingerprint: request.fingerprint,
             target: request.target,
+            build: request.build,
         };
         let (width, height) = monitor_size(&launch.settings, PANEL);
         let monitor = Monitor {
@@ -269,6 +270,16 @@ mod android {
 
         fn enter(&self, phase: Phase) {
             println!("== {phase:?} at {} ms", self.start.elapsed().as_millis());
+        }
+
+        fn compiled(&self, done: usize, total: usize) {
+            if done == 0 || done == total {
+                println!("== shaders {done}/{total}");
+            }
+        }
+
+        fn note(&self, text: &str) {
+            println!("== {text}");
         }
 
         fn patience(&self) -> Duration {

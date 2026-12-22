@@ -16,6 +16,8 @@ mkdir -p "$app/jniLibs/arm64-v8a" "$app/assets/runtime"
 for name in directec directec_alsa directec_sdl directec_trampoline directec_vulkan; do
     cp "$target/aarch64-linux-android/release/lib$name.so" "$app/jniLibs/arm64-v8a/"
 done
+# Android only installs what is named as a library.
+cp "$target/aarch64-linux-android/release/directec-replay" "$app/jniLibs/arm64-v8a/libdirectec_replay.so"
 
 python=$(command -v python3 || command -v python)
 "$python" tools/runtime_libs.py build third_party/manifests/runtime-libs.json \

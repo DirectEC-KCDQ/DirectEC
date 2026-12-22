@@ -248,6 +248,9 @@ pub fn plan(
     env.insert("HODLL".into(), translator32.into());
 
     environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
+    if settings.shader_delivery {
+        env.insert("DIRECTEC_SHADERS".into(), text(&cache.join("shaders")));
+    }
     environment::audio(settings, &mut env);
     match &stack.gpu_driver {
         Some(driver) => {
@@ -536,6 +539,10 @@ mod tests {
         );
         // Without it, the drivers of Mesa compile everything again at each start.
         assert_eq!(plan.environment["MESA_SHADER_CACHE_DISABLE"], "false");
+        assert_eq!(
+            plan.environment["DIRECTEC_SHADERS"],
+            "/data/f/cache/abc/shaders"
+        );
     }
 
     #[test]

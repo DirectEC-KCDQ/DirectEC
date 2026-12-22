@@ -40,6 +40,7 @@ pub struct Session {
     pub capture: Arc<Capture>,
     events: Mutex<Receiver<Value>>,
     is_cancelled: Arc<AtomicBool>,
+    is_impatient: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -54,6 +55,7 @@ struct AndroidHost {
     display: Arc<Display>,
     capture: Arc<Capture>,
     is_cancelled: Arc<AtomicBool>,
+    is_impatient: Arc<AtomicBool>,
     events: Sender<Value>,
 }
 
@@ -89,10 +91,24 @@ impl Host for AndroidHost {
         }
     }
 
+    fn compiled(&self, done: usize, total: usize) {
+        let _ = (self.events).send(json!({ "type": "shaders", "done": done, "total": total }));
+    }
+
+    fn is_impatient(&self) -> bool {
+        self.is_impatient.load(Ordering::Relaxed)
+    }
+
+    fn note(&self, text: &str) {
+        let line = format!("warn:directec:{text}");
+        self.capture.push(line.as_bytes());
+    }
+
     fn enter(&self, phase: Phase) {
         let phase = match phase {
             Phase::Preparing => "preparing",
             Phase::Booting => "booting",
+            Phase::Shaders => "shaders",
             Phase::Running => "running",
             Phase::Closing => "closing",
         };
@@ -146,6 +162,7 @@ impl Session {
             settings: request.settings,
             fingerprint: request.fingerprint,
             target: request.target,
+            build: request.build,
         };
         let (width, height) = monitor_size(&launch.settings, panel.size);
         let config = Config {
@@ -180,11 +197,13 @@ impl Session {
         let log = File::create(layout.logs().join("session.log"))?;
         let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));
         let is_cancelled = Arc::new(AtomicBool::new(false));
+        let is_impatient = Arc::new(AtomicBool::new(false));
         let host = AndroidHost {
             saves,
             display: display.clone(),
             capture: capture.clone(),
             is_cancelled: is_cancelled.clone(),
+            is_impatient: is_impatient.clone(),
             events: sender,
         };
         let thread = std::thread::Builder::new()
@@ -202,6 +221,7 @@ impl Session {
             capture,
             events: Mutex::new(events),
             is_cancelled,
+            is_impatient,
             thread: Some(thread),
         })
     }
@@ -215,6 +235,11 @@ impl Session {
     /// Returns at once; the last event tells when it is done.
     pub fn cancel(&self) {
         self.is_cancelled.store(true, Ordering::Relaxed);
+    }
+
+    /// Starts the game without waiting for its shaders.
+    pub fn skip_shaders(&self) {
+        self.is_impatient.store(true, Ordering::Relaxed);
     }
 
     pub fn log(&self, after: u64, limit: usize) -> Value {
