@@ -72,3 +72,7 @@ yet.
 - 2026-12-22: Kotlin stays on 2.4.2x: CodeQL cannot read a newer one.
 - 2026-12-22: lint found that the rumble of controllers would have crashed without the
   `VIBRATE` permission. Lint is strict since then.
+- 2026-12-22: every line of the log loses its tokens, cookies, passwords and Steam
+  account numbers before it is kept, in memory or on disk. Measured on a PC: 0.64 µs
+  per line. VERIFY refuses an APK with a tracker or an unexpected permission.
+- 2026-12-22: CodeQL on `2432aa0`, for the first time with the Kotlin code: no alert.

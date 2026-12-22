@@ -68,7 +68,12 @@ fn detached_processes_are_stopped_too() {
     // A copy, so that only the processes of this test are found.
     let directory = tempfile::tempdir().unwrap();
     let guest = directory.path().join("guest");
-    std::fs::copy("/bin/sh", &guest).unwrap();
+    // Not copied by this process: the programs started meanwhile by the other
+    // tests would inherit the open file, and it could not be executed.
+    let copy = std::process::Command::new("cp")
+        .args([Path::new("/bin/sh"), &guest])
+        .status();
+    assert!(copy.unwrap().success());
     let guest = guest.canonicalize().unwrap();
     let is_ours = |executable: &Path| executable == guest;
     let start = |script: &str| {

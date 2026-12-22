@@ -6,7 +6,10 @@
 //! thousands of lines per second, and a reader that falls behind blocks the
 //! game on a full pipe. This crate drains the pipe with bounded memory:
 //! repeated lines are folded into a counter, old events are overwritten, and
-//! only the raw bytes that fit in the size budget reach the log file.
+//! only what fits in the size budget reaches the log file.
+//!
+//! Tokens, cookies and passwords are removed before a line is kept, in memory
+//! or in the file.
 //!
 //! [`diagnosis`] turns the events that matter into advice for the player.
 
@@ -14,9 +17,11 @@
 
 mod diagnosis;
 mod parser;
+mod redact;
 
 pub use diagnosis::{Action, Finding, Severity};
 pub use parser::{parse_line, Level, Line, Source};
+pub use redact::redact;
 
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -129,7 +134,7 @@ impl Capture {
         }
     }
 
-    /// Also writes raw lines to `file`, up to `max_bytes`.
+    /// Also writes the lines to `file`, up to `max_bytes`.
     pub fn with_log(self, file: impl Write + Send + 'static, max_bytes: u64) -> Self {
         self.lock().log = Some(BoundedLog {
             file: Box::new(file),
@@ -150,6 +155,8 @@ impl Capture {
         loop {
             raw.clear();
             // `take` bounds memory if a program writes without line breaks.
+            // The rest of such a line is dropped: a secret cut in two would
+            // not be recognised.
             let n = (&mut reader)
                 .take(Self::MAX_LINE as u64)
                 .read_until(b'\n', &mut raw)?;
@@ -157,19 +164,38 @@ impl Capture {
                 return Ok(());
             }
             self.push(&raw);
+            if n == Self::MAX_LINE && !raw.ends_with(b"\n") {
+                self.skip_line(&mut reader)?;
+            }
+        }
+    }
+
+    fn skip_line(&self, reader: &mut impl BufRead) -> std::io::Result<()> {
+        loop {
+            let buffer = reader.fill_buf()?;
+            let end = buffer.iter().position(|&b| b == b'\n');
+            let n = end.map_or(buffer.len(), |end| end + 1);
+            reader.consume(n);
+            self.lock().totals.bytes += n as u64;
+            if n == 0 || end.is_some() {
+                return Ok(());
+            }
         }
     }
 
     pub fn push(&self, raw: &[u8]) {
         let at_ms = self.started.elapsed().as_millis() as u64;
-        let text = String::from_utf8_lossy(raw);
-        let line = parse_line(text.trim_end_matches(['\r', '\n']));
+        // Some programs write in UTF-16: without its zeros, it can be read.
+        let visible: Vec<u8> = raw.iter().copied().filter(|&b| b != 0).collect();
+        let text = String::from_utf8_lossy(&visible);
+        let text = redact(text.trim_end_matches(['\r', '\n']));
+        let line = parse_line(&text);
 
         let mut state = self.lock();
         state.totals.lines += 1;
         state.totals.bytes += raw.len() as u64;
         if let Some(log) = &mut state.log {
-            log.write(raw);
+            log.write(format!("{text}\n").as_bytes());
         }
         if line.text.is_empty() {
             return;
@@ -281,19 +307,51 @@ mod tests {
         assert_eq!(rest[1].text, "line 4");
     }
 
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Shared {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
     #[test]
-    fn the_log_file_respects_its_budget() {
-        #[derive(Clone, Default)]
-        struct Shared(Arc<Mutex<Vec<u8>>>);
-        impl Write for Shared {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
+    fn secrets_reach_neither_the_file_nor_the_screen() {
+        const SECRET: &str = "A1b2C3d4E5f6G7h8";
+        let named = format!("0024:err:steam:login refreshToken={SECRET}\n");
+        let wide: Vec<u8> = named.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        // The limit of a line falls in the middle of the secret, then of its name.
+        let cut_value = format!("{}token={SECRET}\n", " ".repeat(Capture::MAX_LINE - 15));
+        let cut_name = format!("{}token={SECRET}\n", " ".repeat(Capture::MAX_LINE - 3));
+        for input in [
+            named.clone().into_bytes(),
+            wide,
+            cut_value.into_bytes(),
+            cut_name.into_bytes(),
+        ] {
+            let sink = Shared::default();
+            let capture = Capture::new(10).with_log(sink.clone(), 1 << 20);
+            capture.pump(&input[..]).unwrap();
+            capture.push(b"next");
+            let file = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+            let events = format!("{:?}", capture.events_after(0, 10));
+            for kept in [&file, &events] {
+                assert!(kept.contains("next"));
+                // Not even the part before the cut.
+                assert!(!kept.contains(&SECRET[..8]), "{kept}");
+                assert!(!kept.contains(&SECRET[8..]), "{kept}");
             }
         }
+    }
+
+    #[test]
+    fn the_log_file_respects_its_budget() {
         let sink = Shared::default();
         let capture = Capture::new(10).with_log(sink.clone(), 100);
         for i in 0..1000 {
