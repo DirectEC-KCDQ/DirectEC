@@ -18,6 +18,7 @@ data class Component(
     val kind: String,
     val version: String,
     val description: String = "",
+    val sha256: String = "",
     val imported: Boolean = false,
     @SerialName("unpacked_bytes") val unpackedBytes: Long = 0,
 )

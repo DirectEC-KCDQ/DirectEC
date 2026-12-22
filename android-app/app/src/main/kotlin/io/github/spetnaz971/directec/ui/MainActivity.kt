@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
 private val Tab.icon: Int get() = when (this) {
     Tab.Games -> R.drawable.ic_games
     Tab.Components -> R.drawable.ic_components
+    Tab.News -> R.drawable.ic_news
     Tab.Options -> R.drawable.ic_options
 }
 
@@ -92,6 +93,7 @@ private fun Content(model: AppModel, screen: Screen, isWide: Boolean, play: (Gam
         is Screen.Main -> when (screen.tab) {
             Tab.Games -> GamesScreen(model)
             Tab.Components -> ComponentsScreen(model)
+            Tab.News -> NewsScreen(model)
             Tab.Options -> OptionsScreen(model)
         }
         is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)

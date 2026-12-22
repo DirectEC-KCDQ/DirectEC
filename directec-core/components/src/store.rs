@@ -4,10 +4,13 @@ use crate::archive::{extract, sha256_file, Limits};
 use crate::{Error, Kind, PackageInfo, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const RECEIPT: &str = "directec.json";
 const STAGING: &str = ".staging";
+/// Name given to a driver that comes without a package.
+const BARE_DRIVER: &str = "vulkan.so";
 
 /// An installed component, as described by its receipt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,21 +110,30 @@ impl Store {
     ) -> Result<Component> {
         let mut unpacked = 0;
         let mut reported = 0;
-        extract(request.archive, staging, self.limits, &mut |bytes| {
-            unpacked = bytes;
-            // One callback per 4 MiB is plenty for a progress bar.
-            if bytes - reported >= 4 << 20 {
-                reported = bytes;
-                progress(Progress::Unpacking { bytes })
-            } else {
-                true
-            }
-        })?;
+        let is_library = is_elf(request.archive)?;
+        if is_library {
+            unpacked = fs::copy(request.archive, staging.join(BARE_DRIVER))?;
+        } else {
+            extract(request.archive, staging, self.limits, &mut |bytes| {
+                unpacked = bytes;
+                // One callback per 4 MiB is plenty for a progress bar.
+                if bytes - reported >= 4 << 20 {
+                    reported = bytes;
+                    progress(Progress::Unpacking { bytes })
+                } else {
+                    true
+                }
+            })?;
+        }
         if !progress(Progress::Finishing) {
             return Err(Error::Cancelled);
         }
 
-        let mut info = read_metadata(staging, request.kind_hint)?;
+        let mut info = if is_library {
+            bare_driver(&staging.join(BARE_DRIVER), sha256)?
+        } else {
+            read_metadata(staging, request.kind_hint)?
+        };
         if let Some(label) = request.label {
             info.version = label.to_owned();
         }
@@ -189,6 +201,34 @@ fn read_receipt(directory: &Path) -> Option<Component> {
     let mut component: Component = serde_json::from_slice(&bytes).ok()?;
     component.path = directory.to_path_buf();
     Some(component)
+}
+
+fn is_elf(path: &Path) -> Result<bool> {
+    let mut magic = Vec::new();
+    fs::File::open(path)?.take(4).read_to_end(&mut magic)?;
+    Ok(magic == b"\x7fELF")
+}
+
+/// The only libraries that mean something alone are the Vulkan drivers, which
+/// Android finds by their symbol `HMI`.
+fn bare_driver(library: &Path, sha256: &str) -> Result<PackageInfo> {
+    const HEADER: [u8; 6] = *b"\x7fELF\x02\x01";
+    const AARCH64: [u8; 2] = 183u16.to_le_bytes();
+    let bytes = fs::read(library)?;
+    let is_arm64 = bytes.starts_with(&HEADER) && bytes.get(18..20) == Some(&AARCH64[..]);
+    let has = |name: &[u8]| bytes.windows(name.len()).any(|part| part == name);
+    if !is_arm64 || !has(b"\0HMI\0") || !has(b"vulkan") {
+        return Err(Error::UnsupportedKind("shared library".into()));
+    }
+    Ok(PackageInfo {
+        kind: Kind::GpuDriver,
+        version: format!("driver-{}", &sha256[..8]),
+        description: String::new(),
+        files: Vec::new(),
+        wine: None,
+        library: Some(BARE_DRIVER.into()),
+        min_api: None,
+    })
 }
 
 fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
@@ -378,5 +418,34 @@ mod tests {
             "mesa-turnip-v27.0.0-a8xx"
         );
         assert_eq!(slugify("***"), "component");
+    }
+
+    #[test]
+    fn a_driver_may_come_as_a_single_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let elf = |machine: u8, content: &[u8]| {
+            let mut bytes = vec![0u8; 64];
+            bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+            bytes[18] = machine;
+            bytes.extend_from_slice(content);
+            let path = dir.path().join("library.so");
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        let driver = elf(183, b"\0HMI\0hw.vulkan");
+        let mut wanted = request(&driver);
+        wanted.label = Some("Turnip 27");
+        let component = store.install(&wanted, &mut |_| true).unwrap();
+        assert_eq!(component.info.kind, Kind::GpuDriver);
+        assert_eq!(component.info.version, "Turnip 27");
+        let library = component.info.library.as_deref().unwrap();
+        assert!(component.path.join(library).exists());
+
+        for path in [elf(62, b"\0HMI\0vulkan"), elf(183, b"\0other\0")] {
+            let result = store.install(&request(&path), &mut |_| true);
+            assert!(matches!(result, Err(Error::UnsupportedKind(_))));
+        }
+        assert_eq!(store.list().unwrap().len(), 1);
     }
 }

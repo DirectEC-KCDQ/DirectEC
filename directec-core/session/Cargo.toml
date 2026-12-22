@@ -7,13 +7,11 @@ rust-version.workspace = true
 license-file.workspace = true
 publish.workspace = true
 
-[dependencies]
+[target.'cfg(unix)'.dependencies]
 directec-auto-profiler = { path = "../auto-profiler" }
 directec-components = { path = "../components" }
 directec-direct-debug = { path = "../direct-debug" }
 directec-runtime = { path = "../runtime" }
-
-[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "news": [
+    {
+      "id": "v9.9.0",
+      "date": "2030-01-02",
+      "title": "DirectEC 9.9",
+      "text": "## Nouveautés\n\n- Démarrage **plus rapide**\n- Voir le [détail](https://github.com/Spetnaz971/DirectEC)",
+      "page": "https://github.com/Spetnaz971/DirectEC/releases/tag/v9.9.0",
+      "files": [
+        {
+          "name": "turnip-28.tar.zst",
+          "url": "https://github.com/Spetnaz971/DirectEC/releases/download/v9.9.0/turnip-28.tar.zst",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "bytes": 3145728
+        },
+        {
+          "name": "libvulkan_freedreno.so",
+          "url": "https://github.com/Spetnaz971/DirectEC/releases/download/v9.9.0/libvulkan_freedreno.so",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "bytes": 13631488
+        }
+      ],
+      "version": "9.9.0"
+    },
+    {
+      "id": "v9.8.0",
+      "date": "2030-01-01",
+      "title": "v9.8.0",
+      "text": "",
+      "page": "https://github.com/Spetnaz971/DirectEC/releases/tag/v9.8.0",
+      "files": []
+    }
+  ],
+  "catalog": {
+    "schema": 1,
+    "revision": 1,
+    "components": [
+      {
+        "id": "proton-11.0-3-arm64ec",
+        "kind": "wine",
+        "name": "Proton 11.0-3 (ARM64EC)",
+        "url": "https://github.com/The412Banner/proton-wine/releases/download/build-bionic-layers-20261212-v20/proton-11.0-3-arm64ec.wcp",
+        "sha256": "c9992326bae87e4a6e13d14642f85919f73ee8c22af4d484f9882527a44f60dc",
+        "bytes": 115879180,
+        "license": "LGPL-2.1-or-later",
+        "homepage": "https://github.com/ValveSoftware/Proton",
+        "required": true
+      }
+    ]
+  }
+}

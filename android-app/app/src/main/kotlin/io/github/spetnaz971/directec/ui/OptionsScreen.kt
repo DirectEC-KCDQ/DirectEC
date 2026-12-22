@@ -75,7 +75,7 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth(), "À propos") {
                 Text("DirectEC ${BuildConfig.VERSION_NAME}")
-                Help("Aucun compte, aucune publicité, aucune donnée envoyée.")
+                Help("Aucun compte, aucune publicité, aucun pisteur. DirectEC ne se connecte que pour télécharger un composant ou afficher les actualités, et seulement à ta demande.")
                 ActionButton("Journal Direct Debug", { model.open(Screen.Log) })
                 ActionButton("Licences des composants", { model.open(Screen.About) })
             }
@@ -94,6 +94,7 @@ fun LogScreen(model: AppModel) {
             }
         }
         val shown = lines
+        item { Help("Les jetons, les mots de passe et les numéros de compte Steam sont masqués avant l'enregistrement.") }
         if (shown != null && shown.all(String::isBlank)) item { Text("Le journal est vide : lance d'abord un jeu.") }
         items(shown.orEmpty()) {
             Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
@@ -104,10 +105,11 @@ fun LogScreen(model: AppModel) {
 @Composable
 fun AboutScreen(model: AppModel) {
     val links = LocalUriHandler.current
+    val catalog by model.setup.catalog.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle("Licences", model::back) }
         item { Text("DirectEC télécharge ces logiciels libres chez leurs éditeurs. Merci à leurs auteurs.") }
-        items(model.setup.catalog.components, key = { it.id }) {
+        items(catalog.components, key = { it.id }) {
             Panel(Modifier.fillMaxWidth(), it.name) {
                 Text("Licence ${it.license}")
                 ActionButton("Page du projet", { links.openUri(it.homepage) })

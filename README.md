@@ -4,7 +4,10 @@ ARM64EC execution layer and zero-copy compositor for Android, without root.
 
 DirectEC is under construction and cannot run a game yet. What exists, how it was
 checked and what is missing is kept in [docs/STATUS.md](docs/STATUS.md). Design
-decisions are in [docs/adr](docs/adr).
+decisions are in [docs/adr](docs/adr), and the public API in [docs/API.md](docs/API.md).
+
+No account, no telemetry, no tracker: see
+[ADR 4](docs/adr/0004-nothing-about-the-player-leaves-the-phone.md).
 
 ## Checking a change
 

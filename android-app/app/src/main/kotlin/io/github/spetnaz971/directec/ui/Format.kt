@@ -2,6 +2,11 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
 
 /** 1 536 000 becomes "1,5 Mo". */
@@ -57,3 +62,15 @@ fun antiCheatName(id: String): String = when (id) {
 
 /** "1 composant", "5 composants": nouns that take an "s". */
 fun counted(count: Int, noun: String): String = "$count $noun${if (count > 1) "s" else ""}"
+
+private val days = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)
+private val moments = DateTimeFormatter.ofPattern("d MMMM 'à' HH:mm", Locale.FRENCH)
+
+fun readableDate(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String = moments.format(moment.atZone(zone))
+
+/** "2026-12-24" becomes "24 décembre 2026". */
+fun readableDate(day: String): String = try {
+    days.format(LocalDate.parse(day))
+} catch (_: DateTimeParseException) {
+    day
+}

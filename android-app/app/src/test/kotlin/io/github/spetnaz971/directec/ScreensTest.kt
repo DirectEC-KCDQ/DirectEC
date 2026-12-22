@@ -170,6 +170,19 @@ class ScreensTest {
     }
 
     @Test
+    fun `news offer the updates`() {
+        val files = ApplicationProvider.getApplicationContext<Application>().filesDir
+        val feed = File("../../api/example.json").readText()
+        // Recent enough not to ask for it.
+        File(files, "news.json").writeText("""{"feed":$feed,"checkedAt":${System.currentTimeMillis()}}""")
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.Main(Tab.News))
+        waitFor("Nouvelle version de DirectEC")
+        waitFor("turnip-28.tar.zst")
+        picture("news-night")
+    }
+
+    @Test
     fun `options are listed`() {
         val model = show(FakeCore.ready(), Theme.Day)
         model.open(Screen.Main(Tab.Options))

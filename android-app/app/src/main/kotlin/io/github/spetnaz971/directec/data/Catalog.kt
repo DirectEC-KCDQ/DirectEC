@@ -23,11 +23,22 @@ data class CatalogEntry(
     val gpu: String? = null,
 ) {
     fun suits(gpuName: String): Boolean = gpu == null || gpuName.contains(gpu, ignoreCase = true)
+
+    /** Nothing is downloaded that could be changed on its way. */
+    val isPinned: Boolean get() = url.startsWith("https://") && Regex("[0-9a-f]{64}").matches(sha256)
 }
 
 @Serializable
 data class Catalog(val schema: Int, val revision: Int, val components: List<CatalogEntry>) {
+    /** The most recent of both, without what this version of DirectEC cannot use. */
+    fun updatedBy(other: Catalog?): Catalog {
+        if (other == null || other.schema != schema || other.revision <= revision) return this
+        return other.copy(components = other.components.filter { it.isPinned && it.kind in componentKinds })
+    }
+
     companion object {
+        const val SCHEMA = 1
+
         fun load(context: Context): Catalog =
             context.assets.open("runtime/catalog.json").bufferedReader().use { json.decodeFromString(it.readText()) }
     }

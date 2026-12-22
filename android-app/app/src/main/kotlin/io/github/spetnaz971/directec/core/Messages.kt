@@ -15,7 +15,7 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "not-found" -> "Fichier introuvable. A-t-il été déplacé ou supprimé ?"
     "permission-denied" -> "Accès refusé. Autorise DirectEC à lire ce dossier, ou copie le jeu dans DirectEC."
     "storage-full" -> "Plus assez de place. Libère de l'espace, puis réessaie."
-    "unknown-format" -> "Format non reconnu. DirectEC accepte les fichiers .wcp, .zip, .tar.xz et .tar.zst."
+    "unknown-format" -> "Format non reconnu. DirectEC accepte les fichiers .wcp, .zip, .tar.xz, .tar.zst et .so."
     "unsafe-archive" -> "Archive refusée : elle essaie d'écrire en dehors de son dossier."
     "archive-too-large" -> "Archive refusée : son contenu est anormalement gros."
     "hash-mismatch" -> "Fichier incomplet ou modifié : son empreinte ne correspond pas. Réessaie le téléchargement."

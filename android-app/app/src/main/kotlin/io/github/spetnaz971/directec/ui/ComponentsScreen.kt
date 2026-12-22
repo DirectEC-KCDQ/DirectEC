@@ -57,18 +57,19 @@ fun ComponentsScreen(model: AppModel) {
     // Packages have no media type of their own.
     val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importComponent) }
     var removed by remember { mutableStateOf<Component?>(null) }
-    val catalog = model.setup.catalog.components.filter { entry ->
+    val published by model.setup.catalog.collectAsStateWithLifecycle()
+    val catalog = published.components.filter { entry ->
         hardware?.let { entry.suits(it.gpu) } == true && installed?.none { it.id == entry.id } == true &&
             missing?.none { it.id == entry.id } == true
     }
-    val known = model.setup.catalog.components.map { it.id }
+    val known = published.components.map { it.id }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             ScreenTitle("Composants", onBack = null) {
                 ActionButton("Importer", { picker.launch(arrayOf("*/*")) }, icon = R.drawable.ic_add)
             }
-            Help("Les paquets .wcp et .zip (AdrenoTools) sont acceptés.")
+            Help("Fichiers acceptés : .wcp, .zip (AdrenoTools), .tar.zst, .tar.xz, et .so pour un pilote graphique.")
         }
         if (!missing.isNullOrEmpty()) item { SetupPanel(model, missing) }
         items(states.entries.filter { it.key !in known }, key = { "file-${it.key}" }) { (name, state) ->

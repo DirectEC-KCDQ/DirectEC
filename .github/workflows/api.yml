@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# Publishes the public API, described in docs/API.md, to the branch `api`.
+name: API
+
+on:
+  push:
+    branches: [main]
+    paths: [api/**, third_party/manifests/catalog.json, tools/build_api.py, .github/workflows/api.yml]
+  release:
+    types: [published, edited, deleted, unpublished]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The sources of the API are those of the main branch, even when the
+          # tag of a release points elsewhere.
+          ref: main
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" > "$RUNNER_TEMP/releases.json"
+          python3 tools/build_api.py --releases "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/api"
+      - name: Publish
+        run: bash tools/publish_api.sh "$RUNNER_TEMP/api"

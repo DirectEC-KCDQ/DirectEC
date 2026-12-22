@@ -24,6 +24,7 @@ import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
+import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Setup
 import io.github.spetnaz971.directec.data.copyTree
@@ -53,7 +54,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-enum class Tab(val label: String) { Games("Jeux"), Components("Composants"), Options("Réglages") }
+enum class Tab(val label: String) { Games("Jeux"), Components("Composants"), News("Actualités"), Options("Réglages") }
 
 sealed interface Screen {
     data class Main(val tab: Tab) : Screen
@@ -96,6 +97,7 @@ class AppModel @JvmOverloads constructor(
     val preferences = Preferences(application)
     val library = Library(File(application.filesDir, "library.json"))
     val setup = Setup(application, core, Catalog.load(application))
+    val news = News(File(application.filesDir, "news.json"))
 
     private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
     private val mutableHardware = MutableStateFlow<Hardware?>(null)
@@ -112,6 +114,7 @@ class AppModel @JvmOverloads constructor(
     val dropFolder: File? = application.getExternalFilesDir("Jeux")
 
     init {
+        setup.offer(news.catalog)
         attempt {
             mutableHardware.value = describePhone(context, core)
             setup.installRuntimeLibraries()
@@ -152,6 +155,11 @@ class AppModel @JvmOverloads constructor(
     fun importComponent(uri: Uri) = attempt { setup.import(uri, nameOf(uri) ?: "composant") }
 
     fun remove(component: Component) = attempt { setup.remove(component) }
+
+    fun refreshNews(isAsked: Boolean) = attempt {
+        news.refresh(isAsked)
+        setup.offer(news.catalog)
+    }
 
     private suspend fun nameOf(uri: Uri): String? = withContext(Dispatchers.IO) {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {

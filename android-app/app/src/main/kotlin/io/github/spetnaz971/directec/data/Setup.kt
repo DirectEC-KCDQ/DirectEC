@@ -36,7 +36,15 @@ sealed interface InstallState {
 }
 
 /** Installs components, from the catalogue or from the files of the player. */
-class Setup(private val context: Context, private val core: Core, val catalog: Catalog) {
+class Setup(private val context: Context, private val core: Core, catalog: Catalog) {
+    private val mutableCatalog = MutableStateFlow(catalog)
+
+    /** The components DirectEC was tested with. */
+    val catalog: StateFlow<Catalog> = mutableCatalog.asStateFlow()
+
+    /** Uses a published catalogue if it is more recent. */
+    fun offer(published: Catalog?) = mutableCatalog.update { it.updatedBy(published) }
+
     private val downloads = File(context.cacheDir, "downloads")
     private val mutableInstalled = MutableStateFlow<List<Component>?>(null)
     private val mutableStates = MutableStateFlow<Map<String, InstallState>>(emptyMap())
@@ -52,7 +60,7 @@ class Setup(private val context: Context, private val core: Core, val catalog: C
     }
 
     /** Components without which no game starts on this phone. */
-    fun missing(installed: List<Component>, gpu: String): List<CatalogEntry> = catalog.components.filter { entry ->
+    fun missing(installed: List<Component>, gpu: String): List<CatalogEntry> = catalog.value.components.filter { entry ->
         // Any version will do: the player may have imported another one.
         entry.required && entry.suits(gpu) && installed.none { it.kind == entry.kind }
     }
@@ -88,6 +96,7 @@ class Setup(private val context: Context, private val core: Core, val catalog: C
 
     /** Returns false if it failed; the reason is in [states]. */
     suspend fun install(entry: CatalogEntry): Boolean = follow(entry.id) {
+        if (!entry.isPinned) throw IOException("${entry.id} cannot be checked")
         val archive = File(downloads, entry.sha256)
         show(entry.id, InstallState.Downloading(0, entry.bytes))
         download(entry.url, archive) { show(entry.id, InstallState.Downloading(it, entry.bytes)) }
@@ -109,7 +118,9 @@ class Setup(private val context: Context, private val core: Core, val catalog: C
                 val input = context.contentResolver.openInputStream(uri) ?: throw IOException("unreadable file")
                 input.use { archive.outputStream().use { output -> it.copyTo(output) } }
             }
-            core.install(name, archive.path, null, null)
+            // Packages name themselves, a driver alone does not.
+            val label = name.removeSuffix(".so").takeIf { it != name }
+            core.install(name, archive.path, null, label)
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { archive.delete() }
         }

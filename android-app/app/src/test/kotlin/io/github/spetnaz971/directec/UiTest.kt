@@ -9,6 +9,7 @@ import io.github.spetnaz971.directec.ui.DayColors
 import io.github.spetnaz971.directec.ui.NightColors
 import io.github.spetnaz971.directec.ui.counted
 import io.github.spetnaz971.directec.ui.initials
+import io.github.spetnaz971.directec.ui.readableDate
 import io.github.spetnaz971.directec.ui.readableDuration
 import io.github.spetnaz971.directec.ui.readableSize
 import org.junit.Assert.assertEquals
@@ -54,6 +55,8 @@ class UiTest {
         assertEquals("moins d'une minute", readableDuration(59))
         assertEquals("45 min", readableDuration(2_700))
         assertEquals("1 h 05", readableDuration(3_900))
+        assertEquals("24 décembre 2026", readableDate("2026-12-24"))
+        assertEquals("bientôt", readableDate("bientôt"))
         assertEquals("DMC", initials("Devil May Cry 4"))
         assertEquals("1 composant", counted(1, "composant"))
         assertEquals("5 composants", counted(5, "composant"))

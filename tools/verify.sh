@@ -23,6 +23,10 @@ if git ls-files | grep -E '(^|/)\.secrets/|\.env$|\.(key|pem|p12|pfx|jks|keystor
     exit 1
 fi
 
+python=$(command -v python3 || command -v python)
+step "public API"
+"$python" tools/build_api.py --check
+
 cd directec-core
 step "format"
 cargo fmt --all --check
@@ -53,7 +57,6 @@ fi
 step "application: package"
 apk=$(find "${DIRECTEC_BUILD_DIR:-$PWD/android-app/build}" "$project/android-app/app/build" \
     -name 'app-release*.apk' 2>/dev/null | head -n 1)
-python=$(command -v python3 || command -v python)
 "$python" tools/check_apk.py "$apk"
 
 printf '\nVERIFY OK\n'

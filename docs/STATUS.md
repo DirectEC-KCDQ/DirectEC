@@ -24,6 +24,7 @@ yet.
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
+| Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application |
 | Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
 
 ## Known gaps
@@ -76,3 +77,5 @@ yet.
   account numbers before it is kept, in memory or on disk. Measured on a PC: 0.64 µs
   per line. VERIFY refuses an APK with a tracker or an unexpected permission.
 - 2026-12-22: CodeQL on `2432aa0`, for the first time with the Kotlin code: no alert.
+- 2026-12-22: first publication of the public API on the branch `api`. The workflow that
+  rebuilds it only starts working once it is on `main`.
