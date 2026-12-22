@@ -27,8 +27,6 @@ enum class KeyboardLayout(val code: String, val label: String) {
 data class Options(
     val theme: Theme = Theme.System,
     val keyboard: KeyboardLayout = KeyboardLayout.French,
-    /** Frame rate and smoothness over the game. */
-    val showsMeter: Boolean = false,
     /** Buttons drawn on the screen when no controller is connected. */
     val showsTouchPad: Boolean = true,
     /** Games show the buttons of an Xbox controller, which all of them know. */
@@ -62,7 +60,6 @@ class Preferences(context: Context) {
         store.edit {
             putString("theme", options.theme.name)
             putString("keyboard", options.keyboard.name)
-            putBoolean("meter", options.showsMeter)
             putBoolean("touch-pad", options.showsTouchPad)
             putBoolean("xbox", options.actsAsXbox)
             putBoolean("opening", options.playsOpening)
@@ -77,7 +74,6 @@ class Preferences(context: Context) {
             theme = Theme.entries.find { it.name == store.getString("theme", null) } ?: default.theme,
             keyboard = KeyboardLayout.entries.find { it.name == store.getString("keyboard", null) }
                 ?: default.keyboard,
-            showsMeter = store.getBoolean("meter", default.showsMeter),
             showsTouchPad = store.getBoolean("touch-pad", default.showsTouchPad),
             actsAsXbox = store.getBoolean("xbox", default.actsAsXbox),
             looksForCovers = if (store.contains("online-covers")) store.getBoolean("online-covers", false) else null,

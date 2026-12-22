@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,8 +43,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.R
 
@@ -121,6 +128,15 @@ fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Compos
             content()
         }
     }
+}
+
+/** Bright text with a dark line around its letters: readable on anything, from black to white. */
+@Composable
+fun OutlinedText(text: String, style: TextStyle, modifier: Modifier = Modifier) = Box(modifier) {
+    val width = with(LocalDensity.current) { style.fontSize.toPx() / 8 }
+    val line = style.copy(brush = SolidColor(Color.Black), drawStyle = Stroke(width, join = StrokeJoin.Round))
+    Text(text, Modifier.clearAndSetSemantics {}, style = line)
+    Text(text, style = style)
 }
 
 /** Text with an emoji before it. */

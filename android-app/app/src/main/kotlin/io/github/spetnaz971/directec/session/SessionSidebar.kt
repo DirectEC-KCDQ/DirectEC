@@ -24,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,10 +40,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.data.Corner
+import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.Measure
+import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.hudLines
+import io.github.spetnaz971.directec.data.hudPresets
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Emoji
@@ -50,6 +60,7 @@ import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SwitchRow
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** What the side bar shows of the game being played. */
 data class SidebarState(
@@ -58,11 +69,14 @@ data class SidebarState(
     /** As "21:45  ·  78 %". */
     val phone: String,
     val isHot: Boolean,
-    val showsMeter: Boolean,
+    val hud: Hud,
+    val readings: Readings,
     val showsTouchPad: Boolean,
     /** Frame rates that can be chosen now, with their names. */
     val limits: List<Pair<Int, String>>,
     val limit: Int,
+    /** The lower limit the heat imposes for now. */
+    val coolingLimit: Int?,
     val deliversShaders: Boolean,
     val findings: List<Finding>,
 )
@@ -126,9 +140,17 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
                 if (state.limits.size > 1) {
                     Text("Limite pour cette partie", style = MaterialTheme.typography.titleMedium)
                     Choice(state.limits, state.limit, actions.limitFrameRate)
+                    SwitchRow(
+                        "Protection contre la surchauffe", state.hud.avoidsHeat,
+                        { actions.changeHud(state.hud.copy(avoidsHeat = it)) },
+                        "Baisse la limite d'un cran avant que le téléphone ne se bride, puis la remonte quand il a refroidi.",
+                    )
+                    if (state.coolingLimit != null) {
+                        Text("Limite baissée à ${state.coolingLimit} le temps de refroidir.", color = MaterialTheme.colorScheme.primary)
+                    }
                 }
-                SwitchRow("Compteur à l'écran", state.showsMeter, { actions.toggleMeter() })
             }
+            HudPanel(state, actions.changeHud)
             Panel(Modifier.fillMaxWidth(), "Commandes") {
                 SwitchRow("Manette tactile", state.showsTouchPad, { actions.toggleTouchPad() })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -157,6 +179,48 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
             Closing(actions.close)
             Help("Manette : Select et Start ensemble ouvrent cette barre.")
         }
+    }
+}
+
+@Composable
+private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) = Panel(Modifier.fillMaxWidth(), "HUD") {
+    val hud = state.hud
+    var isChoosing by remember { mutableStateOf(false) }
+    SwitchRow("Afficher sur le jeu", hud.isShown, { change(hud.copy(isShown = it)) })
+    if (!hud.isShown) return@Panel
+    Choice(hudPresets, hud.measures, { change(hud.copy(measures = it)) })
+    ActionButton(if (isChoosing) "Masquer les mesures" else "Choisir les mesures", { isChoosing = !isChoosing })
+    if (isChoosing) {
+        for (measure in Measure.entries) {
+            val lines = hudLines(setOf(measure), state.smoothness, state.readings)
+            SwitchRow(measure.label, measure in hud.measures, { isOn ->
+                change(hud.copy(measures = if (isOn) hud.measures + measure else hud.measures - measure))
+            }, helpFor(measure, lines))
+        }
+    }
+    Text("Transparence : ${hud.transparency} %", style = MaterialTheme.typography.titleMedium)
+    val slider = remember { SliderState(hud.transparency.toFloat(), steps = 9, trackRange = 0f..100f) }
+    Slider(
+        slider,
+        {
+            slider.value = it
+            change(hud.copy(transparency = it.roundToInt()))
+        },
+        Modifier.semantics { contentDescription = "Transparence du HUD" },
+    )
+    Text("Position", style = MaterialTheme.typography.titleMedium)
+    Choice(Corner.entries.map { it to it.label }, hud.corner, { change(hud.copy(corner = it)) })
+}
+
+/** What the measure says now, or why it says nothing. */
+private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): String {
+    val known = lines.filter { it.second != null }
+    return when {
+        known.isEmpty() -> "Ton téléphone ne donne pas cette mesure aux applications."
+        measure == Measure.ChipHeat && known.size == 1 && known[0].first == "Chauffe" ->
+            "Ton téléphone cache ces températures. À la place, la chauffe : ${known[0].second}. À 100 %, il se bride."
+        known.size == 1 -> "En ce moment : ${known[0].second}"
+        else -> known.joinToString("  ·  ") { (name, value) -> "$name $value" }
     }
 }
 

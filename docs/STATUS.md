@@ -25,6 +25,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow only runs on GitHub once it is on `main` |
 | Side bar in game, live frame limit | tested on a computer | screen tests; the limit through a real Wayland connection on Linux; never seen over a running game |
 | Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
+| Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white; no figure read on a phone by DirectEC yet |
 | `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
 | `saves` | tested | unit tests, including archives made to escape their folder; the test of links only runs on Linux |
 | `steam` | tested | unit tests; the names of its states come from the Windows client; no library was available to read a real installed game |
@@ -46,6 +47,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   CI does.
 - During a game, the frame limit can only go below the one it was started with, by whole
   refresh periods of the screen.
+- The temperatures of the CPU and of the GPU are refused to applications by the policy of
+  the Redmagic 11 Pro, read on 2026-12-22. The HUD then shows the thermal headroom of
+  Android. The CPU figure is the share of DirectEC and its game: Android hides the rest.
 - The settings GPU turbo, resource type, BCn, HDR and page file are not
   applied yet. The application does not show them.
 - Videos inside games: GStreamer and FFmpeg are in the package of Wine, never tried yet.
@@ -130,3 +134,5 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-22: five of the seven emojis are the files of Google (Noto, CC BY 4.0). The
   origin of the processor and of the pointing hand is not known yet: to settle before
   any public release.
+- 2026-12-22: on the Redmagic 11 Pro, Android announces GPU headroom as supported, every
+  second, and a severe skin temperature of 50 °C. The heat guard acts at 95 % of it.

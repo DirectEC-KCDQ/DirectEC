@@ -39,11 +39,16 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Preferences
+import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.session.HudState
 import io.github.spetnaz971.directec.session.SessionActions
 import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
@@ -133,6 +138,8 @@ class ScreensTest {
         compose.waitForIdle()
         condition()
     }
+
+    private fun show(text: String) = compose.onAllNodes(hasText(text))[0].performScrollTo()
 
     private fun click(text: String) = compose.onAllNodes(hasText(text))[0].performScrollTo().performClick()
 
@@ -437,23 +444,62 @@ class ScreensTest {
         waitUntil { compose.onAllNodes(hasText("Lancement imminent", substring = true)).fetchSemanticsNodes().isEmpty() }
     }
 
+    private val readings = Readings(cpu = 43, gpu = 88, ram = 61, battery = 38.4, heat = 64, watts = 8.42)
+
+    @Test
+    fun `the figures can be read over any game`() {
+        var hud by mutableStateOf(Hud(isShown = true, measures = Measure.entries.toSet()))
+        var game by mutableStateOf(Color.White)
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            DirectEcTheme(Theme.Day) {
+                Box(Modifier.fillMaxSize().background(game)) {
+                    val state = HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)
+                    SessionOverlay(dmc.name, SessionState.Active("running"), state, false, null, actions)
+                }
+            }
+        }
+        waitFor("8,4 W")
+        picture("hud-full")
+        hud = hud.copy(transparency = 100)
+        picture("hud-transparent-white")
+        game = Color.Black
+        hud = Hud(isShown = true, measures = setOf(Measure.Frames, Measure.Gpu), corner = Corner.TopEnd)
+        waitFor("88 %")
+        picture("hud-small")
+    }
+
     @Test
     fun `the side bar changes the game being played`() {
         val done = mutableListOf<String>()
+        var hud by mutableStateOf(Hud())
         val actions = SessionActions(
-            { done += "resume" }, {}, {}, {}, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
+            { done += "resume" }, {}, { hud = it }, {}, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
         )
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
-        val sidebar = SidebarState(
-            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, showsMeter = false,
-            showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, deliversShaders = true, findings = listOf(finding),
+        fun sidebar() = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
+            showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, coolingLimit = 48, deliversShaders = true, findings = listOf(finding),
         )
         compose.setContent {
-            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar, actions) }
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar(), actions) }
         }
         waitFor("Reprendre")
         picture("sidebar-night")
         click("48")
+        click("Afficher sur le jeu")
+        // Values in a row only scroll sideways by themselves.
+        show("Choisir les mesures")
+        click("Complet")
+        waitUntil { hud == Hud(isShown = true, measures = Measure.entries.toSet()) }
+        click("Choisir les mesures")
+        // Refused by the phone, which is said instead of a wrong figure.
+        waitFor("la chauffe : 64 %")
+        click("RAM")
+        show("Commandes")
+        click("Bas droite")
+        picture("sidebar-hud-night")
+        waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
         click("Alt + Entrée")
         waitFor("Mémoire presque pleine")
         click("Fermer le jeu")

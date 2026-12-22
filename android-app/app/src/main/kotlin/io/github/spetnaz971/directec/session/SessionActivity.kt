@@ -35,12 +35,17 @@ import io.github.spetnaz971.directec.core.NativeCore
 import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.HudStore
+import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -48,6 +53,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val METER_PERIOD_MS = 500L
+private const val SENSORS_PERIOD_MS = 1000L
 private const val PRESS_MS = 60L
 private const val PICTURE_PERIOD_MS = 100L
 
@@ -67,7 +73,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private var isMenuOpen by mutableStateOf(false)
     private var hasController by mutableStateOf(false)
-    private var showsMeter by mutableStateOf(false)
+    private var hud by mutableStateOf(Hud())
+    private var readings by mutableStateOf(Readings())
     private var wantsTouchPad by mutableStateOf(false)
     private var smoothness by mutableStateOf(Smoothness())
     private var isPreparing = false
@@ -75,6 +82,9 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var isLaunching by mutableStateOf(false)
     private var limits = emptyList<Pair<Int, String>>()
     private var limit by mutableIntStateOf(0)
+    private var appliedLimit = 0
+    private var guard: HeatGuard? = null
+    private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
     private var isPhoneHot by mutableStateOf(false)
     private var findings by mutableStateOf(emptyList<Finding>())
@@ -87,7 +97,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             return
         }
         this.launch = launch
-        showsMeter = launch.options.showsMeter
+        hud = HudStore(this).read()
         wantsTouchPad = launch.options.showsTouchPad
         startedAt = savedInstanceState?.getLong(STARTED_AT) ?: SystemClock.elapsedRealtime()
         prepareWindow()
@@ -133,6 +143,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         refresh = (mode.refreshRate * 1000).roundToInt()
         limits = liveLimits(mode.refreshRate.roundToInt(), limit)
         this.limit = limit
+        appliedLimit = limit
+        guard = HeatGuard(limits.drop(1).map { it.first })
         window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             preferredDisplayModeId = mode.modeId
@@ -165,11 +177,24 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    if ((showsMeter || isMenuOpen) && SessionHost.isActive) {
+                    if ((hud.isShown || isMenuOpen) && SessionHost.isActive) {
                         smoothness = readSmoothness()
                     }
                     if (isMenuOpen) look()
                     delay(METER_PERIOD_MS)
+                }
+            }
+        }
+        lifecycleScope.launch {
+            val sensors = PhoneSensors(this@SessionActivity)
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    val isRead = hud.isShown || isMenuOpen
+                    if (isRead) readings = withContext(Dispatchers.IO) { sensors.read() }
+                    guardAgainstHeat {
+                        if (isRead) Heat(readings.heat, readings.heatStatus) else withContext(Dispatchers.IO) { sensors.heat() }
+                    }
+                    delay(SENSORS_PERIOD_MS)
                 }
             }
         }
@@ -198,7 +223,24 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun limitFrameRate(rate: Int) {
         limit = rate
+        applyLimit(guard?.limit?.takeIf { rate == 0 || it < rate } ?: rate)
+    }
+
+    private fun applyLimit(rate: Int) {
+        if (rate == appliedLimit) return
+        appliedLimit = rate
         NativeCore.limitFrameRate(rate)
+    }
+
+    private suspend fun guardAgainstHeat(read: suspend () -> Heat) {
+        val guard = guard ?: return
+        if (hud.avoidsHeat && SessionHost.isActive) {
+            applyLimit(guard.update(SystemClock.elapsedRealtime(), read(), readSmoothness().fps, limit))
+        } else {
+            guard.release()
+            applyLimit(limit)
+        }
+        coolingLimit = guard.limit?.takeIf { it == appliedLimit && it != limit }
     }
 
     /** Long enough for games that only look at the keys once per frame. */
@@ -214,7 +256,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Without anything over it, the game goes straight to the screen. */
     private fun needsOverlay(state: SessionState): Boolean =
-        isMenuOpen || showsMeter || isLaunching || state !is SessionState.Active || state.phase != "running" || state.isClosing
+        isMenuOpen || hud.isShown || isLaunching || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
     /** A controller can press the button that starts the game at once. */
     private fun setPreparing(isPreparing: Boolean) {
@@ -255,7 +297,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         SessionOverlay(
             name = launch.name,
             state = state,
-            smoothness = smoothness.takeIf { showsMeter },
+            hud = if (hud.isShown) HudState(hud, smoothness, readings) else null,
             isLaunching = isLaunching,
             sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
@@ -264,7 +306,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     setMenu(false)
                     getSystemService(InputMethodManager::class.java).showSoftInput(game, 0)
                 },
-                toggleMeter = { showsMeter = !showsMeter },
+                changeHud = {
+                    hud = it
+                    HudStore(this@SessionActivity).write(it)
+                },
                 toggleTouchPad = { wantsTouchPad = !wantsTouchPad },
                 close = {
                     setMenu(false)
@@ -282,10 +327,12 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         smoothness = smoothness,
         phone = phone,
         isHot = isPhoneHot,
-        showsMeter = showsMeter,
+        hud = hud,
+        readings = readings,
         showsTouchPad = wantsTouchPad,
         limits = limits,
         limit = limit,
+        coolingLimit = coolingLimit,
         deliversShaders = launch.request.settings["shader_delivery"]?.jsonPrimitive?.booleanOrNull != false,
         findings = findings,
     )

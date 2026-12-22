@@ -56,13 +56,10 @@ fun OptionsScreen(model: AppModel) {
                     { change { old -> old.copy(showsTouchPad = it) } }, "Affichée quand aucune manette n'est branchée.",
                 )
                 SwitchRow(
-                    "Compteur de fluidité", options.showsMeter,
-                    { change { old -> old.copy(showsMeter = it) } }, "Images par seconde et images les plus lentes.",
-                )
-                SwitchRow(
                     "Manettes vues comme des Xbox", options.actsAsXbox,
                     { change { old -> old.copy(actsAsXbox = it) } }, "Tous les jeux connaissent cette manette.",
                 )
+                Help("Le HUD (IPS, CPU, GPU, températures, consommation) s'active pendant le jeu, dans la barre latérale : geste Retour, ou Select et Start ensemble.")
             }
         }
         item {

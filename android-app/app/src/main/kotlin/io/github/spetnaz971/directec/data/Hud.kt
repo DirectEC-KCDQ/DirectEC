@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.data
+
+import android.content.Context
+import androidx.core.content.edit
+import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.core.json
+import java.util.Locale
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Serializable
+
+/** What can be read over a game. */
+enum class Measure(val label: String) {
+    Frames("IPS, images par seconde"),
+    Lows("1 % des images les plus lentes"),
+    Cpu("CPU, part prise par le jeu"),
+    Gpu("GPU"),
+    Ram("RAM"),
+    BatteryHeat("Température de la batterie"),
+    ChipHeat("Température CPU et GPU"),
+    Power("Consommation"),
+}
+
+enum class Corner(val label: String) {
+    TopStart("Haut gauche"),
+    TopEnd("Haut droite"),
+    BottomStart("Bas gauche"),
+    BottomEnd("Bas droite"),
+}
+
+/** The figures over the game and what they decide, as the player wants them. */
+@Serializable
+data class Hud(
+    val isShown: Boolean = false,
+    val measures: Set<Measure> = essentialMeasures,
+    /** In hundredths: 0 is a plain background, 100 none at all. */
+    val transparency: Int = 40,
+    val corner: Corner = Corner.TopStart,
+    /** Lowers the frame limit before the phone slows itself down. */
+    val avoidsHeat: Boolean = true,
+)
+
+val essentialMeasures = setOf(Measure.Frames, Measure.Cpu, Measure.Gpu, Measure.BatteryHeat)
+
+/** Sets of measures with a name. Any other choice is the one of the player. */
+val hudPresets = listOf(
+    setOf(Measure.Frames) to "IPS seules",
+    essentialMeasures to "Essentiel",
+    Measure.entries.toSet() to "Complet",
+)
+
+/** Belongs to the process of the games: two processes must not write the same preferences. */
+class HudStore(context: Context) {
+    private val store = context.getSharedPreferences("hud", Context.MODE_PRIVATE)
+
+    fun read(): Hud = try {
+        store.getString("hud", null)?.let { json.decodeFromString<Hud>(it) } ?: Hud()
+    } catch (_: SerializationException) {
+        // Written by another version.
+        Hud()
+    }
+
+    fun write(hud: Hud) = store.edit { putString("hud", json.encodeToString(hud)) }
+}
+
+/** What the phone says of itself. Null is what it keeps from applications. */
+data class Readings(
+    val cpu: Int? = null,
+    val gpu: Int? = null,
+    val ram: Int? = null,
+    val battery: Double? = null,
+    val cpuHeat: Double? = null,
+    val gpuHeat: Double? = null,
+    /** In hundredths of the heat at which Android slows the phone down. */
+    val heat: Int? = null,
+    /** From 0, normal, to 6, when Android is about to switch the phone off. */
+    val heatStatus: Int = 0,
+    val watts: Double? = null,
+    /** The battery then tells what it receives, not what the game takes. */
+    val isPlugged: Boolean = false,
+)
+
+/** Names and values, in the order of [Measure]. A value that is not known is null. */
+fun hudLines(measures: Set<Measure>, smoothness: Smoothness, readings: Readings): List<Pair<String, String?>> =
+    Measure.entries.filter { it in measures }.flatMap { linesOf(it, smoothness, readings) }
+
+private fun linesOf(measure: Measure, smoothness: Smoothness, readings: Readings): List<Pair<String, String?>> = when (measure) {
+    Measure.Frames -> listOf("IPS" to "%.0f".format(Locale.FRENCH, smoothness.fps))
+    Measure.Lows -> listOf("1 % bas" to "%.0f".format(Locale.FRENCH, smoothness.onePercentLow))
+    Measure.Cpu -> listOf("CPU" to readings.cpu?.let { "$it %" })
+    Measure.Gpu -> listOf("GPU" to readings.gpu?.let { "$it %" })
+    Measure.Ram -> listOf("RAM" to readings.ram?.let { "$it %" })
+    Measure.BatteryHeat -> listOf("Batterie" to degrees(readings.battery))
+    Measure.ChipHeat -> when {
+        readings.cpuHeat != null || readings.gpuHeat != null ->
+            listOf("T° CPU" to degrees(readings.cpuHeat), "T° GPU" to degrees(readings.gpuHeat))
+        else -> listOf("Chauffe" to (readings.heat?.let { "$it %" } ?: heatName(readings.heatStatus)))
+    }
+    Measure.Power -> listOf(
+        "Conso" to if (readings.isPlugged) "secteur" else readings.watts?.let { "%.1f W".format(Locale.FRENCH, it) },
+    )
+}
+
+private fun heatName(status: Int): String = when (status) {
+    0 -> "normale"
+    1 -> "légère"
+    2 -> "modérée"
+    3 -> "forte"
+    else -> "critique"
+}
+
+private fun degrees(value: Double?): String? = value?.let { "%.1f °C".format(Locale.FRENCH, it) }

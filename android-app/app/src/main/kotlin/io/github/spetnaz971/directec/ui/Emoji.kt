@@ -24,8 +24,8 @@ enum class Emoji(
     /** Those that stay on the screen come to rest; the others last as long as what they tell. */
     val repeats: Int,
 ) {
-    Loading(R.drawable.emoji_loading, 52.dp, AnimatedImageDrawable.REPEAT_INFINITE),
-    Launch(R.drawable.emoji_launch, 88.dp, AnimatedImageDrawable.REPEAT_INFINITE),
+    Loading(R.drawable.emoji_loading, 42.dp, AnimatedImageDrawable.REPEAT_INFINITE),
+    Launch(R.drawable.emoji_launch, 70.dp, AnimatedImageDrawable.REPEAT_INFINITE),
     Shaders(R.drawable.emoji_shaders, 88.dp, AnimatedImageDrawable.REPEAT_INFINITE),
     Setup(R.drawable.emoji_setup, 56.dp, AnimatedImageDrawable.REPEAT_INFINITE),
     Hot(R.drawable.emoji_hot, 36.dp, AnimatedImageDrawable.REPEAT_INFINITE),
