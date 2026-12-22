@@ -6,6 +6,7 @@ change such a file, or to remove it, gets a copy of its own first: the server wo
 follow the link.
 
 SetFileAttributes() now asks for the right to change the attributes, as it does on Windows.
+The server gives it for a read-only file too: this right does not let anyone write in it.
 
 Copyright (c) 2026 Spetnaz971
 SPDX-License-Identifier: LGPL-2.1-or-later
@@ -116,3 +117,18 @@ diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
  
      if (status == STATUS_SUCCESS)
      {
+diff --git a/server/fd.c b/server/fd.c
+--- a/server/fd.c
++++ b/server/fd.c
+@@ -1995,6 +1995,11 @@
+             if ((access & FILE_UNIX_WRITE_ACCESS) || (flags & O_CREAT))
+                 fd->unix_fd = open( name, O_RDONLY | (flags & ~(O_TRUNC | O_CREAT | O_EXCL)), *mode );
+         }
++        /* the attributes of a read-only file can be changed */
++        else if (errno == EACCES && (access & FILE_UNIX_WRITE_ACCESS) && !(access & (FILE_WRITE_DATA | FILE_APPEND_DATA)))
++        {
++            fd->unix_fd = open( name, O_RDONLY | (flags & ~(O_TRUNC | O_CREAT | O_EXCL)), *mode );
++        }
+ 
+         if (fd->unix_fd == -1)
+         {
