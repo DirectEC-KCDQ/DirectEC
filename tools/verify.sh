@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
 # VERIFY: formatting, headers, secrets, lints, tests and Android compilation.
-# Needs the Rust target aarch64-linux-android; linking for Android also needs
-# CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER to point at the NDK clang.
+# Needs the Rust target aarch64-linux-android,
+# CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER pointing at the NDK clang, a JDK 21
+# and ANDROID_HOME. DIRECTEC_BUILD_DIR moves the outputs of Gradle, which must
+# stay on the drive of the sources: DIRECTEC_MIRROR copies those first.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,7 +32,28 @@ step "lints, Android"
 cargo clippy --locked --quiet --all-features --target aarch64-linux-android -- -D warnings
 step "tests"
 cargo test --locked --quiet --all-features
-step "Android build"
-cargo build --locked --quiet --release --target aarch64-linux-android
+cd ..
+
+step "packages of the application"
+bash tools/package_native.sh
+
+step "application: tests, lint and release"
+project="$PWD"
+if [ -n "${DIRECTEC_MIRROR:-}" ]; then
+    project="$DIRECTEC_MIRROR"
+    mkdir -p "$project"
+    # Files deleted since the last copy must not come back.
+    rm -rf "$project/android-app/app/src"
+    tar -cf - --exclude=.git --exclude=target --exclude=build --exclude=.gradle . | tar -xf - -C "$project"
+fi
+(cd "$project/android-app" && ./gradlew --console=plain --quiet \
+    ${DIRECTEC_GRADLE_CACHE:+--project-cache-dir "$DIRECTEC_GRADLE_CACHE"} \
+    :app:testDebugUnitTest :app:lintRelease :app:assembleRelease)
+
+step "application: package"
+apk=$(find "${DIRECTEC_BUILD_DIR:-$PWD/android-app/build}" "$project/android-app/app/build" \
+    -name 'app-release*.apk' 2>/dev/null | head -n 1)
+python=$(command -v python3 || command -v python)
+"$python" tools/check_apk.py "$apk"
 
 printf '\nVERIFY OK\n'

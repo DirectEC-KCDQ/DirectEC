@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.core
+
+import java.io.IOException
+
+/** Explains an error to the player, with what to do about it. */
+fun messageOf(error: Throwable): String = when (error) {
+    is CoreException -> messageOf(error.failure)
+    is IOException -> "Connexion impossible ou interrompue. Vérifie le réseau, puis réessaie."
+    else -> "Erreur inattendue : ${error.message ?: error::class.simpleName}"
+}
+
+fun messageOf(failure: Failure): String = when (failure.code) {
+    "not-found" -> "Fichier introuvable. A-t-il été déplacé ou supprimé ?"
+    "permission-denied" -> "Accès refusé. Autorise DirectEC à lire ce dossier, ou copie le jeu dans DirectEC."
+    "storage-full" -> "Plus assez de place. Libère de l'espace, puis réessaie."
+    "unknown-format" -> "Format non reconnu. DirectEC accepte les fichiers .wcp, .zip, .tar.xz et .tar.zst."
+    "unsafe-archive" -> "Archive refusée : elle essaie d'écrire en dehors de son dossier."
+    "archive-too-large" -> "Archive refusée : son contenu est anormalement gros."
+    "hash-mismatch" -> "Fichier incomplet ou modifié : son empreinte ne correspond pas. Réessaie le téléchargement."
+    "bad-package" -> "Ce paquet est incomplet ou mal décrit."
+    "unsupported-component" -> "Ce type de composant n'est pas pris en charge."
+    "not-installed" -> "Ce composant n'est plus installé."
+    "missing-component" -> "Il manque un composant pour lancer ce jeu. Ouvre « Composants » pour l'installer."
+    "not-a-program" -> "Ce fichier n'est pas un programme Windows."
+    "cancelled" -> "Opération annulée."
+    "start-failed" -> "Le jeu n'a pas pu démarrer. Le journal Direct Debug donne la raison."
+    "windows-failed" -> "Windows n'a pas démarré. Le journal Direct Debug donne la raison."
+    "already-running" -> "Un jeu est déjà lancé. Ferme-le avant d'en lancer un autre."
+    "no-window" -> "L'écran du jeu n'est plus disponible. Relance le jeu."
+    else -> "Erreur interne (${failure.code}) : ${failure.detail}"
+}

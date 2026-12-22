@@ -17,7 +17,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       RUST_VERSION: "1.100.1"
     steps:
@@ -30,6 +30,19 @@ jobs:
             ~/.cargo/registry
             directec-core/target
           key: cargo-${{ env.RUST_VERSION }}-${{ hashFiles('directec-core/Cargo.lock') }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+            third_party/downloads
+          key: gradle-${{ hashFiles('android-app/**/*.kts', 'android-app/gradle/**', 'third_party/manifests/runtime-libs.json') }}
+          restore-keys: gradle-
       - name: Install Rust
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal \
@@ -41,6 +54,7 @@ jobs:
           linker="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
           test -x "$linker"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$linker" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
       - name: Install the Wayland library used by Wine
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libwayland-client0
       - name: VERIFY

@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.spetnaz971.directec.core.Component
+import io.github.spetnaz971.directec.core.Resolved
+import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Setting
+import io.github.spetnaz971.directec.data.expertSettings
+import io.github.spetnaz971.directec.data.textToVariables
+import io.github.spetnaz971.directec.data.variablesToText
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+
+/** Everything that can be changed. What the player leaves alone follows the profiles. */
+@Composable
+fun ExpertScreen(model: AppModel, id: String) {
+    val games by model.library.games.collectAsStateWithLifecycle()
+    val installed by model.setup.installed.collectAsStateWithLifecycle()
+    val game = games.find { it.id == id } ?: return
+    val resolved = resolvedSettings(model, game)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item { ScreenTitle("Réglages experts", model::back) }
+        item { Help("${game.name}. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.") }
+        if (resolved != null) {
+            items(expertSettings, key = { it.title }) { group ->
+                Panel(Modifier.fillMaxWidth(), group.title) {
+                    for (setting in group.settings) {
+                        SettingRow(setting, game, resolved, installed.orEmpty()) { model.change(game, it) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    setting: Setting,
+    game: Game,
+    resolved: Resolved,
+    installed: List<Component>,
+    change: (Map<String, JsonElement?>) -> Unit,
+) {
+    val key = setting.keys.first()
+    val set = { value: JsonElement -> change(mapOf(key to value)) }
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                if (setting is Setting.Toggle) {
+                    SwitchRow(setting.label, resolved.value(key)?.booleanOrNull == true, { set(JsonPrimitive(it)) }, setting.help)
+                } else {
+                    Text(setting.label, style = MaterialTheme.typography.titleMedium)
+                    Help(setting.help)
+                }
+            }
+            if (setting.keys.any { it in game.player }) {
+                ActionButton("Auto", { change(setting.keys.associateWith { null }) })
+            }
+        }
+        when (setting) {
+            is Setting.Choice -> Choice(setting.options, setting.keys.map { resolved.value(it) }, { values ->
+                change(setting.keys.zip(values).toMap())
+            })
+            is Setting.Component -> Choice(
+                versions(setting.kind, installed),
+                resolved.value(key)?.contentOrNull,
+                { set(JsonPrimitive(it)) },
+            )
+            is Setting.Text -> TextSetting(resolved.value(key)?.contentOrNull.orEmpty(), true) { set(JsonPrimitive(it)) }
+            is Setting.Variables -> TextSetting(variablesToText(resolved.settings[key]), false) { set(textToVariables(it)) }
+            is Setting.Toggle -> Unit
+        }
+    }
+}
+
+private fun versions(kind: String, installed: List<Component>): List<Pair<String, String>> = buildList {
+    add("" to "Automatique")
+    if (kind == "gpu-driver") add("system" to "Pilote du téléphone")
+    installed.filter { it.kind == kind }.mapTo(this) { it.id to it.version }
+}
+
+@Composable
+private fun TextSetting(saved: String, isSingleLine: Boolean, onSave: (String) -> Unit) {
+    var text by remember(saved) { mutableStateOf(saved) }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = isSingleLine)
+        if (text != saved) ActionButton("OK", { onSave(text) }, isMain = true)
+    }
+}

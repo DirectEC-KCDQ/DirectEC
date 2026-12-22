@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.ui
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.session.PlayGame
+
+class MainActivity : ComponentActivity() {
+    private val model: AppModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val options by model.preferences.options.collectAsStateWithLifecycle()
+            DirectEcTheme(options.theme) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(model) }
+            }
+        }
+    }
+}
+
+private val Tab.icon: Int get() = when (this) {
+    Tab.Games -> R.drawable.ic_games
+    Tab.Components -> R.drawable.ic_components
+    Tab.Options -> R.drawable.ic_options
+}
+
+@Composable
+fun App(model: AppModel) {
+    val screens by model.screens.collectAsStateWithLifecycle()
+    val notice by model.notice.collectAsStateWithLifecycle()
+    val session = rememberLauncherForActivityResult(PlayGame()) { model.ended(it) }
+    val play = { game: Game -> model.play(game, session::launch).let {} }
+    val screen = screens.last()
+
+    BackHandler(screens.size > 1) {
+        if (screen == Screen.AddGame) model.cancelImport()
+        model.back()
+    }
+    val states = rememberSaveableStateHolder()
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
+        states.SaveableStateProvider(screen.toString()) {
+            if (screen is Screen.Main) {
+                Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }) { Content(model, screen, isWide, play) }
+            } else {
+                Content(model, screen, isWide, play)
+            }
+        }
+    }
+    notice?.let { NoticeDialog(it, model) }
+}
+
+@Composable
+private fun Content(model: AppModel, screen: Screen, isWide: Boolean, play: (Game) -> Unit) {
+    when (screen) {
+        is Screen.Main -> when (screen.tab) {
+            Tab.Games -> GamesScreen(model)
+            Tab.Components -> ComponentsScreen(model)
+            Tab.Options -> OptionsScreen(model)
+        }
+        is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)
+        is Screen.Expert -> ExpertScreen(model, screen.id)
+        Screen.AddGame -> AddGameScreen(model)
+        Screen.Log -> LogScreen(model)
+        Screen.About -> AboutScreen(model)
+    }
+}
+
+/** At the thumb in portrait, on the side in landscape. */
+@Composable
+private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
+    if (isWide) {
+        Row(Modifier.fillMaxSize()) {
+            NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp), containerColor = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxHeight(), Arrangement.Center) {
+                    for (tab in Tab.entries) {
+                        NavigationRailItem(
+                            selected = tab == current,
+                            onClick = { onSelect(tab) },
+                            icon = { Icon(painterResource(tab.icon), null) },
+                            label = { Text(tab.label) },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+            content()
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f)) { content() }
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                for (tab in Tab.entries) {
+                    NavigationBarItem(
+                        selected = tab == current,
+                        onClick = { onSelect(tab) },
+                        icon = { Icon(painterResource(tab.icon), null) },
+                        label = { Text(tab.label) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoticeDialog(notice: Notice, model: AppModel) {
+    val action = AppModel.actionOf(notice.remedy)
+    AlertDialog(
+        onDismissRequest = model::dismissNotice,
+        title = { Text(notice.title) },
+        text = { Text(notice.text) },
+        confirmButton = {
+            if (action == null) {
+                ActionButton("Compris", model::dismissNotice, isMain = true)
+            } else {
+                ActionButton(action, { model.apply(notice) }, isMain = true)
+            }
+        },
+        dismissButton = {
+            if (action != null) ActionButton("Plus tard", model::dismissNotice)
+        },
+    )
+}

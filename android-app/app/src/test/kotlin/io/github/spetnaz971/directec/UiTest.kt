@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import io.github.spetnaz971.directec.ui.DayColors
+import io.github.spetnaz971.directec.ui.NightColors
+import io.github.spetnaz971.directec.ui.counted
+import io.github.spetnaz971.directec.ui.initials
+import io.github.spetnaz971.directec.ui.readableDuration
+import io.github.spetnaz971.directec.ui.readableSize
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UiTest {
+    /** Text must stay readable for everyone: 4.5 is the AA level of WCAG. */
+    @Test
+    fun `texts stand out in both modes`() {
+        for (colors in listOf(NightColors, DayColors)) {
+            for ((name, text, background) in pairs(colors)) {
+                val ratio = contrast(text, background)
+                assertTrue("$name: $ratio", ratio >= 4.5f)
+            }
+        }
+    }
+
+    private fun pairs(colors: ColorScheme): List<Triple<String, Color, Color>> = with(colors) {
+        listOf(
+            Triple("primary button", onPrimary, primary),
+            Triple("text", onBackground, background),
+            Triple("panel", onSurface, surfaceContainer),
+            Triple("chip", onSurface, surfaceContainerHigh),
+            Triple("help", onSurfaceVariant, surfaceContainer),
+            Triple("help on background", onSurfaceVariant, background),
+            Triple("badge", onSecondaryContainer, secondaryContainer),
+            Triple("warning", onErrorContainer, errorContainer),
+            Triple("error", error, surfaceContainer),
+        )
+    }
+
+    private fun contrast(a: Color, b: Color): Float {
+        val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+        return (light + 0.05f) / (dark + 0.05f)
+    }
+
+    @Test
+    fun `quantities are written in French`() {
+        assertEquals("0 o", readableSize(0))
+        assertEquals("1,5 Mo", readableSize(1_536_000))
+        assertEquals("131 Mo", readableSize(130_517_357))
+        assertEquals("moins d'une minute", readableDuration(59))
+        assertEquals("45 min", readableDuration(2_700))
+        assertEquals("1 h 05", readableDuration(3_900))
+        assertEquals("DMC", initials("Devil May Cry 4"))
+        assertEquals("1 composant", counted(1, "composant"))
+        assertEquals("5 composants", counted(5, "composant"))
+    }
+}

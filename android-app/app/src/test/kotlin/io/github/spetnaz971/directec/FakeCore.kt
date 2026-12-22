@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec
+
+import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** Answers like the core of a Redmagic 11 Pro would. */
+class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf()) : Backend {
+    val calls = mutableListOf<String>()
+
+    override fun init(files: String, nativeLibs: String): String = """{"ok":null}"""
+
+    @Synchronized
+    override fun call(method: String, request: String): String {
+        calls += method
+        val body = json.parseToJsonElement(request).jsonObject
+        val answer = answer(method, body)
+            ?: return """{"error":{"code":"unknown-method","detail":"$method"}}"""
+        return buildJsonObject { put("ok", answer) }.toString()
+    }
+
+    private fun answer(method: String, body: JsonObject): JsonElement? = when (method) {
+        "components/list" -> JsonArray(installed.toList())
+        "components/install" -> {
+            val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
+            component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { installed += it }
+        }
+        "jobs/progress", "jobs/cancel", "components/remove", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
+        "hardware/probe" -> parse(
+            """{"page_size":4096,"cpu_features":["asimd"],"gpu":"Adreno (TM) 840","vulkan":"1.4.0","bc_textures":true}""",
+        )
+        "games/find" -> parse(
+            """[{"path":"DevilMayCry4SpecialEdition.exe","bytes":28311552,"is_tool":false},
+                {"path":"_CommonRedist/vcredist_x86.exe","bytes":6500000,"is_tool":true}]""",
+        )
+        "games/inspect" -> parse(
+            """{"is_32bit":true,"main_api":"d3d11","impossible_anti_cheats":[],
+                "game":{"fingerprint":"0123456789abcdef"}}""",
+        )
+        "games/usage" -> parse("""{"prefix":734003200,"cache":52428800}""")
+        "games/resolve" -> resolve(body.getValue("player").jsonObject)
+        else -> null
+    }
+
+    private fun resolve(player: JsonObject): JsonElement {
+        val chosen = parse(
+            """{"power_mode":"balanced","fps_cap":0,"width":0,"height":0,"render_scale":100,"vram_limit_mb":8192,
+                "ubwc":"auto","async_cache":false,"use_wined3d":false,"translation_preset":"stable",
+                "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_env":{},"gpu_driver":"",
+                "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
+                "audio_buffer_ms":0,"arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",
+        ).jsonObject
+        val reasons = listOf(
+            "vram_limit_mb" to "Mémoire abondante : 8 Go annoncés au jeu",
+            "translation_preset" to "MT Framework synchronise ses threads finement : ordre mémoire x86 conservé",
+        )
+        val decisions = reasons.filter { it.first !in player }.map { (key, reason) ->
+            buildJsonObject {
+                put("key", key)
+                put("value", chosen.getValue(key))
+                put("reason", reason)
+                put("by_player", false)
+            }
+        }
+        return buildJsonObject {
+            put("settings", JsonObject(chosen + player))
+            put("decisions", JsonArray(decisions))
+        }
+    }
+
+    companion object {
+        fun parse(text: String): JsonElement = json.parseToJsonElement(text)
+
+        fun component(id: String, kind: String): JsonObject = buildJsonObject {
+            put("id", id)
+            put("kind", kind)
+            put("version", id)
+            put("unpacked_bytes", 12_900_000)
+        }
+
+        /** Everything needed to play. */
+        fun ready() = FakeCore(
+            mutableListOf(
+                component("runtime-libs-1", "runtime-libs"),
+                component("proton-11.0-3-arm64ec", "wine"),
+                component("fex-2612", "fex"),
+                component("dxvk-3.2.1", "dxvk"),
+                component("vkd3d-proton-3.2", "vkd3d"),
+                component("turnip-27.0.0-20261220", "gpu-driver"),
+            ),
+        )
+    }
+}

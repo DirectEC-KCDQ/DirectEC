@@ -24,7 +24,7 @@ yet.
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
-| Android application | not started | |
+| Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
 
 ## Known gaps
 
@@ -34,6 +34,9 @@ yet.
   cursor images. Mouse-look in games needs the first two.
 - `tools/verify.sh` does not run the client tests of the compositor on Windows; the
   CI does.
+- The settings frame rate cap, GPU turbo, resource type, BCn, HDR and page file are not
+  applied yet. The application does not show them, except the frame rate cap.
+- Videos inside games need GStreamer and FFmpeg, which are not packaged yet.
 - CodeQL only runs while the repository is public, see ADR 2.
 
 ## Next milestones
@@ -66,3 +69,6 @@ yet.
   documented `HMI` module and only depends on system libraries.
 - 2026-12-22: `winebus.so` of the chosen Proton has no udev support: SDL, loaded
   by name, is the only way in for controllers.
+- 2026-12-22: Kotlin stays on 2.4.2x: CodeQL cannot read a newer one.
+- 2026-12-22: lint found that the rumble of controllers would have crashed without the
+  `VIBRATE` permission. Lint is strict since then.

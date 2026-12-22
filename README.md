@@ -13,8 +13,11 @@ bash tools/verify.sh
 ```
 
 It checks licence headers, tracked secrets, formatting, lints, tests and the Android
-build. It needs Rust with the `aarch64-linux-android` target, and
-`CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` pointing at the clang of the Android NDK.
+application, up to the APK. It needs:
+
+- Rust with the `aarch64-linux-android` target, and
+  `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` pointing at the clang of the Android NDK;
+- a JDK 21, Python 3, and `ANDROID_HOME` pointing at the Android SDK.
 
 ## Licence
 

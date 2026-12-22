@@ -29,7 +29,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [rust, actions]
+        include:
+          - language: rust
+            build-mode: none
+          - language: actions
+            build-mode: none
+          # Kotlin is only analysed while it is being compiled.
+          - language: java-kotlin
+            build-mode: manual
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,11 +44,20 @@ jobs:
       - name: Install the Android target
         if: matrix.language == 'rust'
         run: rustup target add aarch64-linux-android
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: "21"
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.build-mode }}
           queries: security-extended
+      - name: Compile the application
+        if: matrix.language == 'java-kotlin'
+        working-directory: android-app
+        run: ./gradlew --console=plain --no-daemon --no-build-cache --rerun-tasks :app:compileReleaseKotlin
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}

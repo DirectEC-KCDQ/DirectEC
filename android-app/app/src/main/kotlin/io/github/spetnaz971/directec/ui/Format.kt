@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.ui
+
+import java.util.Locale
+
+/** 1 536 000 becomes "1,5 Mo". */
+fun readableSize(bytes: Long): String {
+    val units = listOf("o", "Ko", "Mo", "Go", "To")
+    var size = bytes.toDouble()
+    var unit = 0
+    while (size >= 1000 && unit < units.lastIndex) {
+        size /= 1000
+        unit++
+    }
+    val pattern = if (unit == 0 || size >= 100) "%.0f %s" else "%.1f %s"
+    return String.format(Locale.FRENCH, pattern, size, units[unit])
+}
+
+/** 5 400 becomes "1 h 30". */
+fun readableDuration(seconds: Long): String {
+    val minutes = seconds / 60
+    return when {
+        minutes < 1 -> "moins d'une minute"
+        minutes < 60 -> "$minutes min"
+        else -> String.format(Locale.FRENCH, "%d h %02d", minutes / 60, minutes % 60)
+    }
+}
+
+/** Initials shown when a game has no picture. */
+fun initials(name: String): String =
+    name.split(' ').filter { it.isNotEmpty() }.take(3).joinToString("") { it.take(1).uppercase() }
+
+fun apiName(api: String?): String? = when (api) {
+    "ddraw" -> "DirectDraw"
+    "d3d8" -> "DirectX 8"
+    "d3d9" -> "DirectX 9"
+    "d3d10" -> "DirectX 10"
+    "d3d11" -> "DirectX 11"
+    "d3d12" -> "DirectX 12"
+    "opengl" -> "OpenGL"
+    "vulkan" -> "Vulkan"
+    else -> null
+}
+
+fun antiCheatName(id: String): String = when (id) {
+    "easy-anti-cheat" -> "Easy Anti-Cheat"
+    "battl-eye" -> "BattlEye"
+    "tencent-ace" -> "Tencent ACE"
+    "vanguard" -> "Vanguard"
+    "ricochet" -> "Ricochet"
+    "n-protect" -> "nProtect"
+    "xign-code" -> "XIGNCODE"
+    "denuvo" -> "Denuvo Anti-Cheat"
+    else -> id
+}
+
+/** "1 composant", "5 composants": nouns that take an "s". */
+fun counted(count: Int, noun: String): String = "$count $noun${if (count > 1) "s" else ""}"

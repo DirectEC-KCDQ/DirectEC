@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.session
+
+import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
+import android.hardware.input.InputManager
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.View
+import android.view.WindowManager.LayoutParams
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.spetnaz971.directec.core.Core
+import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.NativeCore
+import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.fastestMode
+import io.github.spetnaz971.directec.ui.DirectEcTheme
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+private const val METER_PERIOD_MS = 500L
+private const val SAVING_REFRESH = 60f
+
+/** The screen of a running game, in a process of its own. */
+class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
+    private lateinit var launch: SessionLaunch
+    private lateinit var game: GameView
+    private lateinit var overlay: ComposeView
+    private lateinit var controllers: Controllers
+    private var touchPad: TouchPadView? = null
+    private var refresh = 60_000
+    private var startedAt = 0L
+    private var isAttached = false
+
+    private var isMenuOpen by mutableStateOf(false)
+    private var hasController by mutableStateOf(false)
+    private var showsMeter by mutableStateOf(false)
+    private var wantsTouchPad by mutableStateOf(false)
+    private var smoothness by mutableStateOf(Smoothness())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val launch = PlayGame.read(intent)
+        if (launch == null) {
+            finish()
+            return
+        }
+        this.launch = launch
+        showsMeter = launch.options.showsMeter
+        wantsTouchPad = launch.options.showsTouchPad
+        startedAt = savedInstanceState?.getLong(STARTED_AT) ?: SystemClock.elapsedRealtime()
+        prepareWindow()
+
+        game = GameView(this)
+        game.holder.addCallback(this)
+        overlay = ComposeView(this).apply {
+            setContent { DirectEcTheme(launch.options.theme) { Overlay() } }
+        }
+        val root = FrameLayout(this)
+        root.addView(game)
+        root.addView(overlay)
+        setContentView(root)
+        game.requestFocus()
+
+        controllers = Controllers(
+            input = getSystemService(InputManager::class.java),
+            actsAsXbox = launch.options.actsAsXbox,
+            onCountChange = {
+                hasController = it > 0
+                updateTouchPad()
+            },
+            onMenu = { setMenu(true) },
+        )
+        onBackPressedDispatcher.addCallback(this) { setMenu(!isMenuOpen) }
+        try {
+            Core(this).open()
+        } catch (error: CoreException) {
+            finishWith(SessionState.Over(error.failure, emptyList()))
+            return
+        }
+        if (!SessionHost.isActive) SessionHost.reset()
+        SessionService.start(this, launch.name)
+        observe()
+    }
+
+    private fun prepareWindow() {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val savesPower = launch.request.settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
+        val current = display ?: return
+        val mode = if (savesPower) {
+            current.supportedModes
+                .filter { it.physicalWidth == current.mode.physicalWidth && it.refreshRate >= SAVING_REFRESH - 1 }
+                .minByOrNull { it.refreshRate } ?: current.mode
+        } else {
+            fastestMode(current)
+        }
+        refresh = (mode.refreshRate * 1000).roundToInt()
+        window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = mode.modeId
+            layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideBars()
+    }
+
+    private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun observe() {
+        lifecycleScope.launch {
+            SessionHost.state.collect { state ->
+                overlay.visibility = if (needsOverlay(state)) View.VISIBLE else View.GONE
+                if (state is SessionState.Over) finishWith(state)
+            }
+        }
+        lifecycleScope.launch { SessionHost.pointer.collect(game::setPointer) }
+        lifecycleScope.launch {
+            SessionHost.rumbles.collect { controllers.rumble(it.slot, it.low, it.high, it.milliseconds) }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    if (showsMeter && SessionHost.isActive) {
+                        smoothness = json.decodeFromString(NativeCore.smoothness())
+                    }
+                    delay(METER_PERIOD_MS)
+                }
+            }
+        }
+    }
+
+    /** Without anything over it, the game goes straight to the screen. */
+    private fun needsOverlay(state: SessionState): Boolean =
+        isMenuOpen || showsMeter || state !is SessionState.Active || state.phase != "running" || state.isClosing
+
+    private fun setMenu(isOpen: Boolean) {
+        if (isOpen == isMenuOpen) return
+        isMenuOpen = isOpen
+        val time = SystemClock.uptimeMillis()
+        NativeCore.releaseKeys(time)
+        controllers.release()
+        overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+        updateTouchPad()
+        if (isOpen) overlay.requestFocus() else game.requestFocus()
+    }
+
+    private fun updateTouchPad() {
+        val isShown = wantsTouchPad && !hasController && !isMenuOpen && isAttached
+        val root = game.parent as FrameLayout
+        val current = touchPad
+        if (isShown && current == null) {
+            touchPad = TouchPadView(this, controllers::touch).also { root.addView(it, 1) }
+        } else if (!isShown && current != null) {
+            current.release()
+            root.removeView(current)
+            touchPad = null
+            if (!isMenuOpen) controllers.removeTouch()
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Overlay() {
+        val state by SessionHost.state.collectAsStateWithLifecycle()
+        SessionOverlay(
+            name = launch.name,
+            state = state,
+            smoothness = smoothness.takeIf { showsMeter },
+            isMenuOpen = isMenuOpen,
+            showsTouchPad = wantsTouchPad,
+            actions = SessionActions(
+                resume = { setMenu(false) },
+                openKeyboard = {
+                    setMenu(false)
+                    getSystemService(InputMethodManager::class.java).showSoftInput(game, 0)
+                },
+                toggleMeter = { showsMeter = !showsMeter },
+                toggleTouchPad = { wantsTouchPad = !wantsTouchPad },
+                close = {
+                    setMenu(false)
+                    SessionHost.close()
+                },
+            ),
+        )
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) = Unit
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        // The phone may still be turning: the game is given a landscape screen.
+        if (width < height) return
+        when {
+            isAttached -> NativeCore.resizeWindow(width, height)
+            SessionHost.isActive -> attach(holder, width, height)
+            SessionHost.state.value == SessionState.Idle -> {
+                val request = json.encodeToString(launch.request)
+                SessionHost.start(request, holder.surface, width, height, refresh, launch.options.keyboard.code)
+                isAttached = SessionHost.isActive
+            }
+        }
+        if (isAttached && !isListening) {
+            controllers.start()
+            isListening = true
+        }
+        updateTouchPad()
+    }
+
+    private var isListening = false
+
+    private fun attach(holder: SurfaceHolder, width: Int, height: Int) {
+        val answer = NativeCore.attachWindow(holder.surface, width, height)
+        isAttached = runCatching { io.github.spetnaz971.directec.core.readAnswer(answer) }.isSuccess
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        // The surface dies with this call: the core lets go of it before returning.
+        if (isAttached) NativeCore.detachWindow()
+        isAttached = false
+    }
+
+    // The game is asked first; the menu and Android get the rest.
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val isForGame = isAttached && !isMenuOpen
+        return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        isAttached && !isMenuOpen && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!::controllers.isInitialized) return
+        if (hasFocus) {
+            hideBars()
+        } else if (isAttached) {
+            NativeCore.releaseKeys(SystemClock.uptimeMillis())
+            controllers.release()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(STARTED_AT, startedAt)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isListening) controllers.stop()
+    }
+
+    private fun finishWith(end: SessionState.Over) {
+        if (isFinishing) return
+        val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
+        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings)))
+        finish()
+    }
+
+    private companion object {
+        const val STARTED_AT = "started-at"
+    }
+}

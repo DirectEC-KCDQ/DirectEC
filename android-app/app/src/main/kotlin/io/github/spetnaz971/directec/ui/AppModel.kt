@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.ui
+
+import android.app.Application
+import android.net.Uri
+import android.os.Environment
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.Component
+import io.github.spetnaz971.directec.core.Core
+import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Executable
+import io.github.spetnaz971.directec.core.Hardware
+import io.github.spetnaz971.directec.core.NativeBackend
+import io.github.spetnaz971.directec.core.Remedy
+import io.github.spetnaz971.directec.core.Resolved
+import io.github.spetnaz971.directec.core.SessionRequest
+import io.github.spetnaz971.directec.core.Usage
+import io.github.spetnaz971.directec.core.messageOf
+import io.github.spetnaz971.directec.data.Catalog
+import io.github.spetnaz971.directec.data.CatalogEntry
+import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Library
+import io.github.spetnaz971.directec.data.Preferences
+import io.github.spetnaz971.directec.data.Setup
+import io.github.spetnaz971.directec.data.copyTree
+import io.github.spetnaz971.directec.data.describePhone
+import io.github.spetnaz971.directec.data.gameId
+import io.github.spetnaz971.directec.data.isPlainName
+import io.github.spetnaz971.directec.data.pathOfTree
+import io.github.spetnaz971.directec.data.readableName
+import io.github.spetnaz971.directec.data.valueOf
+import io.github.spetnaz971.directec.session.SessionLaunch
+import io.github.spetnaz971.directec.session.SessionOutcome
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+enum class Tab(val label: String) { Games("Jeux"), Components("Composants"), Options("Réglages") }
+
+sealed interface Screen {
+    data class Main(val tab: Tab) : Screen
+
+    data class GamePage(val id: String) : Screen
+
+    data class Expert(val id: String) : Screen
+
+    data object AddGame : Screen
+
+    data object Log : Screen
+
+    data object About : Screen
+}
+
+/** Steps of the import of a game. */
+sealed interface Import {
+    data object Picking : Import
+
+    /** `path` is null if the folder can only be copied. */
+    data class Located(val tree: Uri, val name: String, val path: String?) : Import
+
+    data class Copying(val copied: Long, val total: Long) : Import
+
+    data object Searching : Import
+
+    data class Choosing(val folder: File, val isCopied: Boolean, val executables: List<Executable>) : Import
+}
+
+/** Something to tell the player. */
+data class Notice(val title: String, val text: String, val remedy: Remedy? = null, val gameId: String? = null)
+
+/** Everything the screens show, and everything they can do. */
+class AppModel @JvmOverloads constructor(
+    application: Application,
+    backend: Backend = NativeBackend,
+) : AndroidViewModel(application) {
+    private val context get() = getApplication<Application>()
+    private val core = Core(application, backend)
+    val preferences = Preferences(application)
+    val library = Library(File(application.filesDir, "library.json"))
+    val setup = Setup(application, core, Catalog.load(application))
+
+    private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
+    private val mutableHardware = MutableStateFlow<Hardware?>(null)
+    private val mutableNotice = MutableStateFlow<Notice?>(null)
+    private val mutableImport = MutableStateFlow<Import>(Import.Picking)
+    private var importJob: Job? = null
+
+    val screens: StateFlow<List<Screen>> = mutableScreens.asStateFlow()
+    val hardware: StateFlow<Hardware?> = mutableHardware.asStateFlow()
+    val notice: StateFlow<Notice?> = mutableNotice.asStateFlow()
+    val import: StateFlow<Import> = mutableImport.asStateFlow()
+
+    /** Games dropped there through USB need no permission. */
+    val dropFolder: File? = application.getExternalFilesDir("Jeux")
+
+    init {
+        attempt {
+            mutableHardware.value = describePhone(context, core)
+            setup.installRuntimeLibraries()
+        }
+    }
+
+    // Navigation
+
+    fun open(screen: Screen) = mutableScreens.update { if (screen is Screen.Main) listOf(screen) else it + screen }
+
+    fun back() = mutableScreens.update { if (it.size > 1) it.dropLast(1) else it }
+
+    fun dismissNotice() {
+        mutableNotice.value = null
+    }
+
+    /** Errors the player can understand are shown; the others are bugs. */
+    private fun attempt(title: String = "Un problème est survenu", work: suspend () -> Unit): Job =
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (error: CoreException) {
+                if (error.failure.code != "cancelled") mutableNotice.value = Notice(title, messageOf(error))
+            } catch (error: IOException) {
+                mutableNotice.value = Notice(title, messageOf(error))
+            }
+        }
+
+    // Components
+
+    fun install(entries: List<CatalogEntry>) {
+        viewModelScope.launch {
+            // One after the other: the first failure is enough to understand.
+            for (entry in entries) if (!setup.install(entry)) break
+        }
+    }
+
+    fun importComponent(uri: Uri) = attempt { setup.import(uri, nameOf(uri) ?: "composant") }
+
+    fun remove(component: Component) = attempt { setup.remove(component) }
+
+    private suspend fun nameOf(uri: Uri): String? = withContext(Dispatchers.IO) {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }
+
+    // Import of a game
+
+    fun startImport() {
+        cancelImport()
+        open(Screen.AddGame)
+    }
+
+    fun cancelImport() {
+        importJob?.cancel()
+        mutableImport.value = Import.Picking
+    }
+
+    fun locate(tree: Uri) {
+        importJob = attempt {
+            val document = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                tree, android.provider.DocumentsContract.getTreeDocumentId(tree),
+            )
+            val name = nameOf(document)?.takeIf(::isPlainName) ?: "Jeu"
+            mutableImport.value = Import.Located(tree, name, pathOfTree(tree))
+        }
+    }
+
+    val canReadStorage: Boolean get() = Environment.isExternalStorageManager()
+
+    /** Plays the game from where it is. */
+    fun useInPlace(folder: File) {
+        importJob = attempt { search(folder, isCopied = false) }
+    }
+
+    fun copy(located: Import.Located) {
+        importJob = attempt("Copie interrompue") {
+            val root = dropFolder ?: throw IOException("no storage")
+            var target = File(root, located.name)
+            var number = 2
+            while (target.exists()) target = File(root, "${located.name} (${number++})")
+            mutableImport.value = Import.Copying(0, 0)
+            copyTree(context.contentResolver, located.tree, target) { copied, total ->
+                mutableImport.value = Import.Copying(copied, total)
+            }
+            search(target, isCopied = true)
+        }
+        importJob?.invokeOnCompletion { if (mutableImport.value is Import.Copying) mutableImport.value = Import.Picking }
+    }
+
+    /** Folders put by the player in [dropFolder]. */
+    suspend fun droppedFolders(): List<File> = withContext(Dispatchers.IO) {
+        val known = library.games.value.map(Game::folder)
+        dropFolder?.listFiles()?.filter { it.isDirectory && it.path !in known }?.sortedBy { it.name }.orEmpty()
+    }
+
+    private suspend fun search(folder: File, isCopied: Boolean) {
+        mutableImport.value = Import.Searching
+        try {
+            val executables = core.executables(folder.path)
+            if (executables.isEmpty()) {
+                mutableNotice.value = Notice("Aucun jeu trouvé", "Ce dossier ne contient aucun fichier .exe.")
+                mutableImport.value = Import.Picking
+            } else {
+                mutableImport.value = Import.Choosing(folder, isCopied, executables)
+            }
+        } catch (error: CoreException) {
+            mutableImport.value = Import.Picking
+            throw error
+        }
+    }
+
+    fun add(choice: Import.Choosing, executable: Executable) = attempt("Jeu non ajouté") {
+        val inspection = core.inspect(File(choice.folder, executable.path).path)
+        val fingerprint = inspection.game.getValue("fingerprint").jsonPrimitive.content
+        // The folder often has the real name of the game, but not when it is "bin".
+        val name = readableName(executable.path)
+        val game = Game(
+            id = gameId(name, fingerprint),
+            name = name,
+            folder = choice.folder.path,
+            executable = executable.path,
+            fingerprint = fingerprint,
+            inspection = inspection.game,
+            is32Bit = inspection.is32Bit,
+            api = inspection.mainApi,
+            impossibleAntiCheats = inspection.impossibleAntiCheats,
+            isCopied = choice.isCopied,
+        )
+        library.save(game)
+        cancelImport()
+        back()
+        open(Screen.GamePage(game.id))
+    }
+
+    // One game
+
+    suspend fun resolve(game: Game): Resolved =
+        core.resolve(game.inspection, hardware.first { it != null }!!, game.player)
+
+    /** Null gives the choice back to DirectEC. */
+    fun change(game: Game, values: Map<String, JsonElement?>) = attempt {
+        library.update(game.id) { current ->
+            val kept = current.player.filterKeys { it !in values }
+            current.copy(player = JsonObject(kept + values.mapNotNull { (key, value) -> value?.let { key to it } }))
+        }
+    }
+
+    fun rename(game: Game, name: String) = attempt {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) library.update(game.id) { it.copy(name = clean) }
+    }
+
+    suspend fun usage(game: Game): Usage = core.usage(game.id, game.fingerprint)
+
+    fun clearCache(game: Game) = attempt { core.clearCache(game.id, game.fingerprint) }
+
+    fun remove(game: Game) = attempt("Suppression incomplète") {
+        open(Screen.Main(Tab.Games))
+        library.remove(game.id)
+        core.forget(game.id, game.fingerprint)
+        if (game.isCopied) {
+            withContext(Dispatchers.IO) {
+                if (!File(game.folder).deleteRecursively()) throw IOException("cannot delete ${game.folder}")
+            }
+        }
+    }
+
+    /** Calls [start] once everything is ready, or explains what is missing. */
+    fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt("Lancement impossible") {
+        val phone = hardware.first { it != null }!!
+        val missing = setup.missing(core.components(), phone.gpu)
+        if (missing.isNotEmpty()) {
+            val names = missing.joinToString(", ") { it.name }
+            mutableNotice.value = Notice("Composants manquants", "Installe d'abord : $names.")
+            open(Screen.Main(Tab.Components))
+            return@attempt
+        }
+        val request = SessionRequest(
+            target = buildJsonObject {
+                put("type", "program")
+                put("folder", game.folder)
+                put("executable", game.executable)
+            },
+            settings = resolve(game).settings,
+            prefix = game.id,
+            fingerprint = game.fingerprint,
+            gpu = phone.gpu,
+        )
+        library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
+        start(SessionLaunch(game.id, game.name, request, preferences.options.value))
+    }
+
+    /** `outcome` is null when the session died without a word. */
+    fun ended(outcome: SessionOutcome?) = attempt {
+        if (outcome == null) {
+            mutableNotice.value = Notice(
+                "Le jeu s'est arrêté brutalement",
+                "Le journal Direct Debug contient peut-être la raison.",
+            )
+            return@attempt
+        }
+        library.update(outcome.gameId) { it.copy(playedSeconds = it.playedSeconds + outcome.seconds) }
+        val worst = outcome.findings.firstOrNull { it.severity == "fatal" }
+        val failure = outcome.failure
+        mutableNotice.value = when {
+            worst != null -> Notice(worst.title, worst.advice, worst.action, outcome.gameId)
+            failure != null -> Notice("Le jeu n'a pas démarré", messageOf(failure))
+            else -> null
+        }
+    }
+
+    fun apply(notice: Notice) {
+        dismissNotice()
+        val remedy = notice.remedy ?: return
+        val game = library.games.value.find { it.id == notice.gameId } ?: return
+        val key = remedy.key
+        val value = remedy.value
+        when {
+            remedy.type == "change-setting" && key != null && value != null -> change(game, mapOf(key to valueOf(value)))
+            remedy.type == "change-driver" -> open(Screen.Expert(game.id))
+        }
+    }
+
+    // Log
+
+    suspend fun lastLog(): String = withContext(Dispatchers.IO) {
+        val file = File(context.filesDir, "logs/session.log")
+        if (file.exists()) file.readText() else ""
+    }
+
+    fun exportLog(target: Uri) = attempt("Export impossible") {
+        val text = lastLog()
+        withContext(Dispatchers.IO) {
+            val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
+            output.bufferedWriter().use { it.write(text) }
+        }
+    }
+
+    companion object {
+        /** What the button of a [Notice] does, null without a button. */
+        fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
+            "change-setting" -> "Appliquer"
+            "change-driver" -> "Changer de pilote"
+            else -> null
+        }
+    }
+}
+
+/** The value chosen by the player for a key, or by DirectEC. */
+fun Resolved.value(key: String): JsonPrimitive? = settings[key] as? JsonPrimitive

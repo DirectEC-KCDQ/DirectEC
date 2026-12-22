@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/** What the Rust core sends and receives. Names are those of its JSON. */
+
+@Serializable
+data class Failure(val code: String, val detail: String = "")
+
+@Serializable
+data class Component(
+    val id: String,
+    val kind: String,
+    val version: String,
+    val description: String = "",
+    val imported: Boolean = false,
+    @SerialName("unpacked_bytes") val unpackedBytes: Long = 0,
+)
+
+@Serializable
+data class Executable(
+    val path: String,
+    val bytes: Long,
+    @SerialName("is_tool") val isTool: Boolean,
+)
+
+@Serializable
+data class Inspection(
+    /** Kept as is, to be sent back when settings are resolved. */
+    val game: JsonObject,
+    @SerialName("is_32bit") val is32Bit: Boolean,
+    @SerialName("main_api") val mainApi: String? = null,
+    @SerialName("impossible_anti_cheats") val impossibleAntiCheats: List<String> = emptyList(),
+)
+
+@Serializable
+data class Decision(
+    val key: String,
+    val value: JsonElement,
+    val reason: String,
+    @SerialName("by_player") val byPlayer: Boolean,
+)
+
+@Serializable
+data class Resolved(val settings: JsonObject, val decisions: List<Decision>)
+
+@Serializable
+data class Probe(
+    @SerialName("page_size") val pageSize: Int,
+    @SerialName("cpu_features") val cpuFeatures: List<String>,
+    val gpu: String,
+    val vulkan: String,
+    @SerialName("bc_textures") val bcTextures: Boolean,
+)
+
+@Serializable
+data class Hardware(
+    val soc: String,
+    val gpu: String,
+    @SerialName("ram_mb") val ramMb: Int,
+    @SerialName("android_api") val androidApi: Int,
+    @SerialName("page_size") val pageSize: Int,
+    @SerialName("refresh_hz") val refreshHz: Double,
+    @SerialName("display_width") val displayWidth: Int,
+    @SerialName("display_height") val displayHeight: Int,
+    val hdr: Boolean,
+    @SerialName("bc_textures") val bcTextures: Boolean,
+    @SerialName("cpu_features") val cpuFeatures: List<String>,
+)
+
+@Serializable
+data class Progress(val stage: String, val bytes: Long)
+
+@Serializable
+data class Usage(val prefix: Long, val cache: Long)
+
+@Serializable
+data class SessionRequest(
+    val target: JsonObject,
+    val settings: JsonObject,
+    val prefix: String,
+    val fingerprint: String,
+    val gpu: String,
+)
+
+@Serializable
+data class SessionEvent(
+    val type: String,
+    val phase: String? = null,
+    val error: Failure? = null,
+    val exit: Exit? = null,
+    val slot: Int = 0,
+    val low: Int = 0,
+    val high: Int = 0,
+    val milliseconds: Long = 0,
+    /** The game wants movements instead of positions. */
+    @SerialName("is_locked") val isLocked: Boolean = false,
+    /** Name of a CSS cursor, or none. */
+    val cursor: String? = null,
+)
+
+@Serializable
+data class Exit(val code: Int? = null, val signal: Int? = null)
+
+@Serializable
+data class Smoothness(
+    val fps: Double = 0.0,
+    @SerialName("one_percent_low") val onePercentLow: Double = 0.0,
+    @SerialName("worst_ms") val worstMs: Double = 0.0,
+)
+
+/** What Direct Debug understood of the log. Texts are ready to be shown. */
+@Serializable
+data class Finding(
+    val id: String,
+    val severity: String,
+    val title: String,
+    val advice: String,
+    val action: Remedy? = null,
+    val occurrences: Int = 1,
+)
+
+/** `type` is install-redistributable, change-setting, change-driver or free-storage. */
+@Serializable
+data class Remedy(
+    val type: String,
+    val name: String? = null,
+    val key: String? = null,
+    val value: String? = null,
+)
+
+@Serializable
+data class LogEvent(
+    val seq: Long,
+    @SerialName("at_ms") val atMs: Long,
+    val level: String,
+    val source: String,
+    val thread: Long? = null,
+    val channel: String = "",
+    val text: String,
+    val repeats: Int = 1,
+)
+
+@Serializable
+data class SessionLog(val events: List<LogEvent>, val findings: List<Finding>)

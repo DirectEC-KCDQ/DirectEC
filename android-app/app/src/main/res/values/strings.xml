@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">DirectEC</string>
+    <string name="session_channel">Jeu en cours</string>
+    <string name="session_running">Le jeu tourne. Touche pour y revenir.</string>
+    <string name="session_close">Fermer le jeu</string>
+</resources>

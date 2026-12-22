@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.core
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.serializer
+
+/** A request the core could not fulfil. `failure.code` is translated by `messageOf`. */
+class CoreException(val failure: Failure) : Exception("${failure.code}: ${failure.detail}")
+
+val json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+}
+
+@Serializable
+private data class Answer(val ok: JsonElement = JsonNull, val error: Failure? = null)
+
+/** Reads `{"ok": …}` or throws the error of `{"error": …}`. */
+fun readAnswer(text: String): JsonElement {
+    val answer = json.decodeFromString<Answer>(text)
+    answer.error?.let { throw CoreException(it) }
+    return answer.ok
+}
+
+/** The two entries of the core outside of a session. Tests have their own. */
+interface Backend {
+    fun init(files: String, nativeLibs: String): String
+
+    fun call(method: String, request: String): String
+}
+
+object NativeBackend : Backend {
+    override fun init(files: String, nativeLibs: String): String = NativeCore.init(files, nativeLibs)
+
+    override fun call(method: String, request: String): String = NativeCore.call(method, request)
+}
+
+/** Suspending access to the core. */
+class Core(context: Context, private val backend: Backend = NativeBackend) {
+    private val files = context.filesDir.path
+    private val nativeLibs = context.applicationInfo.nativeLibraryDir
+
+    /** Also needed by the process of the session, before [NativeCore.startSession]. */
+    fun open() {
+        readAnswer(backend.init(files, nativeLibs))
+    }
+
+    suspend fun request(method: String, body: JsonObject): JsonElement = withContext(Dispatchers.IO) {
+        open()
+        readAnswer(backend.call(method, body.toString()))
+    }
+
+    suspend fun <T> ask(serializer: KSerializer<T>, method: String, body: JsonObjectBuilder.() -> Unit = {}): T =
+        json.decodeFromJsonElement(serializer, request(method, buildJsonObject(body)))
+
+    private suspend inline fun <reified T> ask(method: String, noinline body: JsonObjectBuilder.() -> Unit = {}): T =
+        ask(serializer<T>(), method, body)
+
+    suspend fun components(): List<Component> = ask("components/list")
+
+    suspend fun install(job: String, archive: String, sha256: String?, label: String?): Component =
+        ask("components/install") {
+            put("job", job)
+            put("archive", archive)
+            put("sha256", sha256)
+            put("label", label)
+        }
+
+    suspend fun progress(job: String): Progress? = ask("jobs/progress") { put("job", job) }
+
+    suspend fun cancel(job: String) {
+        request("jobs/cancel", buildJsonObject { put("job", job) })
+    }
+
+    suspend fun remove(component: Component) {
+        request(
+            "components/remove",
+            buildJsonObject {
+                put("kind", component.kind)
+                put("id", component.id)
+            },
+        )
+    }
+
+    suspend fun executables(folder: String): List<Executable> = ask("games/find") { put("path", folder) }
+
+    suspend fun inspect(executable: String): Inspection = ask("games/inspect") { put("path", executable) }
+
+    suspend fun resolve(game: JsonObject, hardware: Hardware, player: JsonObject): Resolved = ask("games/resolve") {
+        put("game", game)
+        put("hardware", json.encodeToJsonElement(Hardware.serializer(), hardware))
+        put("player", player)
+    }
+
+    suspend fun usage(prefix: String, fingerprint: String): Usage = ask("games/usage") { data(prefix, fingerprint) }
+
+    suspend fun clearCache(prefix: String, fingerprint: String) {
+        request("games/clear-cache", buildJsonObject { data(prefix, fingerprint) })
+    }
+
+    suspend fun forget(prefix: String, fingerprint: String) {
+        request("games/forget", buildJsonObject { data(prefix, fingerprint) })
+    }
+
+    suspend fun probe(): Probe = ask("hardware/probe")
+
+    private fun JsonObjectBuilder.data(prefix: String, fingerprint: String) {
+        put("prefix", prefix)
+        put("fingerprint", fingerprint)
+    }
+}
