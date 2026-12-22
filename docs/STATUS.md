@@ -18,7 +18,7 @@ yet.
 | `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
 | `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
 | `icd-loader` | not started | |
-| Compositor output with `ASurfaceControl` | not started | |
+| `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | JNI and Android application | not started | |
 
@@ -52,3 +52,9 @@ yet.
 - 2026-12-22: CodeQL on `4d0825b`: no alert, but its log shows that the three files
   reserved to Android were parsed without semantic analysis. The workflow now
   analyses the code for aarch64-linux-android.
+- 2026-12-22: CodeQL on `0b0c65f`, now analysing the code for Android: no alert, and
+  no file left without semantic analysis.
+- 2026-12-22: Android 16 aborts the process when
+  `ASurfaceTransactionStats_getPreviousReleaseFenceFd` is given a control missing
+  from the statistics; the header does not say so. The presenter checks the list
+  first.

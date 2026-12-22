@@ -595,3 +595,32 @@ fn a_promised_image_that_never_comes_does_not_block_the_session() {
     let error = session.try_pump().unwrap_err();
     assert!(error.contains("no usable image") || error.contains("Protocol error 0"));
 }
+
+#[test]
+fn a_paused_session_keeps_the_last_image_for_later() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    session.log();
+    session.server.set_paused(true);
+    for image in [1, 2] {
+        let buffer = session.hardware_image(image);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        session.pump();
+    }
+    // The first one was replaced while nothing could be shown.
+    assert_eq!(session.log(), ["release"]);
+    assert!(session.recorder().frames.is_empty());
+    session.recorder().layers.clear();
+
+    session.server.set_paused(false);
+    session.pump();
+    assert_eq!(*session.recorder().frames[0].image, 2);
+    assert_eq!(session.recorder().layers.len(), 1);
+    // Resuming without a new image presents the picture again.
+    session.recorder().layers.clear();
+    session.server.set_paused(false);
+    session.pump();
+    assert_eq!(session.recorder().layers.len(), 1);
+    assert_eq!(session.recorder().frames.len(), 1);
+}

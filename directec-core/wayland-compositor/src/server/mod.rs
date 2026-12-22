@@ -331,6 +331,7 @@ pub struct Server<P: Presenter> {
     display: Display<Compositor<P>>,
     socket: ListeningSocket,
     state: Compositor<P>,
+    is_paused: bool,
 }
 
 impl<P: Presenter> Server<P> {
@@ -351,6 +352,7 @@ impl<P: Presenter> Server<P> {
         Ok(Self {
             display,
             socket,
+            is_paused: false,
             state: Compositor {
                 scene: Scene::new((monitor.width, monitor.height)),
                 monitor,
@@ -378,6 +380,13 @@ impl<P: Presenter> Server<P> {
         self.socket.as_fd()
     }
 
+    /// While paused, requests are executed but nothing is presented. Resuming
+    /// presents the complete picture again.
+    pub fn set_paused(&mut self, is_paused: bool) {
+        self.is_paused = is_paused;
+        self.state.dirty |= !is_paused;
+    }
+
     /// Accepts clients, executes their requests and presents the result.
     pub fn dispatch(&mut self) -> io::Result<()> {
         while let Some(stream) = self.socket.accept()? {
@@ -388,7 +397,7 @@ impl<P: Presenter> Server<P> {
                 .insert_client(stream, Arc::new(SessionClient));
         }
         self.display.dispatch_clients(&mut self.state)?;
-        if std::mem::take(&mut self.state.dirty) {
+        if !self.is_paused && std::mem::take(&mut self.state.dirty) {
             self.state.update_focus();
             self.state.present();
         }

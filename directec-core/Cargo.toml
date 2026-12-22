@@ -10,6 +10,7 @@ members = [
     "direct-debug",
     "frame-pacer",
     "runtime",
+    "surface-presenter",
     "trampoline",
     "wayland-compositor",
 ]

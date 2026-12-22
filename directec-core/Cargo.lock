@@ -213,6 +213,14 @@ name = "directec-frame-pacer"
 version = "0.1.0"
 
 [[package]]
+name = "directec-presenter"
+version = "0.1.0"
+dependencies = [
+ "directec-compositor",
+ "rustix",
+]
+
+[[package]]
 name = "directec-runtime"
 version = "0.1.0"
 dependencies = [
