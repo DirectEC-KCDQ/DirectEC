@@ -17,7 +17,7 @@
 
 mod rates;
 
-pub use rates::{best_display_mode, divisor_for, sustainable_rates};
+pub use rates::divisor_for;
 
 /// Nanoseconds on `CLOCK_MONOTONIC`.
 pub type Nanos = i64;

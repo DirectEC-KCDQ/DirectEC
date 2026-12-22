@@ -961,6 +961,26 @@ fn a_resized_game_replaces_its_swapchain() {
 }
 
 #[test]
+fn the_limit_of_the_player_wins_over_the_mode_of_the_game() {
+    let game = Game::new();
+    // Read when the window is first used; other tests wait for the end of this one.
+    std::env::set_var("DIRECTEC_FPS_CAP", "72");
+    let swapchain = game.swapchain(vk::PresentModeKHR::IMMEDIATE, vk::SwapchainKHR::null());
+    std::env::remove_var("DIRECTEC_FPS_CAP");
+    let times: Vec<_> = (0..3)
+        .map(|_| {
+            let index = game.acquire(swapchain, u64::MAX).unwrap();
+            assert_eq!(game.present(swapchain, index, 0), vk::Result::SUCCESS);
+            game.session.frame().target_time.unwrap()
+        })
+        .collect();
+    // Two refresh periods at 144 Hz last about 13.9 ms.
+    assert!(times.windows(2).all(|pair| pair[1] - pair[0] > 13_000_000));
+    game.destroy_swapchain(swapchain);
+    game.finish();
+}
+
+#[test]
 fn a_dead_compositor_does_not_freeze_the_game() {
     let mut game = Game::new();
     let swapchain = game.swapchain(vk::PresentModeKHR::FIFO, vk::SwapchainKHR::null());

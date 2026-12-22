@@ -9,13 +9,34 @@ import android.os.Build
 import android.view.Display
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.Hardware
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-/** The fastest mode at the current resolution. */
-fun fastestMode(display: Display): Display.Mode {
+/** Below, touching and moving feel heavy whatever the game does. */
+private const val LOWEST_REFRESH = 60
+
+private fun isMultiple(refresh: Float, rate: Int): Boolean {
+    val ratio = refresh / rate
+    return ratio > 0.98f && abs(ratio - ratio.roundToInt()) < 0.02f
+}
+
+/**
+ * The refresh rate for a game limited to [limit] frames per second, 0 without limit. A frame
+ * stays for whole periods of the screen: at 144 Hz, 60 frames per second would become 48.
+ */
+fun refreshFor(rates: List<Float>, limit: Int, savesPower: Boolean): Float? {
+    val comfortable = rates.filter { it > LOWEST_REFRESH - 1 }.ifEmpty { rates }
+    val fitting = comfortable.filter { limit > 0 && isMultiple(it, limit) }.ifEmpty { comfortable }
+    return if (savesPower) fitting.minOrNull() else fitting.maxOrNull()
+}
+
+/** The mode for such a game, at the current resolution. */
+fun modeFor(display: Display, limit: Int = 0, savesPower: Boolean = false): Display.Mode {
     val current = display.mode
-    return display.supportedModes
+    val modes = display.supportedModes
         .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-        .maxByOrNull(Display.Mode::getRefreshRate) ?: current
+    val refresh = refreshFor(modes.map(Display.Mode::getRefreshRate), limit, savesPower)
+    return modes.find { it.refreshRate == refresh } ?: current
 }
 
 suspend fun describePhone(context: Context, core: Core): Hardware {
@@ -23,7 +44,7 @@ suspend fun describePhone(context: Context, core: Core): Hardware {
     val memory = ActivityManager.MemoryInfo()
     context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
     val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-    val mode = fastestMode(display)
+    val mode = modeFor(display)
     return Hardware(
         soc = Build.SOC_MODEL,
         gpu = probe.gpu,

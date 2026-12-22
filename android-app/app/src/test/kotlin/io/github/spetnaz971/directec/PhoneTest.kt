@@ -7,8 +7,9 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.KeyboardLayout
+import io.github.spetnaz971.directec.data.refreshFor
 import io.github.spetnaz971.directec.session.Phone
-import io.github.spetnaz971.directec.session.describePhone
+import io.github.spetnaz971.directec.session.phoneForWindows
 import java.net.InetAddress
 import java.util.Locale
 import org.junit.After
@@ -18,6 +19,31 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+
+class RefreshTest {
+    private val rates = listOf(60.000004f, 90f, 120.00001f, 144.00002f)
+
+    @Test
+    fun `the screen follows the limit of the game`() {
+        val expected = mapOf(0 to 144, 30 to 120, 40 to 120, 60 to 120, 90 to 90, 120 to 120, 144 to 144)
+        assertEquals(expected, expected.mapValues { (limit) -> refreshFor(rates, limit, savesPower = false)?.toInt() })
+    }
+
+    @Test
+    fun `the coolest suitable rate is chosen to save power`() {
+        val expected = mapOf(0 to 60, 30 to 60, 40 to 120, 60 to 60, 90 to 90, 120 to 120, 144 to 144)
+        assertEquals(expected, expected.mapValues { (limit) -> refreshFor(rates, limit, savesPower = true)?.toInt() })
+    }
+
+    @Test
+    fun `any screen has a rate for any limit`() {
+        assertEquals(60f, refreshFor(listOf(60f), 40, savesPower = false))
+        assertEquals(59.94f, refreshFor(listOf(59.94f, 119.88f), 60, savesPower = true))
+        // Slower rates are for videos and the lock screen.
+        assertEquals(60f, refreshFor(listOf(1f, 30f, 60f), 30, savesPower = true))
+        assertEquals(50f, refreshFor(listOf(48f, 50f), 0, savesPower = false))
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -38,13 +64,13 @@ class PhoneTest {
         shadowOf(network).setLinkProperties(network.activeNetwork, properties)
         assertEquals(
             Phone("fr", "fr-FR", listOf("192.168.1.1", "2001:db8:1:2:3:4:5:6")),
-            describePhone(context, KeyboardLayout.French),
+            phoneForWindows(context, KeyboardLayout.French),
         )
     }
 
     @Test
     fun `a phone without network has no server`() {
         shadowOf(network).setLinkProperties(network.activeNetwork, null)
-        assertEquals(emptyList<String>(), describePhone(context, KeyboardLayout.French).dns)
+        assertEquals(emptyList<String>(), phoneForWindows(context, KeyboardLayout.French).dns)
     }
 }

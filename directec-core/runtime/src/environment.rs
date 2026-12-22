@@ -150,7 +150,24 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
             ("VKD3D_SHADER_DEBUG", "none"),
         ],
     );
+    // The drivers of phones keep nothing at all: our Vulkan loader does it.
+    env.insert(
+        "DIRECTEC_PIPELINE_CACHE".into(),
+        format!("{cache}/pipelines"),
+    );
     let mut dxvk = Vec::new();
+    if settings.fps_cap > 0 {
+        // Each library delays the game itself, which is the most responsive. The
+        // loader then gives whole refresh periods to the frames, and also limits
+        // the games that use none of them.
+        let rate = settings.fps_cap;
+        env.insert("DIRECTEC_FPS_CAP".into(), rate.to_string());
+        env.insert("VKD3D_FRAME_RATE".into(), rate.to_string());
+        // The first name since DXVK 3, the others before.
+        for option in ["dxvk", "dxgi", "d3d9"] {
+            dxvk.push(format!("{option}.maxFrameRate={rate}"));
+        }
+    }
     if settings.vram_limit_mb > 0 {
         // The loader clamps the Vulkan heaps, which covers D3D12 and OpenGL.
         // DXVK also wants its own figure for the adapter description.

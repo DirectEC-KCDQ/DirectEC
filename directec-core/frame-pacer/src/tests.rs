@@ -220,24 +220,3 @@ fn divisors_tolerate_fractional_refresh_rates() {
     assert_eq!(divisor_for(120.0, 0.0), 1);
     assert_eq!(divisor_for(f64::NAN, 60.0), 1);
 }
-
-#[test]
-fn rates_offered_to_the_player_are_exact_divisions() {
-    assert_eq!(
-        sustainable_rates(120.0, 20.0),
-        vec![120, 60, 40, 30, 24, 20]
-    );
-    assert_eq!(sustainable_rates(60.0, 20.0), vec![60, 30, 20]);
-    assert_eq!(sustainable_rates(144.0, 30.0), vec![144, 72, 48, 36]);
-}
-
-#[test]
-fn the_coolest_compatible_panel_mode_is_selected() {
-    let modes = [60.0, 90.0, 120.0, 144.0];
-    assert_eq!(best_display_mode(&modes, 30.0), Some(60.0));
-    assert_eq!(best_display_mode(&modes, 40.0), Some(120.0));
-    assert_eq!(best_display_mode(&modes, 45.0), Some(90.0));
-    assert_eq!(best_display_mode(&modes, 72.0), Some(144.0));
-    assert_eq!(best_display_mode(&modes, 77.0), Some(144.0));
-    assert_eq!(best_display_mode(&[], 60.0), None);
-}

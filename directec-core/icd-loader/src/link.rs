@@ -7,7 +7,7 @@
 //! game at once, whatever Wine is doing.
 
 use crate::images::Presented;
-use crate::platform::Buffer;
+use crate::platform::{block_signals, Buffer};
 use crate::swapchain::Shared;
 use directec_buffer_protocol::client::{
     directec_buffer_manager_v1::DirectecBufferManagerV1,
@@ -41,8 +41,15 @@ pub struct Submission<'a> {
     pub size: (i32, i32),
     pub rendered: Option<OwnedFd>,
     pub present_id: u64,
-    /// Displays every frame, each for whole refresh periods.
+    /// Displays every frame, each for whole refresh periods. Always so when the
+    /// player limits the frame rate.
     pub is_paced: bool,
+}
+
+/// Reads the highest frame rate wanted by the player.
+fn limit_from(value: Option<&str>) -> Option<f64> {
+    let rate: u32 = value?.trim().parse().ok()?;
+    (rate > 0).then_some(f64::from(rate))
 }
 
 struct Timeline {
@@ -107,7 +114,10 @@ impl Link {
             .map_err(|error| error.to_string())?;
         let common = Arc::new(Common {
             timeline: Mutex::new(Timeline {
-                pacer: Pacer::new(PacerConfig::default()),
+                pacer: Pacer::new(PacerConfig {
+                    target_fps: limit_from(std::env::var("DIRECTEC_FPS_CAP").ok().as_deref()),
+                    ..Default::default()
+                }),
                 planned: VecDeque::new(),
                 presented: Presented::default(),
                 commits: 0,
@@ -169,7 +179,7 @@ impl Link {
         timeline.commits = timeline.commits.wrapping_add(1);
         let commit = timeline.commits;
         timeline.presented.expect(commit, frame.present_id);
-        if frame.is_paced {
+        if frame.is_paced || timeline.pacer.config().target_fps.is_some() {
             let plan = timeline.pacer.plan(now());
             timeline.planned.push_back((commit, plan.frame_id));
             let time = u64::try_from(plan.desired_present_time).unwrap_or(0);
@@ -258,17 +268,6 @@ fn read_events(queue: &mut EventQueue<Events>, events: &mut Events, stop: &Owned
         Err(WaylandError::Io(error)) => error.kind() == io::ErrorKind::WouldBlock,
         Err(_) => false,
         Ok(_) => true,
-    }
-}
-
-/// Signals are for the threads of Wine, which has handlers that only work there.
-fn block_signals() {
-    // SAFETY: the set is initialised by `sigfillset` before being used, and only
-    // the mask of this thread changes.
-    unsafe {
-        let mut signals = std::mem::MaybeUninit::uninit();
-        libc::sigfillset(signals.as_mut_ptr());
-        libc::pthread_sigmask(libc::SIG_SETMASK, signals.as_ptr(), std::ptr::null_mut());
     }
 }
 

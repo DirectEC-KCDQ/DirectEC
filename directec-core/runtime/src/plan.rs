@@ -534,6 +534,10 @@ mod tests {
         ] {
             assert_eq!(plan.environment[variable], "/data/f/cache/abc/gpu");
         }
+        assert_eq!(
+            plan.environment["DIRECTEC_PIPELINE_CACHE"],
+            "/data/f/cache/abc/gpu/pipelines"
+        );
         // Without it, the drivers of Mesa compile everything again at each start.
         assert_eq!(plan.environment["MESA_SHADER_CACHE_DISABLE"], "false");
     }
@@ -602,6 +606,24 @@ mod tests {
             let plan = launch(&settings, &dmc4());
             assert_eq!(plan.environment["FEX_TSOENABLED"], tso, "{preset:?}");
         }
+    }
+
+    #[test]
+    fn a_frame_rate_limit_reaches_every_layer() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert!(!plan.environment.contains_key("DIRECTEC_FPS_CAP"));
+        assert!(!plan.environment.contains_key("DXVK_CONFIG"));
+        let settings = Settings {
+            fps_cap: 60,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "60");
+        assert_eq!(plan.environment["VKD3D_FRAME_RATE"], "60");
+        assert_eq!(
+            plan.environment["DXVK_CONFIG"],
+            "dxvk.maxFrameRate=60;dxgi.maxFrameRate=60;d3d9.maxFrameRate=60"
+        );
     }
 
     #[test]

@@ -32,16 +32,16 @@ import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.NativeCore
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.json
-import io.github.spetnaz971.directec.data.fastestMode
+import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val METER_PERIOD_MS = 500L
-private const val SAVING_REFRESH = 60f
 
 /** The screen of a running game, in a process of its own. */
 class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
@@ -107,15 +107,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun prepareWindow() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val savesPower = launch.request.settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
-        val current = display ?: return
-        val mode = if (savesPower) {
-            current.supportedModes
-                .filter { it.physicalWidth == current.mode.physicalWidth && it.refreshRate >= SAVING_REFRESH - 1 }
-                .minByOrNull { it.refreshRate } ?: current.mode
-        } else {
-            fastestMode(current)
-        }
+        val settings = launch.request.settings
+        val savesPower = settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
+        val limit = settings["fps_cap"]?.jsonPrimitive?.intOrNull ?: 0
+        val mode = modeFor(display ?: return, limit, savesPower)
         refresh = (mode.refreshRate * 1000).roundToInt()
         window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
@@ -218,7 +213,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             SessionHost.isActive -> attach(holder, width, height)
             SessionHost.state.value == SessionState.Idle -> {
                 val request = json.encodeToString(launch.request)
-                val phone = describePhone(this, launch.options.keyboard)
+                val phone = phoneForWindows(this, launch.options.keyboard)
                 SessionHost.start(request, holder.surface, width, height, refresh, phone)
                 isAttached = SessionHost.isActive
             }

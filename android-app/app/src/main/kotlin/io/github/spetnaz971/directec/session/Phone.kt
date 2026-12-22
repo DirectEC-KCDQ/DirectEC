@@ -13,7 +13,7 @@ import kotlinx.serialization.Serializable
 data class Phone(val keyboard: String, val language: String, val dns: List<String>)
 
 /** Android never tells a program the servers of names: some games ask Windows for them. */
-fun describePhone(context: Context, keyboard: KeyboardLayout): Phone {
+fun phoneForWindows(context: Context, keyboard: KeyboardLayout): Phone {
     val network = context.getSystemService(ConnectivityManager::class.java)
     val servers = network.getLinkProperties(network.activeNetwork)?.dnsServers.orEmpty()
     return Phone(
