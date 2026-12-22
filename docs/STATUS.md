@@ -16,7 +16,7 @@ yet.
 | `trampoline` | builds for Android | unit tests of the decisions only |
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
 | `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
-| `buffer-protocol` | bindings generated | unit tests on Linux; not used by the compositor yet |
+| `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
 | `icd-loader` | not started | |
 | Compositor output with `ASurfaceControl` | not started | |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
@@ -49,3 +49,6 @@ yet.
 - 2026-12-22: the NDK does not promise that AAudio callbacks stop once
   `AAudioStream_close` returns; the audio bridge guards against late ones.
 - 2026-12-22: CodeQL on `1d6f103`: no alert, 29 Rust rules and 23 workflow rules.
+- 2026-12-22: CodeQL on `4d0825b`: no alert, but its log shows that the three files
+  reserved to Android were parsed without semantic analysis. The workflow now
+  analyses the code for aarch64-linux-android.

@@ -2,15 +2,20 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! The Wayland side: protocol objects, double-buffered state and commits.
 
+mod hardware;
 mod seat;
 mod shell;
 mod surfaces;
 
 use crate::input::InputEvent;
 use crate::scene::{Content, Crop, Layer, Rect, Scene, SurfaceId};
-use std::collections::HashMap;
+use directec_buffer_protocol::server::{
+    directec_buffer_manager_v1::DirectecBufferManagerV1,
+    directec_surface_sync_v1::DirectecSurfaceSyncV1,
+};
+use std::collections::{HashMap, VecDeque};
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
 use wayland_protocols::wp::viewporter::server::{wp_viewport, wp_viewporter::WpViewporter};
@@ -34,14 +39,38 @@ pub struct Image<'a> {
     pub pixels: &'a [u8],
 }
 
+/// Image rendered by the graphics processor, to be shown without a copy.
+#[derive(Debug)]
+pub struct Frame<H> {
+    pub surface: SurfaceId,
+    pub image: Arc<H>,
+    /// Sync file signalled when the image is complete.
+    pub acquire: Option<OwnedFd>,
+    /// Earliest display time in nanoseconds, on `CLOCK_MONOTONIC`.
+    pub target_time: Option<u64>,
+    /// To be given back to [`Server::presented`].
+    pub commit: u32,
+}
+
 /// Displays what the compositor decides.
 pub trait Presenter: 'static {
+    /// Image shared by the Vulkan loader, an `AHardwareBuffer` on Android.
+    type Hardware: Send + Sync + 'static;
+
+    /// Receives an image waiting on `socket`. The other end belongs to a
+    /// client: this must never block. `None` if there is no usable image of
+    /// this size.
+    fn import(&mut self, socket: OwnedFd, size: (i32, i32)) -> Option<Self::Hardware>;
     /// New pixels for a surface, to be copied before returning.
     fn upload(&mut self, surface: SurfaceId, image: Image<'_>);
     /// The surface is gone, with its image.
     fn forget(&mut self, surface: SurfaceId);
-    /// The complete picture, from bottom to top.
-    fn present(&mut self, layers: &[Layer]);
+    /// The complete picture, from bottom to top. `frames` holds the images
+    /// that changed; each one replaces the previous image of its surface.
+    ///
+    /// [`Server::retired`] is to be called once per frame, in order, when the
+    /// display no longer reads it.
+    fn present(&mut self, layers: &[Layer], frames: Vec<Frame<Self::Hardware>>);
 }
 
 /// Monitor announced to Wine.
@@ -63,6 +92,9 @@ struct Pending {
     destination: Option<Option<(i32, i32)>>,
     input: Option<Option<Vec<Rect>>>,
     window: Option<Rect>,
+    /// Both belong to `buffer`.
+    acquire: Option<OwnedFd>,
+    target_time: Option<u64>,
     callbacks: Vec<WlCallback>,
     /// Moves and restackings of the children, in order.
     children: Vec<ChildChange>,
@@ -83,6 +115,10 @@ impl Pending {
             // Never shown: the client may reuse it.
             replaced.release();
         }
+        if newer.buffer.is_some() {
+            self.acquire = newer.acquire;
+            self.target_time = newer.target_time;
+        }
         self.buffer = newer.buffer.or(self.buffer.take());
         self.scale = newer.scale.or(self.scale);
         self.source = newer.source.or(self.source);
@@ -94,8 +130,18 @@ impl Pending {
     }
 }
 
-struct SurfaceState {
+/// Image committed but not handed to the presenter yet.
+struct Next<H> {
+    buffer: WlBuffer,
+    frame: Frame<H>,
+}
+
+struct SurfaceState<H> {
     resource: WlSurface,
+    next: Option<Next<H>>,
+    sync: Option<DirectecSurfaceSyncV1>,
+    /// Images committed since `sync` was created.
+    commits: u32,
     pending: Pending,
     /// Commits of a synchronised subsurface wait here for its parent.
     cached: Option<Pending>,
@@ -115,7 +161,9 @@ pub struct Compositor<P: Presenter> {
     scene: Scene,
     monitor: Monitor,
     presenter: P,
-    surfaces: HashMap<SurfaceId, SurfaceState>,
+    surfaces: HashMap<SurfaceId, SurfaceState<P::Hardware>>,
+    /// Images held by the display, oldest first. Outlives the surfaces.
+    on_screen: HashMap<SurfaceId, VecDeque<WlBuffer>>,
     next_surface: SurfaceId,
     serial: u32,
     frame_callbacks: Vec<WlCallback>,
@@ -139,7 +187,8 @@ impl<P: Presenter> Compositor<P> {
     }
 
     fn remove_surface(&mut self, id: SurfaceId) {
-        if let Some(state) = self.surfaces.remove(&id) {
+        if let Some(mut state) = self.surfaces.remove(&id) {
+            hardware::drop_unshown(&mut state.next);
             if let Some(parent) = state.parent.and_then(|p| self.surfaces.get_mut(&p)) {
                 parent.children.retain(|&child| child != id);
             }
@@ -200,7 +249,7 @@ impl<P: Presenter> Compositor<P> {
         }
         self.frame_callbacks.extend(new.callbacks);
         if let Some(buffer) = new.buffer {
-            self.attach(id, buffer);
+            self.attach(id, buffer, new.acquire, new.target_time);
         }
         let Some(state) = self.surfaces.get_mut(&id) else {
             return;
@@ -238,7 +287,21 @@ impl<P: Presenter> Compositor<P> {
         }
     }
 
-    fn attach(&mut self, id: SurfaceId, buffer: Option<WlBuffer>) {
+    fn attach(
+        &mut self,
+        id: SurfaceId,
+        buffer: Option<WlBuffer>,
+        acquire: Option<OwnedFd>,
+        target_time: Option<u64>,
+    ) {
+        if let Some(state) = self.surfaces.get_mut(&id) {
+            hardware::drop_unshown(&mut state.next);
+            if let Some(buffer) = &buffer {
+                if state.attach_hardware(id, buffer, acquire, target_time) {
+                    return;
+                }
+            }
+        }
         let size = buffer.as_ref().and_then(|buffer| {
             let source = buffer.data::<surfaces::ShmBuffer>()?;
             let image = source.read(&mut self.pixels)?;
@@ -284,6 +347,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, WlSeat, ()>(5, ());
         handle.create_global::<Compositor<P>, XdgWmBase, ()>(3, ());
         handle.create_global::<Compositor<P>, WpViewporter, ()>(1, ());
+        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(1, ());
         Ok(Self {
             display,
             socket,
@@ -292,6 +356,7 @@ impl<P: Presenter> Server<P> {
                 monitor,
                 presenter,
                 surfaces: HashMap::new(),
+                on_screen: HashMap::new(),
                 next_surface: 0,
                 serial: 0,
                 frame_callbacks: Vec::new(),
@@ -325,8 +390,7 @@ impl<P: Presenter> Server<P> {
         self.display.dispatch_clients(&mut self.state)?;
         if std::mem::take(&mut self.state.dirty) {
             self.state.update_focus();
-            let layers = self.state.scene.layers();
-            self.state.presenter.present(&layers);
+            self.state.present();
         }
         self.display.flush_clients()
     }
@@ -356,6 +420,19 @@ impl<P: Presenter> Server<P> {
                 time,
             );
         }
+        self.display.flush_clients()
+    }
+
+    /// The display stopped reading the oldest image of `surface`, or will have
+    /// once `fence` is signalled.
+    pub fn retired(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) -> io::Result<()> {
+        self.state.retire(surface, fence);
+        self.display.flush_clients()
+    }
+
+    /// The image of [`Frame::commit`] appeared at `time`, in nanoseconds.
+    pub fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) -> io::Result<()> {
+        self.state.report(surface, commit, time);
         self.display.flush_clients()
     }
 

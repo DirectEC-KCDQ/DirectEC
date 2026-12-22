@@ -3,12 +3,13 @@
 //! A real Wayland client talking to the compositor over a socket.
 #![cfg(target_os = "linux")]
 
+use directec_buffer_protocol::client::{directec_buffer_manager_v1, directec_surface_sync_v1};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Layer, Rect, SurfaceId};
-use directec_compositor::server::{Image, Monitor, Presenter, Server};
+use directec_compositor::server::{Frame, Image, Monitor, Presenter, Server};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
@@ -25,9 +26,21 @@ struct Recorder {
     uploads: Vec<(SurfaceId, i32, i32, Vec<u8>)>,
     layers: Vec<Layer>,
     forgotten: Vec<SurfaceId>,
+    frames: Vec<Frame<u8>>,
 }
 
 impl Presenter for Recorder {
+    /// One byte stands for an image.
+    type Hardware = u8;
+
+    fn import(&mut self, socket: OwnedFd, _: (i32, i32)) -> Option<u8> {
+        let mut socket = UnixStream::from(socket);
+        socket.set_nonblocking(true).unwrap();
+        let mut image = [0];
+        socket.read_exact(&mut image).ok()?;
+        Some(image[0])
+    }
+
     fn upload(&mut self, surface: SurfaceId, image: Image<'_>) {
         self.uploads
             .push((surface, image.width, image.height, image.pixels.to_vec()));
@@ -37,8 +50,9 @@ impl Presenter for Recorder {
         self.forgotten.push(surface);
     }
 
-    fn present(&mut self, layers: &[Layer]) {
+    fn present(&mut self, layers: &[Layer], frames: Vec<Frame<u8>>) {
         self.layers = layers.to_vec();
+        self.frames.extend(frames);
     }
 }
 
@@ -119,6 +133,20 @@ record! {
         }
         _ => None,
     };
+    directec_surface_sync_v1::DirectecSurfaceSyncV1 => |_, event| match event {
+        directec_surface_sync_v1::Event::Released { fence, .. } => {
+            let mut content = String::new();
+            File::from(fence).read_to_string(&mut content).unwrap();
+            Some(format!("released after {content}"))
+        }
+        directec_surface_sync_v1::Event::Presented {
+            commit,
+            seconds_low,
+            nanoseconds,
+            ..
+        } => Some(format!("presented {commit} at {seconds_low}.{nanoseconds:09}")),
+        _ => None,
+    };
     xdg_toplevel::XdgToplevel => |_, event| match event {
         xdg_toplevel::Event::Configure { width, height, states } => {
             Some(format!("window {width}x{height} {}", states.len() / 4))
@@ -161,6 +189,7 @@ delegate_noop!(App: wl_subsurface::WlSubsurface);
 delegate_noop!(App: wl_shm_pool::WlShmPool);
 delegate_noop!(App: wp_viewporter::WpViewporter);
 delegate_noop!(App: wp_viewport::WpViewport);
+delegate_noop!(App: directec_buffer_manager_v1::DirectecBufferManagerV1);
 delegate_noop!(App: ignore wl_shm::WlShm);
 delegate_noop!(App: ignore wl_seat::WlSeat);
 delegate_noop!(App: ignore wl_surface::WlSurface);
@@ -183,6 +212,7 @@ struct Session {
     shell: xdg_wm_base::XdgWmBase,
     viewporter: wp_viewporter::WpViewporter,
     seat: wl_seat::WlSeat,
+    buffers: directec_buffer_manager_v1::DirectecBufferManagerV1,
     _directory: tempfile::TempDir,
 }
 
@@ -209,6 +239,7 @@ impl Session {
             shell: globals.bind(&handle, 1..=3, ()).unwrap(),
             viewporter: globals.bind(&handle, 1..=1, ()).unwrap(),
             seat: globals.bind(&handle, 5..=5, ()).unwrap(),
+            buffers: globals.bind(&handle, 1..=1, ()).unwrap(),
             server,
             connection,
             queue,
@@ -267,6 +298,15 @@ impl Session {
         let format = wl_shm::Format::Xrgb8888;
         let buffer = pool.create_buffer(0, width, height, width * 4, format, &handle, ());
         (buffer, file)
+    }
+
+    /// An image as the Vulkan loader shares it.
+    fn hardware_image(&self, image: u8) -> wl_buffer::WlBuffer {
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        ours.write_all(&[image]).unwrap();
+        let handle = self.queue.handle();
+        self.buffers
+            .create_buffer(theirs.as_fd(), 1920, 1080, &handle, ())
     }
 
     fn show(&self, surface: &wl_surface::WlSurface, width: i32, height: i32, colour: [u8; 4]) {
@@ -470,4 +510,88 @@ fn an_image_outside_of_its_pool_disconnects_only_its_client() {
     let mut answer = [0; 12];
     other.read_exact(&mut answer).unwrap();
     assert_eq!(answer[..4], 2u32.to_ne_bytes());
+}
+
+/// A pipe standing for a fence: its content tells which one arrived.
+fn fence(name: &str) -> OwnedFd {
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(name.as_bytes()).unwrap();
+    std::io::Seek::rewind(&mut file).unwrap();
+    file.into()
+}
+
+#[test]
+fn a_rendered_image_travels_with_its_fences_and_is_never_copied() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let sync = session.buffers.get_surface_sync(&surface, &handle, ());
+    session.log();
+    session.recorder().uploads.clear();
+
+    let first = session.hardware_image(1);
+    sync.set_acquire_fence(fence("rendered").as_fd());
+    sync.set_target_time(0, 7, 500);
+    surface.attach(Some(&first), 0, 0);
+    surface.commit();
+    // The display holds the image: nothing is given back yet.
+    assert!(session.log().is_empty());
+    assert!(session.recorder().uploads.is_empty());
+    let frame = session.recorder().frames.pop().unwrap();
+    assert_eq!((*frame.image, frame.commit), (1, 1));
+    assert_eq!(frame.target_time, Some(7_000_000_500));
+    let mut acquire = String::new();
+    File::from(frame.acquire.unwrap())
+        .read_to_string(&mut acquire)
+        .unwrap();
+    assert_eq!(acquire, "rendered");
+
+    let second = session.hardware_image(2);
+    surface.attach(Some(&second), 0, 0);
+    surface.commit();
+    session.pump();
+    let shown = session.recorder().frames.pop().unwrap();
+    assert_eq!((*shown.image, shown.commit), (2, 2));
+    // Fences are not inherited from the previous image.
+    assert!(shown.acquire.is_none() && shown.target_time.is_none());
+
+    let id = shown.surface;
+    session.server.presented(id, 2, 8_000_000_001).unwrap();
+    session.server.retired(id, Some(fence("scan-out"))).unwrap();
+    assert_eq!(
+        session.log(),
+        ["presented 2 at 8.000000001", "released after scan-out"]
+    );
+    session.server.retired(id, None).unwrap();
+    assert_eq!(session.log(), ["release"]);
+    // More reports than images are harmless.
+    session.server.retired(id, None).unwrap();
+    assert!(session.log().is_empty());
+}
+
+#[test]
+fn an_image_replaced_before_being_shown_is_given_back_at_once() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    session.log();
+    for image in [1, 2] {
+        let buffer = session.hardware_image(image);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+    }
+    assert_eq!(session.log(), ["release"]);
+    let frames = std::mem::take(&mut session.recorder().frames);
+    assert_eq!(frames.iter().map(|f| *f.image).collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn a_promised_image_that_never_comes_does_not_block_the_session() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let (_silent, theirs) = UnixStream::pair().unwrap();
+    session
+        .buffers
+        .create_buffer(theirs.as_fd(), 1920, 1080, &handle, ());
+    let error = session.try_pump().unwrap_err();
+    assert!(error.contains("no usable image") || error.contains("Protocol error 0"));
 }

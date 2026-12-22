@@ -55,7 +55,7 @@
     </event>
     <event name="presented">
       <description summary="when the image of a commit reached the screen">
-        Commits are numbered from 1 for each sync object.
+        Commits attaching an image are numbered from 1 for each sync object.
       </description>
       <arg name="commit" type="uint"/>
       <arg name="seconds_high" type="uint"/>

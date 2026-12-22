@@ -193,6 +193,7 @@ dependencies = [
 name = "directec-compositor"
 version = "0.1.0"
 dependencies = [
+ "directec-buffer-protocol",
  "rustix",
  "tempfile",
  "wayland-client",
