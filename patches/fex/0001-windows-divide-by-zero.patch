@@ -1,0 +1,131 @@
+From: DirectEC
+Subject: Two exceptions of x86 that FEX 2612 loses on Windows
+
+Licence: MIT, like FEX.
+
+A division by zero raises nothing on ARM64: programs that expect EXCEPTION_INT_DIVIDE_BY_ZERO
+went on with a wrong number. Windows defines `brk #0xf004` for this, which Wine already turns
+into the right exception. Each division now tests its divisor, out of the usual path.
+
+The overflow of a quotient (INT_MIN / -1, or a quotient too large for its register) still
+raises nothing, as in FEX.
+
+DirectEC also builds FEX without the calling convention `preserve_all` of clang, which does not
+restore `rbx` and `r12` around the 80-bit functions of the x87 (see tools/build_fex.sh).
+
+The format of the disk cache gets its own number: the code made by this FEX is different.
+
+---
+diff --git a/FEXCore/Source/Interface/Core/DiskCache.h b/FEXCore/Source/Interface/Core/DiskCache.h
+index 0bd3c21..2c5149d 100644
+--- a/FEXCore/Source/Interface/Core/DiskCache.h
++++ b/FEXCore/Source/Interface/Core/DiskCache.h
+@@ -249,7 +249,8 @@ namespace DiskCache {
+   // The current version of the diskcache.
+   // This must be changed any time codegen changes occur!
+   // Be aware of the impact of changing this frequently!
+-  static constexpr uint16_t FormatVersion = 52;
++  // The high bit keeps the code of DirectEC, which differs, apart from the one of FEX.
++  static constexpr uint16_t FormatVersion = 0x8000 | 52;
+ 
+   static constexpr uint32_t LOOKUP_KEY_MAX_BUCKET_DEPTH = 500;
+ 
+diff --git a/FEXCore/Source/Interface/Core/JIT/ALUOps.cpp b/FEXCore/Source/Interface/Core/JIT/ALUOps.cpp
+index 7d553cd..4aa29f7 100644
+--- a/FEXCore/Source/Interface/Core/JIT/ALUOps.cpp
++++ b/FEXCore/Source/Interface/Core/JIT/ALUOps.cpp
+@@ -8,6 +8,7 @@ $end_info$
+ #include "CodeEmitter/Emitter.h"
+ #include "FEXCore/IR/IR.h"
+ #include "Interface/Context/Context.h"
++#include "Interface/Core/JIT/DebugData.h"
+ #include "Interface/Core/JIT/JITClass.h"
+ #include "Interface/Core/JIT/Relocations.h"
+ #include "Interface/IR/Passes/RegisterAllocationPass.h"
+@@ -1018,6 +1019,14 @@ void Arm64JITCore::EmitDivllu(ARMEmitter::Register Quotient, ARMEmitter::Registe
+   orr(EmitSize, Quotient, Remainder, Quotient, ARMEmitter::ShiftType::LSL, 32);
+ }
+ 
++void Arm64JITCore::EmitDivideByZeroCheck(IR::OpSize OpSize, ARMEmitter::Register Divisor) {
++#ifdef _WIN32
++  // ARM64 divides by zero without a fault. Windows defines a breakpoint which stands for the fault of x86.
++  PendingDivideTraps.push_back({DebugData->GuestOpcodes.back().GuestEntryOffset, {}});
++  cbz_OrRestart(OpSize == IR::OpSize::i64Bit ? ARMEmitter::Size::i64Bit : ARMEmitter::Size::i32Bit, Divisor, &PendingDivideTraps.back().Label);
++#endif
++}
++
+ DEF_OP(Div) {
+   auto Op = IROp->C<IR::IROp_Div>();
+   const auto OpSize = IROp->Size;
+@@ -1027,6 +1036,8 @@ DEF_OP(Div) {
+   auto Lower = GetReg(Op->Lower);
+   auto Divisor = GetReg(Op->Divisor);
+ 
++  EmitDivideByZeroCheck(OpSize, Divisor);
++
+   if (Op->Upper.IsInvalid()) {
+     const auto EmitSize = ConvertSize(IROp);
+ 
+@@ -1153,6 +1164,8 @@ DEF_OP(UDiv) {
+   const auto Lower = GetReg(Op->Lower);
+   const auto Divisor = GetReg(Op->Divisor);
+ 
++  EmitDivideByZeroCheck(OpSize, Divisor);
++
+   // Each source is OpSize in size
+   // So you can have up to a 128bit divide from x86-64=
+   if (Op->Upper.IsInvalid()) {
+diff --git a/FEXCore/Source/Interface/Core/JIT/JIT.cpp b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
+index fa9c8c8..7f152c7 100644
+--- a/FEXCore/Source/Interface/Core/JIT/JIT.cpp
++++ b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
+@@ -883,6 +883,9 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
+   JumpTargets.clear();
+   CallReturnTargets.clear();
+   PendingJumpThunks.clear();
++#ifdef _WIN32
++  PendingDivideTraps.clear();
++#endif
+   JumpTargets.resize(IR->GetHeader()->BlockCount, {});
+   Relocations.resize(PrevNumAllocations, FEXCore::CPU::Relocation::Default()); // Discard any relocations generated from a previous attempt
+ 
+@@ -1045,6 +1048,16 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
+   BindOrRestart(&l_ExitLink);
+   PlaceNamedSymbolLiteral(InsertNamedSymbolLiteral(RelocNamedSymbolLiteral::NamedSymbol::SYMBOL_LITERAL_EXITFUNCTION_LINKER));
+ 
++#ifdef _WIN32
++  for (auto& Trap : PendingDivideTraps) {
++    BindOrRestart(&Trap.Label);
++    // The address of the exception is the one of the instruction that divides.
++    DebugData->GuestOpcodes.push_back({Trap.GuestEntryOffset, GetCursorAddress<uint8_t*>() - CodeData.BlockBegin});
++    constexpr uint32_t WindowsDivideByZero {0xF004};
++    brk(WindowsDivideByZero);
++  }
++#endif
++
+   // CodeSize not including the header or tail data.
+   const uint64_t CodeOnlySize = GetCursorAddress<uint8_t*>() - CodeBegin;
+ 
+diff --git a/FEXCore/Source/Interface/Core/JIT/JITClass.h b/FEXCore/Source/Interface/Core/JIT/JITClass.h
+index 5528685..9d6e82b 100644
+--- a/FEXCore/Source/Interface/Core/JIT/JITClass.h
++++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h
+@@ -114,6 +114,18 @@ private:
+   };
+   fextl::vector<PendingJumpThunk> PendingJumpThunks;
+ 
++#ifdef _WIN32
++  // A division whose divisor is zero, raised after the code of the block so that the usual path only pays a branch which is never taken.
++  struct PendingDivideTrap {
++    uint64_t GuestEntryOffset;
++    ARMEmitter::ForwardLabel Label;
++  };
++  fextl::vector<PendingDivideTrap> PendingDivideTraps;
++#endif
++
++  // Must come before anything that writes the results of the division: the exception reports the registers as they were before it.
++  void EmitDivideByZeroCheck(IR::OpSize OpSize, ARMEmitter::Register Divisor);
++
+   Utils::PoolBufferWithTimedRetirement<uint8_t*, 5000, 500> TempCodeBufferAllocator;
+ 
+   static uint64_t ExitFunctionLink(FEXCore::Core::CpuStateFrame* Frame, FEXCore::Context::ExitFunctionLinkData* Record);

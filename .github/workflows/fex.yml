@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# Builds the translator of x86 programs, see tools/build_fex.sh.
+name: FEX
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - .github/workflows/fex.yml
+      - patches/fex/**
+      - third_party/manifests/fex.json
+      - tools/build_fex.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fex-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools of the build
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends cmake ninja-build zstd
+      - name: Build
+        run: bash tools/build_fex.sh fex-work
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fex
+          path: |
+            fex-work/*.wcp
+            fex-work/*.log
+          retention-days: 7

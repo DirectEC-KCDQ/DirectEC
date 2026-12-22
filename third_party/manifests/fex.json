@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "version": "fex-2612-directec1",
+  "source": {
+    "url": "https://github.com/FEX-Emu/FEX.git",
+    "commit": "76adaa0f69d5534cd4d6978983d3a165ae39242c",
+    "license": "MIT"
+  },
+  "submodules": [
+    "External/Catch2",
+    "External/Vulkan-Headers",
+    "External/drm-headers",
+    "External/fmt",
+    "External/jemalloc_glibc",
+    "External/range-v3",
+    "External/rpmalloc",
+    "External/tracy",
+    "External/unordered_dense",
+    "External/vixl",
+    "External/xxhash",
+    "External/zydis",
+    "Source/Common/cpp-optparse"
+  ]
+}
