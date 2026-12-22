@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! A running session: programs, screen, controllers and log.
 
-use crate::core::{monitor_size, Core, Failure, SessionRequest};
+use crate::core::{monitor_size, Core, Failure, Phone, SessionRequest};
 use directec_compositor::server::Monitor;
 use directec_direct_debug::Capture;
 use directec_gamepad_hub::{Hub, SOCKET};
@@ -122,10 +122,11 @@ fn describe(exit: Option<Exit>) -> Value {
 impl Session {
     pub fn start(
         core: &Core,
-        request: SessionRequest,
+        mut request: SessionRequest,
         panel: Panel,
-        keyboard_layout: String,
+        phone: Phone,
     ) -> Result<Self, Failure> {
+        phone.complete(&mut request.settings);
         let layout = core.layout().clone();
         layout.prepare()?;
         let saves = Saves {
@@ -154,7 +155,7 @@ impl Session {
                 height,
                 refresh: panel.refresh,
             },
-            keyboard_layout,
+            keyboard_layout: phone.keyboard,
         };
         let (sender, events) = channel();
         let rumbles = sender.clone();

@@ -170,6 +170,8 @@ pub struct Settings {
     pub dll_overrides: BTreeMap<String, String>,
     pub arguments: String,
     pub env: BTreeMap<String, String>,
+    /// Name of a language of Windows, as `fr-FR`. Empty for that of the phone.
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -214,6 +216,7 @@ impl Default for Settings {
             dll_overrides: BTreeMap::new(),
             arguments: String::new(),
             env: BTreeMap::new(),
+            language: String::new(),
         }
     }
 }

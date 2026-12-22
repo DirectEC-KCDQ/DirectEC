@@ -218,7 +218,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             SessionHost.isActive -> attach(holder, width, height)
             SessionHost.state.value == SessionState.Idle -> {
                 val request = json.encodeToString(launch.request)
-                SessionHost.start(request, holder.surface, width, height, refresh, launch.options.keyboard.code)
+                val phone = describePhone(this, launch.options.keyboard)
+                SessionHost.start(request, holder.surface, width, height, refresh, phone)
                 isAttached = SessionHost.isActive
             }
         }

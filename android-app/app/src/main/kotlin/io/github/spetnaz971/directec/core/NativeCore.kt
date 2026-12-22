@@ -20,7 +20,7 @@ object NativeCore {
         width: Int,
         height: Int,
         refreshMilliHertz: Int,
-        keyboardLayout: String,
+        phone: String,
     ): String
 
     external fun nextEvent(timeoutMs: Int): String

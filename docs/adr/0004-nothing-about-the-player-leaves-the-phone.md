@@ -26,6 +26,9 @@ default.
   them nor reads its tokens. The files that hold them are read for the state of the
   games only, and nothing else of them is kept.
 
+- `ACCESS_NETWORK_STATE` is used to read the servers of names of the network, given to the
+  games that ask Windows for them. It is neither shown nor kept.
+
 `tools/check_apk.py`, run by VERIFY, refuses an APK that contains a known tracker or asks
 for a permission missing from its list.
 

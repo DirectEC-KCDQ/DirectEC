@@ -172,6 +172,10 @@ pub fn plan(
         ("XKB_CONFIG_ROOT", text(&wine_root.join("share/X11/xkb"))),
     ];
     env.extend(host.map(|(k, v)| (k.to_owned(), v)));
+    if !settings.language.is_empty() {
+        // Read by Wine only: the C library of Android ignores it.
+        env.insert("LC_ALL".into(), settings.language.clone());
+    }
     if let Some(libs) = &stack.runtime_libs {
         env.insert("FONTCONFIG_PATH".into(), text(&libs.path.join("etc/fonts")));
         if settings.media_codecs {
@@ -532,6 +536,16 @@ mod tests {
         }
         // Without it, the drivers of Mesa compile everything again at each start.
         assert_eq!(plan.environment["MESA_SHADER_CACHE_DISABLE"], "false");
+    }
+
+    #[test]
+    fn windows_speaks_the_chosen_language() {
+        let mut settings = Settings::default();
+        assert!(!launch(&settings, &dmc4())
+            .environment
+            .contains_key("LC_ALL"));
+        settings.language = "fr-FR".into();
+        assert_eq!(launch(&settings, &dmc4()).environment["LC_ALL"], "fr-FR");
     }
 
     #[test]

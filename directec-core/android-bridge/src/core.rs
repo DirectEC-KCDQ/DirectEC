@@ -111,6 +111,30 @@ pub struct SessionRequest {
     pub gpu: String,
 }
 
+/// What Windows needs to know about the phone.
+#[derive(Debug, Deserialize)]
+pub struct Phone {
+    /// XKB name of the layout of its keyboard.
+    pub keyboard: String,
+    /// Name of its language, as `fr-FR`.
+    pub language: String,
+    /// Servers of names of its network.
+    pub dns: Vec<String>,
+}
+
+impl Phone {
+    /// The choices of the player come first.
+    pub fn complete(&self, settings: &mut Settings) {
+        if settings.language.is_empty() {
+            settings.language.clone_from(&self.language);
+        }
+        if !self.dns.is_empty() {
+            let servers = settings.env.entry("DIRECTEC_DNS".into());
+            servers.or_insert_with(|| self.dns.join(","));
+        }
+    }
+}
+
 /// An installation followed from another thread.
 #[derive(Default)]
 struct Job {
@@ -541,6 +565,24 @@ mod tests {
             zip.finish().unwrap();
             path
         }
+    }
+
+    #[test]
+    fn windows_follows_the_phone_unless_the_player_decided() {
+        let phone: Phone = serde_json::from_str(
+            r#"{"keyboard":"fr","language":"fr-FR","dns":["192.168.1.1","2001:db8::1"]}"#,
+        )
+        .unwrap();
+        let mut settings = Settings::default();
+        phone.complete(&mut settings);
+        assert_eq!(settings.language, "fr-FR");
+        assert_eq!(settings.env["DIRECTEC_DNS"], "192.168.1.1,2001:db8::1");
+
+        settings.language = "ja-JP".into();
+        settings.env.insert("DIRECTEC_DNS".into(), "9.9.9.9".into());
+        phone.complete(&mut settings);
+        assert_eq!(settings.language, "ja-JP");
+        assert_eq!(settings.env["DIRECTEC_DNS"], "9.9.9.9");
     }
 
     const DXVK: &str = r#"{"type":"DXVK","versionName":"3.2.1","files":[

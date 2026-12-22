@@ -19,6 +19,7 @@ LIBRARIES = {"directec", "directec_alsa", "directec_sdl", "directec_trampoline",
 ASSETS = {"assets/runtime/catalog.json", "assets/runtime/runtime-libs.zip"}
 PERMISSIONS = {
     "INTERNET",
+    "ACCESS_NETWORK_STATE",
     "FOREGROUND_SERVICE",
     "FOREGROUND_SERVICE_SPECIAL_USE",
     "MANAGE_EXTERNAL_STORAGE",

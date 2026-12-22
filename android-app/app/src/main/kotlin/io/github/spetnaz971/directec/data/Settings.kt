@@ -172,6 +172,14 @@ val expertSettings = listOf(
     SettingGroup(
         "Lancement",
         listOf(
+            choice(
+                "language",
+                "Langue de Windows",
+                "Beaucoup de jeux la choisissent au premier lancement. Le japonais aide aussi les vieux jeux du Japon.",
+                "" to "Celle du téléphone", "fr-FR" to "Français", "en-US" to "Anglais", "de-DE" to "Allemand",
+                "es-ES" to "Espagnol", "it-IT" to "Italien", "pt-BR" to "Portugais", "ja-JP" to "Japonais",
+                "ko-KR" to "Coréen", "zh-CN" to "Chinois", "ru-RU" to "Russe",
+            ),
             Setting.Text("arguments", "Arguments du jeu", "Par exemple : -windowed -nointro"),
             Setting.Variables("env", "Variables d'environnement", "Une par ligne : NOM=valeur"),
             Setting.Variables("dll_overrides", "Bibliothèques remplacées", "Une par ligne : d3d9=n,b"),

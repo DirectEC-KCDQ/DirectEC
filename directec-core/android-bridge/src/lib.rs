@@ -13,4 +13,4 @@ mod jni_exports;
 #[cfg(target_os = "android")]
 mod session;
 
-pub use crate::core::{monitor_size, Core, Failure, SessionRequest};
+pub use crate::core::{monitor_size, Core, Failure, Phone, SessionRequest};

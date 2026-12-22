@@ -81,7 +81,7 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
                 "ubwc":"auto","async_cache":false,"use_wined3d":false,"translation_preset":"stable",
                 "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
-                "audio_buffer_ms":0,"arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",
+                "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",
         ).jsonObject
         val reasons = listOf(
             "vram_limit_mb" to "Mémoire abondante : 8 Go annoncés au jeu",

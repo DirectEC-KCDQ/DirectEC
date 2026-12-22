@@ -102,12 +102,13 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_startSessi
     width: jint,
     height: jint,
     refresh: jint,
-    keyboard_layout: JString<'_>,
+    phone: JString<'_>,
 ) -> jstring {
     let result = (|| {
         let request = serde_json::from_str(&text(&mut env, &request)?)
             .map_err(|error| Failure::new("bad-request", error))?;
-        let keyboard_layout = text(&mut env, &keyboard_layout)?;
+        let phone = serde_json::from_str(&text(&mut env, &phone)?)
+            .map_err(|error| Failure::new("bad-request", error))?;
         let panel = Panel {
             window: window(&env, &surface)?,
             size: (width, height),
@@ -117,7 +118,7 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_startSessi
         if current.is_some() {
             return Err(Failure::new("already-running", "a session is running"));
         }
-        let session = Session::start(core()?, request, panel, keyboard_layout)?;
+        let session = Session::start(core()?, request, panel, phone)?;
         *current = Some(Arc::new(session));
         Ok(())
     })();

@@ -48,9 +48,10 @@ object SessionHost {
     val isActive: Boolean get() = mutableState.value is SessionState.Active
 
     /** [refresh] is in millihertz. */
-    fun start(request: String, surface: Surface, width: Int, height: Int, refresh: Int, keyboard: String) {
+    fun start(request: String, surface: Surface, width: Int, height: Int, refresh: Int, phone: Phone) {
         try {
-            readAnswer(NativeCore.startSession(request, surface, width, height, refresh, keyboard))
+            val about = json.encodeToString(phone)
+            readAnswer(NativeCore.startSession(request, surface, width, height, refresh, about))
         } catch (error: CoreException) {
             mutableState.value = SessionState.Over(error.failure, emptyList())
             return

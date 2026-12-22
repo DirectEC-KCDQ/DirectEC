@@ -6,6 +6,8 @@
 
     <!-- Components are downloaded, and games may play online. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Servers of names of the network, for the games that ask Windows for them. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Rumble of the controllers. -->
