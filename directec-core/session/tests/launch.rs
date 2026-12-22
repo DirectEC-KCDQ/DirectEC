@@ -220,6 +220,10 @@ fn the_player_can_leave_at_any_time() {
 
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
 
+/// Programs start in their folder: Steam has to be installed.
+const BOOT_WITH_STEAM: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"; \
+     /bin/mkdir -p \"$WINEPREFIX/drive_c/Program Files (x86)/Steam\"";
+
 fn steam(root: &Path, app_id: Option<u32>) -> Launch {
     Launch {
         target: Target::Steam {
@@ -241,7 +245,7 @@ fn after_running(host: &FakeHost) -> Vec<String> {
 fn steam_sends_the_saves_once_the_game_ended() {
     let root = tempfile::tempdir().unwrap();
     // The first process of Steam ends at once, to be updated.
-    let host = FakeHost::new(BOOT, "exit 0");
+    let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
     host.game.set(3);
     // Still there after the game, and for a while after being asked to end.
     host.steam.set(3);
@@ -257,7 +261,7 @@ fn steam_sends_the_saves_once_the_game_ended() {
 #[test]
 fn steam_ends_properly_when_the_player_leaves() {
     let root = tempfile::tempdir().unwrap();
-    let host = FakeHost::new(BOOT, WAIT);
+    let host = FakeHost::new(BOOT_WITH_STEAM, WAIT);
     host.cancelled_after.set(30);
     // It never ends: the session does not wait for ever.
     host.steam.set(u32::MAX);
@@ -266,7 +270,7 @@ fn steam_ends_properly_when_the_player_leaves() {
     assert_eq!(after_running(&host), [STEAM, "Closing", &exit, "stop"]);
 
     // The player ended it: there is nothing to close.
-    let host = FakeHost::new(BOOT, "exit 0");
+    let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
     host.steam.set(2);
     let exit = steam(root.path(), None).run(&host).unwrap();
     assert_eq!(exit, Some(Exit::Code(0)));
