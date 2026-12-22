@@ -1,0 +1,18 @@
+[package]
+name = "directec-audio-bridge"
+description = "libasound replacement carrying Wine's sound to AAudio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+name = "directec_alsa"
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

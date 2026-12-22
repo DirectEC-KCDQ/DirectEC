@@ -3,6 +3,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "audio-oboe-bridge",
     "auto-profiler",
     "components",
     "direct-debug",

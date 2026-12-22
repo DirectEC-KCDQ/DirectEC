@@ -137,6 +137,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "directec-audio-bridge"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "directec-auto-profiler"
 version = "0.1.0"
 dependencies = [
