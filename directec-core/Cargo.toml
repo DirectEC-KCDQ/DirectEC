@@ -3,8 +3,11 @@
 [workspace]
 resolver = "2"
 members = [
+    "auto-profiler",
     "components",
+    "direct-debug",
     "frame-pacer",
+    "runtime",
 ]
 
 [workspace.package]

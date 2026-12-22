@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "rules": [
+    {
+      "when": { "arch": "x86" },
+      "set": { "translator32": "fex" },
+      "reason": "Jeu 32 bits : FEX en mode WoW64 profite du modèle mémoire matériel des SoC récents"
+    },
+    {
+      "when": { "arch": "x64" },
+      "set": { "translator64": "fex" },
+      "reason": "Jeu 64 bits : FEX ARM64EC, seules les instructions du jeu sont traduites"
+    },
+    {
+      "when": { "bc_textures": true },
+      "set": { "bcn_mode": "none" },
+      "reason": "Le GPU lit les textures BC nativement, aucune conversion nécessaire"
+    },
+    {
+      "when": { "gpu": ["adreno6xx", "adreno7xx", "adreno8xx"] },
+      "set": { "bcn_mode": "none", "resource_type": "ahb" },
+      "reason": "Adreno : textures BC matérielles et affichage sans copie"
+    },
+    {
+      "when": { "gpu": ["mali"] },
+      "set": { "vram_limit_mb": 4096, "bcn_type": "compute" },
+      "reason": "Mali : budget mémoire borné à 4 Go pour éviter les ruptures de streaming"
+    },
+    {
+      "when": { "ram_below_mb": 6144 },
+      "set": { "vram_limit_mb": 2048, "async_cache": false },
+      "reason": "Moins de 6 Go de RAM : allocations graphiques limitées pour que le système ne ferme pas le jeu"
+    },
+    {
+      "when": { "ram_at_least_mb": 15000, "gpu": ["adreno7xx", "adreno8xx"] },
+      "set": { "vram_limit_mb": 8192 },
+      "reason": "Mémoire abondante : 8 Go annoncés au jeu"
+    },
+    {
+      "when": { "uses_wmv": true },
+      "set": { "media_codecs": true },
+      "reason": "Cinématiques Windows Media détectées : décodeurs activés"
+    },
+    {
+      "when": { "engine": ["mt-framework"] },
+      "set": { "translation_preset": "stable" },
+      "reason": "MT Framework synchronise ses threads finement : ordre mémoire x86 conservé"
+    },
+    {
+      "when": { "engine": ["unity", "xna"] },
+      "set": { "translation_preset": "stable" },
+      "reason": "Code généré à l'exécution (Mono/.NET) : réglage stable"
+    },
+    {
+      "when": { "steam_drm": true },
+      "set": { "translation_preset": "compatible" },
+      "reason": "Exécutable protégé par Steam : traduction stricte pour que la vérification réussisse"
+    }
+  ]
+}

@@ -1,0 +1,581 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+use crate::environment::{self, Env};
+use crate::layout::Layout;
+use directec_auto_profiler::{Settings, TranslationPreset, Translator, Tristate};
+use directec_components::Component;
+use directec_direct_debug::Verbosity;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// Installed components selected for a launch.
+#[derive(Debug, Clone)]
+pub struct Stack {
+    pub wine: Component,
+    pub dxvk: Option<Component>,
+    pub vkd3d: Option<Component>,
+    pub d7vk: Option<Component>,
+    pub fex: Option<Component>,
+    pub wowbox64: Option<Component>,
+    pub box64ec: Option<Component>,
+    /// `None` uses the driver of the phone.
+    pub gpu_driver: Option<Component>,
+    pub runtime_libs: Option<Component>,
+}
+
+impl Stack {
+    /// Components whose files are visible in `system32` / `syswow64`.
+    pub fn overlays(&self, settings: &Settings) -> Vec<&Component> {
+        let direct3d = [&self.dxvk, &self.vkd3d, &self.d7vk];
+        let translators = [&self.fex, &self.wowbox64, &self.box64ec];
+        translators
+            .into_iter()
+            .chain(direct3d.into_iter().filter(|_| !settings.use_wined3d))
+            .flatten()
+            .collect()
+    }
+}
+
+/// What to start inside the prefix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// Any program, with its folder reachable as drive `G:`.
+    Program { folder: PathBuf, executable: String },
+    /// An installer: `.msi` packages go through `msiexec`.
+    Installer { path: PathBuf },
+    /// The Windows Steam client installed in the prefix.
+    Steam {
+        big_picture: bool,
+        app_id: Option<u32>,
+    },
+    /// Prefix creation and updates.
+    Boot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LaunchPlan {
+    pub program: PathBuf,
+    pub arguments: Vec<String>,
+    pub environment: Env,
+    pub working_directory: PathBuf,
+    /// `HODLL`, or an empty string for a purely 64-bit stack.
+    pub translator32: String,
+    /// File installed as `system32\libarm64ecfex.dll`.
+    pub translator64: String,
+}
+
+const LINKER: &str = "/system/bin/linker64";
+const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
+
+/// Splits a command line the way Windows programs do: double quotes group,
+/// `\"` is a literal quote.
+pub fn split_arguments(text: &str) -> Vec<String> {
+    let mut arguments = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'"') => {
+                chars.next();
+                current.push('"');
+                started = true;
+            }
+            '"' => {
+                quoted = !quoted;
+                started = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if started {
+                    arguments.push(std::mem::take(&mut current));
+                    started = false;
+                }
+            }
+            c => {
+                current.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        arguments.push(current);
+    }
+    arguments
+}
+
+/// A plan always describes the phone, including when it is computed by the
+/// tests of a Windows host.
+fn text(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into_owned()
+    }
+}
+
+fn join(paths: &[PathBuf]) -> String {
+    paths.iter().map(|p| text(p)).collect::<Vec<_>>().join(":")
+}
+
+fn uses_box64(choice: Translator, fex: &Option<Component>, box64: &Option<Component>) -> bool {
+    match choice {
+        Translator::Box64 => box64.is_some(),
+        Translator::Fex | Translator::Auto => fex.is_none() && box64.is_some(),
+    }
+}
+
+/// Computes the complete launch command. Nothing is executed or written.
+pub fn plan(
+    layout: &Layout,
+    stack: &Stack,
+    settings: &Settings,
+    prefix: &Path,
+    fingerprint: &str,
+    target: &Target,
+) -> LaunchPlan {
+    let wine_root = &stack.wine.path;
+    let wine_lib = wine_root.join("lib");
+    let wine_unix = wine_lib.join("wine/aarch64-unix");
+    let cache = layout.cache(fingerprint);
+    let mut env = Env::new();
+
+    // Host side.
+    let mut libraries = vec![layout.shims()];
+    if let Some(libs) = &stack.runtime_libs {
+        libraries.push(libs.path.join("lib"));
+    }
+    libraries.push(wine_lib.clone());
+    libraries.push(layout.native_libs.clone());
+    let host = [
+        ("HOME", text(&layout.home())),
+        ("TMPDIR", text(&layout.tmp())),
+        ("XDG_RUNTIME_DIR", text(&layout.run())),
+        ("XDG_CACHE_HOME", text(&cache)),
+        ("WAYLAND_DISPLAY", "wayland-0".into()),
+        ("LANG", "C.UTF-8".into()),
+        ("LD_LIBRARY_PATH", join(&libraries)),
+        (
+            "LD_PRELOAD",
+            text(&layout.native_libs.join("libdirectec_trampoline.so")),
+        ),
+        ("DIRECTEC_ROOT", text(&layout.files)),
+        (
+            "PATH",
+            format!("{}:/system/bin", text(&wine_root.join("bin"))),
+        ),
+        ("XKB_CONFIG_ROOT", text(&wine_root.join("share/X11/xkb"))),
+    ];
+    env.extend(host.map(|(k, v)| (k.to_owned(), v)));
+    if let Some(libs) = &stack.runtime_libs {
+        env.insert("FONTCONFIG_PATH".into(), text(&libs.path.join("etc/fonts")));
+        if settings.media_codecs {
+            env.insert(
+                "GST_PLUGIN_SYSTEM_PATH_1_0".into(),
+                text(&libs.path.join("lib/gstreamer-1.0")),
+            );
+            env.insert(
+                "GST_REGISTRY_1_0".into(),
+                text(&layout.files.join("cache/gstreamer-registry.bin")),
+            );
+            // The scanner would be one more process to start through the linker.
+            env.insert("GST_REGISTRY_FORK".into(), "no".into());
+        }
+    }
+
+    // Wine.
+    let verbosity = if settings.direct_debug {
+        Verbosity::Detailed
+    } else {
+        Verbosity::Essential
+    };
+    let wine = [
+        ("WINEPREFIX", text(prefix)),
+        ("WINELOADER", text(&wine_unix.join("wine"))),
+        ("WINESERVER", text(&wine_root.join("bin/wineserver"))),
+        ("WINEUSERNAME", "xuser".into()),
+        ("WINEDEBUG", verbosity.winedebug().into()),
+        ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
+    ];
+    env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
+    let unix_overlays: Vec<PathBuf> = stack
+        .overlays(settings)
+        .into_iter()
+        .filter(|c| c.path.join("aarch64-unix").exists())
+        .map(|c| c.path.clone())
+        .collect();
+    let mut dll_path = unix_overlays;
+    dll_path.push(wine_lib.join("wine"));
+    env.insert("WINEDLLPATH".into(), join(&dll_path));
+    env.insert("WINEDLLOVERRIDES".into(), overrides(stack, settings));
+    match settings.force_ssbs {
+        Tristate::On => env.insert("WINE_FORCE_SSBS".into(), "1".into()),
+        Tristate::Off => env.insert("WINE_FORCE_SSBS".into(), "0".into()),
+        Tristate::Auto => None,
+    };
+
+    // CPU translation.
+    let box32 = uses_box64(settings.translator32, &stack.fex, &stack.wowbox64);
+    let box64 = uses_box64(settings.translator64, &stack.fex, &stack.box64ec);
+    let translated = cache.join("cpu");
+    if box32 || box64 {
+        environment::box64(
+            settings.translation_preset,
+            &text(&translated.join("box64")),
+            &mut env,
+        );
+    }
+    if !(box32 && box64) {
+        environment::fex(
+            settings.translation_preset,
+            &text(&translated.join("fex")),
+            &mut env,
+        );
+    }
+    let translator32 = if box32 {
+        "wowbox64.dll"
+    } else {
+        "libwow64fex.dll"
+    };
+    let translator64 = if box64 {
+        "box64ec.dll"
+    } else {
+        "libarm64ecfex.dll"
+    };
+    env.insert("HODLL".into(), translator32.into());
+
+    environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
+    environment::audio(settings, &mut env);
+    match &stack.gpu_driver {
+        Some(driver) => {
+            let library = driver.info.library.clone().unwrap_or_default();
+            env.insert("DIRECTEC_ICD".into(), text(&driver.path.join(library)));
+        }
+        None => {
+            env.insert("DIRECTEC_ICD".into(), "system".into());
+        }
+    }
+
+    if settings.translation_preset == TranslationPreset::Custom {
+        env.extend(settings.translation_env.clone());
+    }
+    // The player's own variables win, except those that hold the sandbox together.
+    const RESERVED: [&str; 5] = [
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "WINEPREFIX",
+        "XDG_RUNTIME_DIR",
+        "DIRECTEC_ROOT",
+    ];
+    for (key, value) in &settings.env {
+        if !RESERVED.contains(&key.as_str()) {
+            env.insert(key.clone(), value.clone());
+        }
+    }
+
+    let mut arguments = vec![text(&wine_unix.join("wine"))];
+    let working_directory = target_arguments(target, settings, prefix, &mut arguments);
+    LaunchPlan {
+        program: LINKER.into(),
+        arguments,
+        environment: env,
+        working_directory,
+        translator32: translator32.into(),
+        translator64: translator64.into(),
+    }
+}
+
+fn target_arguments(
+    target: &Target,
+    settings: &Settings,
+    prefix: &Path,
+    arguments: &mut Vec<String>,
+) -> PathBuf {
+    let drive_c = prefix.join("drive_c");
+    match target {
+        Target::Program { folder, executable } => {
+            let relative = executable.replace('/', "\\");
+            arguments.push(format!("G:\\{}", relative.trim_start_matches('\\')));
+            arguments.extend(split_arguments(&settings.arguments));
+            // Games look for their data next to the executable.
+            match executable.replace('\\', "/").rsplit_once('/') {
+                Some((directory, _)) => folder.join(directory),
+                None => folder.clone(),
+            }
+        }
+        Target::Installer { path } => {
+            let folder = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if name.to_ascii_lowercase().ends_with(".msi") {
+                arguments.extend(["msiexec".into(), "/i".into()]);
+            }
+            arguments.push(format!("G:\\{name}"));
+            arguments.extend(split_arguments(&settings.arguments));
+            folder
+        }
+        Target::Steam {
+            big_picture,
+            app_id,
+        } => {
+            arguments.push(STEAM.into());
+            if *big_picture {
+                arguments.push("-gamepadui".into());
+            }
+            if let Some(id) = app_id {
+                arguments.extend(["-applaunch".into(), id.to_string()]);
+            }
+            arguments.extend(split_arguments(&settings.arguments));
+            drive_c.join("Program Files (x86)/Steam")
+        }
+        Target::Boot => {
+            arguments.extend(["wineboot.exe".into(), "-u".into()]);
+            drive_c
+        }
+    }
+}
+
+fn overrides(stack: &Stack, settings: &Settings) -> String {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    if !settings.use_wined3d {
+        for component in [&stack.dxvk, &stack.vkd3d, &stack.d7vk]
+            .into_iter()
+            .flatten()
+        {
+            for file in &component.info.files {
+                let module = file.name.trim_end_matches(".dll").to_owned();
+                if !entries.iter().any(|(m, _)| *m == module) {
+                    entries.push((module, "n,b".into()));
+                }
+            }
+        }
+    }
+    // Wine would otherwise offer to download Mono and Gecko in a dialog.
+    entries.push(("winemenubuilder.exe".into(), "d".into()));
+    entries.push(("mshtml".into(), "d".into()));
+    for (module, order) in &settings.dll_overrides {
+        let module = module.trim_end_matches(".dll").to_ascii_lowercase();
+        entries.retain(|(m, _)| *m != module);
+        entries.push((module, order.clone()));
+    }
+    entries
+        .iter()
+        .map(|(module, order)| format!("{module}={order}"))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use directec_components::{FileMapping, Kind, PackageInfo, Target as FileTarget};
+
+    fn component(kind: Kind, id: &str, files: &[&str]) -> Component {
+        Component {
+            id: id.into(),
+            info: PackageInfo {
+                kind,
+                version: id.into(),
+                description: String::new(),
+                files: files
+                    .iter()
+                    .map(|name| FileMapping {
+                        source: format!("system32/{name}"),
+                        target: FileTarget::System32,
+                        name: (*name).into(),
+                    })
+                    .collect(),
+                wine: None,
+                library: (kind == Kind::GpuDriver).then(|| "libvulkan_freedreno.so".into()),
+                min_api: None,
+            },
+            sha256: String::new(),
+            unpacked_bytes: 0,
+            imported: false,
+            path: PathBuf::from("/data/c").join(kind.slug()).join(id),
+        }
+    }
+
+    fn stack() -> Stack {
+        Stack {
+            wine: component(Kind::Wine, "11", &[]),
+            dxvk: Some(component(
+                Kind::Dxvk,
+                "3.2.1",
+                &["d3d9.dll", "d3d11.dll", "dxgi.dll"],
+            )),
+            vkd3d: Some(component(
+                Kind::Vkd3d,
+                "3.2",
+                &["d3d12.dll", "d3d12core.dll"],
+            )),
+            d7vk: None,
+            fex: Some(component(
+                Kind::Fex,
+                "2612",
+                &["libarm64ecfex.dll", "libwow64fex.dll"],
+            )),
+            wowbox64: Some(component(Kind::Wowbox64, "0.4.5", &["wowbox64.dll"])),
+            box64ec: None,
+            gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
+            runtime_libs: None,
+        }
+    }
+
+    fn launch(settings: &Settings, target: &Target) -> LaunchPlan {
+        plan(
+            &Layout::new("/data/f", "/data/lib"),
+            &stack(),
+            settings,
+            Path::new("/data/f/prefixes/dmc4"),
+            "abc",
+            target,
+        )
+    }
+
+    fn dmc4() -> Target {
+        Target::Program {
+            folder: "/storage/emulated/0/Jeux/DMC4SE".into(),
+            executable: "DevilMayCry4SpecialEdition.exe".into(),
+        }
+    }
+
+    #[test]
+    fn a_program_runs_through_the_system_linker_from_its_own_folder() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert_eq!(plan.program, Path::new("/system/bin/linker64"));
+        assert!(plan.arguments[0].ends_with("aarch64-unix/wine"));
+        assert_eq!(plan.arguments[1], "G:\\DevilMayCry4SpecialEdition.exe");
+        assert_eq!(
+            plan.working_directory,
+            Path::new("/storage/emulated/0/Jeux/DMC4SE")
+        );
+        assert_eq!(plan.environment["HODLL"], "libwow64fex.dll");
+        assert!(plan.environment["DIRECTEC_ICD"].ends_with("turnip/libvulkan_freedreno.so"));
+    }
+
+    #[test]
+    fn nested_executables_run_from_their_directory() {
+        let plan = launch(
+            &Settings::default(),
+            &Target::Program {
+                folder: "/g".into(),
+                executable: "Game/Binaries/Win64/Game.exe".into(),
+            },
+        );
+        assert_eq!(plan.arguments[1], "G:\\Game\\Binaries\\Win64\\Game.exe");
+        assert_eq!(plan.working_directory, Path::new("/g/Game/Binaries/Win64"));
+    }
+
+    #[test]
+    fn direct3d_modules_are_overridden_unless_wined3d_is_requested() {
+        let plan = launch(&Settings::default(), &dmc4());
+        let overrides = &plan.environment["WINEDLLOVERRIDES"];
+        for module in ["d3d9=n,b", "d3d12core=n,b", "dxgi=n,b"] {
+            assert!(overrides.contains(module), "{overrides}");
+        }
+        let wined3d = Settings {
+            use_wined3d: true,
+            ..Default::default()
+        };
+        let plan = launch(&wined3d, &dmc4());
+        assert!(!plan.environment["WINEDLLOVERRIDES"].contains("d3d9"));
+    }
+
+    #[test]
+    fn the_player_can_override_modules_and_variables_but_not_the_sandbox() {
+        let mut settings = Settings::default();
+        settings.dll_overrides.insert("D3D9.dll".into(), "b".into());
+        settings.env.insert("LD_PRELOAD".into(), "/evil.so".into());
+        settings.env.insert("DXVK_HUD".into(), "fps".into());
+        let plan = launch(&settings, &dmc4());
+        assert!(plan.environment["LD_PRELOAD"].ends_with("libdirectec_trampoline.so"));
+        assert_eq!(plan.environment["DXVK_HUD"], "fps");
+        assert!(plan.environment["WINEDLLOVERRIDES"].contains("d3d9=b"));
+        assert!(!plan.environment["WINEDLLOVERRIDES"].contains("d3d9=n,b"));
+    }
+
+    #[test]
+    fn choosing_box64_for_32_bit_keeps_fex_for_64_bit() {
+        let settings = Settings {
+            translator32: Translator::Box64,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.translator32, "wowbox64.dll");
+        assert_eq!(plan.translator64, "libarm64ecfex.dll");
+        assert!(plan.environment.contains_key("BOX64_DYNAREC_STRONGMEM"));
+        assert!(plan.environment.contains_key("FEX_TSOENABLED"));
+    }
+
+    #[test]
+    fn an_absent_translator_falls_back_to_the_installed_one() {
+        let settings = Settings {
+            translator64: Translator::Box64,
+            ..Default::default()
+        };
+        assert_eq!(launch(&settings, &dmc4()).translator64, "libarm64ecfex.dll");
+    }
+
+    #[test]
+    fn presets_never_relax_memory_ordering_silently() {
+        for (preset, tso) in [
+            (TranslationPreset::Extreme, "0"),
+            (TranslationPreset::Performance, "1"),
+            (TranslationPreset::Stable, "1"),
+            (TranslationPreset::Compatible, "1"),
+        ] {
+            let settings = Settings {
+                translation_preset: preset,
+                ..Default::default()
+            };
+            let plan = launch(&settings, &dmc4());
+            assert_eq!(plan.environment["FEX_TSOENABLED"], tso, "{preset:?}");
+        }
+    }
+
+    #[test]
+    fn a_memory_ceiling_reaches_every_layer() {
+        let settings = Settings {
+            vram_limit_mb: 8192,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["DIRECTEC_VRAM_MB"], "8192");
+        assert_eq!(
+            plan.environment["DXVK_CONFIG"],
+            "dxgi.maxDeviceMemory=8192;d3d9.maxAvailableMemory=4096"
+        );
+    }
+
+    #[test]
+    fn installers_and_steam() {
+        let msi = launch(
+            &Settings::default(),
+            &Target::Installer {
+                path: "/dl/setup.MSI".into(),
+            },
+        );
+        assert_eq!(msi.arguments[1..], ["msiexec", "/i", "G:\\setup.MSI"]);
+        let steam = launch(
+            &Settings::default(),
+            &Target::Steam {
+                big_picture: true,
+                app_id: Some(329050),
+            },
+        );
+        assert_eq!(steam.arguments[2..], ["-gamepadui", "-applaunch", "329050"]);
+    }
+
+    #[test]
+    fn command_lines_are_split_like_windows_does() {
+        assert_eq!(
+            split_arguments(r#"-w 1280  "C:\My Games\a b" --name=\"x\" "" "#),
+            ["-w", "1280", "C:\\My Games\\a b", "--name=\"x\"", ""]
+        );
+        assert!(split_arguments("   ").is_empty());
+    }
+}
