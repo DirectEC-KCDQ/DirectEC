@@ -46,6 +46,7 @@ extern "C" {
 static INITIALISE: extern "C" fn() = initialise;
 
 extern "C" fn initialise() {
+    crate::refused::install();
     // Resolved now because `dlsym` takes the linker lock, which may be held by
     // another thread when a forked child calls `posix_spawn`.
     next(&NEXT_REALPATH, c"realpath");
