@@ -59,10 +59,9 @@ pub(crate) fn fex(preset: TranslationPreset, cache: &str, env: &mut Env) {
     } else {
         "1"
     };
-    put(
-        env,
-        &[("FEX_DISKCACHE", disk_cache), ("FEX_DISKCACHEPATH", cache)],
-    );
+    put(env, &[("FEX_DISKCACHE", disk_cache)]);
+    // FEX puts the names of its files right after this.
+    env.insert("FEX_DISKCACHEPATH".into(), format!("{cache}/"));
 }
 
 /// Box64, documented in `docs/USAGE.md`.

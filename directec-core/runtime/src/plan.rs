@@ -178,18 +178,6 @@ pub fn plan(
     }
     if let Some(libs) = &stack.runtime_libs {
         env.insert("FONTCONFIG_PATH".into(), text(&libs.path.join("etc/fonts")));
-        if settings.media_codecs {
-            env.insert(
-                "GST_PLUGIN_SYSTEM_PATH_1_0".into(),
-                text(&libs.path.join("lib/gstreamer-1.0")),
-            );
-            env.insert(
-                "GST_REGISTRY_1_0".into(),
-                text(&layout.files.join("cache/gstreamer-registry.bin")),
-            );
-            // The scanner would be one more process to start through the linker.
-            env.insert("GST_REGISTRY_FORK".into(), "no".into());
-        }
     }
 
     // Wine.
@@ -202,7 +190,6 @@ pub fn plan(
         ("WINEPREFIX", text(prefix)),
         ("WINELOADER", text(&wine_unix.join("wine"))),
         ("WINESERVER", text(&wine_root.join("bin/wineserver"))),
-        ("WINEUSERNAME", "xuser".into()),
         ("WINEDEBUG", verbosity.winedebug().into()),
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
         // Threads wait for each other without the server: see the patches of Wine.
@@ -606,6 +593,14 @@ mod tests {
             let plan = launch(&settings, &dmc4());
             assert_eq!(plan.environment["FEX_TSOENABLED"], tso, "{preset:?}");
         }
+    }
+
+    #[test]
+    fn translated_code_is_kept_with_the_caches_of_the_game() {
+        let plan = launch(&Settings::default(), &dmc4());
+        let folder = &plan.environment["FEX_DISKCACHEPATH"];
+        // FEX adds the names of its files to it as it is.
+        assert!(folder.ends_with("/cpu/fex/"), "{folder}");
     }
 
     #[test]
