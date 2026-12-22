@@ -35,6 +35,10 @@ import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
+import io.github.spetnaz971.directec.session.SessionActions
+import io.github.spetnaz971.directec.session.SessionOverlay
+import io.github.spetnaz971.directec.session.SessionState
+import io.github.spetnaz971.directec.session.ShaderProgress
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
@@ -338,6 +342,52 @@ class ScreensTest {
         assertTrue("saves/restore" in core.calls)
         press("Compris")
         waitFor("Avant un retour en arrière")
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `shaders are shown, received and deleted`() {
+        val core = FakeCore.ready().apply { shaders = Triple(1_240, 0, 900) }
+        val model = show(core, Theme.Night, games)
+        model.open(Screen.GamePage(dmc.id))
+        waitFor("900 prêts sur 1\u202f240 shaders")
+        // The library is only asked after a yes.
+        assertTrue("shaders/offer" !in core.calls)
+        click("Non merci")
+        waitUntil { model.preferences.options.value.receivesShaders == false }
+        click("Gérer les shaders")
+        waitFor("Tes parties : 1\u202f240")
+        waitFor("Préparer avant de jouer")
+        picture("shaders-night")
+        click("Préparer avant de jouer")
+        waitUntil { "shader_delivery" in model.library.games.value.first { it.id == dmc.id }.player }
+        click("Envoyer à la bibliothèque")
+        waitFor("Il faut un compte GitHub")
+        press("Annuler")
+        val target = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "mine.zip")
+        var exported = 0
+        model.exportShaders(dmc, Uri.fromFile(target)) { exported = it.pipelines }
+        waitUntil { exported == 1_240 }
+        assertEquals("shaders", target.readText())
+        click("Supprimer les shaders")
+        waitFor("Les saccades reviendront")
+        press("Supprimer")
+        waitFor("Aucun shader connu")
+    }
+
+    @Test
+    fun `the start of a game can skip the shaders`() {
+        var skipped = 0
+        val actions = SessionActions({}, {}, {}, {}, {}, { skipped++ })
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, false, true, actions)
+            }
+        }
+        waitFor("320 / 900")
+        picture("session-shaders")
+        press("Passer")
+        assertEquals(1, skipped)
     }
 
     @Test

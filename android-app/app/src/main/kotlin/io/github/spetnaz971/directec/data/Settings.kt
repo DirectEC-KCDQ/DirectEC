@@ -93,6 +93,11 @@ val expertSettings = listOf(
                 "auto" to "Automatique", "off" to "Désactivée",
             ),
             Setting.Toggle(
+                "shader_delivery",
+                "Direct Shader Delivery",
+                "Retient les shaders du jeu et les prépare avant de jouer. Supprime la plupart des saccades.",
+            ),
+            Setting.Toggle(
                 "async_cache",
                 "Compilation asynchrone",
                 "Réduit les saccades avec DXVK GPLAsync ; des objets peuvent apparaître un instant en retard.",

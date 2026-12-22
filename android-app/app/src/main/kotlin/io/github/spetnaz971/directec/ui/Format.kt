@@ -60,8 +60,11 @@ fun antiCheatName(id: String): String = when (id) {
     else -> id
 }
 
+/** 1240 becomes "1 240", with a space that never breaks. */
+fun grouped(count: Int): String = String.format(Locale.FRENCH, "%,d", count)
+
 /** "1 composant", "5 composants": nouns that take an "s". */
-fun counted(count: Int, noun: String): String = "$count $noun${if (count > 1) "s" else ""}"
+fun counted(count: Int, noun: String): String = "${grouped(count)} $noun${if (count > 1) "s" else ""}"
 
 private val days = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)
 private val moments = DateTimeFormatter.ofPattern("d MMMM 'à' HH:mm", Locale.FRENCH)

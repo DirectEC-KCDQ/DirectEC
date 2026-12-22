@@ -4,7 +4,9 @@ package io.github.spetnaz971.directec.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -20,6 +22,8 @@ import io.github.spetnaz971.directec.core.Remedy
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.SaveCopy
 import io.github.spetnaz971.directec.core.SessionRequest
+import io.github.spetnaz971.directec.core.ShaderExport
+import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.messageOf
@@ -32,6 +36,7 @@ import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.STEAM_PREFIX
 import io.github.spetnaz971.directec.data.Setup
+import io.github.spetnaz971.directec.data.ShaderLibrary
 import io.github.spetnaz971.directec.data.Shelf
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StoreGame
@@ -86,6 +91,8 @@ sealed interface Screen {
 
     data class Saves(val id: String) : Screen
 
+    data class Shaders(val id: String) : Screen
+
     data object AddGame : Screen
 
     data object Log : Screen
@@ -115,6 +122,7 @@ class AppModel @JvmOverloads constructor(
     application: Application,
     backend: Backend = NativeBackend,
     private val store: SteamStore = SteamStore(),
+    shaderSource: String = ShaderLibrary.SOURCE,
     decode: (ByteArray) -> Bitmap = ::decodePicture,
 ) : AndroidViewModel(application) {
     private val context get() = getApplication<Application>()
@@ -125,6 +133,7 @@ class AppModel @JvmOverloads constructor(
     val covers = Covers(File(application.filesDir, "covers"), decode)
     private val shelf = Shelf(application, core, library, covers, store) { preferences.options.value.looksForCovers == true }
     val news = News(File(application.filesDir, "news.json"))
+    val shaderLibrary = ShaderLibrary(core, File(application.filesDir, "shaders.json"), File(application.cacheDir, "shaders"), shaderSource)
 
     private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
     private val mutableHardware = MutableStateFlow<Hardware?>(null)
@@ -332,6 +341,13 @@ class AppModel @JvmOverloads constructor(
 
     /** Calls [start] once everything is ready, or explains what is missing. */
     fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt("Lancement impossible") {
+        launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
+            library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
+            start(it)
+        }
+    }
+
+    private suspend fun sessionOf(game: Game): SessionRequest {
         val target = buildJsonObject {
             if (game.isFromSteam) {
                 put("type", "steam")
@@ -343,15 +359,11 @@ class AppModel @JvmOverloads constructor(
                 put("executable", game.executable)
             }
         }
-        val settings = resolve(game).settings
-        launch(SessionLaunch(game.id, game.name, request(target, settings, game.prefix, game.fingerprint), preferences.options.value)) {
-            library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
-            start(it)
-        }
+        return request(target, resolve(game).settings, game.prefix, game.fingerprint)
     }
 
     private suspend fun request(target: JsonObject, settings: JsonObject, prefix: String, fingerprint: String) =
-        SessionRequest(target, settings, prefix, fingerprint, hardware.first { it != null }!!.gpu)
+        SessionRequest(target, settings, prefix, fingerprint, hardware.first { it != null }!!.gpu, Build.FINGERPRINT)
 
     private suspend fun launch(launch: SessionLaunch, start: suspend (SessionLaunch) -> Unit) {
         val phone = hardware.first { it != null }!!
@@ -469,6 +481,58 @@ class AppModel @JvmOverloads constructor(
             }
             core.importSaves(game.prefix, archive.path)
         }
+    }
+
+    // Shaders
+
+    suspend fun shaders(game: Game): ShaderStatus = core.shaders(sessionOf(game))
+
+    /** The answer to the question asked once. */
+    fun receiveShaders(isAllowed: Boolean) = preferences.change { it.copy(receivesShaders = isAllowed) }
+
+    /** Asks the shared library, silently: a game works as well without it. */
+    fun refreshShaders(game: Game) = viewModelScope.launch {
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        if (preferences.options.value.receivesShaders != true || network.isActiveNetworkMetered) return@launch
+        try {
+            shaderLibrary.fetch(sessionOf(game), isAsked = false)
+        } catch (_: IOException) {
+            // Tomorrow, or when the player asks.
+        } catch (_: CoreException) {
+            // The screen of the shaders explains it when the player asks.
+        }
+    }
+
+    /** Asks now; [then] is given a sentence for the player. */
+    fun downloadShaders(game: Game, then: (String) -> Unit) = attempt("Shaders non reçus") {
+        val fetched = shaderLibrary.fetch(sessionOf(game), isAsked = true)
+        then(
+            when {
+                !fetched.isKnown -> "La bibliothèque n'a encore rien pour ce jeu. Partage les tiens pour la lancer !"
+                fetched.added == 0 -> "Tu as déjà tout ce que la bibliothèque propose pour ce téléphone."
+                else -> "${counted(fetched.added, "shader")} en plus. DirectEC les prépare au prochain lancement."
+            },
+        )
+    }
+
+    fun exportShaders(game: Game, target: Uri, then: (ShaderExport) -> Unit) = attempt("Export impossible") {
+        withArchive { archive ->
+            val work = File(context.cacheDir, "shader-export")
+            val exported = core.exportShaders(
+                sessionOf(game), game.name, "Android ${Build.VERSION.RELEASE}", work.path, archive.path,
+            )
+            withContext(Dispatchers.IO) {
+                val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
+                output.use { archive.inputStream().use { input -> input.copyTo(it) } }
+            }
+            then(exported)
+        }
+    }
+
+    fun deleteShaders(game: Game) = attempt("Suppression incomplète") {
+        val session = sessionOf(game)
+        core.deleteShaders(session)
+        shaderLibrary.forget(session)
     }
 
     private suspend fun withArchive(work: suspend (File) -> Unit) {

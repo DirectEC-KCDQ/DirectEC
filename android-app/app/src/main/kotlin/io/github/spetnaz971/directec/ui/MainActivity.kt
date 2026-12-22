@@ -133,6 +133,7 @@ private fun Content(
         is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)
         is Screen.Expert -> ExpertScreen(model, screen.id)
         is Screen.Saves -> SavesScreen(model, screen.id)
+        is Screen.Shaders -> ShadersScreen(model, screen.id)
         Screen.AddGame -> AddGameScreen(model)
         Screen.Log -> LogScreen(model)
         Screen.About -> AboutScreen(model)

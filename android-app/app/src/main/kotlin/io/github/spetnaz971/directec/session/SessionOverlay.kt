@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.SwitchRow
+import io.github.spetnaz971.directec.ui.grouped
 import java.util.Locale
 
 class SessionActions(
@@ -41,6 +43,7 @@ class SessionActions(
     val toggleMeter: () -> Unit,
     val toggleTouchPad: () -> Unit,
     val close: () -> Unit,
+    val skipShaders: () -> Unit,
 )
 
 /** What is shown over the game: its start, the meter and the menu. */
@@ -55,7 +58,12 @@ fun SessionOverlay(
 ) {
     Box(Modifier.fillMaxSize()) {
         val message = messageOf(state)
-        if (message != null) Waiting(name, message)
+        val isPreparing = state is SessionState.Active && state.phase == "shaders" && !state.isClosing
+        if (message != null) {
+            Waiting(name, message, isCounted = isPreparing && state.shaders != null) {
+                if (isPreparing) Shaders(state.shaders, isMenuOpen, actions.skipShaders)
+            }
+        }
         if (smoothness != null && message == null) Meter(smoothness, Modifier.align(Alignment.TopStart))
         if (isMenuOpen) Menu(name, smoothness != null, showsTouchPad, actions, Modifier.align(Alignment.CenterEnd))
     }
@@ -68,20 +76,34 @@ internal fun messageOf(state: SessionState): String? = when {
     state.isClosing -> "Fermeture du jeu…"
     state.phase == "preparing" -> "Préparation des composants…"
     state.phase == "booting" -> "Premier démarrage de Windows…\nCela n'arrive qu'une fois par jeu."
+    state.phase == "shaders" -> "Préparation des shaders…\nAutant de saccades en moins pendant la partie."
     else -> null
 }
 
 @Composable
-private fun Waiting(name: String, message: String) {
+private fun Waiting(name: String, message: String, isCounted: Boolean, more: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(Color.Black),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(name, style = MaterialTheme.typography.headlineMedium, color = Color.White)
-        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        if (!isCounted) CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         Text(message, color = Color.White.copy(alpha = 0.8f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        more()
     }
+}
+
+/** How far the preparation is, and how not to wait for it. */
+@Composable
+private fun Shaders(progress: ShaderProgress?, isMenuOpen: Boolean, skip: () -> Unit) {
+    if (progress != null && progress.total > 0) {
+        LinearProgressIndicator({ progress.done / progress.total.toFloat() }, Modifier.widthIn(max = 360.dp))
+        Text("${grouped(progress.done)} / ${grouped(progress.total)}", color = Color.White, fontFamily = FontFamily.Monospace)
+    }
+    val button = remember { FocusRequester() }
+    LaunchedEffect(isMenuOpen) { if (!isMenuOpen) button.requestFocus() }
+    ActionButton("Passer", skip, Modifier.focusRequester(button))
 }
 
 @Composable

@@ -140,6 +140,7 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
         Panel(Modifier.fillMaxWidth(), "Choisi pour ce téléphone") { for (reason in it) Text("•  $reason") }
     }
+    ShadersPanel(model, game)
     Management(model, game)
 }
 

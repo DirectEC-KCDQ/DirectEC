@@ -164,6 +164,42 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun probe(): Probe = ask("hardware/probe")
 
+    suspend fun shaders(session: SessionRequest): ShaderStatus = ask("shaders/status") { session(session) }
+
+    /** What the shared library has for this phone. The signature of [manifest] is checked. */
+    suspend fun shaderOffer(session: SessionRequest, stack: String, manifest: String): ShaderOffer = ask("shaders/offer") {
+        session(session)
+        put("stack", stack)
+        put("manifest", manifest)
+    }
+
+    /** Takes the packs downloaded to [folder] under the name of their SHA-256. */
+    suspend fun receiveShaders(session: SessionRequest, stack: String, manifest: String, folder: String): ShaderStatus =
+        ask("shaders/receive") {
+            session(session)
+            put("stack", stack)
+            put("manifest", manifest)
+            put("folder", folder)
+        }
+
+    /** Writes to [archive] what can be shared; [folder] is only used meanwhile. */
+    suspend fun exportShaders(session: SessionRequest, name: String, system: String, folder: String, archive: String): ShaderExport =
+        ask("shaders/export") {
+            session(session)
+            put("name", name)
+            put("system", system)
+            put("folder", folder)
+            put("archive", archive)
+        }
+
+    suspend fun deleteShaders(session: SessionRequest) {
+        request("shaders/delete", buildJsonObject { session(session) })
+    }
+
+    private fun JsonObjectBuilder.session(session: SessionRequest) {
+        put("session", json.encodeToJsonElement(SessionRequest.serializer(), session))
+    }
+
     private fun JsonObjectBuilder.data(prefix: String, fingerprint: String) {
         put("prefix", prefix)
         put("fingerprint", fingerprint)

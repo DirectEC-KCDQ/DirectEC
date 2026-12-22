@@ -79,6 +79,10 @@ fun OptionsScreen(model: AppModel) {
                     "Pochettes en ligne", options.looksForCovers == true, { model.lookForCovers(it) },
                     "Le nom des jeux sans pochette est envoyé à la boutique Steam, sans compte.",
                 )
+                SwitchRow(
+                    "Shaders des autres joueurs", options.receivesShaders == true, { model.receiveShaders(it) },
+                    "Demandés à GitHub en Wi-Fi, une fois par jour et par jeu, sans compte.",
+                )
                 ActionButton("Revoir les info-bulles", { model.preferences.changeSeenTips(emptySet()) })
             }
         }
@@ -99,7 +103,7 @@ fun OptionsScreen(model: AppModel) {
                     Image(painterResource(R.drawable.logo), "Logo de DirectEC", Modifier.padding(16.dp).height(120.dp))
                 }
                 Text("DirectEC ${BuildConfig.VERSION_NAME}")
-                Help("Aucun compte, aucune publicité, aucun pisteur. DirectEC ne se connecte que pour télécharger un composant, afficher les actualités ou chercher une pochette, et seulement avec ton accord.")
+                Help("Aucun compte, aucune publicité, aucun pisteur. DirectEC ne se connecte que pour télécharger un composant, afficher les actualités, chercher une pochette ou recevoir des shaders, et seulement avec ton accord.")
                 ActionButton("Journal Direct Debug", { model.open(Screen.Log) })
                 ActionButton("Licences des composants", { model.open(Screen.About) })
             }

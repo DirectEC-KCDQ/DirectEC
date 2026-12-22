@@ -5,6 +5,7 @@ package io.github.spetnaz971.directec
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import io.github.spetnaz971.directec.core.ShaderSummary
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.messageOf
 import io.github.spetnaz971.directec.ui.DayColors
@@ -13,6 +14,7 @@ import io.github.spetnaz971.directec.ui.Light
 import io.github.spetnaz971.directec.ui.NightColors
 import io.github.spetnaz971.directec.ui.NightLight
 import io.github.spetnaz971.directec.ui.counted
+import io.github.spetnaz971.directec.ui.describe
 import io.github.spetnaz971.directec.ui.initials
 import io.github.spetnaz971.directec.ui.readableDate
 import io.github.spetnaz971.directec.ui.readableDuration
@@ -73,12 +75,25 @@ class UiTest {
         assertEquals("DMC", initials("Devil May Cry 4"))
         assertEquals("1 composant", counted(1, "composant"))
         assertEquals("5 composants", counted(5, "composant"))
+        assertEquals("1\u202f240 shaders", counted(1_240, "shader"))
+    }
+
+    @Test
+    fun `the state of the shaders is one sentence`() {
+        assertTrue(describe(ShaderSummary()).startsWith("Aucun shader connu"))
+        assertEquals(
+            "10 prêts sur 25 shaders. Le reste sera préparé au prochain lancement.",
+            describe(ShaderSummary(recorded = 20, shared = 5, compiled = 10)),
+        )
+        // Those the driver refused are not to be waited for.
+        assertTrue("rien à compiler" in describe(ShaderSummary(recorded = 20, compiled = 19, refused = 1)))
     }
 
     @Test
     fun `the player knows why the game is not shown`() {
         assertNull(messageOf(SessionState.Active("running")))
         assertEquals("Fermeture du jeu…", messageOf(SessionState.Active("running", isClosing = true)))
+        assertTrue(messageOf(SessionState.Active("shaders"))!!.startsWith("Préparation des shaders"))
         // The saves being sent matter more than the game being closed.
         assertTrue(messageOf(SessionState.Active("closing", isClosing = true))!!.startsWith("Steam envoie"))
     }

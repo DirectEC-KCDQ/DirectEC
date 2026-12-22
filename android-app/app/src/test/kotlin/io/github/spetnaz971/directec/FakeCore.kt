@@ -25,6 +25,13 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
     var hasNewSaves = false
     val saves = mutableListOf<JsonElement>()
 
+    /** Recorded by the player, only met by others, compiled. */
+    var shaders = Triple(0, 0, 0)
+
+    /** Shaders of the packs of the shared library, by their SHA-256. */
+    val packs = mutableMapOf<String, Int>()
+    val received = mutableMapOf<String, String>()
+
     /** Minutes after a fixed day. */
     fun save(minutes: Long, reason: String): JsonElement {
         val time = 1_890_000_000_000 + minutes * 60_000
@@ -71,15 +78,48 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
         "saves/keep" -> if (hasNewSaves) save(4_000, "session").also { hasNewSaves = false } else JsonNull
         "saves/restore" -> save(5_000, "before-restore").let { JsonNull }
         "saves/forget" -> saves.clear().let { JsonNull }
+        "shaders/status" -> shaders()
+        "shaders/offer" -> buildJsonObject {
+            put("pipelines", packs.values.sum())
+            put(
+                "missing",
+                JsonArray(
+                    (packs.keys - received.keys).map { parse("{\"path\":\"packs/$it.foz\",\"sha256\":\"$it\",\"bytes\":4}") },
+                ),
+            )
+        }
+        "shaders/receive" -> {
+            for (name in packs.keys - received.keys) {
+                received[name] = File(body.getValue("folder").jsonPrimitive.content, "$name.foz").readText()
+                shaders = shaders.copy(second = shaders.second + packs.getValue(name))
+            }
+            shaders()
+        }
+        "shaders/export" -> {
+            File(body.getValue("archive").jsonPrimitive.content).writeText("shaders")
+            parse("{\"pipelines\":${shaders.first},\"confirmed\":0,\"bytes\":7}")
+        }
+        "shaders/delete" -> {
+            shaders = Triple(0, 0, 0)
+            JsonNull
+        }
         "games/usage" -> parse("""{"prefix":734003200,"cache":52428800}""")
         "games/resolve" -> resolve(body.getValue("player").jsonObject)
         else -> null
     }
 
+    private fun shaders(): JsonElement {
+        val (recorded, shared, compiled) = shaders
+        return parse(
+            """{"app":"exe-0123","stacks":[{"name":"dxvk-3.2.1","manifest":"exe-0123/0123/dxvk-3.2.1.json","summary":
+                {"recorded":$recorded,"shared":$shared,"compiled":$compiled,"refused":0,"bytes":${recorded * 2_900}}}]}""",
+        )
+    }
+
     private fun resolve(player: JsonObject): JsonElement {
         val chosen = parse(
             """{"power_mode":"balanced","fps_cap":0,"width":0,"height":0,"render_scale":100,"vram_limit_mb":8192,
-                "ubwc":"auto","async_cache":false,"use_wined3d":false,"translation_preset":"stable",
+                "ubwc":"auto","shader_delivery":true,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
                 "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
                 "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",

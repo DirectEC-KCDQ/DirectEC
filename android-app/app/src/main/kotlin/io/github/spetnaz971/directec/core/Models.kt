@@ -125,6 +125,46 @@ data class SaveCopy(
     val modified: Long,
 )
 
+/** The shaders of a game, for each program that translates Direct3D. */
+@Serializable
+data class ShaderStatus(val stacks: List<ShaderStack> = emptyList()) {
+    val total: ShaderSummary
+        get() = stacks.map { it.summary }.fold(ShaderSummary()) { a, b ->
+            ShaderSummary(
+                a.recorded + b.recorded, a.shared + b.shared, a.compiled + b.compiled, a.refused + b.refused, a.bytes + b.bytes,
+            )
+        }
+}
+
+@Serializable
+data class ShaderStack(
+    val name: String,
+    /** Where the shared library describes what it has, from its root. */
+    val manifest: String,
+    val summary: ShaderSummary,
+)
+
+@Serializable
+data class ShaderSummary(
+    /** Met by this player. */
+    val recorded: Int = 0,
+    /** Only met by others. */
+    val shared: Int = 0,
+    /** Ready for the graphics driver of this phone. */
+    val compiled: Int = 0,
+    val refused: Int = 0,
+    val bytes: Long = 0,
+)
+
+@Serializable
+data class ShaderOffer(val pipelines: Int, val missing: List<ShaderPack>)
+
+@Serializable
+data class ShaderPack(val path: String, val sha256: String, val bytes: Long)
+
+@Serializable
+data class ShaderExport(val pipelines: Int, val confirmed: Int, val bytes: Long)
+
 @Serializable
 data class SessionRequest(
     val target: JsonObject,
@@ -132,6 +172,8 @@ data class SessionRequest(
     val prefix: String,
     val fingerprint: String,
     val gpu: String,
+    /** Version of the system: its graphics driver changes with it. */
+    val build: String = "",
 )
 
 @Serializable
@@ -148,6 +190,9 @@ data class SessionEvent(
     @SerialName("is_locked") val isLocked: Boolean = false,
     /** Name of a CSS cursor, or none. */
     val cursor: String? = null,
+    /** Shaders prepared so far. */
+    val done: Int = 0,
+    val total: Int = 0,
 )
 
 @Serializable

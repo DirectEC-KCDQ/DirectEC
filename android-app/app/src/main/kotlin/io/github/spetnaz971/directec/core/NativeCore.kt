@@ -29,6 +29,9 @@ object NativeCore {
 
     external fun closeSession()
 
+    /** Starts the game without waiting for its shaders. */
+    external fun skipShaders()
+
     external fun attachWindow(surface: Surface, width: Int, height: Int): String
 
     external fun resizeWindow(width: Int, height: Int)

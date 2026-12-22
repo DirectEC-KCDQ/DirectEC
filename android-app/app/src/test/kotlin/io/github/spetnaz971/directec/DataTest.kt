@@ -64,7 +64,7 @@ class CoreTest {
             .filter { it !in setOf("bad-request", "unknown-method", "internal", "bad-profile") }
             .toSet()
         assertTrue("$codes", codes.size >= 5)
-        for (code in codes) assertFalse(code, messageOf(Failure(code)).startsWith("Erreur interne"))
+        for (code in codes + setOf("nothing-to-share", "bad-signature", "bad-shaders")) assertFalse(code, messageOf(Failure(code)).startsWith("Erreur interne"))
     }
 }
 

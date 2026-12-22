@@ -35,6 +35,8 @@ data class Options(
     val actsAsXbox: Boolean = true,
     /** Whether Steam may be asked for covers, null as long as the player did not say. */
     val looksForCovers: Boolean? = null,
+    /** Whether the shared library may be asked for shaders, null as long as the player did not say. */
+    val receivesShaders: Boolean? = null,
     /** The animation of the logo, when the application starts. */
     val playsOpening: Boolean = true,
 )
@@ -65,6 +67,7 @@ class Preferences(context: Context) {
             putBoolean("xbox", options.actsAsXbox)
             putBoolean("opening", options.playsOpening)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
+            options.receivesShaders?.let { putBoolean("online-shaders", it) }
         }
     }
 
@@ -78,6 +81,7 @@ class Preferences(context: Context) {
             showsTouchPad = store.getBoolean("touch-pad", default.showsTouchPad),
             actsAsXbox = store.getBoolean("xbox", default.actsAsXbox),
             looksForCovers = if (store.contains("online-covers")) store.getBoolean("online-covers", false) else null,
+            receivesShaders = if (store.contains("online-shaders")) store.getBoolean("online-shaders", false) else null,
             playsOpening = store.getBoolean("opening", default.playsOpening),
         )
     }

@@ -24,11 +24,18 @@ private const val EVENT_WAIT_MS = 1_000
 /** How the mouse is to behave. */
 data class Pointer(val isLocked: Boolean, val cursor: String)
 
+data class ShaderProgress(val done: Int, val total: Int)
+
 sealed interface SessionState {
     data object Idle : SessionState
 
-    /** `phase` is preparing, booting, running or closing. */
-    data class Active(val phase: String, val isClosing: Boolean = false) : SessionState
+    /** `phase` is preparing, booting, shaders, running or closing. */
+    data class Active(
+        val phase: String,
+        val isClosing: Boolean = false,
+        /** Null when they are not being prepared. */
+        val shaders: ShaderProgress? = null,
+    ) : SessionState
 
     data class Over(val failure: Failure?, val findings: List<Finding>) : SessionState
 }
@@ -69,6 +76,9 @@ object SessionHost {
         NativeCore.cancelSession()
     }
 
+    /** The rest of the shaders will be compiled while playing, as without DirectEC. */
+    fun skipShaders() = NativeCore.skipShaders()
+
     /** The next session starts afresh. */
     fun reset() {
         if (!isActive) mutableState.value = SessionState.Idle
@@ -83,6 +93,12 @@ object SessionHost {
                 "phase" -> {
                     val isClosing = (mutableState.value as? SessionState.Active)?.isClosing == true
                     mutableState.value = SessionState.Active(event.phase.orEmpty(), isClosing)
+                }
+                "shaders" -> {
+                    val current = mutableState.value as? SessionState.Active
+                    if (current?.phase == "shaders") {
+                        mutableState.value = current.copy(shaders = ShaderProgress(event.done, event.total))
+                    }
                 }
                 "pointer" -> mutablePointer.value = Pointer(event.isLocked, event.cursor ?: "default")
                 "rumble" -> mutableRumbles.tryEmit(event)

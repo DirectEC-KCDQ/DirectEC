@@ -59,6 +59,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var showsMeter by mutableStateOf(false)
     private var wantsTouchPad by mutableStateOf(false)
     private var smoothness by mutableStateOf(Smoothness())
+    private var isPreparing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -130,6 +131,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         lifecycleScope.launch {
             SessionHost.state.collect { state ->
                 overlay.visibility = if (needsOverlay(state)) View.VISIBLE else View.GONE
+                setPreparing(state is SessionState.Active && state.phase == "shaders")
                 if (state is SessionState.Over) finishWith(state)
             }
         }
@@ -153,6 +155,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun needsOverlay(state: SessionState): Boolean =
         isMenuOpen || showsMeter || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
+    /** A controller can press the button that starts the game at once. */
+    private fun setPreparing(isPreparing: Boolean) {
+        if (isPreparing == this.isPreparing) return
+        this.isPreparing = isPreparing
+        if (isPreparing || isMenuOpen) overlay.requestFocus() else game.requestFocus()
+    }
+
     private fun setMenu(isOpen: Boolean) {
         if (isOpen == isMenuOpen) return
         isMenuOpen = isOpen
@@ -161,7 +170,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         controllers.release()
         overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
         updateTouchPad()
-        if (isOpen) overlay.requestFocus() else game.requestFocus()
+        if (isOpen || isPreparing) overlay.requestFocus() else game.requestFocus()
     }
 
     private fun updateTouchPad() {
@@ -199,6 +208,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     setMenu(false)
                     SessionHost.close()
                 },
+                skipShaders = SessionHost::skipShaders,
             ),
         )
     }
@@ -241,12 +251,12 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     // The game is asked first; the menu and Android get the rest.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val isForGame = isAttached && !isMenuOpen
+        val isForGame = isAttached && !isMenuOpen && !isPreparing
         return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        isAttached && !isMenuOpen && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
+        isAttached && !isMenuOpen && !isPreparing && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
