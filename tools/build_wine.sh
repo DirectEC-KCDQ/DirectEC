@@ -32,6 +32,13 @@ if [ ! -d "$source" ]; then
     mv "$source.new" "$source"
 fi
 
+echo "== Test of the patches"
+for name in fsync_android routes_android; do
+    cc -O2 -Wall -Werror -pthread -I"$source/include" -I"$source/dlls/nsiproxy.sys" -o "$work/$name" \
+        "$root/patches/copyleft-export/wine/tests/$name.c"
+    "$work/$name"
+done
+
 echo "== Libraries and compilers"
 sysroot="$work/sysroot"
 package sysroot "$work/downloads" "$sysroot"

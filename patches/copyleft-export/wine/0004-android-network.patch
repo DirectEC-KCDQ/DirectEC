@@ -1,0 +1,504 @@
+Read the network the way Android allows it
+
+An application of Android may not list the network cards, ask for their address, read
+/proc/net, nor hear of the changes. Wine crashed on the first, and GetAdaptersAddresses()
+failed on the others: many programs then believe that there is no network.
+Its resolver is a service that only answers questions.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/dnsapi/libresolv.c b/dlls/dnsapi/libresolv.c
+--- a/dlls/dnsapi/libresolv.c
++++ b/dlls/dnsapi/libresolv.c
+@@ -24,13 +24,20 @@
+ 
+ #include "config.h"
+ 
+-#ifdef HAVE_RESOLV
++#if defined(HAVE_RESOLV) || defined(__ANDROID__)
+ #include <stdarg.h>
+ #include <string.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <sys/types.h>
+ 
++#ifdef __ANDROID__
++# include <arpa/inet.h>
++# include <android/multinetwork.h>
++# include <dlfcn.h>
++# include <errno.h>
++#endif
++
+ #ifdef HAVE_NETINET_IN_H
+ # include <netinet/in.h>
+ #endif
+@@ -59,6 +66,112 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(dnsapi);
+ 
++#ifdef __ANDROID__
++
++/* The resolver of Android is a service, which does not tell its servers. DirectEC
++ * lists them in DIRECTEC_DNS, separated by commas, for the applications that ask. */
++
++static NTSTATUS resolv_get_searchlist( void *args )
++{
++    const struct get_searchlist_params *params = args;
++    DWORD len = *params->len;
++
++    *params->len = sizeof(WCHAR);
++    if (!params->list) return ERROR_SUCCESS;
++    if (len < sizeof(WCHAR)) return ERROR_MORE_DATA;
++    *params->list = 0;
++    return ERROR_SUCCESS;
++}
++
++static BOOL parse_server( const char *name, USHORT family, DNS_ADDR *server )
++{
++    SOCKADDR_IN *sin = (SOCKADDR_IN *)server->MaxSa;
++    SOCKADDR_IN6 *sin6 = (SOCKADDR_IN6 *)server->MaxSa;
++
++    memset( server, 0, sizeof(*server) );
++    if (family != WS_AF_INET6 && inet_pton( AF_INET, name, &sin->sin_addr ) == 1)
++    {
++        sin->sin_family = WS_AF_INET;
++        server->Data.DnsAddrUserDword[0] = sizeof(*sin);
++        return TRUE;
++    }
++    if (family != WS_AF_INET && inet_pton( AF_INET6, name, &sin6->sin6_addr ) == 1)
++    {
++        sin6->sin6_family = WS_AF_INET6;
++        server->Data.DnsAddrUserDword[0] = sizeof(*sin6);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static NTSTATUS resolv_get_serverlist( void *args )
++{
++    const struct get_serverlist_params *params = args;
++    const char *list = getenv( "DIRECTEC_DNS" );
++    char copy[256], *next = copy, *name;
++    DWORD needed, len = *params->len, found = 0;
++    DNS_ADDR servers[3];
++
++    snprintf( copy, sizeof(copy), "%s", list ? list : "" );
++    while (found < ARRAY_SIZE(servers) && (name = strsep( &next, "," )))
++        if (parse_server( name, params->family, &servers[found] )) found++;
++    /* Without any server, the lists of the network cards would fail as a whole. */
++    if (!found) found = parse_server( params->family == WS_AF_INET6 ? "::1" : "127.0.0.1", params->family, servers );
++
++    *params->len = needed = FIELD_OFFSET(DNS_ADDR_ARRAY, AddrArray[found]);
++    if (!params->addrs) return ERROR_SUCCESS;
++    if (len < needed) return ERROR_MORE_DATA;
++    memset( params->addrs, 0, needed );
++    params->addrs->AddrCount = params->addrs->MaxCount = found;
++    memcpy( params->addrs->AddrArray, servers, found * sizeof(*servers) );
++    return ERROR_SUCCESS;
++}
++
++static NTSTATUS resolv_set_serverlist( void *args )
++{
++    const IP4_ARRAY *addrs = args;
++
++    if (addrs && addrs->AddrCount) FIXME( "Android only uses its own servers\n" );
++    return ERROR_SUCCESS;
++}
++
++static NTSTATUS resolv_query( void *args )
++{
++    static __typeof__(android_res_nquery) *p_android_res_nquery;
++    static __typeof__(android_res_nresult) *p_android_res_nresult;
++    const struct query_params *params = args;
++    int fd, len, rcode;
++    void *lib;
++
++    if (!p_android_res_nresult)
++    {
++        /* A large library, that few applications need. */
++        if ((lib = dlopen( "libandroid.so", RTLD_NOW )))
++        {
++            p_android_res_nquery = dlsym( lib, "android_res_nquery" );
++            p_android_res_nresult = dlsym( lib, "android_res_nresult" );
++        }
++        if (!p_android_res_nquery || !p_android_res_nresult)
++        {
++            ERR( "no resolver: %s\n", dlerror() );
++            return DNS_ERROR_RCODE_NOT_IMPLEMENTED;
++        }
++    }
++
++    if ((fd = p_android_res_nquery( NETWORK_UNSPECIFIED, params->name, ns_c_in, params->type,
++                                    params->options & DNS_QUERY_BYPASS_CACHE ? ANDROID_RESOLV_NO_CACHE_LOOKUP : 0 )) < 0)
++        return DNS_ERROR_RCODE_SERVER_FAILURE;
++    len = p_android_res_nresult( fd, &rcode, params->buf, *params->len );
++    if (len == -EMSGSIZE) return ERROR_MORE_DATA;
++    if (len < (int)sizeof(HEADER)) return DNS_ERROR_RCODE_SERVER_FAILURE;
++    if (rcode != ns_r_noerror) return DNS_ERROR_RESPONSE_CODES_BASE + rcode;
++    if (!((HEADER *)params->buf)->ancount) return DNS_ERROR_RCODE_NAME_ERROR;
++    *params->len = len;
++    return ERROR_SUCCESS;
++}
++
++#else  /* __ANDROID__ */
++
+ /* call res_init() just once because of a bug in Mac OS X 10.4 */
+ /* call once per thread on systems that have per-thread _res */
+ static void init_resolver( void )
+@@ -341,6 +454,8 @@
+     return ret;
+ }
+ 
++#endif  /* __ANDROID__ */
++
+ const unixlib_entry_t __wine_unix_call_funcs[] =
+ {
+     resolv_get_searchlist,
+@@ -426,4 +541,4 @@
+ 
+ #endif  /* _WIN64 */
+ 
+-#endif /* HAVE_RESOLV */
++#endif /* HAVE_RESOLV || __ANDROID__ */
+diff --git a/dlls/nsiproxy.sys/ip.c b/dlls/nsiproxy.sys/ip.c
+--- a/dlls/nsiproxy.sys/ip.c
++++ b/dlls/nsiproxy.sys/ip.c
+@@ -145,6 +145,10 @@
+ #include <arpa/inet.h>
+ #endif
+ 
++#ifdef __ANDROID__
++#include "routes_android.h"
++#endif
++
+ #include "ntstatus.h"
+ #define WIN32_NO_STATUS
+ #include "windef.h"
+@@ -1543,7 +1547,11 @@
+         }
+         freeifaddrs( addrs );
+ 
++#ifdef __ANDROID__
++        if (!(fp = open_routes( AF_INET ))) return STATUS_NOT_SUPPORTED;
++#else
+         if (!(fp = fopen( "/proc/net/route", "r" ))) return STATUS_NOT_SUPPORTED;
++#endif
+ 
+         /* skip header line */
+         fgets( buf, sizeof(buf), fp );
+@@ -1801,7 +1809,11 @@
+         UINT rtf_flags;
+         FILE *fp;
+ 
++#ifdef __ANDROID__
++        if (!(fp = open_routes( AF_INET6 )))
++#else
+         if (!(fp = fopen( "/proc/net/ipv6_route", "r" )))
++#endif
+         {
+             *count = 0;
+             return STATUS_SUCCESS;
+diff --git a/dlls/nsiproxy.sys/ndis.c b/dlls/nsiproxy.sys/ndis.c
+--- a/dlls/nsiproxy.sys/ndis.c
++++ b/dlls/nsiproxy.sys/ndis.c
+@@ -66,6 +66,10 @@
+ #include <linux/wireless.h>
+ #endif
+ 
++#ifdef HAVE_IFADDRS_H
++#include <ifaddrs.h>
++#endif
++
+ #include <pthread.h>
+ 
+ #include "ntstatus.h"
+@@ -127,7 +131,45 @@
+     return NULL;
+ }
+ 
+-#if defined (SIOCGIFHWADDR) && defined (HAVE_STRUCT_IFREQ_IFR_HWADDR)
++#ifdef __ANDROID__
++/* Applications may not ask for the type of a card, nor for its address. */
++static NTSTATUS if_get_physical( const char *name, UINT *type, IF_PHYSICAL_ADDRESS *phys_addr )
++{
++    UINT hash = 2166136261u;
++    const char *ptr;
++    struct ifreq ifr;
++    int fd;
++
++    *type = MIB_IF_TYPE_OTHER;
++    memset( phys_addr, 0, sizeof(*phys_addr) );
++
++    if (strlen( name ) >= sizeof(ifr.ifr_name)) return STATUS_NAME_TOO_LONG;
++    memset( &ifr, 0, sizeof(ifr) );
++    strcpy( ifr.ifr_name, name );
++
++    if ((fd = socket( PF_INET, SOCK_DGRAM, 0 )) == -1) return STATUS_TOO_MANY_OPENED_FILES;
++    if (ioctl( fd, SIOCGIFFLAGS, &ifr ))
++    {
++        close( fd );
++        return STATUS_DEVICE_DATA_ERROR;
++    }
++    close( fd );
++
++    if (ifr.ifr_flags & IFF_LOOPBACK) *type = MIB_IF_TYPE_LOOPBACK;
++    else if (ifr.ifr_flags & IFF_POINTOPOINT) *type = MIB_IF_TYPE_PPP;
++    else
++    {
++        *type = strncmp( name, "wlan", 4 ) ? MIB_IF_TYPE_ETHERNET : IF_TYPE_IEEE80211;
++        /* An address that belongs to no manufacturer, and stays the same. */
++        for (ptr = name; *ptr; ptr++) hash = (hash ^ (BYTE)*ptr) * 16777619;
++        phys_addr->Length = ETH_ALEN;
++        phys_addr->Address[0] = 0x02;
++        memcpy( phys_addr->Address + 2, &hash, sizeof(hash) );
++    }
++    return STATUS_SUCCESS;
++}
++
++#elif defined (SIOCGIFHWADDR) && defined (HAVE_STRUCT_IFREQ_IFR_HWADDR)
+ static NTSTATUS if_get_physical( const char *name, UINT *type, IF_PHYSICAL_ADDRESS *phys_addr )
+ {
+     int fd, size, i;
+@@ -330,9 +372,25 @@
+ 
+ static unsigned int update_if_table( void )
+ {
+-    struct if_nameindex *indices = if_nameindex(), *entry;
+     unsigned int append_count = 0;
+     struct if_entry *if_entry;
++#ifdef __ANDROID__
++    /* if_nameindex() always fails in applications. */
++    struct ifaddrs *addrs, *addr;
++    unsigned int index;
++
++    if (!getifaddrs( &addrs ))
++    {
++        for (addr = addrs; addr; addr = addr->ifa_next)
++        {
++            if (!strncmp( addr->ifa_name, "dummy", 5 )) continue; /* leads nowhere */
++            if (!(index = if_nametoindex( addr->ifa_name )) || find_entry_from_index( index )) continue;
++            if (add_entry( index, addr->ifa_name )) ++append_count;
++        }
++        freeifaddrs( addrs );
++    }
++#else
++    struct if_nameindex *indices = if_nameindex(), *entry;
+ 
+     for (entry = indices; entry->if_index; entry++)
+     {
+@@ -341,6 +399,7 @@
+     }
+ 
+     if_freenameindex( indices );
++#endif
+ 
+     if (!have_ethernet_iface && fake_ethernet_adapter() && (if_entry = add_entry( 0xdeadbeef, "eth0faked" )))
+     {
+@@ -478,6 +537,12 @@
+         free( buf );
+     }
+ #endif
++#ifdef __ANDROID__
++    /* None of these files can be read by applications. */
++    if (data->oper_status == IfOperStatusUp) data->media_conn_state = MediaConnectStateConnected;
++    /* Some applications check for link speed >= 1000000 */
++    data->rcv_speed = data->xmit_speed = 1000000;
++#endif
+ }
+ 
+ static void ifinfo_fill_entry( struct if_entry *entry, NET_LUID *key, struct nsi_ndis_ifinfo_rw *rw,
+diff --git a/dlls/nsiproxy.sys/routes_android.h b/dlls/nsiproxy.sys/routes_android.h
+new file mode 100644
+--- /dev/null
++++ b/dlls/nsiproxy.sys/routes_android.h
+@@ -0,0 +1,176 @@
++/*
++ * Routes of the network on Android
++ *
++ * Android hides /proc/net from the applications, but lets them ask the kernel for its
++ * routes. They are written here like /proc/net/route and /proc/net/ipv6_route show them.
++ *
++ * Copyright (c) 2026 Spetnaz971
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifndef __WINE_ROUTES_ANDROID_H
++#define __WINE_ROUTES_ANDROID_H
++
++#include <errno.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <unistd.h>
++#include <arpa/inet.h>
++#include <net/if.h>
++#include <sys/mman.h>
++#include <sys/socket.h>
++#include <linux/netlink.h>
++#include <linux/rtnetlink.h>
++
++struct route
++{
++    uint8_t      prefix[16];  /* IPv4 addresses only use the beginning */
++    uint8_t      gateway[16];
++    unsigned int prefix_len;
++    unsigned int index;       /* of the card */
++    unsigned int metric;      /* last: two routes may only differ by this */
++};
++
++static int parse_route( struct nlmsghdr *header, struct route *route )
++{
++    const struct rtmsg *msg = NLMSG_DATA( header );
++    unsigned int len = RTM_PAYLOAD( header );
++    struct rtattr *attr;
++
++    memset( route, 0, sizeof(*route) );
++    route->prefix_len = msg->rtm_dst_len;
++    for (attr = RTM_RTA( msg ); RTA_OK( attr, len ); attr = RTA_NEXT( attr, len ))
++    {
++        void *dst = NULL;
++        size_t size = sizeof(route->index);
++
++        switch (attr->rta_type)
++        {
++        case RTA_DST:      dst = route->prefix; size = sizeof(route->prefix); break;
++        case RTA_GATEWAY:  dst = route->gateway; size = sizeof(route->gateway); break;
++        case RTA_OIF:      dst = &route->index; break;
++        case RTA_PRIORITY: dst = &route->metric; break;
++        }
++        if (dst) memcpy( dst, RTA_DATA( attr ), RTA_PAYLOAD( attr ) < size ? RTA_PAYLOAD( attr ) : size );
++    }
++    return msg->rtm_type == RTN_UNICAST && msg->rtm_table != RT_TABLE_LOCAL && route->index;
++}
++
++/* The route to an address, or all of them. */
++static int get_routes( int family, const void *address, struct route *routes, int max )
++{
++    const unsigned int size = family == AF_INET ? 4 : 16;
++    struct
++    {
++        struct nlmsghdr header;
++        struct rtmsg    msg;
++        struct rtattr   attr;
++        uint8_t         address[16];
++    } request;
++    char buffer[16384] __attribute__((aligned(8)));
++    struct nlmsghdr *header;
++    int fd, len, count = 0, done;
++
++    memset( &request, 0, sizeof(request) );
++    request.header.nlmsg_type = RTM_GETROUTE;
++    request.header.nlmsg_flags = NLM_F_REQUEST;
++    request.header.nlmsg_len = NLMSG_LENGTH( sizeof(request.msg) );
++    request.msg.rtm_family = family;
++    if (address)
++    {
++        request.msg.rtm_dst_len = 8 * size;
++        request.attr.rta_type = RTA_DST;
++        request.attr.rta_len = RTA_LENGTH( size );
++        memcpy( request.address, address, size );
++        request.header.nlmsg_len += RTA_LENGTH( size );
++    }
++    else request.header.nlmsg_flags |= NLM_F_DUMP;
++
++    if ((fd = socket( PF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE )) == -1) return 0;
++    done = send( fd, &request, request.header.nlmsg_len, 0 ) != (ssize_t)request.header.nlmsg_len;
++    while (!done)
++    {
++        while ((len = recv( fd, buffer, sizeof(buffer), 0 )) == -1 && errno == EINTR) {}
++        if (len <= 0) break;
++        for (header = (struct nlmsghdr *)buffer; NLMSG_OK( header, (unsigned int)len ); header = NLMSG_NEXT( header, len ))
++        {
++            if (header->nlmsg_type != RTM_NEWROUTE || count == max)  /* the end, or an error */
++            {
++                done = 1;
++                break;
++            }
++            if (parse_route( header, &routes[count] )) count++;
++        }
++        if (address) done = 1;
++    }
++    close( fd );
++    return count;
++}
++
++static FILE *open_routes( int family )
++{
++    /* Any address of the Internet: nothing is sent to it. */
++    static const uint8_t internet4[4] = { 198, 41, 0, 4 };
++    static const uint8_t internet6[16] = { 0x20, 0x01, 0x05, 0x03, 0xba, 0x3e, [13] = 0x02, [15] = 0x30 };
++    struct route routes[128], internet;
++    char name[IF_NAMESIZE], prefix[33], gateway[33];
++    int i, j, count, fd, is_connected;
++    FILE *file;
++
++    if ((fd = memfd_create( "routes", MFD_CLOEXEC )) == -1) return NULL;
++    if (!(file = fdopen( fd, "w+" )))
++    {
++        close( fd );
++        return NULL;
++    }
++    is_connected = get_routes( family, family == AF_INET ? internet4 : internet6, &internet, 1 );
++    count = get_routes( family, NULL, routes, sizeof(routes) / sizeof(*routes) );
++    if (family == AF_INET) fprintf( file, "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n" );
++    for (i = 0; i < count; i++)
++    {
++        const struct route *route = &routes[i];
++        unsigned int flags = 1 /* RTF_UP */, words[4], mask;
++
++        /* A phone also has networks that its applications cannot use, for calls for example. */
++        if (!route->prefix_len && (!is_connected || route->index != internet.index)) continue;
++        for (j = 0; j < i; j++) if (!memcmp( route, &routes[j], offsetof( struct route, metric ))) break;
++        if (j < i || !if_indextoname( route->index, name )) continue;
++
++        memcpy( words, route->gateway, sizeof(words) );
++        if (words[0] | words[1] | words[2] | words[3]) flags |= 2 /* RTF_GATEWAY */;
++        if (family == AF_INET)
++        {
++            memcpy( words, route->prefix, sizeof(words[0]) );
++            memcpy( words + 1, route->gateway, sizeof(words[0]) );
++            mask = route->prefix_len ? htonl( ~0u << (32 - route->prefix_len) ) : 0;
++            fprintf( file, "%s\t%08X\t%08X\t%04X\t0\t0\t%x\t%08X\n", name, words[0], words[1], flags, route->metric, mask );
++            continue;
++        }
++        for (j = 0; j < 16; j++)
++        {
++            sprintf( prefix + 2 * j, "%02x", route->prefix[j] );
++            sprintf( gateway + 2 * j, "%02x", route->gateway[j] );
++        }
++        fprintf( file, "%s %02x %032d 00 %s %08x %08x %08x %08x %8s\n", prefix, route->prefix_len, 0, gateway,
++                 route->metric, 0, 0, flags, name );
++    }
++    rewind( file );
++    return file;
++}
++
++#endif /* __WINE_ROUTES_ANDROID_H */
+diff --git a/server/sock.c b/server/sock.c
+--- a/server/sock.c
++++ b/server/sock.c
+@@ -3850,7 +3850,8 @@
+     addr.nl_family = AF_NETLINK;
+     addr.nl_groups = RTMGRP_IPV4_IFADDR;
+     /* bind the socket to the special netlink kernel interface */
+-    if (bind( unix_fd, (struct sockaddr *)&addr, sizeof(addr) ) == -1)
++    /* Android refuses it to the applications: they will not hear of the changes */
++    if (bind( unix_fd, (struct sockaddr *)&addr, sizeof(addr) ) == -1 && errno != EACCES)
+     {
+         close( unix_fd );
+         set_error( sock_get_ntstatus( errno ));
