@@ -65,18 +65,21 @@ build="$work/build"
 mkdir -p "$build"
 if [ ! -f "$build/Makefile" ]; then
     # Names of the libraries that DirectEC provides: see directec-core/runtime/src/layout.rs.
+    # libEGL.so.1 is the name of Mesa: libEGL.so would be that of Android, without OpenGL.
+    # Without --rosegment, the NDK makes a wine-preloader of 2 GB.
     (cd "$build" && PATH="$path" \
         CC="$compiler" AR="$llvm/llvm-ar" RANLIB="$llvm/llvm-ranlib" STRIP="$llvm/llvm-strip" \
         CFLAGS="-O2" CROSSCFLAGS="-O2" CPPFLAGS="-I$sysroot/include" \
-        LDFLAGS="-L$sysroot/lib -Wl,-rpath-link,$sysroot/lib -Wl,-z,max-page-size=16384" \
+        LDFLAGS="-L$sysroot/lib -Wl,-rpath-link,$sysroot/lib -Wl,-z,max-page-size=16384 -Wl,--rosegment" \
         PKG_CONFIG="$(command -v pkg-config)" PKG_CONFIG_LIBDIR="$sysroot/lib/pkgconfig:$sysroot/share/pkgconfig" \
         ac_cv_lib_soname_vulkan="libvulkan.so.1" ac_cv_lib_soname_SDL2="libSDL2-2.0.so" \
+        ac_cv_lib_soname_EGL="libEGL.so.1" \
         "$source/configure" --host=aarch64-linux-android --with-wine-tools="$tools" \
         --prefix=/wine --exec-prefix=/wine --libdir=/wine/lib \
         --enable-archs=arm64ec,aarch64,i386 --with-mingw=clang --disable-tests \
         enable_wineandroid_drv=no ac_cv_path_GRADLE=no enable_amd_ags_x64=no \
-        --with-wayland --with-vulkan --with-alsa --with-sdl --with-freetype --with-fontconfig --with-gnutls \
-        --without-x --without-opengl --without-capi --without-cups --without-dbus --without-ffmpeg \
+        --with-wayland --with-vulkan --with-opengl --with-alsa --with-sdl --with-freetype --with-fontconfig \
+        --with-gnutls --without-x --without-capi --without-cups --without-dbus --without-ffmpeg \
         --without-gphoto --without-gstreamer --without-krb5 --without-netapi --without-opencl --without-oss \
         --without-pcap --without-pcsclite --without-pulse --without-sane --without-udev --without-unwind \
         --without-usb --without-v4l2 > configure.log 2>&1) || { tail -60 "$build/configure.log"; exit 1; }

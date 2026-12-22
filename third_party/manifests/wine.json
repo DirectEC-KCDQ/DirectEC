@@ -15,6 +15,7 @@
   },
   "libraries": [
     "libwayland-client.so",
+    "libwayland-egl.so",
     "libxkbcommon.so",
     "libxkbregistry.so"
   ],

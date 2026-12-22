@@ -24,8 +24,9 @@ MANIFESTS = ROOT / "third_party/manifests"
 # Provided by DirectEC under these names, see directec-core/runtime/src/layout.rs.
 SHIMS = {"libasound.so", "libvulkan.so.1", "libSDL2-2.0.so"}
 NEEDED = ("ntdll.so", "win32u.so", "winewayland.so", "winevulkan.so", "winealsa.so", "winebus.so", "wine")
-# Compilers, their libraries and manuals are of no use to games.
+# Libraries for compilers are of no use to games, and Android cannot start the preloader.
 USELESS = (".a", ".def")
+PRELOADER = "wine-preloader"
 
 
 def read(name):
@@ -55,7 +56,7 @@ def assemble(installed, root, package):
     wine = installed / "lib/wine"
     for folder in ("aarch64-unix", "aarch64-windows", "i386-windows"):
         for source in sorted((wine / folder).iterdir()):
-            if source.is_file() and source.suffix not in USELESS:
+            if source.is_file() and source.suffix not in USELESS and source.name != PRELOADER:
                 write(package / "lib/wine" / folder / source.name, source.read_bytes())
     write(package / "bin/wineserver", (installed / "bin/wineserver").read_bytes())
     shutil.copytree(installed / "share/wine", package / "share/wine", dirs_exist_ok=True)
