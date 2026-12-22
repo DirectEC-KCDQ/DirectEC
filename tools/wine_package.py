@@ -4,26 +4,30 @@
 
     wine_package.py sysroot   <cache folder> <sysroot>
     wine_package.py toolchain <cache folder>
-    wine_package.py assemble  <installed Wine> <sysroot> <package folder>
+    wine_package.py gstreamer <cache folder> <GStreamer> <list of plugins>
+    wine_package.py assemble  <installed Wine> <sysroot> <GStreamer> <package folder>
 
 `sysroot` unpacks the pinned Android libraries Wine is compiled against, and
-`toolchain` prints the archive of the pinned compiler for Windows. `assemble` keeps
-what games need, adds the libraries and the keyboard layouts, and refuses anything
-that would not load on a phone.
+`toolchain` prints the archive of the pinned compiler for Windows. `gstreamer` unpacks
+what winegstreamer.so is linked with; the plugins are those of the header that registers
+them. `assemble` keeps what games need, adds the libraries, the keyboard layouts and the
+licences, and refuses anything that would not load on a phone.
 """
 
 import json
+import re
 import shutil
 import sys
+import tarfile
 from pathlib import Path, PurePosixPath
 
-from runtime_libs import PREFIX, SYSTEM, debian_files, download, elf_dynamic
+from runtime_libs import PREFIX, SYSTEM, debian_files, download, elf_dynamic, fetch
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFESTS = ROOT / "third_party/manifests"
 # Provided by DirectEC under these names, see directec-core/runtime/src/layout.rs.
 SHIMS = {"libasound.so", "libvulkan.so.1", "libSDL2-2.0.so"}
-NEEDED = ("ntdll.so", "win32u.so", "winewayland.so", "winevulkan.so", "winealsa.so", "winebus.so", "wine")
+NEEDED = ("ntdll.so", "win32u.so", "winewayland.so", "winevulkan.so", "winealsa.so", "winebus.so", "winegstreamer.so", "wine")
 # Libraries for compilers are of no use to games, and Android cannot start the preloader.
 USELESS = (".a", ".def")
 PRELOADER = "wine-preloader"
@@ -51,7 +55,35 @@ def sysroot(cache, root):
             write(root / path, data)
 
 
-def assemble(installed, root, package):
+def gstreamer(cache, root, plugins):
+    """The official archive holds four processors and every plugin: a gigabyte."""
+    cache.mkdir(parents=True, exist_ok=True)
+    entry = read("wine.json")["gstreamer"]
+    names = re.findall(r"^ *X\((\w+)\)", plugins.read_text(encoding="utf-8"), re.MULTILINE)
+    wanted = {f"lib/gstreamer-1.0/libgst{name}.a" for name in names}
+    wanted |= {f"lib/lib{name}.a" for name in entry["libraries"]}
+    folders = ("include/gstreamer-1.0/", "include/glib-2.0/", "lib/gstreamer-1.0/include/", "lib/glib-2.0/include/")
+    folders += tuple(f"share/licenses/{name}/" for name in entry["licenses"])
+    content = "\n".join([entry["sha256"], *sorted(wanted), *folders])
+    stamp = root / "content.txt"
+    if stamp.exists() and stamp.read_text(encoding="utf-8") == content:
+        return
+    shutil.rmtree(root, ignore_errors=True)
+    archive_path = fetch(entry, cache)
+    found = set()
+    with tarfile.open(archive_path, "r|xz") as archive:
+        for member in archive:
+            path = member.name.removeprefix("./").removeprefix("arm64/")
+            if path != member.name.removeprefix("./") and member.isfile() and (path in wanted or path.startswith(folders)):
+                write(root / path, archive.extractfile(member).read())
+                found.add(path)
+    if wanted - found:
+        sys.exit(f"GStreamer has no {', '.join(sorted(wanted - found))}")
+    write(stamp, content.encode())
+    archive_path.unlink()
+
+
+def assemble(installed, root, media, package):
     manifest = read("wine.json")
     wine = installed / "lib/wine"
     for folder in ("aarch64-unix", "aarch64-windows", "i386-windows"):
@@ -64,6 +96,8 @@ def assemble(installed, root, package):
     shutil.copytree(layouts, package / "share/X11/xkb", dirs_exist_ok=True)
     for name in manifest["libraries"]:
         write(package / "lib" / name, (root / "lib" / name).read_bytes())
+    for name in manifest["gstreamer"]["licenses"]:
+        shutil.copytree(media / "share/licenses" / name, package / "licenses" / name, dirs_exist_ok=True)
 
     unix = package / "lib/wine/aarch64-unix"
     missing = [name for name in NEEDED if not (unix / name).exists()]
@@ -101,7 +135,9 @@ if __name__ == "__main__":
             entry = read("wine.json")["toolchain"]
             download(entry, paths[0])
             print(paths[0] / PurePosixPath(entry["url"]).name)
-        case ["assemble"], 3:
+        case ["gstreamer"], 3:
+            gstreamer(*paths)
+        case ["assemble"], 4:
             assemble(*paths)
         case _:
             sys.exit(__doc__)

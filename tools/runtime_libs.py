@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import struct
 import sys
 import tarfile
@@ -23,25 +24,31 @@ from pathlib import Path, PurePosixPath
 
 PREFIX = "data/data/com.termux/files/usr/"
 # Part of Android, for every application.
-SYSTEM = {"libc.so", "libdl.so", "libm.so", "liblog.so"}
+SYSTEM = {"libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so", "libEGL.so", "libGLESv2.so"}
 PAGE = 0x4000
 ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 
 
-def download(entry, cache):
+def fetch(entry, cache):
+    """Path of a pinned file, downloaded if it is not in the cache folder."""
     path = cache / PurePosixPath(entry["url"]).name
     if not path.exists():
-        with urllib.request.urlopen(entry["url"], timeout=120) as answer:
-            data = answer.read()
-        check(entry, data)
-        path.write_bytes(data)
-    data = path.read_bytes()
-    check(entry, data)
-    return data
+        part = path.with_name(path.name + ".part")
+        with urllib.request.urlopen(entry["url"], timeout=120) as answer, part.open("wb") as file:
+            shutil.copyfileobj(answer, file, 1 << 20)
+        check(entry, part)
+        part.replace(path)
+    check(entry, path)
+    return path
 
 
-def check(entry, data):
-    digest = hashlib.sha256(data).hexdigest()
+def download(entry, cache):
+    return fetch(entry, cache).read_bytes()
+
+
+def check(entry, path):
+    with path.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
     if digest != entry["sha256"]:
         sys.exit(f"{entry['package']}: expected {entry['sha256']}, got {digest}")
 

@@ -47,6 +47,8 @@ if [ ! -d "$work/mingw" ]; then
     tar -xf "$(package toolchain "$work/downloads")" -C "$work/mingw.new" --strip-components=1
     mv "$work/mingw.new" "$work/mingw"
 fi
+media="$work/downloads/gstreamer"
+package gstreamer "$work/downloads" "$media" "$source/dlls/winegstreamer/plugins_android.h"
 
 echo "== Tools"
 tools="$work/tools"
@@ -74,6 +76,14 @@ if [ ! -f "$build/Makefile" ]; then
     # Names of the libraries that DirectEC provides: see directec-core/runtime/src/layout.rs.
     # libEGL.so.1 is the name of Mesa: libEGL.so would be that of Android, without OpenGL.
     # Without --rosegment, the NDK makes a wine-preloader of 2 GB.
+    # GStreamer is only for winegstreamer.so, which keeps what it uses of it.
+    media_flags=""
+    for folder in include/gstreamer-1.0 lib/gstreamer-1.0/include include/glib-2.0 lib/glib-2.0/include; do
+        media_flags+=" -I$media/$folder"
+    done
+    media_libs="-L$media/lib -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--start-group"
+    media_libs+=" $(find "$media/lib" -name '*.a' | sort | tr '\n' ' ')-Wl,--end-group"
+    media_libs+=" -lEGL -lGLESv2 -landroid -llog -latomic -ldl -lm"
     (cd "$build" && PATH="$path" \
         CC="$compiler" AR="$llvm/llvm-ar" RANLIB="$llvm/llvm-ranlib" STRIP="$llvm/llvm-strip" \
         CFLAGS="-O2" CROSSCFLAGS="-O2" CPPFLAGS="-I$sysroot/include" \
@@ -81,13 +91,14 @@ if [ ! -f "$build/Makefile" ]; then
         PKG_CONFIG="$(command -v pkg-config)" PKG_CONFIG_LIBDIR="$sysroot/lib/pkgconfig:$sysroot/share/pkgconfig" \
         ac_cv_lib_soname_vulkan="libvulkan.so.1" ac_cv_lib_soname_SDL2="libSDL2-2.0.so" \
         ac_cv_lib_soname_EGL="libEGL.so.1" \
+        GSTREAMER_CFLAGS="$media_flags" GSTREAMER_LIBS="$media_libs" \
         "$source/configure" --host=aarch64-linux-android --with-wine-tools="$tools" \
         --prefix=/wine --exec-prefix=/wine --libdir=/wine/lib \
         --enable-archs=arm64ec,aarch64,i386 --with-mingw=clang --disable-tests \
         enable_wineandroid_drv=no ac_cv_path_GRADLE=no enable_amd_ags_x64=no \
         --with-wayland --with-vulkan --with-opengl --with-alsa --with-sdl --with-freetype --with-fontconfig \
         --with-gnutls --without-x --without-capi --without-cups --without-dbus --without-ffmpeg \
-        --without-gphoto --without-gstreamer --without-krb5 --without-netapi --without-opencl --without-oss \
+        --without-gphoto --with-gstreamer --without-krb5 --without-netapi --without-opencl --without-oss \
         --without-pcap --without-pcsclite --without-pulse --without-sane --without-udev --without-unwind \
         --without-usb --without-v4l2 > configure.log 2>&1) || { tail -60 "$build/configure.log"; exit 1; }
     grep -A3 -i "^configure: .*\(warning\|not found\|won't\)" "$build/configure.log" || true
@@ -104,7 +115,7 @@ find "$installed/lib/wine/aarch64-unix" "$installed/bin/wineserver" -type f ! -n
     -exec "$llvm/llvm-strip" --strip-unneeded {} +
 find "$installed/lib/wine" -path '*-windows/*' -type f ! -name '*.a' \
     -exec "$work/mingw/bin/llvm-strip" --strip-debug {} + 2> /dev/null || true
-package assemble "$installed" "$sysroot" "$work/package"
+package assemble "$installed" "$sysroot" "$media" "$work/package"
 cp "$source/LICENSE" "$source/COPYING.LIB" "$work/package/"
 output="$work/$(value version).wcp"
 tar -C "$work/package" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . |
