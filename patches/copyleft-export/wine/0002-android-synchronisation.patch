@@ -160,6 +160,17 @@ diff --git a/dlls/ntdll/unix/fsync.c b/dlls/ntdll/unix/fsync.c
              }
          } /* while (1) */
      } /* else (wait-all) */
+diff --git a/include/Makefile.in b/include/Makefile.in
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -969,6 +969,7 @@
+ 	wine/epm.idl \
+ 	wine/exception.h \
+ 	wine/fil_data.idl \
++	wine/fsync_android.h \
+ 	wine/gdi_driver.h \
+ 	wine/glu.h \
+ 	wine/hid.h \
 diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
 new file mode 100644
 --- /dev/null
