@@ -74,7 +74,7 @@ if [ ! -f "$build/Makefile" ]; then
         "$source/configure" --host=aarch64-linux-android --with-wine-tools="$tools" \
         --prefix=/wine --exec-prefix=/wine --libdir=/wine/lib \
         --enable-archs=arm64ec,aarch64,i386 --with-mingw=clang --disable-tests \
-        enable_wineandroid_drv=no ac_cv_path_GRADLE=no \
+        enable_wineandroid_drv=no ac_cv_path_GRADLE=no enable_amd_ags_x64=no \
         --with-wayland --with-vulkan --with-alsa --with-sdl --with-freetype --with-fontconfig --with-gnutls \
         --without-x --without-opengl --without-capi --without-cups --without-dbus --without-ffmpeg \
         --without-gphoto --without-gstreamer --without-krb5 --without-netapi --without-opencl --without-oss \
@@ -82,7 +82,7 @@ if [ ! -f "$build/Makefile" ]; then
         --without-usb --without-v4l2 > configure.log 2>&1) || { tail -60 "$build/configure.log"; exit 1; }
     grep -A3 -i "^configure: .*\(warning\|not found\|won't\)" "$build/configure.log" || true
 fi
-PATH="$path" make -C "$build" -j"$jobs" > "$build/make.log" 2>&1 ||
+PATH="$path" make -C "$build" -k -j"$jobs" > "$build/make.log" 2>&1 ||
     { grep -nE 'error:|Error [0-9]|undefined' "$build/make.log" | head -60; tail -20 "$build/make.log"; exit 1; }
 rm -rf "$work/installed" "$work/package"
 PATH="$path" make -C "$build" install-lib DESTDIR="$work/installed" > "$build/install.log" 2>&1 ||
