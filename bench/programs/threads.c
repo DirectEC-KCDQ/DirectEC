@@ -313,7 +313,16 @@ void test_waits(void)
     for (size_t i = 0; i < COUNT(events); i++) CloseHandle(events[i]);
 }
 
-// Written as x86 programs are: they rely on the order of their writes.
+// Written as x86 programs are: they rely on the order of their writes. ARM64 promises no such
+// order, and programs made for it ask for it.
+#if defined(__aarch64__) && !defined(__arm64ec__)
+#define RAISE(flag, value) __atomic_store_n(&(flag), value, __ATOMIC_RELEASE)
+#define SEEN(flag) __atomic_load_n(&(flag), __ATOMIC_ACQUIRE)
+#else
+#define RAISE(flag, value) (void)((flag) = (value))
+#define SEEN(flag) (flag)
+#endif
+
 static struct {
     _Alignas(64) volatile int data;
     _Alignas(64) volatile int flag;
@@ -326,7 +335,7 @@ static unsigned __stdcall send_messages(void *unused)
 {
     for (int i = 1; i <= MESSAGES; i++) {
         message.data = i;
-        message.flag = i;
+        RAISE(message.flag, i);
         while (message.turn != i) YieldProcessor();
     }
     return 0;
@@ -335,7 +344,7 @@ static unsigned __stdcall send_messages(void *unused)
 static unsigned __stdcall receive_messages(void *errors)
 {
     for (int i = 1; i <= MESSAGES; i++) {
-        while (message.flag != i) YieldProcessor();
+        while (SEEN(message.flag) != i) YieldProcessor();
         if (message.data != i) ++*(int *)errors;
         message.turn = i;
     }
