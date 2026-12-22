@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "version": "proton-11.0-3-directec1",
+  "source": {
+    "url": "https://github.com/ValveSoftware/wine.git",
+    "commit": "957ac7cfa4f533fe995b3cccdddf9646b25f16f0",
+    "license": "LGPL-2.1-or-later"
+  },
+  "toolchain": {
+    "package": "llvm-mingw",
+    "version": "20261215",
+    "license": "Apache-2.0 WITH LLVM-exception",
+    "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz",
+    "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be"
+  },
+  "libraries": [
+    "libwayland-client.so",
+    "libxkbcommon.so",
+    "libxkbregistry.so"
+  ],
+  "packages": [
+    {
+      "package": "alsa-lib",
+      "version": "1.2.16.1",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/a/alsa-lib/alsa-lib_1.2.16.1_aarch64.deb",
+      "sha256": "34d850de4cf6a832b638a125ac2b029a46697e7a44c66f88fb388486c93314a5"
+    },
+    {
+      "package": "libwayland",
+      "version": "1.26.0",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libw/libwayland/libwayland_1.26.0_aarch64.deb",
+      "sha256": "f03ea02f7d523399514e2463c5459dab234b802bbda41a61c0340b4011dc773d"
+    },
+    {
+      "package": "libxkbcommon",
+      "version": "1.13.3",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/libx/libxkbcommon/libxkbcommon_1.13.3_aarch64.deb",
+      "sha256": "f6cacdee4067d602eabbef31cfb728f3aa01323b6304529813e5458e66dc7e69"
+    },
+    {
+      "package": "sdl2",
+      "version": "2.32.10",
+      "license": "Zlib",
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/s/sdl2/sdl2_2.32.10_aarch64.deb",
+      "sha256": "36cbe224a238e32cb253ca53d3f750c17f489267e96f0d9ad95e403e7791e44e"
+    },
+    {
+      "package": "xkeyboard-config",
+      "version": "2.49",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xkeyboard-config/xkeyboard-config_2.49_all.deb",
+      "sha256": "9523dbe04fd7fba2218451813041872957dca459d86dfed9c23a3b247e8fa371"
+    }
+  ]
+}
