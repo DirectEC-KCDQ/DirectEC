@@ -169,6 +169,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "directec-compositor"
+version = "0.1.0"
+
+[[package]]
 name = "directec-direct-debug"
 version = "0.1.0"
 dependencies = [
