@@ -224,8 +224,7 @@ impl Loop {
     fn run(&mut self) -> io::Result<()> {
         loop {
             if let Some(time) = self.looper.wait()? {
-                // Wayland wants milliseconds, which may wrap around.
-                self.server.vsync((time / 1_000_000) as u32);
+                self.server.vsync(u64::try_from(time).unwrap_or_default());
             }
             // Read first: a command arriving later wakes the thread again.
             let _ = rustix::io::read(&self.wake, &mut [0; 8]);

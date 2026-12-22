@@ -52,6 +52,7 @@ impl<H: Send + Sync + 'static> SurfaceState<H> {
                 target_time,
                 commit: self.commits,
             },
+            is_over: false,
         });
         true
     }
@@ -61,7 +62,8 @@ impl<P: Presenter> Compositor<P> {
     pub(super) fn present(&mut self) {
         let layers = self.scene.layers();
         let mut frames = Vec::new();
-        // Images of hidden surfaces wait until these become visible.
+        // Images of hidden surfaces wait until these become visible, but not their
+        // programs: see `pass_hidden_images`.
         for layer in &layers {
             let next = self
                 .surfaces
@@ -76,6 +78,24 @@ impl<P: Presenter> Compositor<P> {
             }
         }
         self.presenter.present(&layers, frames);
+    }
+
+    /// Images that [`Self::present`] left, although their programs may wait for them.
+    pub(super) fn has_hidden_images(&self) -> bool {
+        self.surfaces
+            .values()
+            .any(|state| state.sync.is_some() && state.next.as_ref().is_some_and(|n| !n.is_over))
+    }
+
+    /// Lets the programs without a visible window go on, one image at a time.
+    pub(super) fn pass_hidden_images(&mut self, time: u64) {
+        for state in self.surfaces.values_mut() {
+            if let (Some(sync), Some(next)) = (&state.sync, &mut state.next) {
+                if !std::mem::replace(&mut next.is_over, true) {
+                    report(sync, next.frame.commit, time);
+                }
+            }
+        }
     }
 
     pub(super) fn retire(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) {
@@ -106,10 +126,14 @@ impl<P: Presenter> Compositor<P> {
             .get(&surface)
             .and_then(|state| state.sync.as_ref());
         if let Some(sync) = sync {
-            let (high, low, nanoseconds) = split_time(time);
-            sync.presented(commit, high, low, nanoseconds);
+            report(sync, commit, time);
         }
     }
+}
+
+fn report(sync: &DirectecSurfaceSyncV1, commit: u32, time: u64) {
+    let (high, low, nanoseconds) = split_time(time);
+    sync.presented(commit, high, low, nanoseconds);
 }
 
 impl<P: Presenter> GlobalDispatch<DirectecBufferManagerV1, ()> for Compositor<P> {

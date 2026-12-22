@@ -375,7 +375,7 @@ mod android {
                 for file in asked.drain(..) {
                     server.presenter().save(&file)?;
                 }
-                server.vsync(start.elapsed().as_millis() as u32);
+                server.vsync(time);
             }
             server.dispatch()?;
             has_windows.store(server.has_windows(), Ordering::Relaxed);
@@ -504,7 +504,10 @@ mod android {
                 let targets = change.frames.iter().filter_map(|frame| frame.target_time);
                 targets.max().is_some_and(|target| target > now)
             };
-            while let Some(change) = self.waiting.pop_front_if(|change| !is_early(change)) {
+            while self.waiting.front().is_some_and(|next| !is_early(next)) {
+                let Some(change) = self.waiting.pop_front() else {
+                    break;
+                };
                 let mut replace = |surface, content| {
                     let old = match content {
                         Some(content) => self.surfaces.insert(surface, content),

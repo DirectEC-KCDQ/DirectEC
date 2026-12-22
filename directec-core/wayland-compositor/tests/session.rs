@@ -488,10 +488,10 @@ fn frame_callbacks_follow_the_display() {
     assert!(!session.server.wants_vsync());
     assert!(session.log().is_empty());
     assert!(session.server.wants_vsync());
-    session.server.vsync(1234);
+    session.server.vsync(1_234_000_000);
     assert_eq!(session.log(), ["frame 1234"]);
     assert!(!session.server.wants_vsync());
-    session.server.vsync(1240);
+    session.server.vsync(1_240_000_000);
     assert!(session.log().is_empty());
 }
 
@@ -654,6 +654,46 @@ fn an_image_replaced_before_being_shown_is_given_back_at_once() {
     assert_eq!(session.log(), ["release"]);
     let frames = std::mem::take(&mut session.recorder().frames);
     assert_eq!(frames.iter().map(|f| *f.image).collect::<Vec<_>>(), [2]);
+}
+
+/// Games wait for their images to be displayed. Some draw before they show their
+/// window, or while it is hidden.
+#[test]
+fn a_game_whose_window_is_hidden_is_not_left_waiting() {
+    let mut session = Session::new();
+    let surface = session.surface();
+    let handle = session.queue.handle();
+    let sync = session.buffers.get_surface_sync(&surface, &handle, ());
+    session.log();
+    assert!(!session.server.wants_vsync());
+
+    for image in [1, 2] {
+        let buffer = session.hardware_image(image);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+    }
+    assert_eq!(session.log(), ["release"]);
+    assert!(session.server.wants_vsync());
+    session.server.vsync(9_000_000_002);
+    assert_eq!(session.log(), ["presented 2 at 9.000000002"]);
+    // Told once.
+    assert!(!session.server.wants_vsync());
+    session.server.vsync(9_100_000_000);
+    assert!(session.log().is_empty());
+
+    // Shown at last, with the image that was waiting.
+    assert!(session.recorder().frames.is_empty());
+    let (window, _toplevel) = session.window(1920, 1080);
+    let place = session
+        .subcompositor
+        .get_subsurface(&surface, &window, &handle, ());
+    place.set_desync();
+    window.commit();
+    session.pump();
+    let frame = session.recorder().frames.pop().unwrap();
+    assert_eq!((*frame.image, frame.commit), (2, 2));
+    assert!(!session.server.wants_vsync());
+    drop(sync);
 }
 
 #[test]
@@ -897,7 +937,7 @@ fn the_cursor_is_the_one_of_the_game() {
     session.send(motion(100.0, 100.0));
     // Drawn with the next picture only, however fast the mouse is.
     assert!(session.server.wants_vsync());
-    session.server.vsync(20);
+    session.server.vsync(20_000_000);
     session.pump();
     let target = session.recorder().layers.last().unwrap().target;
     assert_eq!(target, Rect::new(96, 95, 32, 32));

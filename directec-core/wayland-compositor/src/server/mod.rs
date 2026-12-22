@@ -144,6 +144,8 @@ impl Pending {
 struct Next<H> {
     buffer: WlBuffer,
     frame: Frame<H>,
+    /// Its program was told that the time to display it has passed.
+    is_over: bool,
 }
 
 struct SurfaceState<H> {
@@ -483,14 +485,19 @@ impl<P: Presenter> Server<P> {
             || self.is_behind
             || self.state.seat.has_movement()
             || !self.state.frame_callbacks.is_empty()
+            || (!self.is_paused && self.state.has_hidden_images())
     }
 
     /// Tells clients that it is time to draw, with the next [`Self::dispatch`].
-    /// `time` is in milliseconds.
-    pub fn vsync(&mut self, time: u32) {
+    /// `time` is in nanoseconds of `CLOCK_MONOTONIC`.
+    pub fn vsync(&mut self, time: u64) {
         self.state.dirty |= std::mem::take(&mut self.state.cursor_moved);
         for callback in self.state.frame_callbacks.drain(..) {
-            callback.done(time);
+            // In milliseconds, which may wrap around.
+            callback.done((time / 1_000_000) as u32);
+        }
+        if !self.is_paused {
+            self.state.pass_hidden_images(time);
         }
     }
 
