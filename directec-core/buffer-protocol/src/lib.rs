@@ -94,7 +94,7 @@ mod tests {
         let manager = server::directec_buffer_manager_v1::DirectecBufferManagerV1::interface();
         assert_eq!(
             (manager.name, manager.version),
-            ("directec_buffer_manager_v1", 1)
+            ("directec_buffer_manager_v1", 2)
         );
     }
 
@@ -105,7 +105,7 @@ mod tests {
         let sync = client::directec_surface_sync_v1::DirectecSurfaceSyncV1::interface();
         assert_eq!(
             (sync.name, sync.events.len()),
-            ("directec_surface_sync_v1", 2)
+            ("directec_surface_sync_v1", 3)
         );
     }
 }
