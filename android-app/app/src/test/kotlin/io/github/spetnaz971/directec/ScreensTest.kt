@@ -133,9 +133,13 @@ class ScreensTest {
 
     @Test
     fun `games are shown at night`() {
-        show(FakeCore.ready(), Theme.Night, games)
+        val model = show(FakeCore.ready(), Theme.Night, games)
         waitFor("Hollow Knight")
         picture("games-night")
+        model.lookForCovers(false)
+        waitUntil { model.preferences.options.value.looksForCovers == false }
+        compose.onAllNodes(hasText("Des pochettes pour tes jeux ?")).assertCountEquals(0)
+        picture("library-night")
     }
 
     @Test
