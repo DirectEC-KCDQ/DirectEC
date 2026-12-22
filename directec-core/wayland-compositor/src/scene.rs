@@ -132,8 +132,8 @@ pub struct Surface {
     pub window: Option<Rect>,
     /// `None` accepts input everywhere.
     pub input: Option<Vec<Rect>>,
+    /// Placed at the origin of the monitor, for maximised windows as well.
     pub fullscreen: bool,
-    pub minimised: bool,
     /// Subsurfaces from bottom to top. The surface's own content is drawn
     /// between those `below` and the others.
     children: Vec<SurfaceId>,
@@ -217,6 +217,16 @@ impl Scene {
     /// `x` and `y` are relative to the window of `parent`.
     pub fn set_popup(&mut self, id: SurfaceId, parent: SurfaceId, x: i32, y: i32) {
         self.set_window_role(id, Role::Popup { parent, x, y });
+    }
+
+    pub fn move_popup(&mut self, id: SurfaceId, new_x: i32, new_y: i32) {
+        if let Some(Surface {
+            role: Role::Popup { x, y, .. },
+            ..
+        }) = self.surfaces.get_mut(&id)
+        {
+            (*x, *y) = (new_x, new_y);
+        }
     }
 
     fn set_window_role(&mut self, id: SurfaceId, role: Role) {
@@ -325,16 +335,16 @@ impl Scene {
     /// Topmost visible toplevel: the one receiving the keyboard.
     pub fn active(&self) -> Option<SurfaceId> {
         self.stack.iter().rev().copied().find(|id| {
-            self.surfaces.get(id).is_some_and(|surface| {
-                surface.role == Role::Toplevel && !surface.minimised && surface.content.is_some()
-            })
+            self.surfaces
+                .get(id)
+                .is_some_and(|surface| surface.role == Role::Toplevel && surface.content.is_some())
         })
     }
 
     /// Position of the surface origin on the monitor.
     fn origin(&self, id: SurfaceId, depth: u32) -> Option<(i32, i32)> {
         let surface = self.surfaces.get(&id)?;
-        if surface.minimised || depth > 32 {
+        if depth > 32 {
             return None;
         }
         let content = surface.content?;
@@ -577,9 +587,9 @@ mod tests {
     }
 
     #[test]
-    fn hidden_windows_neither_show_nor_receive_input() {
+    fn windows_without_content_neither_show_nor_receive_input() {
         let mut scene = scene_with_game(1920, 1080);
-        scene.get_mut(GAME).unwrap().minimised = true;
+        scene.get_mut(GAME).unwrap().content = None;
         assert!(scene.layers().is_empty());
         assert_eq!(scene.active(), None);
         assert_eq!(scene.surface_at(5.0, 5.0), None);

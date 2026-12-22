@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! The Wayland side: protocol objects, double-buffered state and commits.
+
+mod seat;
+mod shell;
+mod surfaces;
+
+use crate::input::InputEvent;
+use crate::scene::{Content, Crop, Layer, Rect, Scene, SurfaceId};
+use std::collections::HashMap;
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd};
+use std::path::PathBuf;
+use std::sync::Arc;
+use wayland_protocols::wp::viewporter::server::{wp_viewport, wp_viewporter::WpViewporter};
+use wayland_protocols::xdg::shell::server::xdg_wm_base::XdgWmBase;
+use wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use wayland_server::protocol::{
+    wl_buffer::WlBuffer, wl_callback::WlCallback, wl_compositor::WlCompositor, wl_output::WlOutput,
+    wl_seat::WlSeat, wl_shm::WlShm, wl_subcompositor::WlSubcompositor, wl_surface::WlSurface,
+};
+use wayland_server::{Display, ListeningSocket, Resource};
+
+/// Pixels of a window drawn by the processor.
+#[derive(Debug, Clone, Copy)]
+pub struct Image<'a> {
+    pub width: i32,
+    pub height: i32,
+    /// Bytes per line, at least four per pixel.
+    pub stride: i32,
+    /// Whether the fourth byte is meaningful. Pixels are B, G, R, A in memory.
+    pub has_alpha: bool,
+    pub pixels: &'a [u8],
+}
+
+/// Displays what the compositor decides.
+pub trait Presenter: 'static {
+    /// New pixels for a surface, to be copied before returning.
+    fn upload(&mut self, surface: SurfaceId, image: Image<'_>);
+    /// The surface is gone, with its image.
+    fn forget(&mut self, surface: SurfaceId);
+    /// The complete picture, from bottom to top.
+    fn present(&mut self, layers: &[Layer]);
+}
+
+/// Monitor announced to Wine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Monitor {
+    pub width: i32,
+    pub height: i32,
+    /// In millihertz.
+    pub refresh: i32,
+}
+
+/// State requested by a client and not applied yet. The outer `Option` tells
+/// whether the client changed the value.
+#[derive(Default)]
+struct Pending {
+    buffer: Option<Option<WlBuffer>>,
+    scale: Option<i32>,
+    source: Option<Option<Crop>>,
+    destination: Option<Option<(i32, i32)>>,
+    input: Option<Option<Vec<Rect>>>,
+    window: Option<Rect>,
+    callbacks: Vec<WlCallback>,
+    /// Moves and restackings of the children, in order.
+    children: Vec<ChildChange>,
+}
+
+enum ChildChange {
+    Move(SurfaceId, i32, i32),
+    Restack {
+        child: SurfaceId,
+        reference: SurfaceId,
+        above: bool,
+    },
+}
+
+impl Pending {
+    fn merge(&mut self, newer: Self) {
+        if let Some(Some(replaced)) = newer.buffer.as_ref().and(self.buffer.take()) {
+            // Never shown: the client may reuse it.
+            replaced.release();
+        }
+        self.buffer = newer.buffer.or(self.buffer.take());
+        self.scale = newer.scale.or(self.scale);
+        self.source = newer.source.or(self.source);
+        self.destination = newer.destination.or(self.destination);
+        self.input = newer.input.or(self.input.take());
+        self.window = newer.window.or(self.window);
+        self.callbacks.extend(newer.callbacks);
+        self.children.extend(newer.children);
+    }
+}
+
+struct SurfaceState {
+    resource: WlSurface,
+    pending: Pending,
+    /// Commits of a synchronised subsurface wait here for its parent.
+    cached: Option<Pending>,
+    parent: Option<SurfaceId>,
+    children: Vec<SurfaceId>,
+    synchronised: bool,
+    viewport: Option<wp_viewport::WpViewport>,
+    buffer_size: Option<(i32, i32)>,
+    scale: i32,
+    source: Option<Crop>,
+    destination: Option<(i32, i32)>,
+    shell: Option<shell::Window>,
+}
+
+/// State shared by all clients, driven by [`Server`].
+pub struct Compositor<P: Presenter> {
+    scene: Scene,
+    monitor: Monitor,
+    presenter: P,
+    surfaces: HashMap<SurfaceId, SurfaceState>,
+    next_surface: SurfaceId,
+    serial: u32,
+    frame_callbacks: Vec<WlCallback>,
+    seat: seat::Seat,
+    keymap: String,
+    /// Scratch space for reading images.
+    pixels: Vec<u8>,
+    dirty: bool,
+}
+
+impl<P: Presenter> Compositor<P> {
+    fn next_serial(&mut self) -> u32 {
+        self.serial = self.serial.wrapping_add(1);
+        self.serial
+    }
+
+    fn add_surface(&mut self) -> SurfaceId {
+        self.next_surface += 1;
+        self.scene.add(self.next_surface);
+        self.next_surface
+    }
+
+    fn remove_surface(&mut self, id: SurfaceId) {
+        if let Some(state) = self.surfaces.remove(&id) {
+            if let Some(parent) = state.parent.and_then(|p| self.surfaces.get_mut(&p)) {
+                parent.children.retain(|&child| child != id);
+            }
+            for child in state.children {
+                if let Some(child) = self.surfaces.get_mut(&child) {
+                    child.parent = None;
+                }
+            }
+        }
+        self.scene.remove(id);
+        self.presenter.forget(id);
+        self.seat.forget(id);
+        self.dirty = true;
+    }
+
+    /// A subsurface is synchronised if it or any ancestor is.
+    fn is_synchronised(&self, id: SurfaceId) -> bool {
+        let mut current = Some(id);
+        while let Some(state) = current.and_then(|id| self.surfaces.get(&id)) {
+            if state.parent.is_some() && state.synchronised {
+                return true;
+            }
+            current = state.parent;
+        }
+        false
+    }
+
+    fn commit(&mut self, id: SurfaceId) {
+        let synchronised = self.is_synchronised(id);
+        let Some(state) = self.surfaces.get_mut(&id) else {
+            return;
+        };
+        let pending = std::mem::take(&mut state.pending);
+        if synchronised {
+            state.cached.get_or_insert_default().merge(pending);
+        } else {
+            // Anything cached before the surface became desynchronised is older.
+            let mut all = state.cached.take().unwrap_or_default();
+            all.merge(pending);
+            self.apply(id, all);
+            self.configure_if_new(id);
+        }
+    }
+
+    /// Applies a state, then those its synchronised children were holding.
+    fn apply(&mut self, id: SurfaceId, new: Pending) {
+        for change in new.children {
+            match change {
+                ChildChange::Move(child, x, y) => self.scene.move_subsurface(child, x, y),
+                ChildChange::Restack {
+                    child,
+                    reference,
+                    above,
+                } => {
+                    self.scene.restack(child, reference, above);
+                }
+            }
+        }
+        self.frame_callbacks.extend(new.callbacks);
+        if let Some(buffer) = new.buffer {
+            self.attach(id, buffer);
+        }
+        let Some(state) = self.surfaces.get_mut(&id) else {
+            return;
+        };
+        state.scale = new.scale.unwrap_or(state.scale);
+        state.source = new.source.unwrap_or(state.source);
+        state.destination = new.destination.unwrap_or(state.destination);
+        let content = state.buffer_size.and_then(|size| {
+            let content = Content::new(size, state.scale, state.source, state.destination);
+            if let (None, Some(viewport)) = (content, &state.viewport) {
+                viewport.post_error(
+                    wp_viewport::Error::OutOfBuffer,
+                    "source rectangle outside of the buffer",
+                );
+            }
+            content
+        });
+        let children = state.children.clone();
+        if let Some(surface) = self.scene.get_mut(id) {
+            surface.content = content;
+            surface.window = new.window.or(surface.window);
+            if let Some(input) = new.input {
+                surface.input = input;
+            }
+        }
+        self.dirty = true;
+        for child in children {
+            let cached = self
+                .surfaces
+                .get_mut(&child)
+                .and_then(|state| state.cached.take());
+            if let Some(cached) = cached {
+                self.apply(child, cached);
+            }
+        }
+    }
+
+    fn attach(&mut self, id: SurfaceId, buffer: Option<WlBuffer>) {
+        let size = buffer.as_ref().and_then(|buffer| {
+            let source = buffer.data::<surfaces::ShmBuffer>()?;
+            let image = source.read(&mut self.pixels)?;
+            self.presenter.upload(id, image);
+            Some((image.width, image.height))
+        });
+        if let Some(buffer) = buffer {
+            // The pixels were copied: the client may draw again at once.
+            buffer.release();
+        }
+        if let Some(state) = self.surfaces.get_mut(&id) {
+            state.buffer_size = size;
+        }
+    }
+}
+
+/// Nothing is attached to clients: they all belong to the same session.
+struct SessionClient;
+
+impl ClientData for SessionClient {
+    fn initialized(&self, _: ClientId) {}
+    fn disconnected(&self, _: ClientId, _: DisconnectReason) {}
+}
+
+/// A listening compositor. All methods are to be called from one thread.
+pub struct Server<P: Presenter> {
+    display: Display<Compositor<P>>,
+    socket: ListeningSocket,
+    state: Compositor<P>,
+}
+
+impl<P: Presenter> Server<P> {
+    /// Listens on `socket`, replacing a leftover of a previous session.
+    /// `layout` is the XKB name of the keyboard layout.
+    pub fn new(socket: PathBuf, monitor: Monitor, layout: &str, presenter: P) -> io::Result<Self> {
+        let display = Display::new().map_err(io::Error::other)?;
+        let socket = ListeningSocket::bind_absolute(socket).map_err(io::Error::other)?;
+        let handle = display.handle();
+        handle.create_global::<Compositor<P>, WlCompositor, ()>(4, ());
+        handle.create_global::<Compositor<P>, WlSubcompositor, ()>(1, ());
+        handle.create_global::<Compositor<P>, WlShm, ()>(1, ());
+        handle.create_global::<Compositor<P>, WlOutput, ()>(4, ());
+        handle.create_global::<Compositor<P>, WlSeat, ()>(5, ());
+        handle.create_global::<Compositor<P>, XdgWmBase, ()>(3, ());
+        handle.create_global::<Compositor<P>, WpViewporter, ()>(1, ());
+        Ok(Self {
+            display,
+            socket,
+            state: Compositor {
+                scene: Scene::new((monitor.width, monitor.height)),
+                monitor,
+                presenter,
+                surfaces: HashMap::new(),
+                next_surface: 0,
+                serial: 0,
+                frame_callbacks: Vec::new(),
+                seat: seat::Seat::default(),
+                keymap: crate::input::keymap(layout),
+                pixels: Vec::new(),
+                dirty: false,
+            },
+        })
+    }
+
+    /// Becomes readable when [`Self::dispatch`] has something to do, along with
+    /// [`Self::listening_fd`].
+    pub fn clients_fd(&mut self) -> BorrowedFd<'_> {
+        self.display.as_fd()
+    }
+
+    pub fn listening_fd(&self) -> BorrowedFd<'_> {
+        self.socket.as_fd()
+    }
+
+    /// Accepts clients, executes their requests and presents the result.
+    pub fn dispatch(&mut self) -> io::Result<()> {
+        while let Some(stream) = self.socket.accept()? {
+            // Failing to register one client must not end the session.
+            let _ = self
+                .display
+                .handle()
+                .insert_client(stream, Arc::new(SessionClient));
+        }
+        self.display.dispatch_clients(&mut self.state)?;
+        if std::mem::take(&mut self.state.dirty) {
+            self.state.update_focus();
+            let layers = self.state.scene.layers();
+            self.state.presenter.present(&layers);
+        }
+        self.display.flush_clients()
+    }
+
+    /// Tells clients that it is time to draw. `time` is in milliseconds.
+    pub fn vsync(&mut self, time: u32) -> io::Result<()> {
+        for callback in self.state.frame_callbacks.drain(..) {
+            callback.done(time);
+        }
+        self.display.flush_clients()
+    }
+
+    /// Forwards an input event. `time` is in milliseconds.
+    pub fn input(&mut self, event: InputEvent, time: u32) -> io::Result<()> {
+        self.state.handle_input(event, time);
+        self.display.flush_clients()
+    }
+
+    /// Releases every key, when the application loses the focus.
+    pub fn release_keys(&mut self, time: u32) -> io::Result<()> {
+        for code in self.state.seat.keyboard.pressed().to_vec() {
+            self.state.handle_input(
+                InputEvent::Key {
+                    code,
+                    pressed: false,
+                },
+                time,
+            );
+        }
+        self.display.flush_clients()
+    }
+
+    pub fn presenter(&mut self) -> &mut P {
+        &mut self.state.presenter
+    }
+}

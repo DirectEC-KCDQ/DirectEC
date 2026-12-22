@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! A real Wayland client talking to the compositor over a socket.
+#![cfg(target_os = "linux")]
+
+use directec_compositor::input::InputEvent;
+use directec_compositor::scene::{Layer, Rect, SurfaceId};
+use directec_compositor::server::{Image, Monitor, Presenter, Server};
+use std::fs::File;
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use wayland_client::backend::WaylandError;
+use wayland_client::globals::{registry_queue_init, GlobalListContents};
+use wayland_client::protocol::{
+    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry,
+    wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
+};
+use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, QueueHandle, WEnum};
+use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+
+#[derive(Default)]
+struct Recorder {
+    uploads: Vec<(SurfaceId, i32, i32, Vec<u8>)>,
+    layers: Vec<Layer>,
+    forgotten: Vec<SurfaceId>,
+}
+
+impl Presenter for Recorder {
+    fn upload(&mut self, surface: SurfaceId, image: Image<'_>) {
+        self.uploads
+            .push((surface, image.width, image.height, image.pixels.to_vec()));
+    }
+
+    fn forget(&mut self, surface: SurfaceId) {
+        self.forgotten.push(surface);
+    }
+
+    fn present(&mut self, layers: &[Layer]) {
+        self.layers = layers.to_vec();
+    }
+}
+
+/// Everything the client was told, in order.
+#[derive(Default)]
+struct App {
+    log: Vec<String>,
+    keymap: String,
+}
+
+impl App {
+    fn take(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.log)
+    }
+}
+
+macro_rules! record {
+    ($($interface:ty => $describe:expr;)*) => {$(
+        impl Dispatch<$interface, ()> for App {
+            fn event(
+                app: &mut Self,
+                _: &$interface,
+                event: <$interface as wayland_client::Proxy>::Event,
+                (): &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                let describe: fn(&mut App, <$interface as wayland_client::Proxy>::Event)
+                    -> Option<String> = $describe;
+                if let Some(text) = describe(app, event) {
+                    app.log.push(text);
+                }
+            }
+        }
+    )*};
+}
+
+record! {
+    wl_buffer::WlBuffer => |_, _| Some("release".into());
+    wl_callback::WlCallback => |_, event| match event {
+        wl_callback::Event::Done { callback_data } => Some(format!("frame {callback_data}")),
+        _ => None,
+    };
+    wl_output::WlOutput => |_, event| match event {
+        wl_output::Event::Mode { width, height, refresh, .. } => {
+            Some(format!("mode {width}x{height}@{refresh}"))
+        }
+        _ => None,
+    };
+    wl_pointer::WlPointer => |_, event| match event {
+        wl_pointer::Event::Enter { surface_x, surface_y, .. } => {
+            Some(format!("enter {surface_x},{surface_y}"))
+        }
+        wl_pointer::Event::Leave { .. } => Some("leave".into()),
+        wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+            Some(format!("motion {surface_x},{surface_y}"))
+        }
+        wl_pointer::Event::Button { button, state: WEnum::Value(state), .. } => {
+            Some(format!("button {button} {state:?}"))
+        }
+        _ => None,
+    };
+    wl_keyboard::WlKeyboard => |app, event| match event {
+        wl_keyboard::Event::Keymap { fd, size, .. } => {
+            let mut text = vec![0; size as usize];
+            std::os::unix::fs::FileExt::read_exact_at(&File::from(fd), &mut text, 0).unwrap();
+            assert_eq!(text.pop(), Some(0));
+            app.keymap = String::from_utf8(text).unwrap();
+            None
+        }
+        wl_keyboard::Event::Enter { keys, .. } => Some(format!("focus {}", keys.len() / 4)),
+        wl_keyboard::Event::Leave { .. } => Some("blur".into()),
+        wl_keyboard::Event::Key { key, state: WEnum::Value(state), .. } => {
+            Some(format!("key {key} {state:?}"))
+        }
+        wl_keyboard::Event::Modifiers { mods_depressed, mods_locked, .. } => {
+            Some(format!("mods {mods_depressed} {mods_locked}"))
+        }
+        _ => None,
+    };
+    xdg_toplevel::XdgToplevel => |_, event| match event {
+        xdg_toplevel::Event::Configure { width, height, states } => {
+            Some(format!("window {width}x{height} {}", states.len() / 4))
+        }
+        _ => None,
+    };
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for App {
+    fn event(
+        app: &mut Self,
+        surface: &xdg_surface::XdgSurface,
+        event: xdg_surface::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            surface.ack_configure(serial);
+            app.log.push("configure".into());
+        }
+    }
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
+    fn event(
+        _: &mut Self,
+        _: &wl_registry::WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+delegate_noop!(App: wl_compositor::WlCompositor);
+delegate_noop!(App: wl_subcompositor::WlSubcompositor);
+delegate_noop!(App: wl_subsurface::WlSubsurface);
+delegate_noop!(App: wl_shm_pool::WlShmPool);
+delegate_noop!(App: wp_viewporter::WpViewporter);
+delegate_noop!(App: wp_viewport::WpViewport);
+delegate_noop!(App: ignore wl_shm::WlShm);
+delegate_noop!(App: ignore wl_seat::WlSeat);
+delegate_noop!(App: ignore wl_surface::WlSurface);
+delegate_noop!(App: ignore xdg_wm_base::XdgWmBase);
+
+const MONITOR: Monitor = Monitor {
+    width: 1920,
+    height: 1080,
+    refresh: 144_000,
+};
+
+struct Session {
+    server: Server<Recorder>,
+    connection: Connection,
+    queue: EventQueue<App>,
+    app: App,
+    compositor: wl_compositor::WlCompositor,
+    subcompositor: wl_subcompositor::WlSubcompositor,
+    shm: wl_shm::WlShm,
+    shell: xdg_wm_base::XdgWmBase,
+    viewporter: wp_viewporter::WpViewporter,
+    seat: wl_seat::WlSeat,
+    _directory: tempfile::TempDir,
+}
+
+impl Session {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("wayland-0");
+        let mut server = Server::new(path.clone(), MONITOR, "fr", Recorder::default()).unwrap();
+        let connection = Connection::from_socket(UnixStream::connect(path).unwrap()).unwrap();
+        // The initial round trip blocks: the server has to answer meanwhile.
+        let client = connection.clone();
+        let globals = std::thread::spawn(move || registry_queue_init::<App>(&client).unwrap());
+        while !globals.is_finished() {
+            server.dispatch().unwrap();
+            std::thread::yield_now();
+        }
+        let (globals, queue) = globals.join().unwrap();
+        let handle = queue.handle();
+        let _output: wl_output::WlOutput = globals.bind(&handle, 1..=4, ()).unwrap();
+        let mut session = Self {
+            compositor: globals.bind(&handle, 4..=4, ()).unwrap(),
+            subcompositor: globals.bind(&handle, 1..=1, ()).unwrap(),
+            shm: globals.bind(&handle, 1..=1, ()).unwrap(),
+            shell: globals.bind(&handle, 1..=3, ()).unwrap(),
+            viewporter: globals.bind(&handle, 1..=1, ()).unwrap(),
+            seat: globals.bind(&handle, 5..=5, ()).unwrap(),
+            server,
+            connection,
+            queue,
+            app: App::default(),
+            _directory: directory,
+        };
+        session.pump();
+        session
+    }
+
+    /// Lets both sides process everything in flight.
+    fn pump(&mut self) {
+        self.try_pump().unwrap();
+    }
+
+    fn try_pump(&mut self) -> Result<(), String> {
+        for _ in 0..4 {
+            let _ = self.connection.flush();
+            self.server.dispatch().unwrap();
+            if let Some(guard) = self.queue.prepare_read() {
+                match guard.read() {
+                    Err(WaylandError::Io(error)) if error.kind() == ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error.to_string()),
+                    Ok(_) => {}
+                }
+            }
+            self.queue
+                .dispatch_pending(&mut self.app)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn log(&mut self) -> Vec<String> {
+        self.pump();
+        self.app.take()
+    }
+
+    fn recorder(&mut self) -> &mut Recorder {
+        self.server.presenter()
+    }
+
+    fn surface(&self) -> wl_surface::WlSurface {
+        self.compositor.create_surface(&self.queue.handle(), ())
+    }
+
+    /// A shared file holding `width * height` pixels of one colour.
+    fn buffer(&self, width: i32, height: i32, colour: [u8; 4]) -> (wl_buffer::WlBuffer, File) {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&colour.repeat((width * height) as usize))
+            .unwrap();
+        let handle = self.queue.handle();
+        let pool = self
+            .shm
+            .create_pool(file.as_fd(), width * height * 4, &handle, ());
+        let format = wl_shm::Format::Xrgb8888;
+        let buffer = pool.create_buffer(0, width, height, width * 4, format, &handle, ());
+        (buffer, file)
+    }
+
+    fn show(&self, surface: &wl_surface::WlSurface, width: i32, height: i32, colour: [u8; 4]) {
+        let (buffer, _file) = self.buffer(width, height, colour);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+    }
+
+    fn window(
+        &mut self,
+        width: i32,
+        height: i32,
+    ) -> (wl_surface::WlSurface, xdg_toplevel::XdgToplevel) {
+        let handle = self.queue.handle();
+        let surface = self.surface();
+        let toplevel = self
+            .shell
+            .get_xdg_surface(&surface, &handle, ())
+            .get_toplevel(&handle, ());
+        surface.commit();
+        self.pump();
+        self.show(&surface, width, height, [1, 2, 3, 0]);
+        self.pump();
+        (surface, toplevel)
+    }
+}
+
+#[test]
+fn a_window_is_configured_then_shown_in_the_centre() {
+    let mut session = Session::new();
+    assert_eq!(session.log(), ["mode 1920x1080@144000"]);
+    let handle = session.queue.handle();
+    let surface = session.surface();
+    let xdg_surface = session.shell.get_xdg_surface(&surface, &handle, ());
+    let toplevel = xdg_surface.get_toplevel(&handle, ());
+    surface.commit();
+    assert_eq!(session.log(), ["window 0x0 1", "configure"]);
+    assert!(session.recorder().uploads.is_empty());
+
+    session.show(&surface, 800, 600, [10, 20, 30, 0]);
+    assert_eq!(session.log(), ["release"]);
+    let (_, width, height, pixels) = session.recorder().uploads.pop().unwrap();
+    assert_eq!((width, height, pixels.len()), (800, 600, 800 * 600 * 4));
+    assert_eq!(pixels[..4], [10, 20, 30, 0]);
+    let target = session.recorder().layers[0].target;
+    assert_eq!(target, Rect::new(560, 240, 800, 600));
+
+    toplevel.set_fullscreen(None);
+    assert_eq!(session.log(), ["window 1920x1080 2", "configure"]);
+    session.show(&surface, 1920, 1080, [0; 4]);
+    session.pump();
+    let target = session.recorder().layers[0].target;
+    assert_eq!(target, Rect::new(0, 0, 1920, 1080));
+
+    toplevel.destroy();
+    xdg_surface.destroy();
+    surface.destroy();
+    session.pump();
+    assert!(session.recorder().layers.is_empty());
+    assert_eq!(session.recorder().forgotten.len(), 1);
+}
+
+#[test]
+fn a_viewport_scales_a_small_image_to_the_monitor() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(640, 360);
+    let handle = session.queue.handle();
+    let viewport = session.viewporter.get_viewport(&surface, &handle, ());
+    viewport.set_destination(1920, 1080);
+    surface.commit();
+    session.pump();
+    let layer = session.recorder().layers[0];
+    assert_eq!(layer.target, Rect::new(0, 0, 1920, 1080));
+    assert_eq!((layer.crop.width, layer.crop.height), (640.0, 360.0));
+}
+
+#[test]
+fn synchronised_subsurfaces_wait_for_their_parent() {
+    let mut session = Session::new();
+    let (parent, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let child = session.surface();
+    let subsurface = session
+        .subcompositor
+        .get_subsurface(&child, &parent, &handle, ());
+    subsurface.set_position(30, 40);
+    session.show(&child, 100, 100, [9; 4]);
+    session.pump();
+    assert_eq!(session.recorder().layers.len(), 1);
+    parent.commit();
+    session.pump();
+    assert_eq!(session.recorder().layers.len(), 2);
+    assert_eq!(session.recorder().layers[1].target.x, 30);
+
+    // Desynchronised, as Wine does for the image of a game.
+    subsurface.set_desync();
+    session.recorder().uploads.clear();
+    session.show(&child, 100, 100, [8; 4]);
+    session.pump();
+    assert_eq!(session.recorder().uploads.len(), 1);
+}
+
+#[test]
+fn frame_callbacks_follow_the_display() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(10, 10);
+    session.log();
+    let _callback = surface.frame(&session.queue.handle(), ());
+    surface.commit();
+    assert!(session.log().is_empty());
+    session.server.vsync(1234).unwrap();
+    assert_eq!(session.log(), ["frame 1234"]);
+    session.server.vsync(1240).unwrap();
+    assert!(session.log().is_empty());
+}
+
+#[test]
+fn input_reaches_the_window_in_its_own_coordinates() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let _pointer = session.seat.get_pointer(&handle, ());
+    let _keyboard = session.seat.get_keyboard(&handle, ());
+    let (_surface, _toplevel) = session.window(800, 600);
+    assert_eq!(
+        session.log(),
+        [
+            "mode 1920x1080@144000",
+            "window 0x0 1",
+            "configure",
+            "release",
+            "focus 0",
+            "mods 0 0"
+        ]
+    );
+    assert!(session.app.keymap.contains("pc+fr+inet(evdev)"));
+
+    let send = |session: &mut Session, event| {
+        session.server.input(event, 5).unwrap();
+        session.log()
+    };
+    let motion = |x, y| InputEvent::PointerMotion { x, y };
+    let button = |pressed| InputEvent::PointerButton {
+        button: 0x110,
+        pressed,
+    };
+    let key = |code, pressed| InputEvent::Key { code, pressed };
+    assert_eq!(send(&mut session, motion(570.0, 250.5)), ["enter 10,10.5"]);
+    assert_eq!(send(&mut session, button(true)), ["button 272 Pressed"]);
+    // Dragging outside of the window still belongs to it.
+    assert_eq!(send(&mut session, motion(0.0, 0.0)), ["motion -560,-240"]);
+    assert_eq!(
+        send(&mut session, button(false)),
+        ["button 272 Released", "leave"]
+    );
+    assert_eq!(
+        send(&mut session, key(42, true)),
+        ["key 42 Pressed", "mods 1 0"]
+    );
+    assert_eq!(send(&mut session, key(30, true)), ["key 30 Pressed"]);
+    assert!(send(&mut session, key(30, true)).is_empty());
+    session.server.release_keys(6).unwrap();
+    assert_eq!(
+        session.log(),
+        ["key 42 Released", "mods 0 0", "key 30 Released"]
+    );
+}
+
+#[test]
+fn a_truncated_file_is_not_shown_and_harms_nobody() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(64, 64);
+    session.log();
+    session.recorder().uploads.clear();
+    let (buffer, file) = session.buffer(64, 64, [1; 4]);
+    file.set_len(100).unwrap();
+    surface.attach(Some(&buffer), 0, 0);
+    surface.commit();
+    assert_eq!(session.log(), ["release"]);
+    assert!(session.recorder().uploads.is_empty());
+    assert!(session.recorder().layers.is_empty());
+}
+
+#[test]
+fn an_image_outside_of_its_pool_disconnects_only_its_client() {
+    let mut session = Session::new();
+    session.pump();
+    let handle = session.queue.handle();
+    let file = tempfile::tempfile().unwrap();
+    let pool = session.shm.create_pool(file.as_fd(), 4096, &handle, ());
+    let format = wl_shm::Format::Argb8888;
+    pool.create_buffer(0, 1 << 14, 1 << 14, 1 << 16, format, &handle, ());
+    let error = session.try_pump().unwrap_err();
+    assert!(error.contains("Protocol error 1"), "{error}");
+    // The compositor still accepts other clients.
+    let path = session._directory.path().join("wayland-0");
+    let mut other = UnixStream::connect(path).unwrap();
+    // wl_display.sync(new id 2), then expect some bytes back.
+    let request = [1u32, 12 << 16, 2].map(u32::to_ne_bytes).concat();
+    other.write_all(&request).unwrap();
+    session.server.dispatch().unwrap();
+    let mut answer = [0; 12];
+    other.read_exact(&mut answer).unwrap();
+    assert_eq!(answer[..4], 2u32.to_ne_bytes());
+}
