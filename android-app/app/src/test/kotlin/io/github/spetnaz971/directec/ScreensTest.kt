@@ -414,9 +414,10 @@ class ScreensTest {
         val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, {})
         var phase by mutableStateOf("preparing")
         var isLaunching by mutableStateOf(true)
+        var game by mutableStateOf(Color.Black)
         compose.setContent {
             DirectEcTheme(Theme.Night) {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(game)) {
                     SessionOverlay(dmc.name, SessionState.Active(phase), null, isLaunching, null, actions)
                 }
             }
@@ -429,6 +430,8 @@ class ScreensTest {
         phase = "running"
         waitFor("Lancement imminent")
         picture("session-launching")
+        game = Color.White
+        picture("session-launching-white")
         // The game drew something: nothing is left over it.
         isLaunching = false
         waitUntil { compose.onAllNodes(hasText("Lancement imminent", substring = true)).fetchSemanticsNodes().isEmpty() }

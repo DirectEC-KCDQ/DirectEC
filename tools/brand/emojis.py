@@ -14,7 +14,7 @@ from PIL import Image
 NAMES = {
     # Name in the application, then its largest size in pixels.
     'Aveertissement throttling': ('hot', 128),
-    'Chargement en cours': ('loading', 256),
+    'Chargement en cours': ('loading', 160),
     'Detection de la Configuration': ('setup', 128),
     'Lancement iminent': ('launch', 256),
     'Non compatible': ('blocked', 96),
