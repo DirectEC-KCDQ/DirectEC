@@ -34,5 +34,9 @@ libc.workspace = true
 tempfile = "3"
 zip = { version = "6", default-features = false, features = ["deflate"] }
 
+# For the bench, which replaces the application.
+[target.'cfg(target_os = "android")'.dev-dependencies]
+rustix = { version = "1", features = ["event"] }
+
 [lints]
 workspace = true

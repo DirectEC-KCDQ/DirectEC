@@ -218,6 +218,7 @@ dependencies = [
  "directec-steam",
  "jni",
  "libc",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
