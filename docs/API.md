@@ -36,12 +36,12 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
 
 - **An announcement**: add `api/news/<year>-<month>-<day>-<name>.md` to `main`, with a
   title (`# …`) and a text, in French: players read it.
-- **An update**: publish a GitHub release. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz` and
+- **An update**: publish a GitHub release. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz`, `.tar.gz` and
   `.so` files can then be installed from the application, and an `.apk` is announced as
   a new version. GitHub computes the digests.
 - **A component of the catalogue**: change the manifest and increase its `revision`. Only
   the addresses of `PUBLISHERS` in [`tools/build_api.py`](../tools/build_api.py) are
-  accepted: the authors of the component, or DirectEC when it is built from their
-  sources. Repackaged files are refused.
+  accepted: the authors of the components, DirectEC, and the publishers chosen by the
+  owner of the project.
 
 The workflow `API` then rebuilds the branch `api`, which must not be edited by hand.

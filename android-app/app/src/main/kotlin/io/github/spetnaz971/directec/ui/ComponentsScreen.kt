@@ -69,7 +69,7 @@ fun ComponentsScreen(model: AppModel) {
             ScreenTitle("Composants", onBack = null) {
                 ActionButton("Importer", { picker.launch(arrayOf("*/*")) }, Modifier.tip(Tip.Components), icon = R.drawable.ic_add)
             }
-            Help("Fichiers acceptés : .wcp, .zip (AdrenoTools), .tar.zst, .tar.xz, et .so pour un pilote graphique.")
+            Help("Fichiers acceptés : .wcp, .zip (AdrenoTools), .so pour un pilote graphique, et les archives officielles de DXVK, VKD3D-Proton et D7VK.")
         }
         if (!missing.isNullOrEmpty()) item { SetupPanel(model, missing) }
         items(states.entries.filter { it.key !in known }, key = { "file-${it.key}" }) { (name, state) ->
@@ -92,6 +92,7 @@ fun ComponentsScreen(model: AppModel) {
                         Line(entry.name, "${readableSize(entry.bytes)} · licence ${entry.license}") {
                             if (!state.isBusy) ActionButton("Installer", { model.install(listOf(entry)) })
                         }
+                        entry.note?.let { Help(it) }
                         state?.let { InstallProgress(entry.name, it) }
                     }
                 }

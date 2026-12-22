@@ -84,7 +84,7 @@ class CatalogTest {
     }
 
     @Test
-    fun `components come from those who write them`() {
+    fun `components come from approved publishers`() {
         for (entry in catalog.components) {
             // The same list as the tool that publishes the catalogue.
             assertTrue(entry.url, publishers.any { entry.url.startsWith(it) })
@@ -105,6 +105,8 @@ class CatalogTest {
         assertEquals(listOf("dxvk-9", "turnip"), adreno.mapNotNull { it.entry?.id })
         assertEquals("Windows (Proton)", adreno.first().name)
         // The driver of the phone does without one.
+        assertTrue(driver.copy(gpu = "Mali|Adreno (TM) 8").suits("Adreno (TM) 840"))
+        assertFalse(driver.copy(gpu = "Adreno (TM) 6|Adreno (TM) 7").suits("Adreno (TM) 840"))
         assertEquals(4, some.needs(emptySet(), "Mali-G925").size)
         assertEquals(listOf("fex"), some.needs(setOf("wine", "dxvk", "vkd3d", "gpu-driver"), "Adreno (TM) 840").map { it.kind })
     }

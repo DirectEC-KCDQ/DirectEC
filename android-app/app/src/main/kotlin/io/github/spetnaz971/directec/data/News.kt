@@ -36,7 +36,7 @@ private val freshness: Duration = Duration.ofMinutes(30)
 data class NewsFile(val name: String, val url: String, val sha256: String, val bytes: Long) {
     val component: CatalogEntry
         get() = CatalogEntry(
-            id = name.replace(Regex("(?i)\\.(zip|wcp|so|tzst|txz|tar\\.zst|tar\\.xz)$"), ""),
+            id = name.replace(Regex("(?i)\\.(zip|wcp|so|tzst|txz|tgz|tar\\.zst|tar\\.xz|tar\\.gz)$"), ""),
             kind = "", name = name, url = url, sha256 = sha256, bytes = bytes, license = "", homepage = "",
             required = false,
         )

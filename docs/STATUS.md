@@ -42,8 +42,11 @@ yet.
 - Videos inside games need GStreamer and FFmpeg, which are not packaged yet.
 - CodeQL only runs while the repository is public, see ADR 2.
 
-- The catalogue is empty: FEX, Turnip and Wine for Android are only published as sources
-  by their authors, and have to be built by DirectEC. Until then, they are imported.
+- The catalogue has no Wine yet: its authors only publish sources for Android, and the
+  packages found elsewhere draw on an X server, which DirectEC does not have. It has to
+  be built by DirectEC. Until then, a Wine with a Wayland driver can be imported.
+- Turnip for the Adreno 8xx is an experiment of its author: DirectEC uses the driver of
+  the phone unless the player asks for it.
 
 ## Next milestones
 
@@ -94,5 +97,5 @@ yet.
 - 2026-12-22: Robolectric has no `ImageDecoder` on Windows. The two tests of the real
   decoder only run on Linux, in the CI; the screens are tested with another one.
 - 2026-12-22: the seven components of the catalogue came from a repackager. All were
-  removed, from the application and from the public API. The catalogue now refuses
-  anything that does not come from the authors or from DirectEC itself.
+  removed, from the application and from the public API. The catalogue now only accepts
+  its authors, DirectEC, and two publishers chosen by the owner of the project.

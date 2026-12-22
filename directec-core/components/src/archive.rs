@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Safe extraction of tar.zst, tar.xz, tar and ZIP archives.
+//! Safe extraction of tar.zst, tar.xz, tar.gz, tar and ZIP archives.
 //!
 //! Checks applied to every entry:
 //! - the path is relative and stays inside the destination;
@@ -20,6 +20,7 @@ use std::path::{Component as PathPart, Path, PathBuf};
 pub enum Format {
     TarZstd,
     TarXz,
+    TarGzip,
     Tar,
     Zip,
 }
@@ -57,6 +58,8 @@ impl Format {
             Ok(Self::TarZstd)
         } else if head.starts_with(&[0xFD, b'7', b'z', b'X', b'Z', 0]) {
             Ok(Self::TarXz)
+        } else if head.starts_with(&[0x1F, 0x8B]) {
+            Ok(Self::TarGzip)
         } else if head.starts_with(b"PK\x03\x04") {
             Ok(Self::Zip)
         } else if head.len() >= 262 && &head[257..262] == b"ustar" {
@@ -130,6 +133,7 @@ pub fn extract_mapped(
     match format {
         Format::Tar => writer.tar(file),
         Format::TarXz => writer.tar(lzma_rust2::XzReader::new(file, true)),
+        Format::TarGzip => writer.tar(flate2::bufread::MultiGzDecoder::new(file)),
         Format::TarZstd => writer.tar(
             ruzstd::decoding::StreamingDecoder::new(file)
                 .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?,

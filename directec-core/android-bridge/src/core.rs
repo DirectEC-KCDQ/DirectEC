@@ -55,6 +55,7 @@ impl From<ComponentError> for Failure {
             ComponentError::UnsafePath(_) => "unsafe-archive",
             ComponentError::TooLarge(_) => "archive-too-large",
             ComponentError::HashMismatch { .. } => "hash-mismatch",
+            ComponentError::NoWayland => "wine-without-wayland",
             ComponentError::BadMetadata(_) | ComponentError::MissingFile(_) => "bad-package",
             ComponentError::UnsupportedKind(_) => "unsupported-component",
             ComponentError::NotInstalled(_) => "not-installed",
@@ -598,7 +599,7 @@ mod tests {
             &[
                 ("profile.json", WINE),
                 ("bin/wineserver", ""),
-                ("lib/wine/x", ""),
+                ("lib/wine/aarch64-unix/winewayland.so", ""),
             ],
         );
         f.call(

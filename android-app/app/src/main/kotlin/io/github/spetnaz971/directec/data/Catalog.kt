@@ -6,7 +6,7 @@ import android.content.Context
 import io.github.spetnaz971.directec.core.json
 import kotlinx.serialization.Serializable
 
-/** A component DirectEC was tested with, downloaded from its publisher. */
+/** A component DirectEC can use, downloaded from its publisher. */
 @Serializable
 data class CatalogEntry(
     val id: String,
@@ -19,10 +19,12 @@ data class CatalogEntry(
     val homepage: String,
     /** Without it, games do not start. */
     val required: Boolean,
-    /** Only useful with this family of graphics processors. */
+    /** Only useful with these graphics processors: parts of their names, separated by `|`. */
     val gpu: String? = null,
+    /** What the player should know before installing it, in French. */
+    val note: String? = null,
 ) {
-    fun suits(gpuName: String): Boolean = gpu == null || gpuName.contains(gpu, ignoreCase = true)
+    fun suits(gpuName: String): Boolean = gpu == null || gpu.split('|').any { gpuName.contains(it, ignoreCase = true) }
 
     /** Nothing is downloaded that could be changed on its way. */
     val isPinned: Boolean get() = url.startsWith("https://") && Regex("[0-9a-f]{64}").matches(sha256)

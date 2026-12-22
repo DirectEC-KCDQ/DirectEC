@@ -20,15 +20,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = 1
 LONGEST_NEWS = 30
-PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".so")
+PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".so")
 KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver"}
-# Only those who write a component may provide it, or DirectEC itself when it is built
-# from their sources. Never a repackager: nobody would know what is inside.
+# Who may provide components: their authors, DirectEC, and two publishers chosen by the
+# owner of the project. Arihany builds from the sources of the authors with public
+# workflows, K11MCH1 builds Turnip for Adreno. Anybody else is refused.
 PUBLISHERS = (
     "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/",
     "https://github.com/doitsujin/dxvk/releases/download/",
     "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/",
     "https://github.com/WinterSnowfall/d7vk/releases/download/",
+    "https://github.com/Arihany/WinlatorWCPHub/releases/download/",
+    "https://github.com/K11MCH1/AdrenoToolsDrivers/releases/download/",
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use crate::archive::{extract, sha256_file, Limits};
-use crate::{Error, Kind, PackageInfo, Result};
+use crate::{authors, Error, Kind, PackageInfo, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Read;
@@ -256,9 +256,9 @@ fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
             library: None,
             min_api: None,
         }),
-        _ => Err(Error::BadMetadata(
-            "neither profile.json nor meta.json at the archive root".into(),
-        )),
+        _ => authors::read(directory)?.ok_or_else(|| {
+            Error::BadMetadata("neither metadata nor a layout known to DirectEC".into())
+        }),
     }
 }
 
@@ -279,6 +279,13 @@ fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
     for relative in required {
         if !directory.join(relative).exists() {
             return Err(Error::MissingFile(PathBuf::from(relative)));
+        }
+    }
+    if let Some(wine) = &info.wine {
+        // Without it, games would start and never show anything.
+        let driver = Path::new(&wine.lib).join("wine/aarch64-unix/winewayland.so");
+        if !directory.join(driver).exists() {
+            return Err(Error::NoWayland);
         }
     }
     Ok(())
@@ -307,6 +314,7 @@ fn slugify(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Target;
     use std::io::Write;
 
     fn package(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -353,6 +361,76 @@ mod tests {
             store.remove(Kind::Dxvk, &installed.id),
             Err(Error::NotInstalled(_))
         ));
+    }
+
+    #[test]
+    fn archives_of_the_authors_need_no_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let install = |name: &str, files: &[(&str, &str)]| {
+            let archive = package(dir.path(), name, files);
+            store.install(&request(&archive), &mut |_| true)
+        };
+
+        let both = [
+            ("dxvk-9.9/x64/d3d11.dll", "64"),
+            ("dxvk-9.9/x32/d3d11.dll", "32"),
+            ("dxvk-9.9/x32/readme.txt", ""),
+        ];
+        let dxvk = install("dxvk.zip", &both).unwrap();
+        assert_eq!((dxvk.info.kind, dxvk.id.as_str()), (Kind::Dxvk, "dxvk-9.9"));
+        let found: Vec<_> = dxvk
+            .info
+            .files
+            .iter()
+            .map(|f| (f.target, &*f.name))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Target::System32, "d3d11.dll"),
+                (Target::Syswow64, "d3d11.dll")
+            ]
+        );
+        let library = dxvk.path.join(&dxvk.info.files[1].source);
+        assert_eq!(fs::read_to_string(library).unwrap(), "32");
+
+        let vkd3d = [
+            ("vkd3d-proton-9/x86/d3d12.dll", ""),
+            ("vkd3d-proton-9/setup.sh", ""),
+        ];
+        assert_eq!(install("v.zip", &vkd3d).unwrap().info.kind, Kind::Vkd3d);
+        let d7vk = [("d7vk-v9/x32/ddraw.dll", "")];
+        assert_eq!(install("d7.zip", &d7vk).unwrap().info.kind, Kind::D7vk);
+
+        for unknown in [
+            [("a/x64/other.dll", ""), ("a/x64/more.dll", "")],
+            [("a/x64/d3d11.dll", ""), ("b/x64/d3d11.dll", "")],
+        ] {
+            let result = install("unknown.zip", &unknown);
+            assert!(matches!(result, Err(Error::BadMetadata(_))), "{result:?}");
+        }
+    }
+
+    #[test]
+    fn a_wine_must_be_able_to_draw() {
+        const PROFILE: &str = r#"{"type":"Wine","versionName":"11",
+            "wine":{"binPath":"bin","libPath":"lib"}}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let install = |driver: &str| {
+            let files = [
+                ("profile.json", PROFILE),
+                ("bin/wineserver", ""),
+                (driver, ""),
+            ];
+            let archive = package(dir.path(), "wine.zip", &files);
+            store.install(&request(&archive), &mut |_| true)
+        };
+        let result = install("lib/wine/aarch64-unix/winex11.so");
+        assert!(matches!(result, Err(Error::NoWayland)), "{result:?}");
+        let wine = install("lib/wine/aarch64-unix/winewayland.so").unwrap();
+        assert_eq!(wine.info.kind, Kind::Wine);
     }
 
     #[test]

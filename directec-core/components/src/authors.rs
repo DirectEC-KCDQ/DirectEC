@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! Archives as the authors of DXVK, VKD3D-Proton and D7VK publish them: a folder named
+//! after the version, with one folder of DLLs for each architecture and no metadata.
+
+use crate::profile::{FileMapping, Target};
+use crate::{Kind, PackageInfo, Result};
+use std::fs;
+use std::path::Path;
+
+const ARCHITECTURES: [(&str, Target); 3] = [
+    ("x64", Target::System32),
+    ("x32", Target::Syswow64),
+    ("x86", Target::Syswow64),
+];
+
+/// The DLL that tells what an archive is.
+const SIGNATURES: [(&str, Kind); 3] = [
+    ("d3d12.dll", Kind::Vkd3d),
+    ("d3d11.dll", Kind::Dxvk),
+    ("ddraw.dll", Kind::D7vk),
+];
+
+/// Names in a folder, in a stable order. Those that are not Unicode are none of ours.
+fn names(folder: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        names.extend(entry?.file_name().into_string());
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// `None` if the archive does not look like one of these.
+pub(crate) fn read(directory: &Path) -> Result<Option<PackageInfo>> {
+    let top = names(directory)?;
+    let [version] = top.as_slice() else {
+        return Ok(None);
+    };
+    let mut files = Vec::new();
+    for (folder, target) in ARCHITECTURES {
+        let path = directory.join(version).join(folder);
+        if !path.is_dir() {
+            continue;
+        }
+        let libraries = names(&path)?.into_iter().filter(|n| n.ends_with(".dll"));
+        files.extend(libraries.map(|name| FileMapping {
+            source: format!("{version}/{folder}/{name}"),
+            target,
+            name,
+        }));
+    }
+    let has = |library: &str| files.iter().any(|file| file.name == library);
+    let known = SIGNATURES.into_iter().find(|(library, _)| has(library));
+    Ok(known.map(|(_, kind)| PackageInfo {
+        kind,
+        version: version.clone(),
+        description: String::new(),
+        files,
+        wine: None,
+        library: None,
+        min_api: None,
+    }))
+}

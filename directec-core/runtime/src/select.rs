@@ -38,16 +38,18 @@ fn compare_versions(left: &str, right: &str) -> Ordering {
         .then_with(|| left.cmp(right))
 }
 
-/// Mesa names its libraries after the hardware they drive.
+/// Mesa names its libraries after the hardware they drive. Packages for AdrenoTools
+/// say `ad07xx`; those for the Adreno 8xx are experiments, which the player has to ask for.
 fn suits(driver: &Component, gpu: GpuFamily) -> bool {
-    let name = match gpu {
-        GpuFamily::Adreno6xx | GpuFamily::Adreno7xx | GpuFamily::Adreno8xx => "freedreno",
-        GpuFamily::Mali => "panfrost",
-        GpuFamily::Xclipse => "radeon",
-        GpuFamily::Powervr | GpuFamily::Other => return false,
+    let names: &[&str] = match gpu {
+        GpuFamily::Adreno6xx | GpuFamily::Adreno7xx => &["freedreno", "ad07xx"],
+        GpuFamily::Adreno8xx => &["freedreno"],
+        GpuFamily::Mali => &["panfrost"],
+        GpuFamily::Xclipse => &["radeon"],
+        GpuFamily::Powervr | GpuFamily::Other => &[],
     };
-    let library = driver.info.library.as_deref();
-    library.is_some_and(|library| library.contains(name))
+    let library = driver.info.library.as_deref().unwrap_or_default();
+    names.iter().any(|name| library.contains(name))
 }
 
 impl Stack {
@@ -159,6 +161,45 @@ mod tests {
         // The only one there is.
         assert_eq!(stack.dxvk.unwrap().id, "4.0");
         assert!(stack.vkd3d.is_none());
+    }
+
+    #[test]
+    fn native_versions_are_preferred_to_the_others_of_the_catalogue() {
+        let catalogue = include_str!("../../../third_party/manifests/catalog.json");
+        let ids = |kind: &str| -> Vec<Component> {
+            let catalogue: serde_json::Value = serde_json::from_str(catalogue).unwrap();
+            let entries = catalogue["components"].as_array().unwrap();
+            let same = entries.iter().filter(|entry| entry["kind"] == kind);
+            let kind = Kind::from_slug(kind).unwrap();
+            same.map(|entry| component(kind, entry["id"].as_str().unwrap(), false))
+                .collect()
+        };
+        let mut installed = vec![component(Kind::Wine, "11", false)];
+        installed.extend(["dxvk", "vkd3d", "fex"].into_iter().flat_map(ids));
+        let stack = select(&installed, &Settings::default()).unwrap();
+        assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-arm64ec");
+        assert_eq!(stack.vkd3d.unwrap().id, "vkd3d-proton-3.2-arm64ec");
+        assert_eq!(stack.fex.unwrap().id, "fex-2612");
+    }
+
+    #[test]
+    fn experimental_drivers_are_never_chosen_for_the_player() {
+        let installed = [
+            component(Kind::Wine, "11", false),
+            driver("a7xx", "vulkan.ad07xx.so"),
+            driver("a8xx", "vulkan.ad08xx.so"),
+        ];
+        let chosen = |gpu, id: &str| {
+            let settings = Settings {
+                gpu_driver: id.into(),
+                ..Default::default()
+            };
+            let stack = Stack::select(&installed, &settings, gpu).unwrap();
+            stack.gpu_driver.map(|driver| driver.id)
+        };
+        assert_eq!(chosen(GpuFamily::Adreno7xx, "").unwrap(), "a7xx");
+        assert_eq!(chosen(GpuFamily::Adreno8xx, ""), None);
+        assert_eq!(chosen(GpuFamily::Adreno8xx, "a8xx").unwrap(), "a8xx");
     }
 
     #[test]

@@ -370,7 +370,7 @@ mod tests {
                         "wine":{"binPath":"bin","libPath":"lib","prefixPack":"p.zip"}}"#,
                 ),
                 ("bin/wineserver", b""),
-                ("lib/wine/x", b""),
+                ("lib/wine/aarch64-unix/winewayland.so", b""),
                 ("p.zip", &template),
             ],
         );
