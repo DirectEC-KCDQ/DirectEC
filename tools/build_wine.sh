@@ -84,9 +84,12 @@ if [ ! -f "$build/Makefile" ]; then
     media_libs="-L$media/lib -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--start-group"
     media_libs+=" $(find "$media/lib" -name '*.a' | sort | tr '\n' ' ')-Wl,--end-group"
     media_libs+=" -lEGL -lGLESv2 -landroid -llog -latomic -ldl -lm"
+    # No phone has larger pages. The usual alignment, 64 KB, triples the size of small libraries.
+    alignment="-Wl,--section-alignment,0x4000,--file-alignment,0x4000"
     (cd "$build" && PATH="$path" \
         CC="$compiler" AR="$llvm/llvm-ar" RANLIB="$llvm/llvm-ranlib" STRIP="$llvm/llvm-strip" \
         CFLAGS="-O2" CROSSCFLAGS="-O2" CPPFLAGS="-I$sysroot/include" \
+        aarch64_LDFLAGS="$alignment" arm64ec_LDFLAGS="$alignment" \
         LDFLAGS="-L$sysroot/lib -Wl,-rpath-link,$sysroot/lib -Wl,-z,max-page-size=16384 -Wl,--rosegment" \
         PKG_CONFIG="$(command -v pkg-config)" PKG_CONFIG_LIBDIR="$sysroot/lib/pkgconfig:$sysroot/share/pkgconfig" \
         ac_cv_lib_soname_vulkan="libvulkan.so.1" ac_cv_lib_soname_SDL2="libSDL2-2.0.so" \
@@ -97,7 +100,7 @@ if [ ! -f "$build/Makefile" ]; then
         --enable-archs=arm64ec,aarch64,i386 --with-mingw=clang --disable-tests \
         enable_wineandroid_drv=no ac_cv_path_GRADLE=no enable_amd_ags_x64=no \
         --with-wayland --with-vulkan --with-opengl --with-alsa --with-sdl --with-freetype --with-fontconfig \
-        --with-gnutls --without-x --without-capi --without-cups --without-dbus --without-ffmpeg \
+        --with-gnutls --with-gcrypt --without-x --without-capi --without-cups --without-dbus --without-ffmpeg \
         --without-gphoto --with-gstreamer --without-krb5 --without-netapi --without-opencl --without-oss \
         --without-pcap --without-pcsclite --without-pulse --without-sane --without-udev --without-unwind \
         --without-usb --without-v4l2 > configure.log 2>&1) || { tail -60 "$build/configure.log"; exit 1; }
@@ -115,7 +118,7 @@ find "$installed/lib/wine/aarch64-unix" "$installed/bin/wineserver" -type f ! -n
     -exec "$llvm/llvm-strip" --strip-unneeded {} +
 find "$installed/lib/wine" -path '*-windows/*' -type f ! -name '*.a' \
     -exec "$work/mingw/bin/llvm-strip" --strip-debug {} + 2> /dev/null || true
-package assemble "$installed" "$sysroot" "$media" "$work/package"
+package assemble "$work/downloads" "$installed" "$sysroot" "$media" "$work/package"
 cp "$source/LICENSE" "$source/COPYING.LIB" "$work/package/"
 output="$work/$(value version).wcp"
 tar -C "$work/package" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - . |

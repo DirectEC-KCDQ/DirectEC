@@ -1,0 +1,38 @@
+Decrypt without a vector on processors that GnuTLS does not accelerate
+
+The version for these processors, which is the one of phones, reads the size of a block from
+the vector: a program that gives none, as every one does with ECB, was stopped by an assertion.
+Windows starts from zero.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/bcrypt/gnutls.c b/dlls/bcrypt/gnutls.c
+--- a/dlls/bcrypt/gnutls.c
++++ b/dlls/bcrypt/gnutls.c
+@@ -873,6 +873,7 @@
+ 
+ static NTSTATUS init_cipher_handle( struct key *key )
+ {
++    static unsigned char zero_vector[16];
+     gnutls_cipher_algorithm_t cipher;
+     gnutls_datum_t secret, vector;
+     int ret;
+@@ -885,8 +886,15 @@
+ 
+     vector.data = key->u.s.vector;
+     vector.size = key->u.s.vector_len;
+-
+-    if ((ret = pgnutls_cipher_init( &key_data(key)->cipher, cipher, &secret, key->u.s.vector ? &vector : NULL )))
++    if (!vector.data && key->u.s.mode != CHAIN_MODE_GCM)
++    {
++        /* Nettle takes the size of a block from the vector. Without one, its version for
++         * processors that gnutls does not accelerate stops the program. */
++        vector.data = zero_vector;
++        vector.size = min( key->u.s.block_size, sizeof(zero_vector) );
++    }
++
++    if ((ret = pgnutls_cipher_init( &key_data(key)->cipher, cipher, &secret, vector.data ? &vector : NULL )))
+     {
+         pgnutls_perror( ret );
+         return STATUS_INTERNAL_ERROR;

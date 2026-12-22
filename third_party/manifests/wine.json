@@ -89,6 +89,43 @@
       "zlib"
     ]
   },
+  "fonts": [
+    {
+      "package": "liberation-fonts",
+      "version": "2.1.5",
+      "license": "OFL-1.1",
+      "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+      "sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0",
+      "files": {
+        "arial.ttf": "LiberationSans-Regular.ttf",
+        "arialbd.ttf": "LiberationSans-Bold.ttf",
+        "ariali.ttf": "LiberationSans-Italic.ttf",
+        "arialbi.ttf": "LiberationSans-BoldItalic.ttf",
+        "times.ttf": "LiberationSerif-Regular.ttf",
+        "timesbd.ttf": "LiberationSerif-Bold.ttf",
+        "timesi.ttf": "LiberationSerif-Italic.ttf",
+        "timesbi.ttf": "LiberationSerif-BoldItalic.ttf",
+        "cour.ttf": "LiberationMono-Regular.ttf",
+        "courbd.ttf": "LiberationMono-Bold.ttf",
+        "couri.ttf": "LiberationMono-Italic.ttf",
+        "courbi.ttf": "LiberationMono-BoldItalic.ttf"
+      }
+    },
+    {
+      "package": "selawik",
+      "version": "1.01",
+      "license": "OFL-1.1",
+      "url": "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip",
+      "sha256": "3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423",
+      "files": {
+        "segoeui.ttf": "selawk.ttf",
+        "segoeuib.ttf": "selawkb.ttf",
+        "segoeuil.ttf": "selawkl.ttf",
+        "seguisb.ttf": "selawksb.ttf",
+        "segoeuisl.ttf": "selawksl.ttf"
+      }
+    }
+  ],
   "libraries": [
     "libwayland-client.so",
     "libwayland-egl.so",

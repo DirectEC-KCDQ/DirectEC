@@ -9,7 +9,8 @@
     "libc++_shared.so",
     "libxml2.so.16",
     "libgnutls.so",
-    "libgmp.so"
+    "libgmp.so",
+    "libgcrypt.so"
   ],
   "files": {
     "etc/fonts/fonts.conf": "fonts.conf"
@@ -72,6 +73,13 @@
       "sha256": "b02d4d1ce52c70c621f2c550d4b79b465b5ab4b89a0f29719657ccef946de73b"
     },
     {
+      "package": "libgcrypt",
+      "version": "1.12.5",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgcrypt/libgcrypt_1.12.5_aarch64.deb",
+      "sha256": "19dee7e1f3ca311bdda80a5c2ef01feaeb2b081046a1f840df976200f56bba23"
+    },
+    {
       "package": "libgmp",
       "version": "6.3.0-2",
       "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
@@ -84,6 +92,13 @@
       "license": "LGPL-2.1-or-later",
       "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgnutls/libgnutls_3.8.14_aarch64.deb",
       "sha256": "bbbf782408c4e006fab1267e75ad1f1380ecffba1075c830362566b2a6dd77f5"
+    },
+    {
+      "package": "libgpg-error",
+      "version": "1.61",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgpg-error/libgpg-error_1.61_aarch64.deb",
+      "sha256": "452afa22fe36e4d79679e91eae6e22855dd1f855e2a7e1840736279b26611d8f"
     },
     {
       "package": "libiconv",

@@ -5,13 +5,13 @@
     wine_package.py sysroot   <cache folder> <sysroot>
     wine_package.py toolchain <cache folder>
     wine_package.py gstreamer <cache folder> <GStreamer> <list of plugins>
-    wine_package.py assemble  <installed Wine> <sysroot> <GStreamer> <package folder>
+    wine_package.py assemble  <cache folder> <installed Wine> <sysroot> <GStreamer> <package folder>
 
 `sysroot` unpacks the pinned Android libraries Wine is compiled against, and
 `toolchain` prints the archive of the pinned compiler for Windows. `gstreamer` unpacks
 what winegstreamer.so is linked with; the plugins are those of the header that registers
-them. `assemble` keeps what games need, adds the libraries, the keyboard layouts and the
-licences, and refuses anything that would not load on a phone.
+them. `assemble` keeps what games need, adds the libraries, the fonts, the keyboard layouts
+and the licences, and refuses anything that would not load on a phone.
 """
 
 import json
@@ -19,6 +19,7 @@ import re
 import shutil
 import sys
 import tarfile
+import zipfile
 from pathlib import Path, PurePosixPath
 
 from runtime_libs import PREFIX, SYSTEM, debian_files, download, elf_dynamic, fetch
@@ -83,7 +84,17 @@ def gstreamer(cache, root, plugins):
     archive_path.unlink()
 
 
-def assemble(installed, root, media, package):
+def unpacked(path):
+    """Content of the files of an archive, by name."""
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path) as archive:
+            return {PurePosixPath(name).name: archive.read(name) for name in archive.namelist() if name[-1] != "/"}
+    with tarfile.open(path) as archive:
+        members = [member for member in archive if member.isfile()]
+        return {PurePosixPath(member.name).name: archive.extractfile(member).read() for member in members}
+
+
+def assemble(cache, installed, root, media, package):
     manifest = read("wine.json")
     wine = installed / "lib/wine"
     for folder in ("aarch64-unix", "aarch64-windows", "i386-windows"):
@@ -96,6 +107,14 @@ def assemble(installed, root, media, package):
     shutil.copytree(layouts, package / "share/X11/xkb", dirs_exist_ok=True)
     for name in manifest["libraries"]:
         write(package / "lib" / name, (root / "lib" / name).read_bytes())
+    for entry in manifest["fonts"]:
+        files = unpacked(fetch(entry, cache))
+        # Programs open the fonts of Windows by the names of their files.
+        for name, original in entry["files"].items():
+            write(package / "share/wine/fonts" / name, files[original])
+        # The others have it in the fonts themselves.
+        if "LICENSE" in files:
+            write(package / "licenses" / entry["package"] / "LICENSE", files["LICENSE"])
     for name in manifest["gstreamer"]["licenses"]:
         shutil.copytree(media / "share/licenses" / name, package / "licenses" / name, dirs_exist_ok=True)
 
@@ -120,7 +139,8 @@ def assemble(installed, root, media, package):
         "versionName": manifest["version"],
         "description": f"Wine of Proton, built by DirectEC from {manifest['source']['commit']}",
         "files": [],
-        "wine": {"binPath": "bin", "libPath": "lib"},
+        # See patches/copyleft-export/wine/0009-android-shared-files.patch.
+        "wine": {"binPath": "bin", "libPath": "lib", "sharesFiles": True},
     }
     write(package / "profile.json", json.dumps(profile, indent=2).encode())
 
@@ -137,7 +157,7 @@ if __name__ == "__main__":
             print(paths[0] / PurePosixPath(entry["url"]).name)
         case ["gstreamer"], 3:
             gstreamer(*paths)
-        case ["assemble"], 4:
+        case ["assemble"], 5:
             assemble(*paths)
         case _:
             sys.exit(__doc__)
