@@ -119,21 +119,26 @@ pub(crate) fn box64(preset: TranslationPreset, cache: &str, env: &mut Env) {
 }
 
 pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
+    let level = if settings.direct_debug {
+        "info"
+    } else {
+        "error"
+    };
     put(
         env,
         &[
             ("DXVK_LOG_PATH", "none"),
-            (
-                "DXVK_LOG_LEVEL",
-                if settings.direct_debug {
-                    "info"
-                } else {
-                    "error"
-                },
-            ),
+            ("DXVK_LOG_LEVEL", level),
+            ("D7VK_LOG_PATH", "none"),
+            ("D7VK_LOG_LEVEL", level),
             ("DXVK_SHADER_CACHE_PATH", cache),
             ("DXVK_SHADER_CACHE", "1"),
+            // The same, before DXVK 2.7.
+            ("DXVK_STATE_CACHE_PATH", cache),
             ("VKD3D_SHADER_CACHE_PATH", cache),
+            // The drivers of Mesa keep nothing on Android unless told to.
+            ("MESA_SHADER_CACHE_DISABLE", "false"),
+            ("MESA_SHADER_CACHE_DIR", cache),
             (
                 "VKD3D_DEBUG",
                 if settings.direct_debug {

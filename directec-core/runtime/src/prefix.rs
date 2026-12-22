@@ -192,15 +192,23 @@ impl Prefix {
                 };
                 let source = component.path.join(&file.source);
                 let entry = (source, component.sha256.clone());
-                if file.name == plan.translator64 && plan.translator64 != "libarm64ecfex.dll" {
-                    // ntdll always loads this name for x86-64 code.
-                    wanted.insert(format!("{directory}/libarm64ecfex.dll"), entry.clone());
+                let mut is_replaced = false;
+                // Wine always loads these names, whatever the player chose.
+                for (loaded, chosen) in [
+                    ("libwow64fex.dll", &plan.translator32),
+                    ("libarm64ecfex.dll", &plan.translator64),
+                ] {
+                    if chosen == loaded {
+                        continue;
+                    }
+                    if file.name == *chosen {
+                        wanted.insert(format!("{directory}/{loaded}"), entry.clone());
+                    }
+                    is_replaced |= file.name == loaded;
                 }
-                let destination = format!("{directory}/{}", file.name);
-                if file.name == "libarm64ecfex.dll" && plan.translator64 != "libarm64ecfex.dll" {
-                    continue;
+                if !is_replaced {
+                    wanted.insert(format!("{directory}/{}", file.name), entry);
                 }
-                wanted.insert(destination, entry);
             }
         }
 
@@ -407,9 +415,23 @@ mod tests {
                 (
                     "profile.json",
                     br#"{"type":"FEXCore","versionName":"2612","files":[
-                        {"source":"system32/libarm64ecfex.dll","target":"${system32}/libarm64ecfex.dll"}]}"#,
+                        {"source":"system32/libarm64ecfex.dll","target":"${system32}/libarm64ecfex.dll"},
+                        {"source":"system32/libwow64fex.dll","target":"${system32}/libwow64fex.dll"}]}"#,
                 ),
                 ("system32/libarm64ecfex.dll", b"fex"),
+                ("system32/libwow64fex.dll", b"fex 32"),
+            ],
+        );
+        let wowbox64 = package(
+            root,
+            "w.zip",
+            &[
+                (
+                    "profile.json",
+                    br#"{"type":"WOWBox64","versionName":"0.4","files":[
+                        {"source":"system32/wowbox64.dll","target":"${system32}/wowbox64.dll"}]}"#,
+                ),
+                ("system32/wowbox64.dll", b"box 32"),
             ],
         );
         let stack = Stack {
@@ -418,7 +440,7 @@ mod tests {
             vkd3d: None,
             d7vk: None,
             fex: Some(install(&store, &fex)),
-            wowbox64: None,
+            wowbox64: Some(install(&store, &wowbox64)),
             box64ec: Some(install(&store, &box64ec)),
             gpu_driver: None,
             runtime_libs: None,
@@ -521,7 +543,7 @@ mod tests {
         fs::create_dir_all(f.layout.prefixes()).unwrap();
         f.prefix.create(&f.stack.wine).unwrap();
         let first = update(&f, &Settings::default());
-        assert_eq!(first.files_copied, 4);
+        assert_eq!(first.files_copied, 6);
         assert!(first.needs_boot);
         f.prefix.mark_booted(&f.stack.wine).unwrap();
         let second = update(&f, &Settings::default());
@@ -546,26 +568,35 @@ mod tests {
     }
 
     #[test]
-    fn the_64_bit_translator_is_installed_under_the_name_ntdll_loads() {
+    fn the_translators_are_installed_under_the_names_wine_loads() {
         let f = fixture();
         fs::create_dir_all(f.layout.prefixes()).unwrap();
         f.prefix.create(&f.stack.wine).unwrap();
-        let loaded = f
-            .prefix
-            .path()
-            .join("drive_c/windows/system32/libarm64ecfex.dll");
-        update(&f, &Settings::default());
-        assert_eq!(fs::read(&loaded).unwrap(), b"fex");
-        update(
-            &f,
-            &Settings {
-                translator64: Translator::Box64,
+        let system32 = f.prefix.path().join("drive_c/windows/system32");
+        let loaded = |translator32, translator64| {
+            let settings = Settings {
+                translator32,
+                translator64,
                 ..Default::default()
-            },
+            };
+            update(&f, &settings);
+            ["libwow64fex.dll", "libarm64ecfex.dll"]
+                .map(|name| fs::read_to_string(system32.join(name)).unwrap())
+        };
+        assert_eq!(loaded(Translator::Fex, Translator::Fex), ["fex 32", "fex"]);
+        assert_eq!(
+            loaded(Translator::Box64, Translator::Fex),
+            ["box 32", "fex"]
         );
-        assert_eq!(fs::read(&loaded).unwrap(), b"box");
-        update(&f, &Settings::default());
-        assert_eq!(fs::read(&loaded).unwrap(), b"fex");
+        assert_eq!(
+            loaded(Translator::Fex, Translator::Box64),
+            ["fex 32", "box"]
+        );
+        assert_eq!(
+            loaded(Translator::Box64, Translator::Box64),
+            ["box 32", "box"]
+        );
+        assert_eq!(loaded(Translator::Fex, Translator::Fex), ["fex 32", "fex"]);
     }
 
     #[test]

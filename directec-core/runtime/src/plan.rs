@@ -62,9 +62,9 @@ pub struct LaunchPlan {
     pub arguments: Vec<String>,
     pub environment: Env,
     pub working_directory: PathBuf,
-    /// `HODLL`, or an empty string for a purely 64-bit stack.
+    /// File installed as `libwow64fex.dll`, for the 32-bit programs.
     pub translator32: String,
-    /// File installed as `system32\libarm64ecfex.dll`.
+    /// File installed as `libarm64ecfex.dll`, for the 64-bit programs.
     pub translator64: String,
 }
 
@@ -201,6 +201,8 @@ pub fn plan(
         ("WINEUSERNAME", "xuser".into()),
         ("WINEDEBUG", verbosity.winedebug().into()),
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
+        // Threads wait for each other without the server: see the patches of Wine.
+        ("WINEFSYNC", "1".into()),
     ];
     env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
     let unix_overlays: Vec<PathBuf> = stack
@@ -213,9 +215,10 @@ pub fn plan(
     dll_path.push(wine_lib.join("wine"));
     env.insert("WINEDLLPATH".into(), join(&dll_path));
     env.insert("WINEDLLOVERRIDES".into(), overrides(stack, settings));
+    // Applied by the trampoline.
     match settings.force_ssbs {
-        Tristate::On => env.insert("WINE_FORCE_SSBS".into(), "1".into()),
-        Tristate::Off => env.insert("WINE_FORCE_SSBS".into(), "0".into()),
+        Tristate::On => env.insert("DIRECTEC_SSBS".into(), "1".into()),
+        Tristate::Off => env.insert("DIRECTEC_SSBS".into(), "0".into()),
         Tristate::Auto => None,
     };
 
@@ -247,6 +250,7 @@ pub fn plan(
     } else {
         "libarm64ecfex.dll"
     };
+    // Only read by the Wine of Hangover: the others load the names given in `prefix`.
     env.insert("HODLL".into(), translator32.into());
 
     environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
@@ -504,6 +508,47 @@ mod tests {
         assert_eq!(plan.environment["DXVK_HUD"], "fps");
         assert!(plan.environment["WINEDLLOVERRIDES"].contains("d3d9=b"));
         assert!(!plan.environment["WINEDLLOVERRIDES"].contains("d3d9=n,b"));
+    }
+
+    #[test]
+    fn waiting_without_the_server_is_the_default() {
+        let mut settings = Settings::default();
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["WINEFSYNC"], "1");
+        settings.env.insert("WINEFSYNC".into(), "0".into());
+        assert_eq!(launch(&settings, &dmc4()).environment["WINEFSYNC"], "0");
+    }
+
+    #[test]
+    fn every_driver_and_library_is_told_where_to_keep_its_shaders() {
+        let plan = launch(&Settings::default(), &dmc4());
+        for variable in [
+            "DXVK_SHADER_CACHE_PATH",
+            "DXVK_STATE_CACHE_PATH",
+            "VKD3D_SHADER_CACHE_PATH",
+            "MESA_SHADER_CACHE_DIR",
+        ] {
+            assert_eq!(plan.environment[variable], "/data/f/cache/abc/gpu");
+        }
+        // Without it, the drivers of Mesa compile everything again at each start.
+        assert_eq!(plan.environment["MESA_SHADER_CACHE_DISABLE"], "false");
+    }
+
+    #[test]
+    fn ssbs_is_left_to_the_phone_unless_the_player_decides() {
+        for (choice, value) in [
+            (Tristate::Auto, None),
+            (Tristate::On, Some("1")),
+            (Tristate::Off, Some("0")),
+        ] {
+            let settings = Settings {
+                force_ssbs: choice,
+                ..Default::default()
+            };
+            let plan = launch(&settings, &dmc4());
+            let found = plan.environment.get("DIRECTEC_SSBS").map(String::as_str);
+            assert_eq!(found, value);
+        }
     }
 
     #[test]
