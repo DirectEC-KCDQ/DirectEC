@@ -66,4 +66,15 @@ suspend fun download(url: String, target: File, onProgress: (Long) -> Unit) = wi
     }
 }
 
+/** Tries each address of the same file until one of them works. */
+suspend fun download(urls: List<String>, target: File, onProgress: (Long) -> Unit) {
+    for ((index, url) in urls.withIndex()) {
+        try {
+            return download(url, target, onProgress)
+        } catch (error: IOException) {
+            if (index == urls.lastIndex) throw error
+        }
+    }
+}
+
 private const val HTTP_RANGE_NOT_SATISFIABLE = 416

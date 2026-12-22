@@ -9,11 +9,11 @@ yet.
 | Part | State | Proof |
 |---|---|---|
 | `frame-pacer` | tested | unit tests |
-| `components` | tested | unit tests, import of 9 real packages |
+| `components` | tested | unit tests, import of the 17 real packages of the catalogue without its Wine |
 | `auto-profiler` | tested | unit tests; not run on a commercial game yet |
 | `direct-debug` | tested | unit tests |
 | `runtime` | tested | unit tests; never launched Wine yet |
-| `trampoline` | builds for Android | unit tests of the decisions only |
+| `trampoline` | builds for Android | unit tests of the decisions; refused system calls tested on Linux with a real seccomp filter |
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
 | `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
 | `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
@@ -26,15 +26,16 @@ yet.
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
-| Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application |
+| Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application; hosts 17 components with their notices |
+| Wine | being built | `wine.yml` compiles the sources of Valve with two patches; no package yet |
 | Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
 
 ## Known gaps
 
 - `DIRECTEC_AUDIO=opensl` is set by the launch plan but not read by the audio bridge,
   which always uses AAudio.
-- The compositor lacks pointer lock, relative motion, clipboard, text input and
-  cursor images. Mouse-look in games needs the first two.
+- The compositor does not exchange the clipboard with Android. Windows programs share
+  theirs.
 - `tools/verify.sh` does not run the client tests of the compositor on Windows; the
   CI does.
 - The settings frame rate cap, GPU turbo, resource type, BCn, HDR and page file are not
@@ -44,14 +45,15 @@ yet.
 
 - The catalogue has no Wine yet: its authors only publish sources for Android, and the
   packages found elsewhere draw on an X server, which DirectEC does not have. It has to
-  be built by DirectEC. Until then, a Wine with a Wayland driver can be imported.
+  be built by DirectEC. Until then, a Wine with a Wayland driver can be imported, and
+  no game starts without one.
 - Turnip for the Adreno 8xx is an experiment of its author: DirectEC uses the driver of
   the phone unless the player asks for it.
 
 ## Next milestones
 
-1. Buffer protocol, Vulkan loader and Android output: first image.
-2. Android application: import of a program with its folder, launch.
+1. A Wine package out of `wine.yml`, then in the catalogue, with its source code.
+2. The settings that have no effect yet, then `optiframegen` and `cores64`.
 3. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
    and pushed.
 
@@ -99,3 +101,12 @@ yet.
 - 2026-12-22: the seven components of the catalogue came from a repackager. All were
   removed, from the application and from the public API. The catalogue now only accepts
   its authors, DirectEC, and two publishers chosen by the owner of the project.
+- 2026-12-22: Wine only listens to `wl_pointer.axis_discrete`, which the compositor did
+  not send: no wheel would have worked. Found by reading its driver.
+- 2026-12-22: Steam was killed with the session, along with the saves it was still
+  sending. It is now asked to end, and gets 45 seconds.
+- 2026-12-22: DirectEC hosts the components itself, from the release `components`: some
+  publishers replace their files, whose digests then no longer match. DXVK-GPLAsync has
+  no licence that allows copies and stays at its publisher.
+- 2026-12-22: first builds of Wine: `configure` only looks for `pkg-config` under the
+  name of the target, and `amd_ags_x64` needs `libdrm`, which Android does not have.

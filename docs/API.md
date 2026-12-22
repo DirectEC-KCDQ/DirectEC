@@ -1,14 +1,17 @@
 # Public API
 
 DirectEC publishes its news, its updates and its catalogue of components as static
-files. Anyone may read them, without an account.
+files, and hosts the components themselves. Everything is read-only, and needs no
+account.
 
 | Address | Content |
 |---|---|
 | `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/api/v1/feed.json` | everything, in one request |
 | `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/api/v1/components.json` | the catalogue alone |
+| `https://github.com/DirectEC-KCDQ/DirectEC/releases/download/components/<file>` | a component, its notices or its source code |
 
-They only answer while the repository is public.
+They only answer while the repository is public. Otherwise the application keeps the
+catalogue it was built with, and downloads each component from its `origin`.
 
 ## Limits
 
@@ -30,7 +33,12 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
     must check `sha256` before using a file.
 - `catalog`: same format as
   [`third_party/manifests/catalog.json`](../third_party/manifests/catalog.json). A client
-  uses the highest `revision` it knows.
+  uses the highest `revision` it knows. For each component:
+  - `url`, `sha256`, `bytes`: the file. A client must check `sha256`.
+  - `origin`: the same file at its publisher, when `url` is our copy.
+  - `source`: repository and exact commit of its source code. The release `components`
+    holds `<source.name>-notices.txt`, the licences of its authors, and for the LGPL
+    `<source.name>-source.tar.gz`, the complete source code.
 
 ## Publishing
 
@@ -42,6 +50,9 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
 - **A component of the catalogue**: change the manifest and increase its `revision`. Only
   the addresses of `PUBLISHERS` in [`tools/build_api.py`](../tools/build_api.py) are
   accepted: the authors of the components, DirectEC, and the publishers chosen by the
-  owner of the project.
+  owner of the project. With an `origin`, [`tools/host_components.py`](../tools/host_components.py)
+  downloads the file, checks it and adds it to the release `components`. A hosted file is
+  never replaced: another content needs another name. Files without a licence that allows
+  copies, such as DXVK-GPLAsync, stay at their publisher: their `url` is its address.
 
 The workflow `API` then rebuilds the branch `api`, which must not be edited by hand.

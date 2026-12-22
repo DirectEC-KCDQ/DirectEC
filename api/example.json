@@ -40,11 +40,17 @@
         "id": "dxvk-9.9",
         "kind": "dxvk",
         "name": "DXVK 9.9",
-        "url": "https://github.com/doitsujin/dxvk/releases/download/v9.9/dxvk-9.9.tar.gz",
+        "url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/components/dxvk-9.9.tar.gz",
+        "origin": "https://github.com/doitsujin/dxvk/releases/download/v9.9/dxvk-9.9.tar.gz",
         "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "bytes": 18000000,
         "license": "Zlib",
         "homepage": "https://github.com/doitsujin/dxvk",
+        "source": {
+          "name": "dxvk-9.9",
+          "repository": "https://github.com/doitsujin/dxvk",
+          "commit": "0123456789abcdef0123456789abcdef01234567"
+        },
         "required": true
       }
     ]

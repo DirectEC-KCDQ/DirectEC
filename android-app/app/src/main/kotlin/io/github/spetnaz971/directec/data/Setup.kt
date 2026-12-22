@@ -98,7 +98,7 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
         if (!entry.isPinned) throw IOException("${entry.id} cannot be checked")
         val archive = File(downloads, entry.sha256)
         show(entry.id, InstallState.Downloading(0, entry.bytes))
-        download(entry.url, archive) { show(entry.id, InstallState.Downloading(it, entry.bytes)) }
+        download(entry.urls, archive) { show(entry.id, InstallState.Downloading(it, entry.bytes)) }
         show(entry.id, InstallState.Installing)
         try {
             core.install(entry.id, archive.path, entry.sha256, entry.id)

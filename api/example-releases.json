@@ -56,5 +56,14 @@
     "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v10.0.0",
     "body": "",
     "assets": []
+  },
+  {
+    "tag_name": "components",
+    "name": "Composants",
+    "draft": false,
+    "published_at": "2030-01-03T18:00:00Z",
+    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/components",
+    "body": "",
+    "assets": []
   }
 ]

@@ -87,7 +87,7 @@ class CatalogTest {
     fun `components come from approved publishers`() {
         for (entry in catalog.components) {
             // The same list as the tool that publishes the catalogue.
-            assertTrue(entry.url, publishers.any { entry.url.startsWith(it) })
+            for (url in entry.urls) assertTrue(url, publishers.any { url.startsWith(it) })
         }
     }
 
@@ -246,6 +246,17 @@ class DownloadTest {
         }
         assertNull(ranges[0])
         assertTrue("$ranges", ranges[1]!!.startsWith("bytes="))
+    }
+
+    @Test
+    fun `the publisher answers when our copy does not`() = withServer { url ->
+        val missing = url.replace("file", "none")
+        val target = File(folder.root, "file")
+        runBlocking { download(listOf(missing, url), target) {} }
+        assertArrayEquals(content, target.readBytes())
+        val other = File(folder.root, "other")
+        assertThrows(IOException::class.java) { runBlocking { download(listOf(missing, missing), other) {} } }
+        assertFalse(other.exists())
     }
 
     @Test

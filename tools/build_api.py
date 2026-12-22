@@ -22,6 +22,9 @@ SCHEMA = 1
 LONGEST_NEWS = 30
 PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".so")
 KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver"}
+# Components are hosted here, see host_components.py. This release is not an update.
+HOSTED_TAG = "components"
+HOST = f"https://github.com/DirectEC-KCDQ/DirectEC/releases/download/{HOSTED_TAG}/"
 # Who may provide components: their authors, DirectEC, and two publishers chosen by the
 # owner of the project. Arihany builds from the sources of the authors with public
 # workflows, K11MCH1 builds Turnip for Adreno. Anybody else is refused.
@@ -76,6 +79,26 @@ def read_release(release: dict) -> dict:
     return article
 
 
+def is_copyleft(entry: dict) -> bool:
+    return "GPL" in entry["license"]
+
+
+def check_hosting(entry: dict) -> None:
+    """What is hosted here has to tell where it comes from."""
+    name = entry["id"]
+    if not entry["url"].startswith(HOST):
+        require("origin" not in entry, f"{name}: has an origin, but is not hosted")
+        return
+    file = entry["url"].removeprefix(HOST)
+    require(re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", file) is not None, f"{name}: unexpected file name {file}")
+    origin = entry.get("origin", PUBLISHERS[0])
+    require(origin.startswith(PUBLISHERS), f"{name}: not from its publisher: {origin}")
+    source = entry.get("source", {})
+    is_exact = re.fullmatch(r"[0-9a-f]{40}", source.get("commit", "")) is not None
+    require(is_exact and source["repository"].startswith("https://"), f"{name}: its source code is not pinned")
+    require(re.fullmatch(r"[a-z0-9.-]+", source["name"]) is not None, f"{name}: unexpected name of source")
+
+
 def check_catalog(catalog: dict) -> None:
     require(catalog["schema"] == 1 and catalog["revision"] > 0, "catalog: unknown schema or revision")
     for entry in catalog["components"]:
@@ -83,6 +106,7 @@ def check_catalog(catalog: dict) -> None:
         require(entry["kind"] in KINDS, f"{name}: unknown kind {entry['kind']}")
         require(entry["url"].startswith(PUBLISHERS), f"{name}: not from its publisher: {entry['url']}")
         require(SHA256.fullmatch(entry["sha256"]) is not None and entry["bytes"] > 0, f"{name}: not pinned")
+        check_hosting(entry)
     ids = [entry["id"] for entry in catalog["components"]]
     require(len(ids) == len(set(ids)), "catalog: identifier used twice")
 
@@ -91,7 +115,8 @@ def build(releases: list[dict], news: Path) -> dict:
     catalog = json.loads((ROOT / "third_party/manifests/catalog.json").read_text(encoding="utf-8"))
     check_catalog(catalog)
     articles = [read_article(path) for path in sorted(news.glob("*.md"))]
-    articles += [read_release(r) for r in releases if not r.get("draft") and r.get("published_at")]
+    published = [r for r in releases if not r.get("draft") and r.get("published_at")]
+    articles += [read_release(r) for r in published if r["tag_name"] != HOSTED_TAG]
     ids = [article["id"] for article in articles]
     require(len(ids) == len(set(ids)), "news: identifier used twice")
     articles.sort(key=lambda a: (a["date"], a["id"]), reverse=True)
@@ -109,13 +134,13 @@ def check() -> None:
     catalog = json.loads(example)["catalog"]
     check_catalog(catalog)
     require(bool(catalog["components"]), "api/example.json: a component is expected")
-    stranger = {**catalog["components"][0], "url": "https://github.com/someone/repackaged/releases/download/1/a.zip"}
-    try:
-        check_catalog({**catalog, "components": [stranger]})
-    except Invalid:
-        pass
-    else:
-        raise Invalid("a repackaged component was accepted")
+    elsewhere = "https://github.com/someone/repackaged/releases/download/1/a.zip"
+    for refused in ({"url": elsewhere}, {"origin": elsewhere}, {"source": {}}):
+        try:
+            check_catalog({**catalog, "components": [{**catalog["components"][0], **refused}]})
+        except Invalid:
+            continue
+        raise Invalid(f"a component was accepted with {refused}")
     releases = json.loads((ROOT / "api/example-releases.json").read_text(encoding="utf-8"))
     feed = build(releases, ROOT / "api/news")
     feed["news"] = [a for a in feed["news"] if a["id"].startswith("v")]

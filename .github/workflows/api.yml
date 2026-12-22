@@ -6,7 +6,7 @@ name: API
 on:
   push:
     branches: [main]
-    paths: [api/**, third_party/manifests/catalog.json, tools/build_api.py, .github/workflows/api.yml]
+    paths: [api/**, third_party/manifests/catalog.json, tools/build_api.py, tools/host_components.py, .github/workflows/api.yml]
   release:
     types: [published, edited, deleted, unpublished]
   workflow_dispatch:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -29,6 +29,10 @@ jobs:
           # The sources of the API are those of the main branch, even when the
           # tag of a release points elsewhere.
           ref: main
+      - name: Host the components
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/host_components.py "$RUNNER_TEMP/components"
       - name: Build
         env:
           GH_TOKEN: ${{ github.token }}
