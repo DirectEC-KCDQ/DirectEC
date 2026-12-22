@@ -69,6 +69,10 @@ impl Host for FakeHost {
         left == 0
     }
 
+    fn created(&self) {
+        self.log.borrow_mut().push("created".into());
+    }
+
     fn enter(&self, phase: Phase) {
         self.log.borrow_mut().push(format!("{phase:?}"));
     }
@@ -137,6 +141,7 @@ fn windows_is_started_once_then_the_game_every_time() {
         [
             "Preparing",
             "stop",
+            "created",
             "Booting",
             "wineboot.exe -u",
             "Running",

@@ -14,6 +14,18 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Windows links the folders of the player to those of the system. Each game has
+/// its own, otherwise the saves of all games would be mixed.
+pub(crate) const HOME: &str = "home";
+const HOME_FOLDERS: [&str; 6] = [
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Music",
+    "Pictures",
+    "Videos",
+];
+
 const STAMP: &str = "directec-prefix.json";
 
 #[derive(Debug)]
@@ -79,10 +91,11 @@ impl Prefix {
         self.path.join("system.reg").exists()
     }
 
-    /// Creates the prefix from the template of the Wine package.
-    pub fn create(&self, wine: &Component) -> Result<(), PrefixError> {
+    /// Creates the prefix from the template of the Wine package. False if it was
+    /// already there.
+    pub fn create(&self, wine: &Component) -> Result<bool, PrefixError> {
         if self.exists() {
-            return Ok(());
+            return Ok(false);
         }
         // Built aside, then renamed: an interrupted creation starts over.
         let staging = self.path.with_extension("new");
@@ -106,24 +119,57 @@ impl Prefix {
         }
         fs::create_dir_all(staging.join("drive_c"))?;
         fs::create_dir_all(staging.join("dosdevices"))?;
+        for folder in HOME_FOLDERS {
+            fs::create_dir_all(staging.join(HOME).join(folder))?;
+        }
         if self.path.exists() {
             fs::remove_dir_all(&self.path)?;
         }
         fs::rename(&staging, &self.path)?;
-        Ok(())
+        Ok(true)
+    }
+
+    fn drive(&self, letter: char) -> PathBuf {
+        // On a Windows host, `join("c:")` would replace the whole path.
+        const SUFFIX: &str = if cfg!(windows) { "_" } else { ":" };
+        let name = format!("{}{SUFFIX}", letter.to_ascii_lowercase());
+        self.path.join("dosdevices").join(name)
+    }
+
+    /// Where a path of Windows really is, whatever its case.
+    pub fn locate(&self, path: &str) -> Option<PathBuf> {
+        let (drive, path) = path.split_once(':')?;
+        let mut letters = drive.chars();
+        let mut found = match (letters.next()?, letters.next()) {
+            ('c' | 'C', None) => self.path.join("drive_c"),
+            (letter, None) if letter.is_ascii_alphabetic() => {
+                fs::canonicalize(self.drive(letter)).ok()?
+            }
+            _ => return None,
+        };
+        for part in path.split(['\\', '/']).filter(|part| !part.is_empty()) {
+            if part == "." || part == ".." {
+                return None;
+            }
+            let exact = found.join(part);
+            found = if exact.exists() {
+                exact
+            } else {
+                let entries = fs::read_dir(&found).ok()?.flatten();
+                let mut names = entries.map(|entry| entry.file_name());
+                found.join(names.find(|name| name.eq_ignore_ascii_case(part))?)
+            };
+        }
+        found.exists().then_some(found)
     }
 
     /// Maps the drives: `C:` is the prefix, `G:` the game, `Z:` the file system.
     pub fn map_drives(&self, game: Option<&Path>) -> io::Result<()> {
-        // On a Windows host, `join("c:")` would replace the whole path.
-        const SUFFIX: &str = if cfg!(windows) { "_" } else { ":" };
-        let devices = self.path.join("dosdevices");
-        let drive = |letter: &str| devices.join(format!("{letter}{SUFFIX}"));
-        fs::create_dir_all(&devices)?;
-        replace_link(Path::new("../drive_c"), &drive("c"))?;
-        replace_link(Path::new("/"), &drive("z"))?;
+        fs::create_dir_all(self.path.join("dosdevices"))?;
+        replace_link(Path::new("../drive_c"), &self.drive('c'))?;
+        replace_link(Path::new("/"), &self.drive('z'))?;
         match game {
-            Some(folder) => replace_link(folder, &drive("g")),
+            Some(folder) => replace_link(folder, &self.drive('g')),
             None => Ok(()),
         }
     }
@@ -417,7 +463,43 @@ mod tests {
         f.prefix.map_drives(Some(Path::new("/games/dmc4"))).unwrap();
         let drives = fs::read_dir(f.prefix.path().join("dosdevices")).unwrap();
         assert_eq!(drives.count(), 3);
-        f.prefix.create(&f.stack.wine).unwrap();
+        assert!(!f.prefix.create(&f.stack.wine).unwrap());
+    }
+
+    #[test]
+    fn each_game_has_its_own_home() {
+        let f = fixture();
+        fs::create_dir_all(f.layout.prefixes()).unwrap();
+        assert!(f.prefix.create(&f.stack.wine).unwrap());
+        let home = |prefix: &Path| {
+            let settings = Settings::default();
+            let plan = plan(&f.layout, &f.stack, &settings, prefix, "id", &Target::Boot);
+            PathBuf::from(&plan.environment["HOME"])
+        };
+        // Where Windows links the folder "Documents" of the player.
+        assert!(home(f.prefix.path()).join("Documents").is_dir());
+        assert_ne!(home(f.prefix.path()), home(Path::new("/other")));
+    }
+
+    #[test]
+    fn paths_of_windows_are_found_whatever_their_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = Prefix::new(dir.path());
+        let steam = dir.path().join("drive_c/Program Files (x86)/Steam");
+        fs::create_dir_all(&steam).unwrap();
+        for path in [
+            "C:\\Program Files (x86)\\Steam",
+            "c:/program files (X86)//steam/",
+        ] {
+            let found = prefix.locate(path).expect(path);
+            assert_eq!(
+                fs::canonicalize(found).unwrap(),
+                fs::canonicalize(&steam).unwrap()
+            );
+        }
+        for path in ["C:\\gone", "C:\\..", "D:\\Games", "1:\\x", "steam", ":", ""] {
+            assert_eq!(prefix.locate(path), None, "{path}");
+        }
     }
 
     #[cfg(unix)]

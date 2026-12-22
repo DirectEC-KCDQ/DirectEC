@@ -1,0 +1,17 @@
+[package]
+name = "directec-steam"
+description = "Reads what the Steam client installed, without its credentials"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

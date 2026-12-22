@@ -3,10 +3,13 @@
 //! Requests of the application, except those of a running session.
 
 use directec_auto_profiler::{
-    find_executables, inspect, GameReport, Hardware, PeError, ProfileDb, ProfileError, Settings,
+    find_cover, find_executables, icon, inspect, product_name, GameReport, Hardware, PeError,
+    ProfileDb, ProfileError, Settings,
 };
 use directec_components::{Error as ComponentError, InstallRequest, Kind, Progress, Store};
-use directec_runtime::{plan, LaunchPlan, Layout, Missing, Stack, Target};
+use directec_runtime::{plan, LaunchPlan, Layout, Missing, Prefix, Stack, Target};
+use directec_saves::{Error as SaveError, Place, Reason, Vault};
+use directec_steam::{app_of, Steam};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -56,6 +59,18 @@ impl From<ComponentError> for Failure {
             ComponentError::UnsupportedKind(_) => "unsupported-component",
             ComponentError::NotInstalled(_) => "not-installed",
             ComponentError::Cancelled => "cancelled",
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<SaveError> for Failure {
+    fn from(error: SaveError) -> Self {
+        let code = match error {
+            SaveError::Io(error) => return error.into(),
+            SaveError::Unknown(_) => "not-found",
+            SaveError::Damaged(_) => "damaged-save",
+            SaveError::BadArchive(_) => "bad-save-archive",
         };
         Self::new(code, error)
     }
@@ -210,6 +225,14 @@ impl Core {
             fingerprint: String,
         }
 
+        #[derive(Deserialize)]
+        struct Artwork {
+            folder: PathBuf,
+            executable: String,
+            /// Where the icon is written.
+            icon: PathBuf,
+        }
+
         match method {
             "components/list" => answer(self.store.list()?),
             "components/install" => self.install(read(request)?),
@@ -260,6 +283,36 @@ impl Core {
                     &question.hardware,
                     &question.player,
                 )?)
+            }
+            "games/artwork" => {
+                let game: Artwork = read(request)?;
+                self.artwork(&game.folder, &game.executable, &game.icon)
+            }
+            "steam/status" => Ok(self.steam_status()),
+            "saves/list" => answer(self.vault(&read::<Saves>(request)?.prefix)?.list()),
+            "saves/keep" => {
+                let saves: Saves = read(request)?;
+                let vault = self.vault(&saves.prefix)?;
+                answer(vault.keep(&self.place(&saves)?, Reason::Session)?)
+            }
+            "saves/restore" => {
+                let saves: Saves = read(request)?;
+                let vault = self.vault(&saves.prefix)?;
+                answer(vault.restore(&self.place(&saves)?, saves.id)?)
+            }
+            "saves/export" => {
+                let saves: Saves = read(request)?;
+                let file = std::fs::File::create(&saves.archive)?;
+                answer(self.vault(&saves.prefix)?.export(saves.id, file)?)
+            }
+            "saves/import" => {
+                let saves: Saves = read(request)?;
+                let file = std::fs::File::open(&saves.archive)?;
+                answer(self.vault(&saves.prefix)?.import(file)?)
+            }
+            "saves/forget" => {
+                let saves: Saves = read(request)?;
+                answer(remove_folder(&self.saves(&saves.prefix)?)?)
             }
             "games/usage" => {
                 let data: Data = read(request)?;
@@ -315,6 +368,61 @@ impl Core {
         answer(result?)
     }
 
+    /// What the files of a game say about it. The application asks for the
+    /// picture elsewhere if there is none.
+    fn artwork(&self, folder: &Path, executable: &str, to: &Path) -> Result<Value, Failure> {
+        let program = folder.join(executable);
+        let app = app_of(folder);
+        let steam = Steam::open(self.steam_folder());
+        let picture =
+            find_cover(folder, executable).or_else(|| steam.as_ref()?.cover(app?, STEAM_LANGUAGE));
+        let has_icon = match icon(&program) {
+            Some(png) => std::fs::write(to, png).map(|()| true)?,
+            None => false,
+        };
+        Ok(json!({
+            "name": product_name(&program),
+            "steam_app": app,
+            "picture": picture,
+            "has_icon": has_icon,
+        }))
+    }
+
+    fn steam_folder(&self) -> PathBuf {
+        let prefix = self.layout.prefixes().join(STEAM_PREFIX);
+        prefix.join("drive_c/Program Files (x86)/Steam")
+    }
+
+    /// The Steam client and its games, without the least information about its
+    /// account.
+    fn steam_status(&self) -> Value {
+        let Some(steam) = Steam::open(self.steam_folder()) else {
+            return json!({ "is_installed": false, "apps": [] });
+        };
+        let prefix = Prefix::new(self.layout.prefixes().join(STEAM_PREFIX));
+        let apps = steam.apps(&|path| prefix.locate(path));
+        let apps: Vec<Value> = apps
+            .iter()
+            .map(|app| json!({ "app": app, "picture": steam.cover(app.id, STEAM_LANGUAGE) }))
+            .collect();
+        json!({ "is_installed": true, "apps": apps })
+    }
+
+    fn saves(&self, prefix: &str) -> Result<PathBuf, Failure> {
+        Ok(self.layout.files.join("saves").join(check_name(prefix)?))
+    }
+
+    pub fn vault(&self, prefix: &str) -> Result<Vault, Failure> {
+        Ok(Vault::new(self.saves(prefix)?))
+    }
+
+    fn place(&self, saves: &Saves) -> Result<Place, Failure> {
+        Ok(Place {
+            prefix: self.layout.prefixes().join(check_name(&saves.prefix)?),
+            game: saves.folder.clone(),
+        })
+    }
+
     pub fn stack(&self, request: &SessionRequest) -> Result<Stack, Failure> {
         let hardware = Hardware {
             gpu: request.gpu.clone(),
@@ -364,6 +472,23 @@ pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
         length(settings.width, panel.0),
         length(settings.height, panel.1),
     )
+}
+
+/// The Windows environment that holds the Steam client and its games.
+const STEAM_PREFIX: &str = "steam";
+/// As Steam names it in its files.
+const STEAM_LANGUAGE: &str = "french";
+
+/// Each request uses a part of it.
+#[derive(Deserialize)]
+struct Saves {
+    prefix: String,
+    /// Where the game is installed.
+    folder: Option<PathBuf>,
+    #[serde(default)]
+    id: u64,
+    #[serde(default)]
+    archive: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -521,6 +646,88 @@ mod tests {
         // Twice does no harm.
         f.call("games/forget", game).unwrap();
         assert!(!files.join("prefixes/dmc4").exists());
+    }
+
+    fn write(path: PathBuf, content: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn saves_survive_the_removal_of_their_game() {
+        let f = Fixture::new();
+        let folder = f.directory.path().join("game");
+        let profile = f
+            .directory
+            .path()
+            .join("files/prefixes/dmc4/drive_c/users/xuser/Saved Games/a.sav");
+        write(profile.clone(), "mission 9");
+        write(folder.join("save/1.sav"), "slot");
+        let game = json!({ "prefix": "dmc4", "fingerprint": "0123", "folder": folder });
+        let kept = f.call("saves/keep", game.clone()).unwrap();
+        assert_eq!(kept["files"], 2);
+        assert_eq!(f.call("saves/keep", game.clone()).unwrap(), Value::Null);
+        f.call("games/forget", game.clone()).unwrap();
+        assert!(!profile.exists());
+
+        let mut request = game.clone();
+        request["id"] = f.call("saves/list", game.clone()).unwrap()[0]["id"].take();
+        let archive = f.directory.path().join("saves.zip");
+        request["archive"] = json!(archive);
+        f.call("saves/export", request.clone()).unwrap();
+        // Windows made the environment again.
+        std::fs::create_dir_all(f.directory.path().join("files/prefixes/dmc4")).unwrap();
+        f.call("saves/restore", request.clone()).unwrap();
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), "mission 9");
+
+        f.call("saves/forget", game.clone()).unwrap();
+        assert_eq!(f.call("saves/list", game).unwrap(), json!([]));
+        assert_eq!(
+            f.call("saves/restore", request.clone()).unwrap_err(),
+            "not-found"
+        );
+        assert_eq!(f.call("saves/import", request.clone()).unwrap()["files"], 2);
+        write(archive, "hello");
+        assert_eq!(
+            f.call("saves/import", request).unwrap_err(),
+            "bad-save-archive"
+        );
+    }
+
+    #[test]
+    fn a_game_of_steam_is_found_with_its_picture() {
+        let f = Fixture::new();
+        let status = f.call("steam/status", json!({})).unwrap();
+        assert_eq!(status, json!({ "is_installed": false, "apps": [] }));
+        let drive = f.directory.path().join("files/prefixes/steam/drive_c");
+        let steam = drive.join("Program Files (x86)/Steam");
+        write(steam.join("steam.exe"), "");
+        let manifest = r#""AppState" { "appid" "329050" "name" "Devil May Cry 4 Special Edition"
+            "StateFlags" "4" "installdir" "DMC4SE" "LastOwner" "76561198000000001" }"#;
+        write(steam.join("steamapps/appmanifest_329050.acf"), manifest);
+        let picture = steam.join("appcache/librarycache/329050/library_600x900.jpg");
+        write(picture.clone(), "picture");
+        let status = f.call("steam/status", json!({})).unwrap();
+        assert_eq!(status["is_installed"], true);
+        assert_eq!(status["apps"][0]["app"]["id"], 329_050);
+        assert_eq!(status["apps"][0]["app"]["cloud"], "unknown");
+        // Compared as paths: the development host has two separators.
+        let path = |value: &Value| PathBuf::from(value.as_str().unwrap());
+        assert_eq!(path(&status["apps"][0]["picture"]), picture);
+        assert!(!status.to_string().contains("76561198"));
+
+        let folder = steam.join("steamapps/common/DMC4SE");
+        write(folder.join("game.exe"), "not really");
+        let game = json!({ "folder": folder, "executable": "game.exe", "icon": "unused" });
+        let artwork = f.call("games/artwork", game.clone()).unwrap();
+        assert_eq!(path(&artwork["picture"]), picture);
+        assert_eq!(artwork["steam_app"], 329_050);
+        assert_eq!(artwork["name"], Value::Null);
+        assert_eq!(artwork["has_icon"], false);
+        // The player's own picture comes first.
+        write(folder.join("cover.png"), "mine");
+        let artwork = f.call("games/artwork", game).unwrap();
+        assert_eq!(path(&artwork["picture"]), folder.join("cover.png"));
     }
 
     #[test]

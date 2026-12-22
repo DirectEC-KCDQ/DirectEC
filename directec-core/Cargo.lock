@@ -207,7 +207,9 @@ dependencies = [
  "directec-gamepad-hub",
  "directec-presenter",
  "directec-runtime",
+ "directec-saves",
  "directec-session",
+ "directec-steam",
  "jni",
  "libc",
  "serde",
@@ -315,6 +317,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "directec-saves"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
 name = "directec-sdl-shim"
 version = "0.1.0"
 dependencies = [
@@ -335,6 +348,14 @@ dependencies = [
  "directec-runtime",
  "libc",
  "rustix",
+ "tempfile",
+]
+
+[[package]]
+name = "directec-steam"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "tempfile",
 ]
 

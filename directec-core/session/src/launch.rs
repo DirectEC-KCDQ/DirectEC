@@ -76,6 +76,8 @@ pub trait Host {
     fn has_windows(&self) -> bool;
     fn is_cancelled(&self) -> bool;
     fn enter(&self, phase: Phase);
+    /// The Windows environment is new, and nothing runs in it yet.
+    fn created(&self) {}
     /// How long a session without program nor window is kept. Launchers start
     /// the game, then end before it shows anything.
     fn patience(&self) -> Duration {
@@ -120,7 +122,9 @@ impl Launch {
         host.stop_all();
         self.layout.prepare()?;
         let prefix = Prefix::new(&self.prefix);
-        prefix.create(&self.stack.wine)?;
+        if prefix.create(&self.stack.wine)? {
+            host.created();
+        }
         prefix.map_drives(self.folder())?;
         let plan = self.plan(&self.target);
         let update = prefix.update(&self.stack, &self.settings, &plan)?;

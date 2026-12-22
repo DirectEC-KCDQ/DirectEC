@@ -7,7 +7,8 @@ use directec_compositor::server::Monitor;
 use directec_direct_debug::Capture;
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
-use directec_runtime::{LaunchPlan, PrefixError};
+use directec_runtime::{LaunchPlan, PrefixError, Target};
+use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
 use directec_session::process::{is_guest, stop_all, Exit, Program};
@@ -42,7 +43,14 @@ pub struct Session {
     thread: Option<JoinHandle<()>>,
 }
 
+/// The copies of the saves of a game, and where they go.
+struct Saves {
+    vault: Vault,
+    place: Place,
+}
+
 struct AndroidHost {
+    saves: Saves,
     display: Arc<Display>,
     capture: Arc<Capture>,
     is_cancelled: Arc<AtomicBool>,
@@ -64,6 +72,17 @@ impl Host for AndroidHost {
 
     fn is_cancelled(&self) -> bool {
         self.is_cancelled.load(Ordering::Relaxed)
+    }
+
+    /// A game that was removed, then added again, finds its saves.
+    fn created(&self) {
+        let Some(last) = self.saves.vault.list().into_iter().next() else {
+            return;
+        };
+        if let Err(error) = self.saves.vault.restore(&self.saves.place, last.id) {
+            let line = format!("err:directec:saves not restored: {error}");
+            self.capture.push(line.as_bytes());
+        }
     }
 
     fn enter(&self, phase: Phase) {
@@ -104,6 +123,16 @@ impl Session {
     ) -> Result<Self, Failure> {
         let layout = core.layout().clone();
         layout.prepare()?;
+        let saves = Saves {
+            vault: core.vault(&request.prefix)?,
+            place: Place {
+                prefix: core.prefix(&request)?,
+                game: match &request.target {
+                    Target::Program { folder, .. } => Some(folder.clone()),
+                    _ => None,
+                },
+            },
+        };
         let launch = Launch {
             stack: core.stack(&request)?,
             prefix: core.prefix(&request)?,
@@ -138,6 +167,7 @@ impl Session {
         let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));
         let is_cancelled = Arc::new(AtomicBool::new(false));
         let host = AndroidHost {
+            saves,
             display: display.clone(),
             capture: capture.clone(),
             is_cancelled: is_cancelled.clone(),

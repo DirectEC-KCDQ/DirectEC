@@ -31,10 +31,6 @@ impl Layout {
         self.files.join("run")
     }
 
-    pub fn home(&self) -> PathBuf {
-        self.files.join("home")
-    }
-
     pub fn tmp(&self) -> PathBuf {
         self.files.join("tmp")
     }
@@ -69,7 +65,6 @@ impl Layout {
             self.components(),
             self.prefixes(),
             self.run(),
-            self.home(),
             self.tmp(),
             self.logs(),
             self.shims(),

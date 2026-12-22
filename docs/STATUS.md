@@ -21,6 +21,8 @@ yet.
 | `gamepad-hub`, `sdl-shim` | tested on Linux | a controller from plug to unplug, used as `winebus.sys` does; exports the 56 functions it loads |
 | `icd-loader` | tested on Linux | real compositor and `libwayland`, fake driver; no Android driver opened yet |
 | `session` | tested on Linux | whole sessions with a shell instead of Wine; the display thread only builds for Android |
+| `saves` | tested | unit tests, including archives made to escape their folder; the test of links only runs on Linux |
+| `steam` | tested | unit tests; the names of its states come from the Windows client; no library was available to read a real installed game |
 | `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
@@ -79,3 +81,8 @@ yet.
 - 2026-12-22: CodeQL on `2432aa0`, for the first time with the Kotlin code: no alert.
 - 2026-12-22: first publication of the public API on the branch `api`. The workflow that
   rebuilds it only starts working once it is on `main`.
+- 2026-12-22: names and icons read from 64 programs of a PC, compared with what Windows
+  reports: the same 20 programs have an icon, and names only differ by the translations
+  of Windows and the generic names left out on purpose.
+- 2026-12-22: Wine links the folder "Documents" of the player to `$HOME`, which was the
+  same for all games: their saves would have been mixed. Each game now has its own.

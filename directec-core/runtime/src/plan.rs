@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use crate::environment::{self, Env};
 use crate::layout::Layout;
+use crate::prefix::HOME;
 use directec_auto_profiler::{Settings, TranslationPreset, Translator, Tristate};
 use directec_components::Component;
 use directec_direct_debug::Verbosity;
@@ -150,7 +151,7 @@ pub fn plan(
     libraries.push(wine_lib.clone());
     libraries.push(layout.native_libs.clone());
     let host = [
-        ("HOME", text(&layout.home())),
+        ("HOME", text(&prefix.join(HOME))),
         ("TMPDIR", text(&layout.tmp())),
         ("XDG_RUNTIME_DIR", text(&layout.run())),
         ("XDG_CACHE_HOME", text(&cache)),
