@@ -5,6 +5,7 @@ resolver = "2"
 members = [
     "audio-oboe-bridge",
     "auto-profiler",
+    "buffer-protocol",
     "components",
     "direct-debug",
     "frame-pacer",

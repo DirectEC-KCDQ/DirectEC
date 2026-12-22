@@ -16,7 +16,8 @@ yet.
 | `trampoline` | builds for Android | unit tests of the decisions only |
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
 | `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
-| Private buffer protocol, `icd-loader` | not started | |
+| `buffer-protocol` | bindings generated | unit tests on Linux; not used by the compositor yet |
+| `icd-loader` | not started | |
 | Compositor output with `ASurfaceControl` | not started | |
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | JNI and Android application | not started | |

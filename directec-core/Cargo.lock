@@ -165,6 +165,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "directec-buffer-protocol"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
+ "wayland-server",
+]
+
+[[package]]
 name = "directec-components"
 version = "0.1.0"
 dependencies = [

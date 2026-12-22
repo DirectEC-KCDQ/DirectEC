@@ -25,11 +25,11 @@ cd directec-core
 step "format"
 cargo fmt --all --check
 step "lints, host"
-cargo clippy --locked --quiet --all-targets -- -D warnings
+cargo clippy --locked --quiet --all-features --all-targets -- -D warnings
 step "lints, Android"
-cargo clippy --locked --quiet --target aarch64-linux-android -- -D warnings
+cargo clippy --locked --quiet --all-features --target aarch64-linux-android -- -D warnings
 step "tests"
-cargo test --locked --quiet
+cargo test --locked --quiet --all-features
 step "Android build"
 cargo build --locked --quiet --release --target aarch64-linux-android
 
