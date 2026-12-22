@@ -20,6 +20,8 @@ yet.
 | `hardware-buffer` | builds for Android | none yet; needs a phone |
 | `gamepad-hub`, `sdl-shim` | tested on Linux | a controller from plug to unplug, used as `winebus.sys` does; exports the 56 functions it loads |
 | `icd-loader` | tested on Linux | real compositor and `libwayland`, fake driver; no Android driver opened yet |
+| `shader-engine`, `shader-delivery` | tested on Android 16 without a phone | whole sessions on an ARM64 server with a software driver: 64 pipelines of Direct3D 11 and 12 test programs recorded, compiled before the next start, and compiled again after a change of driver; those shaders accepted by `spirv-val`. No commercial game, no Adreno yet, and the gain in smoothness is not measured |
+| Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow has not run on GitHub yet |
 | `session` | tested on Linux | whole sessions with a shell instead of Wine; the display thread only builds for Android |
 | `saves` | tested | unit tests, including archives made to escape their folder; the test of links only runs on Linux |
 | `steam` | tested | unit tests; the names of its states come from the Windows client; no library was available to read a real installed game |
@@ -53,7 +55,8 @@ yet.
 ## Next milestones
 
 1. A Wine package out of `wine.yml`, then in the catalogue, with its source code.
-2. The settings that have no effect yet, then `optiframegen` and `cores64`.
+2. The settings that have no effect yet, then `optiframegen` and `cores64`
+   (accepted only once it meets [CORES64.md](CORES64.md)).
 3. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
    and pushed.
 
