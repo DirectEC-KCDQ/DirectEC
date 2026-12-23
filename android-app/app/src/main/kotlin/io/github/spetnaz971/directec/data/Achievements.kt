@@ -12,15 +12,15 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class SteamSpeed(private val french: String, private val effect: String) {
     @SerialName("slow")
-    Slow("Lent", "1 Mo par seconde au plus : la connexion reste libre pour le reste."),
+    Slow("Lent", "Limité à 1 Mo/s pour préserver la connexion."),
 
     @SerialName("automatic")
-    Automatic("Automatique", "Steam s'adapte à la connexion. Une limite choisie dans Steam est respectée."),
+    Automatic("Automatique", "S'adapte à la connexion et respecte la limite définie dans Steam."),
 
     @SerialName("extreme")
     Extreme(
         "Extrême",
-        "Sans limite, plus de connexions, téléphone à plein régime : il chauffe. Si la moyenne baisse, reviens à « Automatique ».",
+        "Vitesse maximale, avec une chauffe accrue. Si le débit baisse, reviens à « Automatique ».",
     ),
     ;
 

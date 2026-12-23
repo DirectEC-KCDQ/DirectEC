@@ -19,7 +19,7 @@ class TipsTest {
     @Test
     fun `lessons are short`() {
         assertEquals(3, Tip.entries.count { it.lesson == Lesson.Launch })
-        assertEquals(4, Tip.entries.count { it.lesson == Lesson.Discover })
+        assertEquals(5, Tip.entries.count { it.lesson == Lesson.Discover })
     }
 
     @Test

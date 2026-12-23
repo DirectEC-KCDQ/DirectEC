@@ -137,7 +137,7 @@ internal fun ColumnScope.TasksPanel(source: TaskSource, resume: () -> Unit) {
             }
         },
     )
-    Help(tr("Il s'ouvre par-dessus le jeu. Windows donne ses propres PID : ils sont différents de ceux d'Android affichés ici."))
+    Help(tr("S'ouvre par-dessus le jeu. Les PID de Windows diffèrent de ceux d'Android affichés ici."))
 }
 
 /** Unfolds what is known of it. */
@@ -171,9 +171,9 @@ private fun TaskDetails(source: TaskSource, task: Task, act: (String, suspend ()
     if (isEnding) {
         Text(
             if (task.isSystem) {
-                tr("Arrêter {0} ? Windows en a besoin : le jeu peut se fermer.", task.name)
+                tr("Arrêter {0} ? Windows utilise ce processus : le jeu peut se fermer.", task.name)
             } else {
-                tr("Arrêter {0} ? Ce qu'il n'a pas sauvegardé sera perdu.", task.name)
+                tr("Arrêter {0} ? Les données non enregistrées seront perdues.", task.name)
             },
         )
     }
@@ -226,7 +226,7 @@ private fun StackOf(source: TaskSource, task: Int, thread: Int) {
     val known = stack ?: return
     known.onFailure { Text(tr("Android refuse de montrer cette pile.")) }
     known.onSuccess {
-        Help(tr("Pile : {0} utilisés, la fonction en cours d'abord.", readableSize(it.used)))
+        Help(tr("Pile : {0} utilisés, fonction en cours en premier.", readableSize(it.used)))
         for (frame in it.frames) {
             Text(
                 "${frame.module ?: tr("code créé en mémoire")} + ${frame.offset}",

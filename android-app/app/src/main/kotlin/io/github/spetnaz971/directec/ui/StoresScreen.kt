@@ -65,7 +65,7 @@ private fun EpicList(model: AppModel, start: (SessionLaunch) -> Unit, header: La
                     tr("Installer Epic Games"),
                     tr("Le lanceur officiel, téléchargé chez Epic : environ 265 Mo, puis ses mises à jour."),
                     received, R.drawable.ic_store, { model.installEpic(start) },
-                    tr("Facultatif : DirectEC n'a pas besoin d'Epic Games, ni d'un compte, pour tes autres jeux."),
+                    tr("Facultatif. Epic Games n'est pas requis pour les autres jeux."),
                 )
             }
             return@LazyColumn
@@ -73,10 +73,10 @@ private fun EpicList(model: AppModel, start: (SessionLaunch) -> Unit, header: La
         item {
             Panel(Modifier.fillMaxWidth()) {
                 ActionButton(tr("Ouvrir Epic Games"), { model.openEpic(start) }, isMain = true, icon = R.drawable.ic_play)
-                Help(tr("La connexion se fait dans Epic Games : DirectEC ne voit ni ton compte, ni ton mot de passe."))
+                Help(tr("Connexion gérée par Epic Games. DirectEC n'accède ni au compte, ni au mot de passe."))
             }
         }
-        if (status.apps.isEmpty()) item { Text(tr("Installe un jeu depuis Epic Games : il apparaîtra ici et parmi tes jeux.")) }
+        if (status.apps.isEmpty()) item { Text(tr("Les jeux installés depuis Epic Games apparaissent ici et dans « Jeux ».")) }
         items(status.apps, key = { it.id }) { app -> EpicRow(model, app, games.find { it.epic?.id == app.id }) }
     }
 }

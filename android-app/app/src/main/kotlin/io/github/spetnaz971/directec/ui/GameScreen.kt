@@ -118,7 +118,7 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     antiCheatNotice(game)?.let { notice ->
         Panel(Modifier.fillMaxWidth(), tr("Multijoueur bloqué")) {
             EmojiRow(Emoji.Blocked) { Text(notice) }
-            Help(tr("DirectEC ne contourne aucun anti-triche : ton compte pourrait être banni."))
+            Help(tr("DirectEC ne contourne aucun anti-triche. Jouer en ligne peut entraîner un bannissement."))
         }
     }
     if (resolved != null) MissingModules(model, game, resolved)
@@ -196,7 +196,7 @@ private fun Management(model: AppModel, game: Game) {
                     Text(files)
                     SwitchRow(
                         tr("Garder une copie des sauvegardes"), keepsSaves, { keepsSaves = it },
-                        tr("Elles reviendront si tu ajoutes à nouveau ce jeu."),
+                        tr("Elles seront restaurées si ce jeu est ajouté de nouveau."),
                     )
                 }
             },

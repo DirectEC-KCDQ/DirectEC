@@ -63,11 +63,11 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
                     ActionButton(tr("Téléchargements"), { model.openSteam(false, "downloads", start) })
                     ActionButton(tr("Boutique"), { model.openSteam(false, "store", start) })
                 }
-                Help(tr("La connexion se fait dans Steam : DirectEC ne voit ni ton compte, ni ton mot de passe."))
+                Help(tr("Connexion gérée par Steam. DirectEC n'accède ni au compte, ni au mot de passe."))
             }
         }
         item { SteamOptions(model) }
-        if (status.apps.isEmpty()) item { Text(tr("Installe un jeu depuis Big Picture : il apparaîtra ici et parmi tes jeux.")) }
+        if (status.apps.isEmpty()) item { Text(tr("Les jeux installés depuis Big Picture apparaissent ici et dans « Jeux ».")) }
         items(status.apps, key = { it.app.id }) { entry ->
             SteamRow(model, entry, games.find { it.isFromSteam && it.steamApp == entry.app.id })
         }
@@ -96,7 +96,7 @@ private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
         tr("Installer Steam"),
         tr("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud."),
         received, R.drawable.ic_steam, { model.installSteam(start) },
-        tr("Facultatif : DirectEC n'a pas besoin de Steam, ni d'un compte, pour tes autres jeux."),
+        tr("Facultatif. Steam n'est pas requis pour les autres jeux."),
     )
 }
 

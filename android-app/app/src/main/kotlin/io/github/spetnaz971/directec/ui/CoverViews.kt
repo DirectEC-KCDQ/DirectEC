@@ -226,7 +226,7 @@ private fun StoreDialog(model: AppModel, game: Game, onClose: () -> Unit) {
 
 /** Asked once, when it would be useful. */
 @Composable
-fun CoverQuestion(model: AppModel) = Panel(Modifier.fillMaxWidth(), tr("Des pochettes pour tes jeux ?")) {
+fun CoverQuestion(model: AppModel) = Panel(Modifier.fillMaxWidth(), tr("Ajouter des pochettes ?")) {
     Text(tr("DirectEC peut les chercher sur la boutique Steam. Seul le nom du jeu est envoyé, sans compte."))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionButton(tr("Chercher automatiquement"), { model.lookForCovers(true) }, isMain = true)

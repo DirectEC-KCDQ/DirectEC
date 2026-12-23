@@ -8,6 +8,7 @@
 mod core;
 #[cfg(any(target_os = "android", test))]
 mod direct3d;
+mod doctor;
 #[cfg(any(target_os = "android", test))]
 mod graphics;
 #[cfg(target_os = "android")]

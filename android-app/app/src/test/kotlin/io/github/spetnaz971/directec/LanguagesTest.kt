@@ -125,7 +125,7 @@ class LanguagesTest {
     fun `texts of the core are translated, names in them are not`() {
         speak(Language.Spanish)
         assertEquals("Falta una biblioteca: d3dx9_43.dll", trCore("Bibliothèque manquante : d3dx9_43.dll"))
-        assertEquals("El juego ha fallado", trCore("Le jeu a planté"))
+        assertEquals("Cierre inesperado del juego", trCore("Plantage du jeu"))
         assertEquals("something : new", trCore("something : new"))
         // A value is never read as a place.
         assertEquals("¿Quitar {0}?", tr("Retirer {0} ?", "{0}"))
@@ -169,10 +169,16 @@ class LanguagesTest {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(model) }
             }
         }
+        // What the doctor found stays on its screen.
+        compose.runOnUiThread { model.examine(game, "crash") }
+        compose.waitUntil(5_000) {
+            compose.waitForIdle()
+            model.doctor.state.value.consultation != null
+        }
         val screens = Tab.entries.map { Screen.Main(it) } + listOf(
             Screen.GamePage(game.id), Screen.Engine(game.id), Screen.Modules(game.id), Screen.Saves(game.id), Screen.Shaders(game.id),
             Screen.AddGame, Screen.Log, Screen.About, Screen.ComponentLicences, Screen.Device, Screen.Storage, Screen.Feedback,
-            Screen.Updates, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy),
+            Screen.Updates, Screen.News, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy),
         )
         val found = translated.flatMap { language ->
             compose.runOnUiThread { speak(language) }

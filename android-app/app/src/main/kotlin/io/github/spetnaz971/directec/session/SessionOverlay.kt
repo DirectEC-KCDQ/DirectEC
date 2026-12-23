@@ -125,11 +125,11 @@ fun SessionOverlay(
 /** What hides the game while there is nothing to see of it. */
 internal fun messageOf(state: SessionState): String? = when {
     state !is SessionState.Active -> tr("Ouverture…")
-    state.phase == "closing" -> tr("La boutique envoie tes sauvegardes…\nDirectEC se ferme juste après.")
+    state.phase == "closing" -> tr("Synchronisation des sauvegardes…\nDirectEC se fermera ensuite.")
     state.isClosing -> tr("Fermeture du jeu…")
     state.phase == "preparing" -> tr("Préparation des composants…")
-    state.phase == "booting" -> tr("Premier démarrage de Windows…\nCela n'arrive qu'une fois par jeu.")
-    state.phase == "shaders" -> tr("Préparation des shaders…\nAutant de saccades en moins pendant la partie.")
+    state.phase == "booting" -> tr("Premier démarrage de Windows…\nUne seule fois par jeu.")
+    state.phase == "shaders" -> tr("Préparation des shaders…\nPour une partie plus fluide.")
     else -> null
 }
 

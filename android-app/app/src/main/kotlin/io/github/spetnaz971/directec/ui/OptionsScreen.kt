@@ -44,8 +44,8 @@ fun OptionsScreen(model: AppModel) {
                 Help(
                     when (options.rotation) {
                         Rotation.System -> tr("Les menus suivent l'orientation du téléphone.")
-                        Rotation.Vertical -> tr("Les menus restent debout. Les jeux se jouent toujours à l'horizontale.")
-                        Rotation.Console -> tr("Les menus restent à l'horizontale, comme sur une console.")
+                        Rotation.Vertical -> tr("Menus à la verticale. Les jeux s'affichent toujours à l'horizontale.")
+                        Rotation.Console -> tr("Menus à l'horizontale, comme sur une console.")
                     },
                 )
             }
@@ -53,7 +53,7 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth(), tr("Langue")) {
                 Choice(Language.entries.map { it to it.label }, options.language, { change { old -> old.copy(language = it) } })
-                Help(tr("Celle de DirectEC. Celle des jeux se choisit dans « Moteur PC »."))
+                Help(tr("Langue de l'application. Langue des jeux : « Moteur PC »."))
             }
         }
         item {
@@ -69,17 +69,17 @@ fun OptionsScreen(model: AppModel) {
             Panel(Modifier.fillMaxWidth(), tr("Sons")) {
                 SwitchRow(
                     tr("Sons des touches"), options.playsSounds, { change { old -> old.copy(playsSounds = it) } },
-                    tr("Effets sonores des déplacements à la manette et des alertes."),
+                    tr("Sons de navigation et d'alerte."),
                 )
                 SwitchRow(
                     tr("Touches de la manette"), options.playsPadSounds, { change { old -> old.copy(playsPadSounds = it) } },
-                    tr("Son et léger retour haptique à l'appui sur les joysticks, A, B et les autres touches."),
+                    tr("Son et retour haptique à l'appui des touches."),
                 )
                 SwitchRow(
                     tr("Téléchargement terminé"), options.playsDownloadSound, { change { old -> old.copy(playsDownloadSound = it) } },
-                    tr("Un son quand un jeu ou une ressource est prêt."),
+                    tr("Son à la fin d'un téléchargement ou d'une préparation."),
                 )
-                Help(tr("Dans les menus seulement : pendant une partie, seul le jeu se fait entendre."))
+                Help(tr("Dans les menus uniquement, jamais en jeu."))
             }
         }
         item {
@@ -90,9 +90,9 @@ fun OptionsScreen(model: AppModel) {
                 )
                 SwitchRow(
                     tr("Manettes vues comme des Xbox"), options.actsAsXbox,
-                    { change { old -> old.copy(actsAsXbox = it) } }, tr("Tous les jeux connaissent cette manette."),
+                    { change { old -> old.copy(actsAsXbox = it) } }, tr("Pour une compatibilité maximale."),
                 )
-                Help(tr("Le HUD (IPS, CPU, GPU, températures, consommation) s'active pendant le jeu, dans la barre latérale : geste Retour, ou Select et Start ensemble."))
+                Help(tr("Le HUD (IPS, CPU, GPU, températures, consommation) s'active en jeu depuis la barre latérale : geste Retour, ou Select + Start."))
             }
         }
         item {
@@ -117,7 +117,8 @@ fun OptionsScreen(model: AppModel) {
         }
         item {
             Panel(Modifier.fillMaxWidth()) {
-                LinkRow(tr("Stockage"), tr("Place prise par DirectEC et par les jeux, composants, cache"), { model.open(Screen.Storage) })
+                LinkRow(tr("Stockage"), tr("Espace utilisé, composants et cache"), { model.open(Screen.Storage) })
+                LinkRow(tr("Actualités"), tr("Nouveautés de DirectEC et de ses composants"), { model.open(Screen.News) })
                 LinkRow(tr("Aide"), tr("Signaler un problème, journal, info-bulles"), { model.open(Screen.Feedback) })
                 LinkRow(tr("À propos"), tr("Appareil, mises à jour, contrat, confidentialité, licences"), { model.open(Screen.About) })
             }
@@ -170,6 +171,12 @@ fun ComponentLicencesScreen(model: AppModel) {
                 ActionButton(tr("Page du projet"), { links.openUri("https://github.com/microsoft/fluentui-emoji") })
             }
         }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Android") {
+                Text(tr("Le robot de l'icône de Direct'Doctor est adapté d'une œuvre créée et partagée par Google, utilisée selon la licence Creative Commons Attribution 3.0."))
+                ActionButton(tr("Licence"), { links.openUri("https://creativecommons.org/licenses/by/3.0/deed.fr") })
+            }
+        }
         item { Text(tr("Logiciels libres que DirectEC télécharge, chez leurs éditeurs ou dans son propre dépôt :")) }
         items(components, key = { it.id }) {
             Panel(Modifier.fillMaxWidth(), tr(it.name)) {
@@ -180,7 +187,7 @@ fun ComponentLicencesScreen(model: AppModel) {
         if (modules.isNotEmpty()) {
             item {
                 Panel(Modifier.fillMaxWidth(), tr("Modules Windows")) {
-                    Text(tr("Ces bibliothèques appartiennent à Microsoft et ne sont pas libres. Ton téléphone les prend sur les serveurs de Microsoft, seulement si tu les demandes."))
+                    Text(tr("Bibliothèques propriétaires de Microsoft, téléchargées depuis ses serveurs à ta demande."))
                     Text(modules.joinToString("\n") { tr(it.name) }, style = MaterialTheme.typography.bodySmall)
                 }
             }

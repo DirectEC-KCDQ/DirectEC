@@ -65,7 +65,7 @@ private fun TouchSections(state: SidebarState, actions: ControlActions, layout: 
             TouchCommands(controls, state.keyboard, actions)
         }
         SliderRow(tr("Sensibilité de la souris virtuelle"), controls.mouseSpeed, 20..300, 20, { actions.change(controls.copy(mouseSpeed = it)) })
-        Help(tr("Vitesse de la vue quand tu glisses le doigt. Dans un menu, la souris reste sous ton doigt."))
+        Help(tr("Vitesse de la caméra au toucher. Sans effet dans les menus."))
     }
     Section(layout, Part.Gyroscope) {
         if (!state.hasGyroscope) {
@@ -74,7 +74,7 @@ private fun TouchSections(state: SidebarState, actions: ControlActions, layout: 
         }
         SwitchRow(
             tr("Viser en bougeant le téléphone"), controls.aimsByGyro, { actions.change(controls.copy(aimsByGyro = it)) },
-            tr("Agit comme le stick droit avec une manette ou les boutons virtuels, comme la souris sinon."),
+            tr("Simule le stick droit avec une manette ou les boutons virtuels, sinon la souris."),
         )
         if (controls.aimsByGyro) {
             SliderRow(tr("Sensibilité horizontale"), controls.gyroSpeedX, 20..300, 20, { actions.change(controls.copy(gyroSpeedX = it)) })
@@ -101,13 +101,13 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
             Exchange(state, actions.controls)
             SliderRow(tr("Sensibilité des sticks"), controls.stickSpeed, 50..200, 10, { change(controls.copy(stickSpeed = it)) })
             SliderRow(tr("Zone morte des sticks"), controls.deadZone, 0..40, 5, { change(controls.copy(deadZone = it)) })
-            Help(tr("À augmenter si la vue bouge toute seule."))
+            Help(tr("À augmenter si la caméra bouge sans action."))
         }
     }
     Section(layout, Part.Rumble) {
         Choice(RumbleTarget.entries.map { it to it.label }, controls.rumble, { change(controls.copy(rumble = it)) })
         if (controls.rumble == RumbleTarget.Auto) {
-            Help(tr("Vers la manette dès qu'elle est branchée, avec ou sans fil. Sinon, vers le téléphone."))
+            Help(tr("Manette connectée en priorité, sinon le téléphone."))
         }
         if (controls.rumble != RumbleTarget.Off) {
             SliderRow(tr("Force des vibrations"), controls.rumbleStrength, 10..100, 10, { change(controls.copy(rumbleStrength = it)) })
@@ -147,7 +147,7 @@ private fun Exchange(state: SidebarState, actions: ControlActions) {
     )
     val awaited = Pad.names.find { it.first == state.awaited }?.second
     if (awaited != null) {
-        Text(tr("Appuie sur le bouton de ta manette qui fera « {0} ».", awaited), color = MaterialTheme.colorScheme.primary)
+        Text(tr("Appuie sur le bouton à associer à « {0} ».", awaited), color = MaterialTheme.colorScheme.primary)
         ActionButton(tr("Annuler"), { actions.await(null) })
         return
     }
@@ -183,7 +183,7 @@ internal fun ArrangeBar(arranging: Arranging, modifier: Modifier = Modifier) {
     ) {
         Column(Modifier.padding(12.dp, 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
             Text(
-                if (arranging.hasChosen) tr("Fais-le glisser, ou change sa taille.") else tr("Touche un bouton, puis fais-le glisser où tu veux."),
+                if (arranging.hasChosen) tr("Fais-le glisser, ou change sa taille.") else tr("Touche un bouton, puis fais-le glisser."),
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

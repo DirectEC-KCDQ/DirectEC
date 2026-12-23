@@ -80,13 +80,13 @@ class UiTest {
 
     @Test
     fun `the state of the shaders is one sentence`() {
-        assertTrue(describe(ShaderSummary()).startsWith("Aucun shader connu"))
+        assertTrue(describe(ShaderSummary()).startsWith("Aucun shader."))
         assertEquals(
             "10 prêts sur 25 shaders. Le reste sera préparé au prochain lancement.",
             describe(ShaderSummary(recorded = 20, shared = 5, compiled = 10)),
         )
         // Those the driver refused are not to be waited for.
-        assertTrue("rien à compiler" in describe(ShaderSummary(recorded = 20, compiled = 19, refused = 1)))
+        assertTrue("Aucune compilation" in describe(ShaderSummary(recorded = 20, compiled = 19, refused = 1)))
     }
 
     @Test
@@ -95,6 +95,6 @@ class UiTest {
         assertEquals("Fermeture du jeu…", messageOf(SessionState.Active("running", isClosing = true)))
         assertTrue(messageOf(SessionState.Active("shaders"))!!.startsWith("Préparation des shaders"))
         // The saves being sent matter more than the game being closed.
-        assertTrue(messageOf(SessionState.Active("closing", isClosing = true))!!.startsWith("La boutique envoie"))
+        assertTrue(messageOf(SessionState.Active("closing", isClosing = true))!!.startsWith("Synchronisation des sauvegardes"))
     }
 }

@@ -110,11 +110,11 @@ fun antiCheatNotice(game: Game): String? {
     val names = present.joinToString(", ") { antiCheatName(it) }
     return when {
         impossible.isNotEmpty() ->
-            tr("{0} installe un pilote dans Windows, ce qu'Android ne permet pas. Seul le mode hors ligne peut fonctionner.", impossible)
+            tr("{0} nécessite un pilote Windows, incompatible avec Android. Seul le mode hors ligne peut fonctionner.", impossible)
         present.isEmpty() -> null
         enabled.containsAll(present) ->
-            tr("Le studio autorise {0} sous Linux, mais son module est fait pour les processeurs de PC : DirectEC ne sait pas encore le lancer. Seul le mode hors ligne peut fonctionner.", names)
+            tr("{0} est autorisé par le studio sous Linux, mais son module n'est pas encore pris en charge. Seul le mode hors ligne peut fonctionner.", names)
         else ->
-            tr("{0} n'accepte que les systèmes choisis par le studio du jeu, et DirectEC ne sait pas encore lancer son module officiel. Seul le mode hors ligne peut fonctionner.", names)
+            tr("{0} exige un système autorisé par le studio, et son module officiel n'est pas encore pris en charge. Seul le mode hors ligne peut fonctionner.", names)
     }
 }

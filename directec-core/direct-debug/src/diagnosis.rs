@@ -55,7 +55,8 @@ fn finding(
     })
 }
 
-pub(crate) fn diagnose(line: &Line<'_>) -> Option<Finding> {
+/// What a line says about a failure, if anything.
+pub fn diagnose(line: &Line<'_>) -> Option<Finding> {
     if line.level < Level::Warning || line.source == Source::Program {
         return None;
     }
@@ -67,7 +68,7 @@ pub(crate) fn diagnose(line: &Line<'_>) -> Option<Finding> {
         return finding(
             "crash",
             Severity::Fatal,
-            "Le jeu a planté",
+            "Plantage du jeu",
             "Essaie d'abord la traduction « Compatible ». Si le plantage persiste, exporte le journal depuis cet écran.",
             Some(Action::ChangeSetting {
                 key: "translation_preset",

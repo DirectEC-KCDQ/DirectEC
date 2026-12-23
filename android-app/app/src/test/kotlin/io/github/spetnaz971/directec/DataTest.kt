@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec
 
 import com.sun.net.httpserver.HttpServer
+import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Task
@@ -17,16 +18,17 @@ import io.github.spetnaz971.directec.data.LoadMeter
 import io.github.spetnaz971.directec.data.TaskOrder
 import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.data.componentKinds
-import io.github.spetnaz971.directec.data.needs
 import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.gameId
 import io.github.spetnaz971.directec.data.isPlainName
+import io.github.spetnaz971.directec.data.needs
 import io.github.spetnaz971.directec.data.pathOfDocument
 import io.github.spetnaz971.directec.data.readableName
 import io.github.spetnaz971.directec.data.textToVariables
 import io.github.spetnaz971.directec.data.valueOf
 import io.github.spetnaz971.directec.data.variablesToText
+import io.github.spetnaz971.directec.ui.usersOf
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -181,6 +183,15 @@ class NamesTest {
 class LibraryTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    @Test
+    fun `a new component is known to be used`() {
+        val game = game("game")
+        val with = { key: String, value: String -> game.copy(player = JsonObject(mapOf(key to JsonPrimitive(value)))) }
+        val games = listOf(game, with("dlss", "off"), with("dlss", "fsr4"), with("dxvk", "dxvk-3.2.1"))
+        assertEquals(listOf(games[2]), usersOf(Component("optiscaler-0.9.5", "upscaler", "0.9.5"), games, emptyList()))
+        assertEquals(listOf(games[3]), usersOf(Component("dxvk-3.2.1", "dxvk", "3.2.1"), games, emptyList()))
+    }
 
     private fun game(id: String, lastPlayed: Long = 0) = Game(
         id = id, name = id, folder = "/games/$id", executable = "$id.exe", fingerprint = "f-$id",

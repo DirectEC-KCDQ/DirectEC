@@ -308,6 +308,63 @@ data class Finding(
     val occurrences: Int = 1,
 )
 
+/** What Direct'Doctor found. */
+@Serializable
+data class Consultation(
+    /** The last session was one of this game. */
+    @SerialName("has_log") val hasLog: Boolean,
+    @SerialName("is_healthy") val isHealthy: Boolean,
+    val causes: List<Cause>,
+    /** Those given to this game, the last one first. */
+    val treatments: List<AppliedTreatment>,
+)
+
+/** Texts are in French, for `trCore`. */
+@Serializable
+data class Cause(
+    val id: String,
+    /** Whose fault it is: directec, wine, dxvk, vkd3d, translator, driver, game, phone or unknown. */
+    val origin: String,
+    val severity: String,
+    /** sure, likely or possible. */
+    val certainty: String,
+    val title: String,
+    val advice: String,
+    val evidence: List<String> = emptyList(),
+    /** The screen where the player can do something: storage or components. */
+    val opens: String? = null,
+    /** The most likely to work first. */
+    val treatments: List<Treatment> = emptyList(),
+)
+
+@Serializable
+data class Treatment(
+    val key: String,
+    val label: String = "",
+    val component: TreatmentPart? = null,
+    /** Identifier of a [WindowsModule]. */
+    val module: String? = null,
+    /** Files of the game it sets aside. */
+    val files: List<String> = emptyList(),
+    @SerialName("has_worked") val hasWorked: Boolean = false,
+)
+
+@Serializable
+data class TreatmentPart(val kind: String, val id: String)
+
+@Serializable
+data class AppliedTreatment(
+    val id: Long,
+    val title: String,
+    val treatment: String,
+    val label: String,
+    /** Null until it is known. */
+    @SerialName("has_worked") val hasWorked: Boolean? = null,
+    /** The game was started since. */
+    @SerialName("is_tried") val isTried: Boolean = false,
+    val files: List<String> = emptyList(),
+)
+
 /** Libraries of Microsoft a game can use instead of those of Wine. */
 @Serializable
 data class WindowsModule(

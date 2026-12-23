@@ -85,7 +85,7 @@ fun FeedbackScreen(model: AppModel) {
             Help(tr("Quel jeu, que s'est-il passé, et à quel moment ?"))
             SwitchRow(
                 tr("Joindre les infos de l'appareil"), tellsDevice, { tellsDevice = it },
-                tr("Modèle, version d'Android, pilote graphique et compatibilité DirectX. Rien qui t'identifie."),
+                tr("Modèle, version d'Android, pilote graphique et compatibilité DirectX. Aucune donnée personnelle."),
             )
             if (captures.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -93,7 +93,7 @@ fun FeedbackScreen(model: AppModel) {
                         Image(capture.preview, tr("Capture {0}", index + 1), Modifier.height(96.dp).clip(MaterialTheme.shapes.small))
                     }
                 }
-                Help(tr("Copiées dans l'album « DirectEC », sans la position ni les données de l'appareil photo. Joins-les dans la page GitHub : elle ne peut pas les recevoir d'ici."))
+                Help(tr("Copiées dans l'album « DirectEC », sans position ni données de l'appareil photo. À joindre ensuite sur la page GitHub."))
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(
@@ -108,10 +108,10 @@ fun FeedbackScreen(model: AppModel) {
                 }, isEnabled = isReady)
                 ActionButton(tr("Continuer sur GitHub"), { links.openUri(feedback.address) }, isMain = true, isEnabled = isReady)
             }
-            Help(tr("Ton navigateur ouvre la page des problèmes de DirectEC, déjà remplie. Rien n'est publié avant que tu ne l'envoies, avec ton compte GitHub."))
+            Help(tr("Ouvre un rapport prérempli sur GitHub. Compte GitHub requis. Rien n'est publié sans ta validation."))
         }
         Panel(Modifier.fillMaxWidth(), tr("Comprendre un problème")) {
-            LinkRow(tr("Journal Direct Debug"), tr("Ce qui s'est passé pendant la dernière partie"), { model.open(Screen.Log) })
+            LinkRow(tr("Journal Direct Debug"), tr("Détails de la dernière partie"), { model.open(Screen.Log) })
             LinkRow(tr("Revoir les info-bulles"), tr("Le guide du premier lancement"), {
                 model.preferences.changeSeenTips(emptySet())
                 model.open(Screen.Main(Tab.Games))

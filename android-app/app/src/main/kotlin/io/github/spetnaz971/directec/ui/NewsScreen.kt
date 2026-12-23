@@ -34,7 +34,7 @@ fun NewsScreen(model: AppModel) {
     LaunchedEffect(Unit) { model.refreshNews(isAsked = false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            ScreenTitle(tr("Actualités"), onBack = null) {
+            ScreenTitle(tr("Actualités"), model::back) {
                 ActionButton(
                     if (state.isLoading) tr("Recherche…") else tr("Actualiser"), { model.refreshNews(isAsked = true) },
                     isEnabled = !state.isLoading,
@@ -57,8 +57,8 @@ fun NewsScreen(model: AppModel) {
 private fun explain(state: NewsState): String {
     val date = state.checkedAt?.let { tr("Vérifié le {0}.", readableDate(it)) }
     val problem = when (state.problem) {
-        NewsProblem.Offline -> tr("Hors ligne : voici les dernières actualités connues.")
-        NewsProblem.TooManyRequests -> tr("Trop de vérifications en une heure. Réessaie un peu plus tard.")
+        NewsProblem.Offline -> tr("Hors ligne : dernières actualités enregistrées.")
+        NewsProblem.TooManyRequests -> tr("Limite horaire atteinte. Réessaie plus tard.")
         NewsProblem.Unavailable -> tr("Les actualités ne sont pas disponibles pour le moment.")
         null -> null
     }

@@ -128,6 +128,10 @@ def texts_of_core() -> dict[str, str]:
                 walk(inner, keys, where)
 
     walk(json.loads((core / "auto-profiler/profiles.json").read_text(encoding="utf-8")), {"reason"}, "profiles.json")
+    knowledge = json.loads((core / "direct-doctor/src/knowledge.json").read_text(encoding="utf-8"))
+    for case in knowledge["cases"]:
+        labels = [recipe["label"] for recipe in case.get("treatments", []) if "label" in recipe]
+        texts.update(dict.fromkeys([case["title"], case["advice"], *labels], "knowledge.json"))
     for name in ("catalog.json", "windows-modules.json"):
         manifest = json.loads((ROOT / "third_party/manifests" / name).read_text(encoding="utf-8"))
         walk(manifest, {"name", "note"}, name)

@@ -70,8 +70,8 @@ fun AboutScreen(model: AppModel) = LazyColumn(
         Panel(Modifier.fillMaxWidth()) {
             LinkRow(tr("Infos de l'appareil"), tr("Modèle, Android, pilote graphique, compatibilité DirectX"), { model.open(Screen.Device) })
             LinkRow(tr("Vérifier les mises à jour"), tr("Version installée : {0}", BuildConfig.VERSION_NAME), { model.open(Screen.Updates) })
-            LinkRow(tr("Contrat d'utilisation"), tr("Ce que DirectEC permet, et ce qu'il ne garantit pas"), { model.open(Screen.Legal(LegalText.Terms)) })
-            LinkRow(tr("Politique de confidentialité"), tr("Ce qui sort du téléphone, et ce qui y reste"), { model.open(Screen.Legal(LegalText.Privacy)) })
+            LinkRow(tr("Contrat d'utilisation"), tr("Conditions d'utilisation et garanties"), { model.open(Screen.Legal(LegalText.Terms)) })
+            LinkRow(tr("Politique de confidentialité"), tr("Données conservées et envoyées"), { model.open(Screen.Legal(LegalText.Privacy)) })
             LinkRow(tr("Licences et mentions légales"), tr("Logiciels libres, polices, images, modules de Microsoft"), { model.open(Screen.ComponentLicences) })
         }
     }
@@ -132,7 +132,7 @@ fun DeviceScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth(), tr("Compatibilité DirectX")) {
                 for (support in found.direct3d) DirectXRow(support)
-                Help(tr("Calculé avec le pilote graphique du système et les conditions exactes de DXVK et de VKD3D-Proton. Un autre pilote, comme Turnip, peut donner un autre résultat."))
+                Help(tr("Évalué avec le pilote du système, selon les critères de DXVK et de VKD3D-Proton. Le résultat peut varier avec un autre pilote."))
             }
         }
     }
@@ -169,22 +169,22 @@ fun UpdatesScreen(model: AppModel) {
                         Text(tr("Téléchargement : {0} sur {1}", readableSize(current.bytes), readableSize(current.total)))
                         Bar(current.bytes.toFloat() / current.total.coerceAtLeast(1))
                     }
-                    UpdateState.Installing -> Text(tr("Android te demande de confirmer l'installation. DirectEC se ferme ensuite."))
+                    UpdateState.Installing -> Text(tr("Confirme l'installation dans Android. DirectEC se fermera ensuite."))
                     is UpdateState.Failed -> Text(explain(current.problem), color = MaterialTheme.colorScheme.error)
                 }
                 val isBusy = state is UpdateState.Searching || state is UpdateState.Downloading || state is UpdateState.Installing
                 if (!isBusy) ActionButton(tr("Vérifier maintenant"), model::searchUpdate)
-                Help(tr("DirectEC ne vérifie jamais tout seul. Tes jeux, tes sauvegardes et tes composants sont gardés."))
+                Help(tr("Vérification manuelle uniquement. Jeux, sauvegardes et composants sont conservés."))
             }
         }
     }
 }
 
 private fun explain(problem: UpdateProblem): String = when (problem) {
-    UpdateProblem.Unreachable -> tr("Les mises à jour ne sont pas joignables pour le moment. Vérifie le réseau, puis réessaie.")
+    UpdateProblem.Unreachable -> tr("Serveur de mises à jour injoignable. Vérifie le réseau, puis réessaie.")
     UpdateProblem.Incomplete -> tr("Fichier incomplet ou modifié : son empreinte ne correspond pas. Rien n'a été installé.")
-    UpdateProblem.NotOurs -> tr("Ce fichier n'a pas la signature de ta version de DirectEC. Rien n'a été installé.")
-    UpdateProblem.Refused -> tr("Android n'a pas installé la mise à jour. Vérifie qu'il autorise DirectEC à installer des applications.")
+    UpdateProblem.NotOurs -> tr("Signature différente de la version installée. Rien n'a été installé.")
+    UpdateProblem.Refused -> tr("Échec de la mise à jour. Autorise DirectEC à installer des applications, puis réessaie.")
 }
 
 /** The texts of the application. Titles start with a sharp. */

@@ -70,7 +70,7 @@ val powerModes get() = listOf("battery" to tr("Batterie"), "balanced" to tr("Éq
 
 /** What each mode really does. */
 val powerEffects get() = mapOf(
-    "battery" to tr("Écran plus lent, et le jeu évite les cœurs les plus gourmands du processeur."),
+    "battery" to tr("Réduit la fréquence de l'écran et l'usage des cœurs les plus puissants."),
     "balanced" to tr("Android répartit le travail."),
     "performance" to tr("Le jeu passe avant les autres applications."),
 )
@@ -109,7 +109,7 @@ val engineSettings get() = listOf(
             Setting.Toggle(
                 "shader_delivery",
                 "Direct Shader Delivery",
-                tr("Retient les shaders du jeu et les prépare avant de jouer. Supprime la plupart des saccades."),
+                tr("Prépare les shaders avant la partie pour réduire les saccades."),
             ),
         ),
     ),
@@ -132,76 +132,76 @@ val engineSettings get() = listOf(
             Setting.Choice(
                 listOf("width", "height"),
                 tr("Résolution vue par le jeu"),
-                tr("« Écran » donne l'image la plus nette. Une valeur plus basse soulage le GPU."),
+                tr("« Écran » offre l'image la plus nette. Une valeur plus basse allège le GPU."),
                 listOf(resolution(0, 0), resolution(1280, 720), resolution(1600, 900), resolution(1920, 1080), resolution(2560, 1440)),
             ),
             choice(
                 "render_scale",
                 tr("Échelle de rendu"),
-                tr("Part de la résolution calculée par le jeu. L'écran agrandit l'image sans coût."),
+                tr("Pourcentage de la résolution calculé par le jeu, agrandi ensuite à la taille de l'écran."),
                 50 to "50 %", 67 to "67 %", 75 to "75 %", 85 to "85 %", 100 to "100 %",
             ),
             choice(
                 "upscaler",
                 tr("Agrandissement de l'image"),
-                tr("« Net » redessine les contours quand le jeu calcule moins de pixels que l'écran, pour un coût très faible. « Simple » laisse l'écran étirer l'image."),
+                tr("« Net » affine les contours de l'image agrandie, pour un coût très faible. « Simple » étire l'image."),
                 "off" to tr("Simple"), "spatial" to tr("Net"),
             ),
             choice(
                 "sharpness",
                 tr("Netteté"),
-                tr("Avec l'agrandissement « Net ». Trop haut, l'image devient dure et le grain ressort."),
+                tr("Pour l'agrandissement « Net ». Une valeur élevée accentue le grain."),
                 *sharpnesses.toTypedArray(),
             ),
             choice(
                 "dlss",
                 tr("Remplacer le DLSS"),
-                tr("Pour les jeux qui proposent le DLSS : ils voient une GeForce RTX 2060 et dessinent avec le FSR d'AMD. Il faut OptiScaler, et les versions « officiel, x86 » de DXVK et VKD3D-Proton, à installer dans « Composants ». FSR 4 est plus net et beaucoup plus lourd. Sans effet sur un jeu protégé par un anti-triche."),
+                tr("Remplace le DLSS par le FSR d'AMD ; le jeu détecte une GeForce RTX 2060. Nécessite OptiScaler et les versions « officiel, x86 » de DXVK et VKD3D-Proton. FSR 4 est plus net, mais plus lourd. Indisponible avec un anti-triche."),
                 "off" to tr("Désactivé"), "fsr31" to "FSR 3.1", "fsr4" to "FSR 4 Lite",
             ),
             choice(
                 "vram_limit_mb",
                 tr("Mémoire vidéo annoncée"),
-                tr("Certains jeux refusent de démarrer sous un seuil, d'autres remplissent tout ce qu'ils voient."),
+                tr("Quantité de mémoire vidéo visible par le jeu. Une valeur trop basse peut empêcher son démarrage."),
                 0 to tr("Automatique"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 12288 to tr("12 Go"),
             ),
             choice(
                 "ubwc",
                 tr("Compression UBWC (Adreno)"),
-                tr("Économise la mémoire et la batterie. À désactiver si l'image est corrompue. Agit sur le pilote Turnip, pas sur celui du téléphone."),
+                tr("Réduit l'usage de la mémoire et de la batterie. À désactiver si l'image est corrompue. Pilotes Turnip uniquement."),
                 "auto" to tr("Automatique"), "off" to tr("Désactivée"),
             ),
             Setting.Toggle(
                 "hdr",
                 "HDR10",
-                tr("Couleurs et lumières plus intenses, pour les jeux qui le proposent dans leurs options et les écrans HDR. Compte au prochain lancement du jeu. À désactiver si l'image paraît délavée ou trop sombre."),
+                tr("Couleurs et luminosité étendues, pour les jeux et écrans compatibles. Appliqué au prochain lancement. À désactiver si l'image paraît délavée ou trop sombre."),
             ),
             choice(
                 "bcn_mode",
                 tr("Textures compressées (BC1 à BC7)"),
-                tr("Presque tous les jeux PC en ont, mais les GPU Mali ne savent pas les lire. DirectEC les décode alors sur le GPU ; elles prennent 4 à 8 fois plus de mémoire. « Toutes » sert si un pilote les affiche mal."),
+                tr("Décode les textures que le GPU ne lit pas, notamment sur Mali. Elles occupent alors 4 à 8 fois plus de mémoire. « Toutes » : si un pilote les affiche mal."),
                 "auto" to tr("Automatique"), "full" to tr("Toutes"), "partial" to tr("BC6 et BC7"), "none" to tr("Aucune conversion"),
             ),
             choice(
                 "frame_gen",
                 "Opti'FrameGen",
-                tr("Dessine des images entre celles du jeu : les mouvements sont plus fluides, avec un léger retard des commandes. Idéal quand le jeu tourne déjà à 40 images par seconde ou plus. La limite d'images par seconde compte aussi ces images."),
+                tr("Ajoute des images intermédiaires pour des mouvements plus fluides, avec une légère latence. Recommandé à partir de 40 images par seconde. La limite d'images les inclut."),
                 "off" to tr("Désactivé"), "x2" to tr("× 2"), "x3" to tr("× 3"), "x4" to tr("× 4"),
             ),
             Setting.Toggle(
                 "gpu_turbo",
                 tr("GPU Turbo (Adreno)"),
-                tr("Demande au pilote de Qualcomm de garder le GPU à sa vitesse maximale. Le téléphone chauffe plus et la batterie fond : à réserver aux jeux qui ralentissent. Sans effet avec un pilote Turnip."),
+                tr("Demande la fréquence maximale du GPU. Augmente la chauffe et la consommation. Pilote Qualcomm uniquement."),
             ),
             Setting.Toggle(
                 "async_cache",
                 tr("Compilation asynchrone"),
-                tr("Réduit les saccades avec DXVK GPLAsync ; des objets peuvent apparaître un instant en retard."),
+                tr("Réduit les saccades avec DXVK GPLAsync. Certains objets peuvent apparaître avec un léger retard."),
             ),
             Setting.Toggle(
                 "use_wined3d",
                 tr("Direct3D de Wine (OpenGL)"),
-                tr("À essayer si un vieux jeu reste noir avec DXVK."),
+                tr("Utile si un ancien jeu affiche un écran noir avec DXVK."),
             ),
         ),
     ),
@@ -211,7 +211,7 @@ val engineSettings get() = listOf(
             choice(
                 "translation_preset",
                 tr("Préréglage"),
-                tr("Extrême est le plus rapide mais peut planter ; Compatible est le plus fidèle."),
+                tr("« Extrême » est le plus rapide, « Compatible » le plus stable."),
                 "extreme" to tr("Extrême"), "performance" to tr("Performance"), "stable" to tr("Stable"),
                 "compatible" to tr("Compatible"), "custom" to tr("Personnalisé"),
             ),
@@ -230,7 +230,7 @@ val engineSettings get() = listOf(
             choice(
                 "force_ssbs",
                 "Force SSBS",
-                tr("Laisse le processeur anticiper ses lectures. Plus rapide si le processeur le permet."),
+                tr("Accélère les accès mémoire sur les processeurs compatibles."),
                 "auto" to tr("Automatique"), "on" to tr("Activé"), "off" to tr("Désactivé"),
             ),
             Setting.Variables(
@@ -246,7 +246,7 @@ val engineSettings get() = listOf(
             choice(
                 "audio",
                 tr("Sortie audio"),
-                tr("Le pont AAudio a la plus faible latence. OpenSL ES est à essayer si le son craque malgré un grand tampon. DirectAudio est le pilote fourni avec Proton."),
+                tr("AAudio : latence la plus faible. OpenSL ES : à essayer si le son grésille. DirectAudio : pilote fourni avec Proton."),
                 "auto" to tr("Automatique"), "alsa-bridge" to "AAudio", "open-sl" to "OpenSL ES", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
             ),
             choice(
@@ -263,13 +263,13 @@ val engineSettings get() = listOf(
             choice(
                 "pagefile_mb",
                 tr("Fichier d'échange (pagefile.sys)"),
-                tr("Quand il reste moins d'un quart de la mémoire du téléphone, les gros blocs du jeu vont dans un fichier du stockage. Évite des fermetures sur les téléphones de 8 Go ou moins, mais peut ajouter des saccades et use un peu le stockage. Demande le Proton de DirectEC le plus récent."),
+                tr("Déplace une partie de la mémoire du jeu vers le stockage quand la RAM est presque pleine. Évite des fermetures, mais peut causer des saccades. Nécessite le Proton de DirectEC le plus récent."),
                 0 to tr("Désactivé"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 16384 to tr("16 Go"),
             ),
             Setting.Volume(
                 "pagefile_folder",
                 tr("Disque du fichier d'échange"),
-                tr("Un disque USB rapide ou une carte ménage le stockage du téléphone. Une clé USB lente ralentit le jeu. Ne la débranche jamais pendant une partie : le jeu se fermerait. En FAT32, chaque programme est limité à 4 Go."),
+                tr("Un disque externe rapide préserve le stockage du téléphone. Ne le débranche jamais en jeu : le jeu se fermerait. FAT32 : 4 Go maximum par programme."),
             ),
         ),
     ),
@@ -279,19 +279,19 @@ val engineSettings get() = listOf(
             choice(
                 "language",
                 tr("Langue de Windows"),
-                tr("Beaucoup de jeux la choisissent au premier lancement. Le japonais aide aussi les vieux jeux du Japon."),
+                tr("Langue annoncée aux jeux. Le japonais améliore la compatibilité des anciens jeux japonais."),
                 "" to tr("Celle du téléphone"), "fr-FR" to tr("Français"), "en-US" to tr("Anglais"), "de-DE" to tr("Allemand"),
                 "es-ES" to tr("Espagnol"), "it-IT" to tr("Italien"), "pt-BR" to tr("Portugais"), "ja-JP" to tr("Japonais"),
                 "ko-KR" to tr("Coréen"), "zh-CN" to tr("Chinois"), "ru-RU" to tr("Russe"),
             ),
-            Setting.Toggle("media_codecs", tr("Vidéos des jeux"), tr("Lit les vidéos d'introduction et les cinématiques. À désactiver si un jeu se bloque dessus : la plupart les sautent alors.")),
+            Setting.Toggle("media_codecs", tr("Vidéos des jeux"), tr("Lit les vidéos et les cinématiques. À désactiver si un jeu se bloque pendant leur lecture.")),
             Setting.Text("arguments", tr("Arguments du jeu"), tr("Par exemple : -windowed -nointro")),
             Setting.Variables("env", tr("Variables d'environnement"), tr("Une par ligne : NOM=valeur")),
             Setting.Variables("dll_overrides", tr("Bibliothèques remplacées"), tr("Une par ligne : d3d9=n,b")),
             Setting.Toggle(
                 "direct_debug",
                 tr("Direct Debug détaillé"),
-                tr("Enregistre tout ce que disent Windows et les pilotes. Ralentit le jeu."),
+                tr("Enregistre les messages détaillés de Windows et des pilotes. Ralentit le jeu."),
             ),
         ),
     ),

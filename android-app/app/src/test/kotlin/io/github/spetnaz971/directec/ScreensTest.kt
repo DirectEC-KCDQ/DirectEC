@@ -203,7 +203,7 @@ class ScreensTest {
         picture("games-night")
         model.lookForCovers(false)
         waitUntil { model.preferences.options.value.looksForCovers == false }
-        compose.onAllNodes(hasText("Des pochettes pour tes jeux ?")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Ajouter des pochettes ?")).assertCountEquals(0)
         picture("library-night")
     }
 
@@ -241,12 +241,12 @@ class ScreensTest {
             dmc.copy(inspection = FakeCore.parse("""{"anti_cheats":[$found],"enabled_for_linux":[$enabled]}""").jsonObject)
         assertNull(antiCheatNotice(dmc))
         assertNull(antiCheatNotice(found("\"denuvo\"", "")))
-        assertTrue("choisis par le studio" in antiCheatNotice(found("\"battl-eye\"", ""))!!)
-        assertTrue("installe un pilote" in antiCheatNotice(games.last())!!)
+        assertTrue("autorisé par le studio" in antiCheatNotice(found("\"battl-eye\"", ""))!!)
+        assertTrue("nécessite un pilote Windows" in antiCheatNotice(games.last())!!)
         val game = found("\"easy-anti-cheat\"", "\"easy-anti-cheat\"")
         val model = show(FakeCore.ready(), Theme.Night, listOf(game))
         model.open(Screen.GamePage(game.id))
-        waitFor("Le studio autorise Easy Anti-Cheat")
+        waitFor("Easy Anti-Cheat est autorisé par le studio")
         picture("game-anti-cheat-night")
     }
 
@@ -393,7 +393,7 @@ class ScreensTest {
         model.open(Screen.Engine(dmc.id))
         waitFor("Direct Shader Delivery")
         type("disque")
-        waitFor("Branche un disque USB")
+        waitFor("Connecte un disque USB")
         storage.addStorageVolume(volume("Disque USB", isPrimary = false))
         val permissions = shadowOf(application.getSystemService(AppOpsManager::class.java))
         val allow = { mode: Int ->
@@ -448,10 +448,76 @@ class ScreensTest {
         // Recent enough not to ask for it.
         File(files, "news.json").writeText("""{"feed":$feed,"checkedAt":${System.currentTimeMillis()}}""")
         val model = show(FakeCore.ready(), Theme.Night)
-        model.open(Screen.Main(Tab.News))
+        model.open(Screen.News)
         waitFor("Nouvelle version de DirectEC")
         waitFor("turnip-28.tar.zst")
         picture("news-night")
+    }
+
+    @Test
+    fun `the doctor names the cause and repairs it`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night, games)
+        model.open(Screen.Main(Tab.Doctor))
+        waitFor("Jeu à analyser")
+        // Nothing happens until the player asks.
+        assertTrue(core.calls.none { it.startsWith("doctor/") })
+        picture("doctor-idle-night")
+        click("Analyser")
+        waitFor("Plantage du jeu")
+        show("Plantage du jeu")
+        waitFor("DXVK")
+        picture("doctor-night")
+        click("Corriger")
+        waitFor("Corrections appliquées")
+        val player = { model.library.games.value.first { it.id == dmc.id }.player }
+        assertEquals("compatible", player().getValue("translation_preset").jsonPrimitive.content)
+        // Nothing to install, and no file touched: no copy of the saves.
+        val treating = core.calls.drop(core.calls.indexOf("doctor/consult"))
+        assertTrue(treating.none { it == "components/install" || it == "saves/keep" })
+        show("Non résolu")
+        picture("doctor-treated-night")
+        click("Non résolu")
+        waitUntil { core.verdicts == listOf("false") }
+        waitUntil { model.doctor.state.value.work == null }
+        waitFor("Annuler la correction")
+        click("Annuler la correction")
+        waitUntil { player().isEmpty() }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the doctor copies the saves before it touches the files of a game`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Day, games)
+        model.open(Screen.Main(Tab.Doctor))
+        waitFor("Jeu à analyser")
+        picture("doctor-idle-day-portrait")
+        click("Analyser")
+        waitFor("Plantage du jeu")
+        picture("doctor-day-portrait")
+        waitFor("Désactiver : dxgi.dll")
+        compose.onAllNodes(hasText("Appliquer"))[1].performScrollTo().performClick()
+        waitFor("Sauvegarde recommandée")
+        assertTrue("doctor/treat" !in core.calls)
+        picture("doctor-files-day-portrait")
+        compose.onAllNodes(hasText("Continuer"))[0].performClick()
+        waitUntil { "doctor/treat" in core.calls }
+        assertTrue(core.calls.indexOf("saves/keep") in 0 until core.calls.indexOf("doctor/treat"))
+    }
+
+    @Test
+    fun `the doctor leaves when a game starts`() {
+        val core = FakeCore.ready().apply { isHealthy = true }
+        val model = show(core, Theme.Night, games)
+        model.open(Screen.Main(Tab.Doctor))
+        waitFor("Jeu à analyser")
+        click("Analyser")
+        waitFor("Aucun problème détecté")
+        var hasStarted = false
+        model.play(dmc) { hasStarted = true }
+        waitUntil { hasStarted }
+        assertNull(model.doctor.state.value.consultation)
     }
 
     /** Something that is clearly a picture, in the shape of a box or of a banner. */
@@ -497,7 +563,7 @@ class ScreensTest {
             }
         }
         val model = show(FakeCore.ready(), Theme.Day, games, store = store)
-        waitFor("Des pochettes pour tes jeux ?")
+        waitFor("Ajouter des pochettes ?")
         assertEquals(emptyList<String>(), asked)
         picture("cover-question-day")
         click("Chercher automatiquement")
@@ -553,7 +619,7 @@ class ScreensTest {
         assertEquals(setOf("steam"), games.map { it.prefix }.toSet())
         scrollTo("Vitesse de téléchargement")
         click("Extrême")
-        waitFor("il chauffe")
+        waitFor("chauffe accrue")
         assertEquals(SteamSpeed.Extreme, model.preferences.options.value.steamSpeed)
         val launches = mutableListOf<SessionLaunch>()
         model.openSteam(false, "downloads") { launches += it }
@@ -690,9 +756,9 @@ class ScreensTest {
         waitUntil { exported == 1_240 }
         assertEquals("shaders", target.readText())
         click("Supprimer les shaders")
-        waitFor("Les saccades reviendront")
+        waitFor("Des saccades peuvent réapparaître")
         press("Supprimer")
-        waitFor("Aucun shader connu")
+        waitFor("L'enregistrement commence")
     }
 
     @Test
@@ -786,7 +852,7 @@ class ScreensTest {
         click("Performances")
         picture("sidebar-night")
         show("Protection contre la surchauffe")
-        show("72 images par seconde pour une vitesse stable, dont 36 calculées par le jeu.")
+        show("72 images par seconde, dont 36 calculées par le jeu.")
         click("Vitesse stable")
         waitUntil { !hud.steadiesSpeed }
         click("Vitesse stable")
@@ -806,7 +872,7 @@ class ScreensTest {
         waitUntil { hud == Hud(isShown = true, measures = Measure.entries.toSet()) }
         click("Choisir les mesures")
         // Refused by the phone, which is said instead of a wrong figure.
-        waitFor("la chauffe : 64 %")
+        waitFor("Chauffe : 64 %")
         click("RAM")
         show("Direct Shader Delivery")
         click("Bas droite")
@@ -820,7 +886,7 @@ class ScreensTest {
         click("Alt + Entrée")
         click("Coller le texte du téléphone")
         click("Quitter")
-        waitFor("sera perdu")
+        waitFor("sera perdue")
         picture("sidebar-closing-night")
         click("Rester")
         click("Fermer")
@@ -930,7 +996,7 @@ class ScreensTest {
         waitUntil { controls.buttons == Pad.lettersSwapped }
         click("Changer un bouton")
         click("LB ← LB")
-        waitFor("qui fera « LB »")
+        waitFor("à associer à « LB »")
         assertEquals(Pad.LEFT_SHOULDER, awaited)
         click("Annuler")
         click("Tester la manette 1")
@@ -977,7 +1043,7 @@ class ScreensTest {
         picture("tasks-stack-night")
         click("Masquer les threads")
         click("Arrêter")
-        waitFor("sera perdu")
+        waitFor("seront perdues")
         click("Annuler")
         assertEquals(1, tasks.done.size)
         click("Arrêter")
@@ -1046,7 +1112,7 @@ class ScreensTest {
     @Test
     fun `tips guide the first launch`() {
         val model = show(FakeCore.ready(), Theme.Night, showsTips = true)
-        waitFor("Découvrir DirectEC  1/4")
+        waitFor("Découvrir DirectEC  1/5")
         whole("tip-navigation-night")
         press("Compris")
         waitFor("Lancer un jeu  1/3")
@@ -1078,7 +1144,7 @@ class ScreensTest {
         val list = compose.onNode(hasScrollToNodeAction())
         for (name in listOf("Noto Emoji animés", "Fluent Emoji")) list.performScrollToNode(hasText(name))
         list.performScrollToNode(hasText("Modules Windows"))
-        compose.onNode(hasText("appartiennent à Microsoft", substring = true)).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("propriétaires de Microsoft", substring = true)).performScrollTo().assertIsDisplayed()
         list.performScrollToNode(hasText("Lire leurs licences"))
         click("Lire leurs licences")
         waitFor("■ adler2")
@@ -1153,7 +1219,7 @@ class ScreensTest {
         picture("storage-night")
         scrollTo("Vider le cache")
         click("Vider le cache")
-        waitFor("Les shaders appris")
+        waitFor("Supprime aussi les shaders")
         compose.onAllNodes(hasText("Vider le cache"))[1].performClick()
         waitUntil { core.caches == 0L && !File(folder.parentFile, "leftover.zip").exists() }
         scrollTo("dxvk-3.2.1")

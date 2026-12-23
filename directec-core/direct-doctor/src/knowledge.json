@@ -1,0 +1,551 @@
+{
+ "revision": 1,
+ "never": [
+  "turnip-26.0.0-a8xx"
+ ],
+ "first": {
+  "dxvk": [
+   "dxvk-3.1.1-arm64ec",
+   "dxvk-2.7.1-arm64ec",
+   "dxvk-2.4.1-arm64ec"
+  ]
+ },
+ "cases": [
+  {
+   "id": "disk-full",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "Stockage plein",
+   "opens": "storage",
+   "advice": "Libère de l'espace, puis relance le jeu."
+  },
+  {
+   "id": "not-started",
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "Le jeu n'a pas démarré",
+   "opens": "components",
+   "symptoms": [
+    "no-start"
+   ],
+   "advice": "Vérifie l'installation des composants requis."
+  },
+  {
+   "id": "no-mono",
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "Mono requis",
+   "opens": "components",
+   "signs": [
+    "Wine Mono is not installed",
+    "mscoree.dll not found, IL-only binary"
+   ],
+   "advice": "Ce programme utilise .NET. Installe Mono depuis « Composants ».",
+   "words": "mscoree mono clr runtime assembly dotnet"
+  },
+  {
+   "id": "wrong-architecture",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Fichier du jeu incompatible",
+   "signs": [
+    "failed (error c000007b)",
+    "failed, status c000007b"
+   ],
+   "advice": "Bibliothèque endommagée ou d'architecture différente. Vérifie les fichiers du jeu ou réinstalle-le.",
+   "words": "import library loading architecture invalid image"
+  },
+  {
+   "id": "no-gpu",
+   "origin": "driver",
+   "severity": "fatal",
+   "title": "Échec du pilote graphique",
+   "signs": [
+    "No physical device available",
+    "Failed to create Vulkan instance",
+    "Failed to enumerate physical devices",
+    "Failed to enumerate adapters",
+    "Failed to load vulkan-1 library"
+   ],
+   "advice": "Pilote incompatible avec ce téléphone.",
+   "words": "vulkan instance adapter physical device icd loader winevulkan",
+   "treatments": [
+    {
+     "other": "gpu-driver"
+    }
+   ]
+  },
+  {
+   "id": "driver-features",
+   "origin": "driver",
+   "severity": "fatal",
+   "title": "Fonctions graphiques manquantes",
+   "findings": [
+    "feature-level"
+   ],
+   "signs": [
+    "not supported by this implementation",
+    "not supported. This is required",
+    "Failed to create Vulkan device",
+    "Failed to initialize DXVK"
+   ],
+   "advice": "Le jeu nécessite des fonctions absentes de ce pilote. Un autre pilote ou une version antérieure de DXVK peut suffire.",
+   "words": "vulkan extension feature required unsupported device create level robustness",
+   "symptoms": [
+    "no-start"
+   ],
+   "treatments": [
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    }
+   ]
+  },
+  {
+   "id": "device-lost",
+   "origin": "driver",
+   "severity": "fatal",
+   "title": "Le pilote graphique a cessé de répondre",
+   "signs": [
+    "contains DEVICE_LOST",
+    "contains WATCHDOG_TIMEOUT"
+   ],
+   "advice": "Réduire la charge du processeur graphique ou changer de pilote peut suffire.",
+   "words": "gpu hang lost submission fence watchdog timeout fault",
+   "symptoms": [
+    "crash"
+   ],
+   "treatments": [
+    {
+     "label": "Sans GPU Turbo",
+     "set": {
+      "gpu_turbo": false
+     }
+    },
+    {
+     "label": "Sans images générées",
+     "set": {
+      "frame_gen": "off"
+     }
+    },
+    {
+     "label": "Sans remplacement du DLSS",
+     "set": {
+      "dlss": "off"
+     }
+    },
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    }
+   ]
+  },
+  {
+   "id": "out-of-vram",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "Mémoire graphique épuisée",
+   "advice": "Réduire la mémoire annoncée au jeu limite la quantité de textures chargées.",
+   "words": "memory allocation heap vram device local budget buffer image",
+   "treatments": [
+    {
+     "label": "Limite de 2 Go de mémoire graphique",
+     "set": {
+      "vram_limit_mb": 2048
+     }
+    },
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    }
+   ]
+  },
+  {
+   "id": "out-of-memory",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "Mémoire insuffisante",
+   "signs": [
+    "out of memory for allocation"
+   ],
+   "advice": "Un fichier d'échange ajoute de la mémoire, au prix de la vitesse.",
+   "words": "virtual memory allocation commit exhausted address space",
+   "treatments": [
+    {
+     "label": "Fichier d'échange de 4 Go",
+     "set": {
+      "pagefile_mb": 4096
+     }
+    },
+    {
+     "label": "Limite de 2 Go de mémoire graphique",
+     "set": {
+      "vram_limit_mb": 2048
+     }
+    },
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    }
+   ]
+  },
+  {
+   "id": "pipeline",
+   "origin": "driver",
+   "severity": "degraded",
+   "title": "Shaders refusés par le pilote",
+   "signs": [
+    "Failed to compile pipeline",
+    "Failed to create base pipeline"
+   ],
+   "advice": "Certains éléments peuvent manquer à l'écran. Essaie un autre pilote ou une autre version de DXVK.",
+   "words": "shader pipeline compile spirv graphics compute library missing objects",
+   "symptoms": [
+    "graphics"
+   ],
+   "treatments": [
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    }
+   ]
+  },
+  {
+   "id": "swapchain",
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "Affichage interrompu",
+   "signs": [
+    "Failed to create Vulkan swapchain",
+    "Failed to create Vulkan surface",
+    "Failed to get surface capabilities"
+   ],
+   "advice": "Le jeu fonctionne sans s'afficher. Un mode d'affichage plus simple peut suffire.",
+   "words": "presenter swapchain surface present wayland window format color",
+   "symptoms": [
+    "black-screen"
+   ],
+   "treatments": [
+    {
+     "label": "Sans HDR10",
+     "set": {
+      "hdr": false
+     }
+    },
+    {
+     "label": "Sans images générées",
+     "set": {
+      "frame_gen": "off"
+     }
+    },
+    {
+     "other": "dxvk"
+    }
+   ]
+  },
+  {
+   "id": "own-graphics",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "DirectX remplacé par un mod",
+   "advice": "Une bibliothèque graphique ajoutée au jeu remplace celle de DirectEC. Elle peut être désactivée sans être supprimée.",
+   "words": "reshade enb mod wrapper proxy hook",
+   "treatments": [
+    {
+     "set_aside": true
+    }
+   ]
+  },
+  {
+   "id": "illegal-instruction",
+   "origin": "translator",
+   "severity": "fatal",
+   "title": "Instruction non prise en charge",
+   "advice": "Le traducteur actif ne prend pas en charge une instruction du jeu.",
+   "words": "illegal instruction opcode translator fex box64 avx sse",
+   "treatments": [
+    {
+     "label": "Traducteur Box64",
+     "set": {
+      "translator32": "box64"
+     },
+     "needs": "wowbox64",
+     "bits": 32
+    },
+    {
+     "other": "fex"
+    },
+    {
+     "label": "Traduction « Compatible »",
+     "set": {
+      "translation_preset": "compatible"
+     }
+    }
+   ]
+  },
+  {
+   "id": "module-refused",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Échec d'une bibliothèque du jeu",
+   "signs": [
+    "failed to initialize, aborting"
+   ],
+   "advice": "Un composant du jeu s'est arrêté avant l'affichage.",
+   "words": "initialize dll attach entry point abort",
+   "treatments": [
+    {
+     "label": "Traduction « Compatible »",
+     "set": {
+      "translation_preset": "compatible"
+     }
+    },
+    {
+     "set_aside": true
+    },
+    {
+     "label": "Traducteur Box64",
+     "set": {
+      "translator32": "box64"
+     },
+     "needs": "wowbox64",
+     "bits": 32
+    },
+    {
+     "other": "fex"
+    }
+   ]
+  },
+  {
+   "id": "no-sound",
+   "origin": "directec",
+   "severity": "degraded",
+   "title": "Sortie audio indisponible",
+   "signs": [
+    "could be initialized. "
+   ],
+   "symptoms": [
+    "no-sound"
+   ],
+   "advice": "Une autre sortie audio peut convenir à ce jeu.",
+   "words": "audio sound driver mmdevapi alsa wasapi xaudio endpoint stream",
+   "treatments": [
+    {
+     "label": "Sortie DirectAudio",
+     "set": {
+      "audio": "direct-audio"
+     }
+    },
+    {
+     "label": "Sortie OpenSL ES",
+     "set": {
+      "audio": "open-sl"
+     }
+    },
+    {
+     "label": "Tampon audio de 80 ms",
+     "set": {
+      "audio_buffer_ms": 80
+     }
+    }
+   ]
+  },
+  {
+   "id": "codec",
+   "origin": "wine",
+   "severity": "degraded",
+   "title": "Cinématique illisible",
+   "symptoms": [
+    "videos",
+    "black-screen"
+   ],
+   "advice": "Désactiver la lecture des vidéos permet souvent de poursuivre le jeu.",
+   "words": "video media foundation decoder codec mfplat quartz gstreamer playback h264 wmv",
+   "treatments": [
+    {
+     "label": "Désactiver les vidéos",
+     "set": {
+      "media_codecs": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "killed",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "Jeu fermé par Android",
+   "advice": "Arrêt soudain, souvent causé par un manque de mémoire.",
+   "treatments": [
+    {
+     "label": "Limite de 2 Go de mémoire graphique",
+     "set": {
+      "vram_limit_mb": 2048
+     }
+    },
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    }
+   ]
+  },
+  {
+   "id": "crash",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Plantage du jeu",
+   "symptoms": [
+    "crash",
+    "no-start"
+   ],
+   "advice": "Cause exacte non identifiée. Applique les solutions une par une, dans l'ordre proposé.",
+   "words": "exception page fault access violation crash",
+   "treatments": [
+    {
+     "label": "Traduction « Compatible »",
+     "set": {
+      "translation_preset": "compatible"
+     }
+    },
+    {
+     "set_aside": true
+    },
+    {
+     "label": "Traducteur Box64",
+     "set": {
+      "translator32": "box64"
+     },
+     "needs": "wowbox64",
+     "bits": 32
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    },
+    {
+     "other": "fex"
+    },
+    {
+     "other": "gpu-driver"
+    }
+   ]
+  },
+  {
+   "id": "black-screen",
+   "origin": "dxvk",
+   "severity": "fatal",
+   "title": "Écran noir",
+   "symptoms": [
+    "black-screen"
+   ],
+   "advice": "Le jeu fonctionne sans image. La traduction de DirectX est la cause la plus fréquente.",
+   "treatments": [
+    {
+     "set_aside": true
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    },
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "label": "DirectX de Wine, sans DXVK",
+     "set": {
+      "use_wined3d": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "broken-image",
+   "origin": "driver",
+   "severity": "degraded",
+   "title": "Défauts graphiques",
+   "symptoms": [
+    "graphics"
+   ],
+   "advice": "Un changement de pilote corrige la plupart de ces défauts.",
+   "words": "texture format bc bcn compression ubwc corruption artifact",
+   "treatments": [
+    {
+     "label": "Textures décodées par DirectEC",
+     "set": {
+      "bcn_mode": "full"
+     }
+    },
+    {
+     "label": "Sans compression UBWC",
+     "set": {
+      "ubwc": "off"
+     }
+    },
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    }
+   ]
+  },
+  {
+   "id": "slow",
+   "origin": "phone",
+   "severity": "degraded",
+   "title": "Performances insuffisantes",
+   "symptoms": [
+    "slow"
+   ],
+   "advice": "Allège le rendu en priorité. Les premières minutes peuvent être plus lentes.",
+   "treatments": [
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    },
+    {
+     "label": "Énergie « Performances »",
+     "set": {
+      "power_mode": "performance"
+     }
+    },
+    {
+     "label": "Traduction « Performance »",
+     "set": {
+      "translation_preset": "performance"
+     }
+    },
+    {
+     "label": "Sans remplacement du DLSS",
+     "set": {
+      "dlss": "off"
+     }
+    }
+   ]
+  }
+ ]
+}

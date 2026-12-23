@@ -83,7 +83,7 @@ private fun DroppedFolders(model: AppModel) {
                 ActionButton(tr("Utiliser"), { model.useInPlace(folder) })
             }
         }
-        Text(tr("Branche le téléphone en USB et copie le dossier du jeu ici, le plus rapide pour les gros jeux :"))
+        Text(tr("Connecte le téléphone en USB, puis copie le dossier du jeu ici :"))
         Help(model.dropFolder?.path ?: tr("Stockage indisponible"))
     }
 }
@@ -100,7 +100,7 @@ private fun ChooseWay(model: AppModel, located: Import.Located) {
     Panel(Modifier.fillMaxWidth(), located.name) {
         if (path != null) {
             Text(tr("Jouer sur place"), style = MaterialTheme.typography.titleMedium)
-            Help(tr("Rien n'est copié. Android demande d'autoriser DirectEC à accéder aux fichiers."))
+            Help(tr("Sans copie. Nécessite l'accès aux fichiers."))
             ActionButton(
                 if (canRead) tr("Jouer sur place") else tr("Autoriser et jouer sur place"),
                 {
@@ -115,7 +115,7 @@ private fun ChooseWay(model: AppModel, located: Import.Located) {
             )
         }
         Text(tr("Copier dans DirectEC"), style = MaterialTheme.typography.titleMedium)
-        Help(tr("Aucune autorisation, et des chargements plus rapides. Il faut la place du jeu en plus."))
+        Help(tr("Sans autorisation, avec des chargements plus rapides. Nécessite un espace égal à la taille du jeu."))
         ActionButton(tr("Copier"), { model.copy(located) }, isMain = path == null)
     }
 }
