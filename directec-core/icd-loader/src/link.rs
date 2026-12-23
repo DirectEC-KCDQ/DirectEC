@@ -6,6 +6,7 @@
 //! it, read by a thread of its own: an image given back by the display wakes the
 //! game at once, whatever Wine is doing.
 
+use crate::hints::Hints;
 use crate::images::Presented;
 use crate::platform::{block_signals, Buffer};
 use crate::swapchain::Shared;
@@ -86,6 +87,12 @@ fn share_of(rate: u32, choice: Choice) -> Option<f64> {
     (rate > 0).then_some(f64::from(rate) / f64::from(choice.images))
 }
 
+/// How long the game may take for an image: until the screen, or the player, wants the next.
+fn time_for(refresh_period: Nanos, target_fps: Option<f64>, images: u32) -> Nanos {
+    let limit = target_fps.map_or(0, |rate| (1e9 / rate) as Nanos);
+    limit.max(refresh_period * Nanos::from(images))
+}
+
 struct Timeline {
     pacer: Pacer,
     /// Commits planned by the pacer, with its identifiers.
@@ -99,9 +106,28 @@ struct Timeline {
     choice: Choice,
     /// Wanted by the player, 0 for none.
     limit: u32,
+    hints: Option<Hints>,
 }
 
 impl Timeline {
+    /// The game goes on, after it waited for the screen.
+    fn resume(&mut self) {
+        let time = now();
+        self.pacer.on_resume(time);
+        if let Some(hints) = &mut self.hints {
+            hints.resume(time);
+        }
+    }
+
+    /// The game has made an image at `time`.
+    fn made(&mut self, time: Nanos) {
+        let config = self.pacer.config();
+        let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
+        if let Some(hints) = &mut self.hints {
+            hints.present(time, target);
+        }
+    }
+
     fn reconfigure(&mut self, change: impl FnOnce(&mut PacerConfig)) {
         let mut config = *self.pacer.config();
         config.target_fps = share_of(self.limit, self.choice);
@@ -175,6 +201,7 @@ impl Link {
                 is_lost: false,
                 choice,
                 limit,
+                hints: Hints::new(),
             }),
             changed: Condvar::new(),
         });
@@ -235,7 +262,9 @@ impl Link {
         // Held until the commit, so that frames are numbered in order.
         let mut timeline = self.common.timeline();
         let is_paced = frame.is_paced || timeline.pacer.config().target_fps.is_some();
-        let plan = is_paced.then(|| timeline.pacer.plan(now()));
+        let time = now();
+        timeline.made(time);
+        let plan = is_paced.then(|| timeline.pacer.plan(time));
         self.commit(timeline, frame, plan)?;
         self.wait_for_turn();
         Ok(())
@@ -244,7 +273,10 @@ impl Link {
     /// Chooses when to display an image of the game, and those to generate before it.
     /// `images` counts both.
     pub fn plan_filled(&self, images: u32) -> Vec<Between> {
-        self.common.timeline().pacer.plan_filled(now(), images)
+        let mut timeline = self.common.timeline();
+        let time = now();
+        timeline.made(time);
+        timeline.pacer.plan_filled(time, images)
     }
 
     /// Displays an image as chosen by [`Self::plan_filled`].
@@ -293,7 +325,7 @@ impl Link {
 
     /// To be called when the game goes on, after it waited for the screen.
     pub fn resume(&self) {
-        self.common.timeline().pacer.on_resume(now());
+        self.common.timeline().resume();
     }
 
     /// Waits until the frame carrying `present_id` was displayed. `None` if the
@@ -308,7 +340,7 @@ impl Link {
                 .wait_timeout_while(timeline, timeout, is_waiting)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
-            timeline.pacer.on_resume(now());
+            timeline.resume();
         }
         if timeline.presented.has_shown(present_id) {
             return Some(true);
@@ -509,3 +541,19 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Events {
 }
 
 wayland_client::delegate_noop!(Events: DirectecBufferManagerV1);
+
+#[cfg(test)]
+mod tests {
+    use super::time_for;
+
+    #[test]
+    fn an_image_may_take_until_the_next_is_wanted() {
+        let refresh = 8_333_333;
+        assert_eq!(time_for(refresh, None, 1), refresh);
+        // One of two images is generated.
+        assert_eq!(time_for(refresh, None, 2), 2 * refresh);
+        assert_eq!(time_for(refresh, Some(60.0), 1), 16_666_666);
+        // A limit above the screen changes nothing.
+        assert_eq!(time_for(refresh, Some(240.0), 1), refresh);
+    }
+}

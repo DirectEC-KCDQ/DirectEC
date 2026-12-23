@@ -3,7 +3,7 @@
 //! Translation of settings into the variables each component documents.
 
 use directec_auto_profiler::{
-    AudioBackend, BcnMode, FrameGen, Settings, TranslationPreset, Tristate, Upscaler,
+    AudioBackend, BcnMode, FrameGen, PowerMode, Settings, TranslationPreset, Tristate, Upscaler,
 };
 use std::collections::BTreeMap;
 
@@ -195,6 +195,10 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     if settings.async_cache {
         // Read by GPLAsync builds, ignored by vanilla DXVK.
         put(env, &[("DXVK_ASYNC", "1")]);
+    }
+    if settings.power_mode != PowerMode::Battery {
+        // The loader tells Android what the images of the game need, see its `hints.rs`.
+        put(env, &[("DIRECTEC_CORES", "1")]);
     }
     if settings.gpu_turbo {
         put(env, &[("DIRECTEC_GPU_TURBO", "1")]);

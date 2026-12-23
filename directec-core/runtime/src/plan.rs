@@ -812,6 +812,18 @@ mod tests {
     }
 
     #[test]
+    fn android_hears_of_the_images_unless_the_battery_comes_first() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert_eq!(plan.environment["DIRECTEC_CORES"], "1");
+        let settings = Settings {
+            power_mode: PowerMode::Battery,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert!(!plan.environment.contains_key("DIRECTEC_CORES"));
+    }
+
+    #[test]
     fn hdr10_is_only_there_when_the_player_asks_for_it() {
         let plan = launch(&Settings::default(), &dmc4());
         assert!(!plan.environment.contains_key("DIRECTEC_HDR"));
