@@ -841,5 +841,12 @@
  "La bibliothèque connaît ce jeu, mais pas pour ton téléphone. Elle a : {0}. Rien n'a été téléchargé, le jeu se lance comme d'habitude.": "A biblioteca conhece este jogo, mas não para o seu celular. Ela tem: {0}. Nada foi baixado, o jogo inicia como sempre.",
  "{0} en plus, rencontrés avec une puce ou un pilote proches des tiens. Ton pilote peut en refuser quelques-uns, sans risque pour le jeu.": "{0} a mais, encontrados com um chip ou um driver parecidos com os seus. Seu driver pode recusar alguns, sem risco para o jogo.",
  "{0}, pilote {1}": "{0}, driver {1}",
- "Ton téléphone : {0}. Seuls sont téléchargés les shaders de la même génération de puce ou du même pilote.": "Seu celular: {0}. Só são baixados os shaders da mesma geração de chip ou do mesmo driver."
+ "Ton téléphone : {0}. Seuls sont téléchargés les shaders de la même génération de puce ou du même pilote.": "Seu celular: {0}. Só são baixados os shaders da mesma geração de chip ou do mesmo driver.",
+ "Vitesse stable": "Velocidade estável",
+ "Baisse un peu la limite dès que le téléphone chauffe, avant qu'il ne ralentisse d'un coup. Sous 45 images calculées par seconde, Opti'FrameGen ajoute les autres.": "Baixa um pouco o limite assim que o telefone esquenta, antes que ele fique lento de repente. Abaixo de 45 imagens calculadas por segundo, o Opti'FrameGen acrescenta as outras.",
+ "Limite de {0} pour garder une vitesse stable.": "Limite de {0} para manter uma velocidade estável.",
+ "{0} images par seconde pour une vitesse stable, dont {1} calculées par le jeu.": "{0} imagens por segundo para uma velocidade estável, {1} delas calculadas pelo jogo.",
+ "Batterie à {0} °C pendant la charge": "Bateria a {0} °C durante a carga",
+ "Si ton téléphone propose la charge directe, active-la : il alimente le jeu sans remplir la batterie. Sinon, débranche le chargeur un moment.": "Se o seu telefone oferece carga direta, ative-a: ela alimenta o jogo sem encher a bateria. Senão, desconecte o carregador por um momento.",
+ "Réglages de la batterie": "Configurações da bateria"
 }

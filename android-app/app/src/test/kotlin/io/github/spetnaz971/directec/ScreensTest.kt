@@ -85,6 +85,7 @@ import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.ShaderProgress
 import io.github.spetnaz971.directec.session.SidebarState
+import io.github.spetnaz971.directec.session.Step
 import io.github.spetnaz971.directec.session.TouchPadView
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
@@ -768,12 +769,15 @@ class ScreensTest {
         var hud by mutableStateOf(Hud())
         val actions = SessionActions(
             { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
-            paste = { done += "paste" },
+            paste = { done += "paste" }, openBatterySettings = { done += "battery" },
         )
+        // Hot and being filled.
+        val readings = readings.copy(battery = 41.2, isPlugged = true)
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
             showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
+            step = Step(72, 2),
         )
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar(), actions) }
@@ -782,6 +786,16 @@ class ScreensTest {
         click("Performances")
         picture("sidebar-night")
         show("Protection contre la surchauffe")
+        show("72 images par seconde pour une vitesse stable, dont 36 calculées par le jeu.")
+        click("Vitesse stable")
+        waitUntil { !hud.steadiesSpeed }
+        click("Vitesse stable")
+        waitUntil { hud.steadiesSpeed }
+        show("Batterie à 41 °C pendant la charge")
+        picture("sidebar-steady-night")
+        click("Réglages de la batterie")
+        // Values in a row only scroll sideways by themselves.
+        show("Limite pour cette partie")
         click("48")
         waitFor("Mémoire presque pleine")
         click("Réglages")
@@ -810,7 +824,7 @@ class ScreensTest {
         picture("sidebar-closing-night")
         click("Rester")
         click("Fermer")
-        assertEquals(listOf("limit 48", "keys 2", "paste", "resume", "close"), done)
+        assertEquals(listOf("battery", "limit 48", "keys 2", "paste", "resume", "close"), done)
     }
 
     @Test

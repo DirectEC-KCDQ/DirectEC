@@ -615,7 +615,11 @@ unsafe extern "system" fn get_features2(
 }
 
 fn memory_limit() -> Option<u64> {
-    memory::limit_from(std::env::var("DIRECTEC_VRAM_MB").ok().as_deref())
+    static LIMIT: LazyLock<Option<u64>> = LazyLock::new(|| {
+        memory::limit_from(std::env::var("DIRECTEC_VRAM_MB").ok().as_deref())
+            .or_else(|| memory::automatic(&std::fs::read_to_string("/proc/meminfo").ok()?))
+    });
+    *LIMIT
 }
 
 /// Applies the choices of the player to what the driver announces.

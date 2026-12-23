@@ -3,13 +3,16 @@
 package io.github.spetnaz971.directec.session
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.hardware.input.InputManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.VibratorManager
+import android.provider.Settings
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -128,6 +131,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var limit by mutableIntStateOf(0)
     private var appliedLimit = 0
     private var guard: HeatGuard? = null
+    private var steady: SteadySpeed? = null
+    private var step by mutableStateOf<Step?>(null)
     private var mode: Display.Mode? = null
     private var coolMode: Display.Mode? = null
     private var finishing by mutableStateOf(Finishing())
@@ -207,6 +212,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         this.mode = mode
         this.coolMode = coolMode
         guard = HeatGuard(coolLimit, limits.drop(1).map { it.first })
+        steady = SteadySpeed(liveLimits(mode.refreshRate.roundToInt(), 0).drop(1).map { it.first })
         window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             preferredDisplayModeId = mode.modeId
@@ -265,7 +271,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     val isRead = hud.isShown || isMenuOpen
                     if (isRead) readings = withContext(Dispatchers.IO) { sensors.read() }
                     guardAgainstHeat {
-                        if (isRead) Heat(readings.heat, readings.heatStatus) else withContext(Dispatchers.IO) { sensors.heat() }
+                        if (isRead) heatOf(readings) else withContext(Dispatchers.IO) { sensors.heat() }
                     }
                     delay(SENSORS_PERIOD_MS)
                 }
@@ -338,10 +344,18 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun finishImages(finishing: Finishing) {
+        // What was given up counted on the images of before.
+        steady?.release()
+        step = null
         this.finishing = finishing
-        NativeCore.finishImages(finishing.images, if (finishing.isEnlarged) finishing.sharpness else -1)
+        applyImages()
+    }
+
+    private fun applyImages() {
+        val images = step?.images ?: finishing.images
+        NativeCore.finishImages(images, if (finishing.isEnlarged) finishing.sharpness else -1)
         // The heat guard leaves the game itself the same share.
-        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode ?: return, finishing.images)
+        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode ?: return, images)
         this.coolMode = coolMode
         guard?.floor = coolLimit
     }
@@ -357,13 +371,29 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private suspend fun guardAgainstHeat(read: suspend () -> Heat) {
         val guard = guard ?: return
-        if (hud.avoidsHeat && SessionHost.isActive) {
-            applyLimit(guard.update(SystemClock.elapsedRealtime(), read(), readSmoothness().fps, limit))
-        } else {
-            guard.release()
-            applyLimit(limit)
-        }
-        coolingLimit = guard.limit?.takeIf { it == appliedLimit && it != limit }
+        val steady = steady ?: return
+        val now = SystemClock.elapsedRealtime()
+        val isWatched = SessionHost.isActive && (hud.avoidsHeat || hud.steadiesSpeed)
+        val heat = if (isWatched) read() else Heat()
+        val fps = if (isWatched) readSmoothness().fps else 0.0
+        if (!isWatched || !hud.steadiesSpeed) steady.release()
+        change(if (isWatched && hud.steadiesSpeed) steady.update(now, heat, fps, limit, finishing.images) else null)
+        val wanted = step?.limit ?: limit
+        if (!isWatched || !hud.avoidsHeat) guard.release()
+        applyLimit(if (isWatched && hud.avoidsHeat) guard.update(now, heat, fps, wanted) else wanted)
+        coolingLimit = guard.limit?.takeIf { it == appliedLimit && it != wanted }
+    }
+
+    private fun change(step: Step?) {
+        val images = this.step?.images ?: finishing.images
+        this.step = step
+        if ((step?.images ?: finishing.images) != images) applyImages()
+    }
+
+    private fun openBatterySettings() = try {
+        startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+    } catch (_: ActivityNotFoundException) {
+        startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 
     /** Long enough for games that only look at the keys once per frame. */
@@ -528,6 +558,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     setMenu(false)
                     getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.let { game.paste(it.toString()) }
                 },
+                openBatterySettings = ::openBatterySettings,
                 tasks = tasks,
                 layout = layout,
                 press = ::press,
@@ -580,6 +611,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         keyboard = launch.options.keyboard,
         awaited = awaited,
         finishing = finishing,
+        step = step,
     )
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit

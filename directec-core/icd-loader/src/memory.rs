@@ -12,6 +12,22 @@ pub fn limit_from(value: Option<&str>) -> Option<u64> {
         .flatten()
 }
 
+/// Half of the memory of the phone, when the player chose nothing.
+///
+/// Video memory and memory are the same on a phone. A driver announces nearly all of it as
+/// video memory: a game then counts it twice, fills both, and Android ends it.
+pub fn automatic(meminfo: &str) -> Option<u64> {
+    const PAIR: u64 = 2 << 30;
+    let line = (meminfo.lines()).find_map(|line| line.strip_prefix("MemTotal:"))?;
+    let kibibytes: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
+    // The kernel keeps a part for itself: 24 GB are shown as 23 and a bit.
+    let sold = kibibytes
+        .checked_mul(1024)?
+        .div_ceil(PAIR)
+        .checked_mul(PAIR)?;
+    (sold > 0).then_some(sold / 2)
+}
+
 /// Lowers the size of the heaps local to the device. Never raises them: a game
 /// believing in memory that does not exist would crash.
 pub fn clamp_heaps(properties: &mut vk::PhysicalDeviceMemoryProperties, limit: Option<u64>) {
@@ -149,6 +165,22 @@ mod tests {
         prefer_cached(&mut memory);
         assert_eq!(memory.memory_types[0].property_flags, uncached);
         assert_eq!(memory.memory_types[1].property_flags, by_hand);
+    }
+
+    #[test]
+    fn half_of_the_phone_is_for_images() {
+        for (kibibytes, gibibytes) in [
+            (24_300_000, 12),
+            (15_600_000, 8),
+            (7_600_000, 4),
+            (5_600_000, 3),
+        ] {
+            let meminfo = format!("MemTotal:       {kibibytes} kB\nMemFree:          100000 kB\n");
+            assert_eq!(automatic(&meminfo), Some(gibibytes * GIB), "{kibibytes}");
+        }
+        for nonsense in ["", "MemTotal: 0 kB", "MemTotal: 12", "MemFree: 24300000 kB"] {
+            assert_eq!(automatic(nonsense), None, "{nonsense}");
+        }
     }
 
     #[test]

@@ -30,6 +30,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Commands and places of the buttons of the screen | tested on a computer | unit tests of what each control sends: a command of the controller, a key, a click, or four keys for a stick; each control is placed freely, the arrows one by one if the player wants; pictures. Never used over a running game |
 | Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
 | Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white; no figure read on a phone by DirectEC yet |
+| Steady speed | tested on a computer | unit tests on a simulated phone that throttles: at least five sudden drops per hour alone, none with it; screen tests. Never tried on a phone |
 | `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
 | `saves` | tested | unit tests, including archives made to escape their folder; the test of links only runs on Linux |
 | `steam` | tested | unit tests; the names of its states come from the Windows client; no library was available to read a real installed game |
@@ -329,3 +330,12 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   512 KiB, files sent to the storage before they are renamed, old versions forgotten after a
   month. Still to do: the library has to leave this repository for `DirectEC-API`, and
   nothing counts yet how many shaders of a game were ready in time.
+- 2026-12-23: DirectEC never asks for root, not even as an option: an order of the owner
+  (ADR 7). « Vitesse stable », on by default, lowers the limit of a game one step at a time
+  once the heat is about to reach 90 % of what Android allows, and gives it back when it has
+  cooled. Under 45 images drawn per second, Opti'FrameGen makes one image out of two. While
+  the phone is plugged, the battery is watched too, from 40 °C on, and the side bar says how
+  to spare it: no application may stop the charge.
+- 2026-12-23: « Automatique » announces half of the memory of the phone as video memory. The
+  figure of the driver was passed on as is: a game could count the same memory twice.
+- 2026-12-23: Proton 11.0-3 build 4 in the catalogue, with the page file on any disk.

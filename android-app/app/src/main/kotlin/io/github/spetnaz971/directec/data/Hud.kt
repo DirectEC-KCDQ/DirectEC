@@ -46,6 +46,8 @@ data class Hud(
     val corner: Corner = Corner.TopStart,
     /** Lowers the frame limit before the phone slows itself down. */
     val avoidsHeat: Boolean = true,
+    /** Gives up a little of the speed early, so that the heat never gets there. */
+    val steadiesSpeed: Boolean = true,
 )
 
 val essentialMeasures = setOf(Measure.Frames, Measure.Cpu, Measure.Gpu, Measure.BatteryHeat)

@@ -841,5 +841,12 @@
  "La bibliothèque connaît ce jeu, mais pas pour ton téléphone. Elle a : {0}. Rien n'a été téléchargé, le jeu se lance comme d'habitude.": "В библиотеке есть эта игра, но не для твоего телефона. Там есть: {0}. Ничего не загружено, игра запускается как обычно.",
  "{0} en plus, rencontrés avec une puce ou un pilote proches des tiens. Ton pilote peut en refuser quelques-uns, sans risque pour le jeu.": "Добавлено: {0}. Они получены на похожем чипе или драйвере. Твой драйвер может отклонить некоторые из них, игре это не повредит.",
  "{0}, pilote {1}": "{0}, драйвер {1}",
- "Ton téléphone : {0}. Seuls sont téléchargés les shaders de la même génération de puce ou du même pilote.": "Твой телефон: {0}. Загружаются только шейдеры для того же поколения чипа или того же драйвера."
+ "Ton téléphone : {0}. Seuls sont téléchargés les shaders de la même génération de puce ou du même pilote.": "Твой телефон: {0}. Загружаются только шейдеры для того же поколения чипа или того же драйвера.",
+ "Vitesse stable": "Стабильная скорость",
+ "Baisse un peu la limite dès que le téléphone chauffe, avant qu'il ne ralentisse d'un coup. Sous 45 images calculées par seconde, Opti'FrameGen ajoute les autres.": "Немного снижает предел, как только телефон нагревается, пока он резко не замедлился. Ниже 45 рассчитанных кадров в секунду остальные добавляет Opti'FrameGen.",
+ "Limite de {0} pour garder une vitesse stable.": "Предел {0} для стабильной скорости.",
+ "{0} images par seconde pour une vitesse stable, dont {1} calculées par le jeu.": "{0} кадров в секунду для стабильной скорости, из них {1} рассчитывает игра.",
+ "Batterie à {0} °C pendant la charge": "Батарея {0} °C во время зарядки",
+ "Si ton téléphone propose la charge directe, active-la : il alimente le jeu sans remplir la batterie. Sinon, débranche le chargeur un moment.": "Если телефон поддерживает прямое питание, включи его: он питает игру, не заряжая батарею. Иначе отключи зарядку на время.",
+ "Réglages de la batterie": "Настройки батареи"
 }

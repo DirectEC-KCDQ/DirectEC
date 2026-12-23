@@ -137,7 +137,7 @@ pub struct Settings {
     /// before it starts whenever the driver changed.
     pub shader_delivery: bool,
     pub gpu_turbo: bool,
-    /// Reported video memory in MiB, 0 for the driver's own figure.
+    /// Reported video memory in MiB, 0 for half of the memory of the phone.
     pub vram_limit_mb: u32,
     pub bcn_mode: BcnMode,
     /// Without effect: images are always shared as an `AHardwareBuffer`, the only way Android
