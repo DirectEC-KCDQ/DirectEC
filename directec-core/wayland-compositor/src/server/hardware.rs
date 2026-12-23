@@ -23,10 +23,17 @@ pub(super) struct HardwareBuffer<H> {
     is_hdr10: bool,
 }
 
-/// Gives back an image replaced before it was ever displayed.
-pub(super) fn drop_unshown<H>(next: &mut Option<Next<H>>) {
-    if let Some(next) = next.take() {
-        next.buffer.release();
+/// Gives back an image replaced before it was ever displayed. The graphics processor may still
+/// be drawing it.
+pub(super) fn drop_unshown<H>(sync: Option<&DirectecSurfaceSyncV1>, next: &mut Option<Next<H>>) {
+    let Some(next) = next.take() else {
+        return;
+    };
+    match (sync, next.frame.acquire) {
+        (Some(sync), Some(drawn)) if next.buffer.is_alive() => {
+            sync.released(&next.buffer, drawn.as_fd());
+        }
+        _ => next.buffer.release(),
     }
 }
 
@@ -44,6 +51,7 @@ impl<H: Send + Sync + 'static> SurfaceState<H> {
         };
         self.buffer_size = data.image.is_some().then_some(data.size);
         self.is_view = true;
+        self.is_free = target_time.is_none() && self.sync.is_some();
         self.commits = self.commits.wrapping_add(1);
         self.next = data.image.clone().map(|image| Next {
             buffer: buffer.clone(),
@@ -66,13 +74,18 @@ impl<P: Presenter> Compositor<P> {
         let layers = self.scene.layers();
         let mut frames = Vec::new();
         // Images of hidden surfaces wait until these become visible, but not their
-        // programs: see `pass_hidden_images`.
+        // programs: see `pass_refresh`.
         for layer in &layers {
-            let next = self
-                .surfaces
-                .get_mut(&layer.surface)
-                .and_then(|state| state.next.take());
-            if let Some(next) = next {
+            let Some(state) = self.surfaces.get_mut(&layer.surface) else {
+                continue;
+            };
+            // Android only gives images back when the screen refreshes: a program that does not
+            // follow it would soon have none left. Its newest one waits for the next refresh.
+            if state.is_free && state.had_its_turn {
+                continue;
+            }
+            if let Some(next) = state.next.take() {
+                state.had_its_turn = state.is_free;
                 self.on_screen
                     .entry(layer.surface)
                     .or_default()
@@ -83,16 +96,23 @@ impl<P: Presenter> Compositor<P> {
         self.presenter.present(&layers, frames);
     }
 
-    /// Images that [`Self::present`] left, although their programs may wait for them.
-    pub(super) fn has_hidden_images(&self) -> bool {
-        self.surfaces
-            .values()
-            .any(|state| state.sync.is_some() && state.next.as_ref().is_some_and(|n| !n.is_over))
+    /// Whether a program waits for the next refresh: to show another image, or to go on although
+    /// its window is hidden.
+    pub(super) fn has_waiting_images(&self) -> bool {
+        self.surfaces.values().any(|state| {
+            let is_waiting = state.next.as_ref().is_some_and(|next| !next.is_over);
+            state.had_its_turn || (state.sync.is_some() && is_waiting)
+        })
     }
 
-    /// Lets the programs without a visible window go on, one image at a time.
-    pub(super) fn pass_hidden_images(&mut self, time: u64) {
+    /// Everyone has a turn again. Lets the programs without a visible window go on, one image
+    /// at a time.
+    pub(super) fn pass_refresh(&mut self, time: u64) {
         for state in self.surfaces.values_mut() {
+            if std::mem::take(&mut state.had_its_turn) {
+                self.dirty |= state.next.is_some();
+                continue;
+            }
             if let (Some(sync), Some(next)) = (&state.sync, &mut state.next) {
                 if !std::mem::replace(&mut next.is_over, true) {
                     report(sync, next.frame.commit, time);

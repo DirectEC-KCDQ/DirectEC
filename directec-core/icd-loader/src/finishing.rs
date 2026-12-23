@@ -5,7 +5,7 @@
 
 use crate::entry::Device;
 use crate::link::{Choice, Link, Submission};
-use crate::swapchain::{Shared, Slot};
+use crate::swapchain::{Shared, Slot, FREE_IMAGES};
 use ash::vk;
 use directec_frame_pacer::PresentPlan;
 use directec_optiframegen::{Enlarger, Enlarging, Generator, Setup, INPUT, OUTPUT, SMALLEST};
@@ -141,7 +141,11 @@ impl Finishing {
             height: create.extent.height,
         };
         let shown = enlargement.map_or(size, |wanted| wanted.size(size, link.monitor()));
-        let count = COPIES * (generated + usize::from(enlargement.is_some()));
+        // Generated images always follow the screen: without them, the game may not.
+        let count = match (generated, enlargement) {
+            (0, Some(_)) => FREE_IMAGES as usize,
+            _ => COPIES * (generated + usize::from(enlargement.is_some())),
+        };
         let mut new = Self {
             device,
             generator: None,
@@ -376,7 +380,7 @@ impl Finishing {
             };
             match one.between {
                 Some((_, plan)) => {
-                    let submission = self.submission(larger, 0, true)?;
+                    let submission = self.submission(larger, 0)?;
                     link.present_at(submission, plan)
                         .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?;
                 }
@@ -391,12 +395,7 @@ impl Finishing {
     }
 
     /// Hands an image that was drawn here over to the display.
-    pub fn submission(
-        &self,
-        image: Larger,
-        present_id: u64,
-        is_paced: bool,
-    ) -> Result<Submission<'_>, vk::Result> {
+    pub fn submission(&self, image: Larger, present_id: u64) -> Result<Submission<'_>, vk::Result> {
         let slot = &self.slots[image.index];
         self.shared.images().present(image.index);
         Ok(Submission {
@@ -404,7 +403,6 @@ impl Finishing {
             size: self.size,
             rendered: image.rendered,
             present_id,
-            is_paced,
         })
     }
 }

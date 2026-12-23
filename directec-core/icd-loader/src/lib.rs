@@ -20,7 +20,6 @@ mod entry;
 #[cfg(unix)]
 mod finishing;
 #[cfg(unix)]
-#[cfg(unix)]
 mod link;
 #[cfg(unix)]
 mod platform;

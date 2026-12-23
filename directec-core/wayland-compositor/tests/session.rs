@@ -831,6 +831,60 @@ fn an_image_replaced_before_being_shown_is_given_back_at_once() {
     assert_eq!(frames.iter().map(|f| *f.image).collect::<Vec<_>>(), [2]);
 }
 
+/// Android gives images back once per refresh: handing over all those of a fast game would slow
+/// it down to the pace of the screen.
+#[test]
+fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let sync = session.buffers.get_surface_sync(&surface, &handle, ());
+    session.log();
+    let make = |session: &mut Session, image| {
+        let buffer = session.hardware_image(image);
+        sync.set_acquire_fence(fence(&format!("drawing {image}")).as_fd());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        let log = session.log();
+        let frames = std::mem::take(&mut session.recorder().frames);
+        (log, frames.iter().map(|f| *f.image).collect::<Vec<_>>())
+    };
+    // The first one is shown at once, the others only once the screen refreshes.
+    assert_eq!(make(&mut session, 1), (vec![], vec![1]));
+    assert_eq!(make(&mut session, 2), (vec![], vec![]));
+    let back = |image| vec![format!("released after drawing {image}")];
+    assert_eq!(make(&mut session, 3), (back(2), vec![]));
+    assert_eq!(make(&mut session, 4), (back(3), vec![]));
+    assert!(session.server.wants_vsync());
+    session.server.vsync(9_000_000_000);
+    assert!(session.log().is_empty());
+    let frames = std::mem::take(&mut session.recorder().frames);
+    assert_eq!(frames.iter().map(|f| *f.image).collect::<Vec<_>>(), [4]);
+    // The turn of this refresh is taken.
+    assert_eq!(make(&mut session, 5), (vec![], vec![]));
+    session.server.vsync(9_016_000_000);
+    session.log();
+    session.recorder().frames.clear();
+
+    // All of them were made, and tell how fast the game is.
+    let id = frames[0].surface;
+    let made = session.server.take_made();
+    assert_eq!(made.len(), 5);
+    assert!(made.iter().all(|&(surface, _)| surface == id));
+    assert!(made.windows(2).all(|pair| pair[0].1 < pair[1].1));
+    assert!(session.server.is_free(id) && session.server.take_made().is_empty());
+
+    // Nothing new: the screen is left alone after one more refresh.
+    session.server.vsync(9_033_000_000);
+    session.log();
+    assert!(!session.server.wants_vsync());
+
+    // With a moment for each image, the game follows the screen again.
+    sync.set_target_time(0, 10, 0);
+    make(&mut session, 6);
+    assert!(!session.server.is_free(id) && session.server.take_made().is_empty());
+}
+
 /// Games wait for their images to be displayed. Some draw before they show their
 /// window, or while it is hidden.
 #[test]
@@ -867,6 +921,8 @@ fn a_game_whose_window_is_hidden_is_not_left_waiting() {
     session.pump();
     let frame = session.recorder().frames.pop().unwrap();
     assert_eq!((*frame.image, frame.commit), (2, 2));
+    // Its next image may come after one more refresh. Then nobody waits for anything.
+    session.server.vsync(9_200_000_000);
     assert!(!session.server.wants_vsync());
     drop(sync);
 }
