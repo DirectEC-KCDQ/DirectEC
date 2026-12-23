@@ -217,6 +217,9 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun probe(): Probe = ask("hardware/probe")
 
+    /** What a launch would use, among what is installed. */
+    suspend fun componentsOf(session: SessionRequest): List<Component> = ask("session/components") { session(session) }
+
     suspend fun shaders(session: SessionRequest): ShaderStatus = ask("shaders/status") { session(session) }
 
     /** What the shared library has for this phone. The signature of [manifest] is checked. */

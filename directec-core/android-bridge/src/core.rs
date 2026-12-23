@@ -431,6 +431,10 @@ impl Core {
             "shaders/export" => shaders::export(self, &read(request)?),
             "shaders/delete" => shaders::delete(self, &read(request)?),
             "session/preview" => answer(self.preview(&read(request)?)?),
+            "session/components" => {
+                let request: SessionRequest = read(request)?;
+                answer(self.stack(&request)?.used(&request.settings))
+            }
             #[cfg(target_os = "android")]
             "hardware/probe" => answer(crate::hardware::probe()),
             _ => Err(Failure::new("unknown-method", method)),
@@ -802,6 +806,9 @@ mod tests {
         let plan = f.call("session/preview", session("a.exe")).unwrap();
         assert_eq!(plan["arguments"][1], "G:\\a.exe");
         assert_eq!(plan["working_directory"], "/games/dmc4");
+        let used = f.call("session/components", session("a.exe")).unwrap();
+        assert_eq!(used.as_array().unwrap().len(), 1);
+        assert_eq!(used[0]["kind"], "wine");
     }
 
     #[test]

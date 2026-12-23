@@ -4,7 +4,7 @@ use crate::environment::{self, Env};
 use crate::layout::Layout;
 use crate::prefix::HOME;
 use directec_auto_profiler::{PowerMode, Settings, TranslationPreset, Translator, Tristate};
-use directec_components::Component;
+use directec_components::{Component, Kind};
 use directec_direct_debug::Verbosity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -39,6 +39,23 @@ impl Stack {
             .chain(direct3d.into_iter().filter(|_| !settings.use_wined3d))
             .flatten()
             .chain(&self.modules)
+            .collect()
+    }
+
+    /// What a launch really uses, among what was selected for it.
+    pub fn used(&self, settings: &Settings) -> Vec<&Component> {
+        let box32 = uses_box64(settings.translator32, &self.fex, &self.wowbox64);
+        let box64 = uses_box64(settings.translator64, &self.fex, &self.box64ec);
+        let is_used = |component: &&Component| match component.info.kind {
+            Kind::Fex => !(box32 && box64),
+            Kind::Wowbox64 => box32,
+            Kind::Box64ec => box64,
+            _ => true,
+        };
+        let others = [&self.gpu_driver, &self.runtime_libs, &self.mono];
+        std::iter::once(&self.wine)
+            .chain(others.into_iter().flatten())
+            .chain(self.overlays(settings).into_iter().filter(is_used))
             .collect()
     }
 
@@ -490,7 +507,7 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
 mod tests {
     use super::*;
     use directec_auto_profiler::{AudioBackend, FrameGen};
-    use directec_components::{FileMapping, Kind, PackageInfo, Target as FileTarget};
+    use directec_components::{FileMapping, PackageInfo, Target as FileTarget};
 
     fn component(kind: Kind, id: &str, files: &[&str]) -> Component {
         Component {

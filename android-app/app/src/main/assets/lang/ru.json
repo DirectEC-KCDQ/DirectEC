@@ -817,5 +817,16 @@
  "Presque tous les jeux PC en ont, mais les GPU Mali ne savent pas les lire. DirectEC les décode alors sur le GPU ; elles prennent 4 à 8 fois plus de mémoire. « Toutes » sert si un pilote les affiche mal.": "Они есть почти во всех играх для ПК, но графические процессоры Mali не умеют их читать. Тогда DirectEC распаковывает их на графическом процессоре; они занимают в 4–8 раз больше памяти. Вариант «Все» нужен, если драйвер показывает их неправильно.",
  "Toutes": "Все",
  "BC6 et BC7": "BC6 и BC7",
- "Aucune conversion": "Без преобразования"
+ "Aucune conversion": "Без преобразования",
+ "Rechercher": "Поиск",
+ "Effacer la recherche": "Очистить поиск",
+ "Aucun résultat pour « {0} ».": "Ничего не найдено: «{0}».",
+ "Nouveau": "Новое",
+ "Un nouveau module attend d'être utilisé.": "Новый модуль ещё не использовался.",
+ "Nouveau : utilisé au prochain lancement.": "Новое: заработает при следующем запуске.",
+ "Nouveau : active-le pour l'utiliser.": "Новое: включи, чтобы использовать.",
+ "Nouveau : utilisé au prochain lancement de {0}.": "Новое: заработает при следующем запуске {0}.",
+ "Nouveau : active-le dans « Moteur PC », « Modules Windows ».": "Новое: включи в «Движок ПК», «Модули Windows».",
+ "Nouveau : choisis-le dans « Moteur PC » pour l'utiliser.": "Новое: выбери в «Движок ПК», чтобы использовать.",
+ "Nouveau : aucun jeu ne l'a encore utilisé.": "Новое: ни одна игра его ещё не использовала."
 }

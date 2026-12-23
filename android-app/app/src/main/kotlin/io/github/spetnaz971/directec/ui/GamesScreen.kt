@@ -25,7 +25,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -55,6 +58,8 @@ fun GamesScreen(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
     val missing = missingComponents(model)
     val wantsCovers = options.looksForCovers == null && games.any { it.cover == null || it.isCoverIcon }
+    var search by rememberSaveable { mutableStateOf("") }
+    val found = if (games.size < LONG_LIST) games else games.filter { isFound(search, it.name) }
     LazyVerticalGrid(
         GridCells.Adaptive(140.dp),
         Modifier.fillMaxSize(),
@@ -70,7 +75,9 @@ fun GamesScreen(model: AppModel) {
         if (!missing.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SetupPanel(model, missing) }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Welcome() }
         if (wantsCovers) item(span = { GridItemSpan(maxLineSpan) }) { CoverQuestion(model) }
-        items(games, key = Game::id) { game -> GameCard(model.covers, game) { model.open(Screen.GamePage(game.id)) } }
+        if (games.size >= LONG_LIST) item(key = "search", span = { GridItemSpan(maxLineSpan) }) { SearchField(search) { search = it } }
+        if (found.size < games.size && found.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { NothingFound(search) }
+        items(found, key = Game::id) { game -> GameCard(model.covers, game) { model.open(Screen.GamePage(game.id)) } }
     }
 }
 

@@ -817,5 +817,16 @@
  "Presque tous les jeux PC en ont, mais les GPU Mali ne savent pas les lire. DirectEC les décode alors sur le GPU ; elles prennent 4 à 8 fois plus de mémoire. « Toutes » sert si un pilote les affiche mal.": "Quase todos os jogos de PC as têm, mas as GPUs Mali não sabem lê-las. O DirectEC as descomprime então na GPU; elas ocupam de 4 a 8 vezes mais memória. “Todas” serve se um driver as mostrar mal.",
  "Toutes": "Todas",
  "BC6 et BC7": "BC6 e BC7",
- "Aucune conversion": "Sem conversão"
+ "Aucune conversion": "Sem conversão",
+ "Rechercher": "Pesquisar",
+ "Effacer la recherche": "Limpar a pesquisa",
+ "Aucun résultat pour « {0} ».": "Nenhum resultado para “{0}”.",
+ "Nouveau": "Novo",
+ "Un nouveau module attend d'être utilisé.": "Um módulo novo está à espera de ser usado.",
+ "Nouveau : utilisé au prochain lancement.": "Novo: será usado na próxima inicialização.",
+ "Nouveau : active-le pour l'utiliser.": "Novo: ative-o para usá-lo.",
+ "Nouveau : utilisé au prochain lancement de {0}.": "Novo: será usado na próxima inicialização de {0}.",
+ "Nouveau : active-le dans « Moteur PC », « Modules Windows ».": "Novo: ative-o em “Motor de PC”, “Módulos do Windows”.",
+ "Nouveau : choisis-le dans « Moteur PC » pour l'utiliser.": "Novo: escolha-o em “Motor de PC” para usá-lo.",
+ "Nouveau : aucun jeu ne l'a encore utilisé.": "Novo: nenhum jogo o usou ainda."
 }

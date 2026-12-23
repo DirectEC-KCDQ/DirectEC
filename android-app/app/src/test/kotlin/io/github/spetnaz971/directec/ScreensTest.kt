@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
@@ -39,6 +40,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -75,6 +77,7 @@ import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.SessionActions
 import io.github.spetnaz971.directec.session.SessionLaunch
+import io.github.spetnaz971.directec.session.SessionOutcome
 import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.ShaderProgress
@@ -88,6 +91,7 @@ import io.github.spetnaz971.directec.ui.Screen
 import io.github.spetnaz971.directec.ui.Tab
 import io.github.spetnaz971.directec.ui.Tip
 import io.github.spetnaz971.directec.ui.antiCheatNotice
+import io.github.spetnaz971.directec.ui.isFound
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -329,6 +333,66 @@ class ScreensTest {
         model.open(Screen.Main(Tab.Components))
         waitFor("Windows (Proton)")
         picture("components-night")
+        type("turnip")
+        waitUntil { compose.onAllNodes(hasText("Windows (Proton)")).fetchSemanticsNodes().isEmpty() }
+        waitFor("turnip-27.0.0-20261220")
+        type("rien de tel")
+        waitFor("Aucun résultat pour « rien de tel ».")
+        compose.onNodeWithContentDescription("Effacer la recherche").performClick()
+        waitFor("Windows (Proton)")
+    }
+
+    private fun type(text: String) = compose.onNode(hasSetTextAction()).performTextReplacement(text)
+
+    @Test
+    fun `a new component is followed until a game has used it`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        val file = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "dxvk-test.so").apply { writeText("MZ") }
+        model.open(Screen.Main(Tab.Components))
+        waitFor("Windows (Proton)")
+        // The files of this test have no provider to give their name.
+        assertTrue(runBlocking { model.setup.import(Uri.fromFile(file), file.name) })
+        waitFor("Nouveau : ")
+        // Its kind comes before all the others: the first of them has left the screen.
+        waitFor("Direct3D 8 à 11 (DXVK)")
+        compose.onAllNodes(hasText("Windows (Proton)")).assertCountEquals(0)
+        picture("components-new-night")
+        val added = model.setup.fresh.value.single().substringAfter('/')
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shader Delivery")
+        type("dxvk")
+        waitUntil { compose.onAllNodes(hasText("Direct Shader Delivery")).fetchSemanticsNodes().isEmpty() }
+        picture("engine-new-night")
+        click(added)
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["dxvk"] == JsonPrimitive(added) }
+        model.open(Screen.Main(Tab.Components))
+        waitFor("Nouveau : utilisé au prochain lancement de ${dmc.name}.")
+        var launch: SessionLaunch? = null
+        model.play(model.library.games.value.first { it.id == dmc.id }) { launch = it }
+        waitUntil { launch != null }
+        model.ended(SessionOutcome(dmc.id, 60))
+        waitUntil { model.setup.fresh.value.isEmpty() }
+        waitUntil { compose.onAllNodes(hasText("Nouveau : ", substring = true)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `long lists can be searched`() {
+        assertTrue(isFound("visual 2010", "Visual C++ 2010"))
+        assertTrue(isFound("  ECHELLE rendu", "Échelle de rendu", null))
+        assertTrue(isFound("", "Windows"))
+        assertFalse(isFound("visual 2012", "Visual C++ 2010"))
+        val many = (1..12).map { dmc.copy(id = "game-$it", name = "Jeu numéro $it") }
+        val model = show(FakeCore.ready(), Theme.Day, many)
+        waitFor("Jeu numéro 1")
+        type("numero 12")
+        waitUntil { compose.onAllNodes(hasText("Jeu numéro", substring = true)).fetchSemanticsNodes().size == 1 }
+        picture("games-search-day")
+        model.open(Screen.Modules(many[0].id))
+        waitFor("Modules Windows")
+        type("xact")
+        waitFor("XACT 2 et 3")
+        waitUntil { compose.onAllNodes(hasText("DirectX 9 (D3DX9)")).fetchSemanticsNodes().isEmpty() }
+        picture("modules-search-day")
     }
 
     @Test

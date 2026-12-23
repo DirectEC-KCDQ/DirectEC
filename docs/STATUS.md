@@ -309,3 +309,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   x86 and for x86-64, among them two new ones: `clipboard`, a text from the phone and back
   with the real Wine, and `blocks`, the big blocks of a game. For x86-64 they pass again
   with the page file always in use, which held up to 1.8 GB.
+- 2026-12-23: a search bar in "Moteur PC", "Modules Windows" and "Composants", and above
+  the games and the achievements when there are nine or more. A component is marked as new
+  from its installation until a game has run with it: `session/components` tells what a launch
+  uses, which is written down before the game starts and counted when it ends well. The mark
+  says what is left to do, as an imported component is never used without being chosen. Never
+  tried on a phone.
+- 2026-12-23: the speed of Steam's downloads and the announcement of achievements were
+  not saved. They are now.

@@ -14,8 +14,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,17 +45,28 @@ fun EngineScreen(model: AppModel, id: String) {
     val installed by model.setup.installed.collectAsStateWithLifecycle()
     val game = games.find { it.id == id } ?: return
     val resolved = resolvedSettings(model, game)
+    val fresh by model.setup.fresh.collectAsStateWithLifecycle()
+    var search by rememberSaveable { mutableStateOf("") }
+    val modules = arrayOf(tr("Modules Windows"), tr("DirectX, Visual C++ et XAudio de Microsoft."))
+    val groups = engineSettings.mapNotNull { group ->
+        val found = group.settings.filter { isFound(search, group.title, it.label, it.help, *choices(it)) }
+        val hasModules = group.title == tr(COMPONENTS) && isFound(search, group.title, *modules)
+        if (found.isEmpty() && !hasModules) null else Triple(group.title, found, hasModules)
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Moteur PC"), model::back, emoji = Emoji.Settings) }
         item { Help(tr("{0}. Pris en compte au prochain lancement. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.", game.name)) }
+        item(key = "search") { SearchField(search) { search = it } }
+        if (groups.isEmpty()) item(key = "nothing") { NothingFound(search) }
         if (resolved != null) {
-            items(engineSettings, key = { it.title }) { group ->
-                Panel(Modifier.fillMaxWidth(), group.title) {
-                    for (setting in group.settings) {
-                        SettingRow(setting, game, resolved, installed.orEmpty()) { model.change(game, it) }
+            items(groups, key = { it.first }) { (title, settings, hasModules) ->
+                Panel(Modifier.fillMaxWidth(), title) {
+                    for (setting in settings) key(setting.label) {
+                        SettingRow(setting, game, resolved, installed.orEmpty(), fresh) { model.change(game, it) }
                     }
-                    if (group.title == tr(COMPONENTS)) {
-                        Line(tr("Modules Windows"), tr("DirectX, Visual C++ et XAudio de Microsoft.")) {
+                    if (hasModules) {
+                        if (fresh.any { it.startsWith("windows-modules/") }) NewMark(tr("Un nouveau module attend d'être utilisé."))
+                        Line(modules[0], modules[1]) {
                             ActionButton(tr("Choisir"), { model.open(Screen.Modules(game.id)) })
                         }
                     }
@@ -69,6 +82,7 @@ private fun SettingRow(
     game: Game,
     resolved: Resolved,
     installed: List<Component>,
+    fresh: Set<String>,
     change: (Map<String, JsonElement?>) -> Unit,
 ) {
     val key = setting.keys.first()
@@ -92,9 +106,10 @@ private fun SettingRow(
                 change(setting.keys.zip(values).toMap())
             })
             is Setting.Component -> Choice(
-                versions(setting.kind, installed),
+                versions(setting.kind, installed, fresh),
                 resolved.value(key)?.contentOrNull,
                 { set(JsonPrimitive(it)) },
+                isNew = { "${setting.kind}/$it" in fresh },
             )
             is Setting.Text -> TextSetting(resolved.value(key)?.contentOrNull.orEmpty(), true) { set(JsonPrimitive(it)) }
             is Setting.Variables -> TextSetting(variablesToText(resolved.settings[key]), false) { set(textToVariables(it)) }
@@ -103,10 +118,15 @@ private fun SettingRow(
     }
 }
 
-private fun versions(kind: String, installed: List<Component>): List<Pair<String, String>> = buildList {
+/** Names of the values, where there are some: "FSR" leads to its setting. */
+private fun choices(setting: Setting): Array<String> =
+    (setting as? Setting.Choice)?.options.orEmpty().map { it.second }.toTypedArray()
+
+/** The new ones first. */
+private fun versions(kind: String, installed: List<Component>, fresh: Set<String>): List<Pair<String, String>> = buildList {
     add("" to tr("Automatique"))
     if (kind == "gpu-driver") add("system" to tr("Pilote du téléphone"))
-    installed.filter { it.kind == kind }.mapTo(this) { it.id to tr(it.version) }
+    installed.filter { it.kind == kind }.sortedByDescending { it.key in fresh }.mapTo(this) { it.id to tr(it.version) }
 }
 
 @Composable

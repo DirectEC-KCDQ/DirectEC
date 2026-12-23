@@ -4,8 +4,8 @@
 
 usage: emojis.py <folder of the sources> <res folder of the application>
 
-Most come from the GIF files of Noto. The hand is a still picture of Fluent
-(`index_pointing_up_3d_default.png`), moved here. The processor is drawn here: neither
+Most come from the GIF files of Noto. The hand and the "new" button are still pictures of
+Fluent (`index_pointing_up_3d_default.png`, `new_button_3d.png`), moved here. The processor is drawn here: neither
 collection has one. Only these two collections may be used, see THIRD_PARTY_NOTICES.md.
 
 The pixels of a GIF are visible or not, which draws stairs around the shapes: the large
@@ -68,6 +68,29 @@ def wagging_hand(path):
         turned = (turned + 0.5).clip(0, 255).astype(numpy.uint8)
         frame = Image.frombytes('RGBa', canvas.size, turned.tobytes())
         yield frame.resize((size, size), Image.LANCZOS).convert('RGBA'), time
+
+
+def shining_button(path):
+    """A button that grows a little, then a light crosses it. Still at first and at the end."""
+    size, count, time = 128, 40, 40
+    picture = Image.open(path).convert('RGBA')
+    large = 2 * size
+    for number in range(count):
+        moment = number / count
+        growth = 0.09 * math.sin(math.pi * moment / 0.45) ** 2 if moment < 0.45 else 0
+        side = round(large * 0.9 * (1 + growth))
+        frame = Image.new('RGBA', (large, large))
+        frame.alpha_composite(picture.resize((side, side), Image.LANCZOS), ((large - side) // 2, (large - side) // 2))
+        if 0.4 < moment < 0.85:
+            left = -0.7 * large + (moment - 0.4) / 0.45 * 2.1 * large
+            shine = Image.new('L', frame.size)
+            ImageDraw.Draw(shine).polygon(
+                [(left + 0.5 * large, 0), (left + 0.68 * large, 0), (left + 0.18 * large, large), (left, large)], fill=120)
+            shine = ImageChops.multiply(shine.filter(ImageFilter.GaussianBlur(6)), frame.getchannel('A'))
+            white = Image.new('RGBA', frame.size, (255, 255, 255, 0))
+            white.putalpha(shine)
+            frame.alpha_composite(white)
+        yield frame.convert('RGBa').resize((size, size), Image.LANCZOS).convert('RGBA'), time
 
 
 def blend(first, second, share):
@@ -146,6 +169,7 @@ def main():
     for title, (name, largest) in NAMES.items():
         save(name, frames(source / f'{title}.gif', largest), folder)
     save('blocked', wagging_hand(source / 'index_pointing_up_3d_default.png'), folder)
+    save('new', shining_button(source / 'new_button_3d.png'), folder)
     save('setup', processor(), folder)
 
 

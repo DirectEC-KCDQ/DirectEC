@@ -11,7 +11,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,6 +47,8 @@ private class Offer(
     val isUsed: Boolean,
     /** What remains to be downloaded. */
     val missing: List<CatalogEntry>,
+    /** Installed, but no game has used it yet. */
+    val isNew: Boolean,
 )
 
 private fun JsonObject.texts(key: String): List<String> = (this[key] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
@@ -59,6 +65,7 @@ private fun offers(model: AppModel, game: Game, resolved: Resolved?): List<Offer
     }
     val installed by model.setup.installed.collectAsStateWithLifecycle()
     val catalog by model.setup.catalog.collectAsStateWithLifecycle()
+    val fresh by model.setup.fresh.collectAsStateWithLifecycle()
     val present = installed?.map { it.id }?.toSet() ?: return null
     val chosen = (resolved ?: return null).settings["modules"] as? JsonObject
     val needed = game.inspection.texts("needed_modules")
@@ -74,6 +81,7 @@ private fun offers(model: AppModel, game: Game, resolved: Resolved?): List<Offer
             module.id in needed,
             used.any { name -> module.detect.any(name::startsWith) },
             entries,
+            module.packages.any { "windows-modules/$it" in fresh },
         )
     }
 }
@@ -117,6 +125,7 @@ fun ModulesScreen(model: AppModel, id: String) {
     val games by model.library.games.collectAsStateWithLifecycle()
     val game = games.find { it.id == id } ?: return
     val offers = offers(model, game, resolvedSettings(model, game))
+    var search by rememberSaveable { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Modules Windows"), model::back) }
         item {
@@ -124,15 +133,19 @@ fun ModulesScreen(model: AppModel, id: String) {
                 tr("{0}. Remplacent les bibliothèques de Wine par celles de Microsoft, pour ce jeu seulement. Téléchargées chez Microsoft, dont elles suivent la licence. DirectX, XAudio et XACT partagent un seul téléchargement.", game.name),
             )
         }
-        val (used, others) = offers.orEmpty().partition { it.isNeeded || it.isUsed }
+        item(key = "search") { SearchField(search) { search = it } }
+        val found = offers.orEmpty().filter { isFound(search, tr(it.module.name), tr(it.module.note)) }
+        val (used, others) = found.sortedByDescending { it.isNew }.partition { it.isNeeded || it.isUsed }
+        val present = included.filter { isFound(search, it) }
         if (used.isNotEmpty()) item(key = "used") { Modules(model, game, tr("Utilisés par ce jeu"), used) }
         if (others.isNotEmpty()) item(key = "others") { Modules(model, game, tr("Autres modules"), others) }
-        if (offers != null) {
+        if (offers != null && found.isEmpty() && present.isEmpty()) item(key = "nothing") { NothingFound(search) }
+        if (offers != null && present.isNotEmpty()) {
             item(key = "included") {
                 Panel(Modifier.fillMaxWidth(), tr("Déjà inclus")) {
                     Help(tr("Rien à installer pour ceux-ci :"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (name in included) Badge(name)
+                        for (name in present) Badge(name)
                     }
                 }
             }
@@ -143,10 +156,13 @@ fun ModulesScreen(model: AppModel, id: String) {
 @Composable
 private fun Modules(model: AppModel, game: Game, title: String, offers: List<Offer>) {
     Panel(Modifier.fillMaxWidth(), title) {
-        for (offer in offers) {
+        for (offer in offers) key(offer.module.id) {
             val module = offer.module
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 if (offer.isNeeded) Badge(tr("Indispensable à ce jeu"), isWarning = offer.missing.isNotEmpty())
+                if (offer.isNew) {
+                    NewMark(if (offer.isOn) tr("Nouveau : utilisé au prochain lancement.") else tr("Nouveau : active-le pour l'utiliser."))
+                }
                 if (offer.missing.isEmpty()) {
                     SwitchRow(tr(module.name), offer.isOn, { model.useModule(game, module, it) }, tr(module.note))
                 } else {

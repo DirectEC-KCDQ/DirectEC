@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.edit
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
@@ -25,6 +26,8 @@ import kotlinx.coroutines.withContext
 
 private const val RUNTIME_LIBS = "runtime/runtime-libs.zip"
 private const val POLL_MS = 200L
+private const val FRESH = "fresh"
+private const val STARTING = "starting"
 
 /** What happens to a component being installed. */
 sealed interface InstallState {
@@ -48,6 +51,12 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
     private val downloads = File(context.cacheDir, "downloads")
     private val mutableInstalled = MutableStateFlow<List<Component>?>(null)
     private val mutableStates = MutableStateFlow<Map<String, InstallState>>(emptyMap())
+
+    private val marks = context.getSharedPreferences("components", Context.MODE_PRIVATE)
+    private val mutableFresh = MutableStateFlow(marks.getStringSet(FRESH, null).orEmpty().toSet())
+
+    /** Keys of the components that no game has used since they were installed. */
+    val fresh: StateFlow<Set<String>> = mutableFresh.asStateFlow()
 
     /** Null until known. */
     val installed: StateFlow<List<Component>?> = mutableInstalled.asStateFlow()
@@ -103,7 +112,7 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
         download(entry.urls, archive) { show(entry.id, InstallState.Downloading(it, entry.bytes)) }
         show(entry.id, InstallState.Installing)
         try {
-            core.install(entry.id, archive.path, entry.sha256, entry.id)
+            add { core.install(entry.id, archive.path, entry.sha256, entry.id) }
         } finally {
             // Wrong or installed: not needed any more.
             archive.delete()
@@ -121,14 +130,37 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
             }
             // Packages name themselves, a driver alone does not.
             val label = name.removeSuffix(".so").takeIf { it != name }
-            core.install(name, archive.path, null, label)
+            add { core.install(name, archive.path, null, label) }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { archive.delete() }
         }
     }
 
+    /** The same files again are nothing new. */
+    private suspend fun add(install: suspend () -> Component) {
+        val before = core.components()
+        val component = install()
+        if (before.none { it.key == component.key && it.sha256 == component.sha256 }) changeFresh(fresh.value + component.key)
+    }
+
+    private fun changeFresh(keys: Set<String>) {
+        mutableFresh.value = keys
+        marks.edit { putStringSet(FRESH, keys) }
+    }
+
+    /** A game starts with these. This process may be gone when it ends. */
+    fun starting(components: List<Component>) = marks.edit { putStringSet(STARTING, components.map { it.key }.toSet()) }
+
+    /** The game that was starting has ended. If it did run, its components are not new any more. */
+    fun ended(hasRun: Boolean) {
+        val used = marks.getStringSet(STARTING, null).orEmpty().toSet()
+        marks.edit { remove(STARTING) }
+        if (hasRun) changeFresh(fresh.value - used)
+    }
+
     suspend fun remove(component: Component) {
         core.remove(component)
+        changeFresh(fresh.value - component.key)
         refresh()
     }
 

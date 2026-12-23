@@ -31,6 +31,7 @@ enum class Emoji(
     Hot(R.drawable.emoji_hot, 36.dp, AnimatedImageDrawable.REPEAT_INFINITE),
     Blocked(R.drawable.emoji_blocked, 36.dp, 3),
     Settings(R.drawable.emoji_settings, 36.dp, 0),
+    New(R.drawable.emoji_new, 36.dp, 2),
 }
 
 /** Only an ornament: the text beside it says the same to those who do not see it. */

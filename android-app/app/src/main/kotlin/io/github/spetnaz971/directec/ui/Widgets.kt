@@ -239,13 +239,19 @@ fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (
 
 /** One value among a few, all visible. */
 @Composable
-fun <T> Choice(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> Choice(
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    isNew: (T) -> Boolean = { false },
+) {
     Row(
         modifier.selectableGroup().horizontalScroll(rememberScrollState()),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
-        for ((value, label) in options) Chip(label, value == selected, { onSelect(value) })
+        for ((value, label) in options) Chip(label, value == selected, { onSelect(value) }, isNew(value))
     }
 }
 
@@ -253,7 +259,7 @@ fun <T> Choice(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Un
 private val cyrillicLetters = '\u0400'..'\u045F'
 
 @Composable
-private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit) {
+private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew: Boolean) {
     val source = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
@@ -275,6 +281,10 @@ private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit) {
         border = border,
     ) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (isNew) {
+                val description = tr("Nouveau")
+                Box(Modifier.padding(end = 8.dp).semantics { contentDescription = description }) { EmojiView(Emoji.New, size = 22.dp) }
+            }
             val family = if (label.any { it in cyrillicLetters }) Montserrat else null
             Text(label, fontFamily = family, style = MaterialTheme.typography.labelLarge)
         }
@@ -334,6 +344,13 @@ fun Badge(text: String, isWarning: Boolean = false) {
     ) {
         Text(text, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
     }
+}
+
+/** Follows a component from its installation to the first game that ran with it. */
+@Composable
+fun NewMark(text: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    EmojiView(Emoji.New, size = 26.dp)
+    Text(text, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
 }
 
 /** Room left around the content of a screen. */

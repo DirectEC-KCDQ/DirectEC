@@ -21,7 +21,10 @@ data class Component(
     val sha256: String = "",
     val imported: Boolean = false,
     @SerialName("unpacked_bytes") val unpackedBytes: Long = 0,
-)
+) {
+    /** Two kinds may use the same name. */
+    val key: String get() = "$kind/$id"
+}
 
 @Serializable
 data class Executable(

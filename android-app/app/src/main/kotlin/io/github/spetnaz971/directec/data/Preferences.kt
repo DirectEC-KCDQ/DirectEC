@@ -97,6 +97,8 @@ class Preferences(context: Context) {
             putBoolean("sounds", options.playsSounds)
             putBoolean("pad-sounds", options.playsPadSounds)
             putBoolean("download-sound", options.playsDownloadSound)
+            putString("steam-speed", options.steamSpeed.name)
+            putBoolean("achievements", options.announcesAchievements)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
             options.receivesShaders?.let { putBoolean("online-shaders", it) }
         }
@@ -118,6 +120,8 @@ class Preferences(context: Context) {
             playsSounds = store.getBoolean("sounds", default.playsSounds),
             playsPadSounds = store.getBoolean("pad-sounds", default.playsPadSounds),
             playsDownloadSound = store.getBoolean("download-sound", default.playsDownloadSound),
+            steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
+            announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
         )
     }
 }
