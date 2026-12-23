@@ -202,8 +202,6 @@ fn windows_is_started_once_then_the_game_every_time() {
     );
 }
 
-/// A game with two known shaders, once Windows was started. `script` stands for the
-/// program that compiles them.
 /// OptiScaler, a game with DLSS, and a DXVK and a VKD3D-Proton that go with them.
 fn with_dlss(root: &Path) -> Launch {
     let mut launch = launch(root);
@@ -240,7 +238,13 @@ fn with_dlss(root: &Path) -> Launch {
     ];
     launch.settings.dlss = Dlss::Fsr31;
     let mut stack = launch.stack.clone();
-    launch.dlss = (stack.replace_dlss(&installed, &mut launch.settings, &launch.target)).unwrap();
+    launch.dlss = (stack.replace_dlss(
+        &installed,
+        &mut launch.settings,
+        &launch.target,
+        &launch.prefix,
+    ))
+    .unwrap();
     assert!(launch.dlss.is_some());
     launch
 }
@@ -248,7 +252,7 @@ fn with_dlss(root: &Path) -> Launch {
 #[test]
 fn what_answers_for_dlss_is_only_there_while_the_game_runs() {
     let root = tempfile::tempdir().unwrap();
-    let launch = with_dlss(root.path());
+    let mut launch = with_dlss(root.path());
     let game = root.path().join("game");
     let files = ["dxgi.dll", "OptiScaler.ini"].map(|name| game.join(name));
     let test = files
@@ -259,12 +263,22 @@ fn what_answers_for_dlss_is_only_there_while_the_game_runs() {
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(7)));
     assert!(files.iter().all(|file| !file.exists()));
 
+    // A session that was killed, then an environment made again and another choice.
+    let dlss = launch.dlss.take().unwrap();
+    dlss.place(&launch.prefix).unwrap();
+    std::fs::remove_dir_all(launch.prefix.join("drive_c")).unwrap();
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(1)));
+    assert!(files.iter().all(|file| !file.exists()));
+    launch.dlss = Some(dlss);
+
     // The game starts all the same when its folder holds a file of that name.
     std::fs::write(&files[0], "a mod").unwrap();
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(1)));
     assert_eq!(std::fs::read(&files[0]).unwrap(), b"a mod");
 }
 
+/// A game with two known shaders, once Windows was started. `script` stands for the
+/// program that compiles them.
 fn with_shaders(root: &Path, script: &str) -> Launch {
     let launch = launch(root);
     launch.run(&FakeHost::new(BOOT, "exit 0")).unwrap();

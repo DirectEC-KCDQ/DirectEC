@@ -87,6 +87,7 @@ impl Stack {
         installed: &[Component],
         settings: &mut Settings,
         target: &Target,
+        prefix: &Path,
     ) -> Result<Option<Replacement>, Refusal> {
         if settings.dlss == Dlss::Off {
             return Ok(None);
@@ -99,7 +100,8 @@ impl Stack {
         let mut hooked = self.clone();
         let component = hooked.allow_hooks(installed, settings)?;
         let chosen = settings.dlss;
-        let replacement = Replacement::new(&component, chosen, &report, folder, executable)?;
+        let ours = recorded(prefix).unwrap_or_default();
+        let replacement = Replacement::new(&component, chosen, &report, folder, executable, &ours)?;
         replacement.complete(settings);
         hooked.upscaler = Some(component);
         *self = hooked;
@@ -108,13 +110,15 @@ impl Stack {
 }
 
 impl Replacement {
-    /// `root` is drive `G:`, and `executable` a path in it.
+    /// `root` is drive `G:`, and `executable` a path in it. `ours` are files of the last
+    /// session, still there if it was killed.
     fn new(
         component: &Component,
         chosen: Dlss,
         report: &GameReport,
         root: &Path,
         executable: &str,
+        ours: &[PathBuf],
     ) -> Result<Self, Refusal> {
         if !report.anti_cheats.is_empty() {
             return Err(Refusal::AntiCheat);
@@ -127,9 +131,9 @@ impl Replacement {
         let folder = path.parent().unwrap_or(root).to_path_buf();
         let present: BTreeSet<String> = fs::read_dir(&folder)
             .map(|entries| {
-                let names = entries.flatten().map(|entry| entry.file_name());
-                names
-                    .map(|name| name.to_string_lossy().to_ascii_lowercase())
+                let theirs = entries.flatten().filter(|e| !ours.contains(&e.path()));
+                theirs
+                    .map(|e| e.file_name().to_string_lossy().to_ascii_lowercase())
                     .collect()
             })
             .unwrap_or_default();
@@ -188,23 +192,29 @@ fn create(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
-/// Removes what the last session added to the folder of its game.
+/// Files the last session added and that were not taken back.
+fn recorded(prefix: &Path) -> io::Result<Vec<PathBuf>> {
+    match fs::read(prefix.join(RECORD)) {
+        // A record cut short was written before any file was added.
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Removes what the last session added to the folder of its game. To be called before
+/// `prefix` is deleted: nothing else knows of these files.
 pub fn take_back(prefix: &Path) -> io::Result<()> {
-    let record = prefix.join(RECORD);
-    let bytes = match fs::read(&record) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    // A record cut short was written before any file was added.
-    let files: Vec<PathBuf> = serde_json::from_slice(&bytes).unwrap_or_default();
-    for file in files {
+    for file in recorded(prefix)? {
         match fs::remove_file(&file) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
             _ => {}
         }
     }
-    fs::remove_file(record)
+    match fs::remove_file(prefix.join(RECORD)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// The library to stand for: one the game loads by itself, and that it does not bring.
@@ -340,12 +350,15 @@ mod tests {
 
         fn replacement(&self) -> Result<Replacement, Refusal> {
             let root = self.at("game");
+            let ours = recorded(&self.at("prefix")).unwrap();
+            let chosen = Dlss::Fsr31;
             Replacement::new(
                 &self.component,
-                Dlss::Fsr31,
+                chosen,
                 &self.report,
                 &root,
                 EXECUTABLE,
+                &ours,
             )
         }
 
@@ -369,8 +382,9 @@ mod tests {
         assert_eq!(settings.dll_overrides["dxgi"], "n,b");
         assert_eq!(settings.dll_overrides["amdxc64"], "");
 
-        // Placed twice, as when the last session was killed.
         replacement.place(&f.at("prefix")).unwrap();
+        // The session was killed: its files are not taken for those of the player.
+        assert_eq!(f.replacement().as_ref(), Ok(&replacement));
         replacement.place(&f.at("prefix")).unwrap();
         assert_eq!(f.names(), ["Game.exe", "OptiScaler.ini", "dxgi.dll"]);
         let folder = f.at("game/Game/Binaries/Win64");
@@ -450,7 +464,7 @@ mod tests {
         let replace = |installed: &[Component], settings: &mut Settings| {
             let family = GpuFamily::Adreno8xx;
             let mut stack = Stack::select(installed, settings, family).unwrap();
-            let result = stack.replace_dlss(installed, settings, &target);
+            let result = stack.replace_dlss(installed, settings, &target, &f.at("prefix"));
             let id = |c: &Option<Component>| c.as_ref().unwrap().id.clone();
             (
                 result.map(|r| r.is_some()),

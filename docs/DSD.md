@@ -92,5 +92,7 @@ Issues start workflows of the default branch only: this works once `dsd.yml` is 
 - **To remove a game**, for instance when its publisher asks for it: delete its folder and
   push the branch again as a single commit, so that nothing stays in the history. The
   `.zip` files attached to issues are deleted with their issue.
+  Known gap: a game published again after that starts at revision 1, which phones that
+  hold a larger one refuse.
 - An offer holds at most 256 MiB. GitHub advises to keep a repository under 5 GB: watch the
   size of the branch.

@@ -348,5 +348,5 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: a game that asks for DLSS can get the FSR of AMD (« Remplacer le DLSS »), with
   OptiScaler, a new kind of component that the phone downloads from its authors. The game
   sees a GeForce RTX 2060 with the memory of the phone. Two files are added beside the
-  executable for the time of the session, never over an existing one, and removed at its end
-  or at the next start.
+  executable for the time of the session, never over an existing one, and removed at its end,
+  at the next start if it was killed, or when the game is removed from DirectEC.

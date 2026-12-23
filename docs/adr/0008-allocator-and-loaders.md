@@ -15,7 +15,7 @@ through `rs-auto-alloc`, `yield` in spin loops, full LTO with `panic = "abort"`,
 - **Emulated TLS**: already what Rust does for Android. Nothing to set.
 - **Allocator**: that of Android stays. `rs-auto-alloc` keeps it too on Android ARM64: its
   figure of 1.28 is for Linux on 32-bit ARM. mimalloc 3.7.3 alone was measured on Android 16
-  ARM64 (server): 1 million small blocks take 16 ms rather than 55, and JSON twice as little.
+  ARM64 (server): 1 million small blocks take 16 ms rather than 55, and JSON half the time.
   But the layer inside the game allocates once per image, and the application fewer than ten
   times: less than a microsecond out of the 8,333 of an image at 120 Hz. This is not worth
   the checks that the allocator of Android makes against damaged memory.

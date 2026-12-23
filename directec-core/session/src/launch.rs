@@ -164,6 +164,11 @@ impl Launch {
         // A session killed by the system leaves processes, whose registry would
         // overwrite the one prepared here.
         host.stop_all();
+        // Nor did it give its folder back to the game. Before anything replaces the
+        // environment, which is the only one to know of it.
+        if let Err(error) = take_back(&self.prefix) {
+            host.note(&format!("files left in the folder of the game: {error}"));
+        }
         self.layout.prepare()?;
         let prefix = Prefix::new(&self.prefix);
         let model = self.layout.model(&self.stack.wine.id);
@@ -207,12 +212,7 @@ impl Launch {
         if host.is_cancelled() {
             return Ok(None);
         }
-        // Those of a session that was killed go first, whatever is chosen now.
-        let files = match &self.dlss {
-            Some(dlss) => dlss.place(&self.prefix),
-            None => take_back(&self.prefix),
-        };
-        if let Err(error) = files {
+        if let Some(Err(error)) = self.dlss.as_ref().map(|dlss| dlss.place(&self.prefix)) {
             host.note(&format!("DLSS not replaced: {error}"));
         }
         host.enter(Phase::Running);
