@@ -1,9 +1,10 @@
 Play videos on Android
 
 A phone has no GStreamer, and an application cannot install one where it would look for its
-plugins. They are linked in winegstreamer.so, which registers them. The conversions made by
-OpenGL, the default of 32-bit programs, are left to the processor: they would need a context
-and more plugins.
+plugins. They are linked in winegstreamer.so, which registers them. The converter of Proton is
+left out: it hides the decoders behind an empty video, unless Steam has prepared another one.
+The conversions made by OpenGL, the default of 32-bit programs, are left to the processor:
+they would need a context and more plugins.
 
 Copyright (c) 2026 Spetnaz971
 SPDX-License-Identifier: LGPL-2.1-or-later
@@ -12,7 +13,7 @@ diff --git a/dlls/winegstreamer/plugins_android.h b/dlls/winegstreamer/plugins_a
 new file mode 100644
 --- /dev/null
 +++ b/dlls/winegstreamer/plugins_android.h
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,64 @@
 +/*
 + * Plugins of GStreamer for Android
 + *
@@ -38,6 +39,7 @@ new file mode 100644
 +    X(audioresample) \
 +    X(avi) \
 +    X(coreelements) \
++    X(debug) \
 +    X(debugutilsbad) \
 +    X(deinterlace) \
 +    X(flac) \
@@ -90,7 +92,7 @@ diff --git a/dlls/winegstreamer/unixlib.c b/dlls/winegstreamer/unixlib.c
  /* GStreamer callbacks may be called on threads not created by Wine, and
   * therefore cannot access the Wine TEB. This means that we must use GStreamer
   * debug logging instead of Wine debug logging. In order to be safe we forbid
-@@ -301,6 +305,10 @@
+@@ -301,6 +305,10 @@ NTSTATUS wg_init_gstreamer(void *arg)
          strcat(gst_reg, arch);
          setenv("GST_REGISTRY_1_0", gst_reg, 1);
      }
@@ -101,17 +103,24 @@ diff --git a/dlls/winegstreamer/unixlib.c b/dlls/winegstreamer/unixlib.c
  
      if (!gst_init_check(&argc, &argv, &err))
      {
-@@ -323,8 +331,13 @@
+@@ -323,6 +331,12 @@ NTSTATUS wg_init_gstreamer(void *arg)
      if (!gst_element_register_winegstreamerstepper(NULL))
          GST_ERROR("Failed to register the stepper element");
  
 +#ifdef __ANDROID__
-+    /* Without a display, videos are converted by the processor, which needs no other plugin. */
++    /* Without a display, videos are converted by the processor, which needs no other plugin.
++     * The media converter comes before the decoders and shows an empty video, unless Steam
++     * prepared another one: that is only done for Steam itself. */
 +    register_android_plugins();
 +#else
      if (!(gl_display = gst_gl_display_new()))
          GST_ERROR("Failed to create OpenGL display");
+ 
+@@ -331,6 +345,7 @@ NTSTATUS wg_init_gstreamer(void *arg)
+         GST_ERROR("Failed to init media converter.");
+         return STATUS_UNSUCCESSFUL;
+     }
 +#endif
  
-     if (!media_converter_init())
-     {
+     return STATUS_SUCCESS;
+ }

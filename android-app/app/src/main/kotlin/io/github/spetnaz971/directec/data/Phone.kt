@@ -74,6 +74,13 @@ private fun modesOf(display: Display): List<Display.Mode> {
         .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
 }
 
+/**
+ * The rate at which the phone holds a screen that was [asked] for more, when a game would notice
+ * it with this [limit], 0 being none. Some phones slow down any game they do not know.
+ */
+fun heldRate(asked: Float, real: Float, limit: Int): Int? =
+    real.roundToInt().takeIf { it < asked.roundToInt() - 1 && (limit == 0 || limit > it) }
+
 fun refreshRatesOf(display: Display): List<Float> = modesOf(display).map(Display.Mode::getRefreshRate)
 
 /** The mode for such a game, at the current resolution. */

@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.os.Bundle
 import android.os.SystemClock
@@ -26,6 +27,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -59,6 +61,7 @@ import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.data.coolingModeFor
 import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.modeFor
+import io.github.spetnaz971.directec.data.heldRate
 import io.github.spetnaz971.directec.data.refreshRatesOf
 import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.ui.DirectEcTheme
@@ -137,6 +140,16 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var step by mutableStateOf<Step?>(null)
     private var mode: Display.Mode? = null
     private var coolMode: Display.Mode? = null
+
+    /** What the screen does, in images per second: the phone has the last word. */
+    private var realRate by mutableFloatStateOf(0f)
+    private val screenListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = Unit
+        override fun onDisplayRemoved(id: Int) = Unit
+        override fun onDisplayChanged(id: Int) {
+            if (id == display?.displayId) followScreen()
+        }
+    }
     private var finishing by mutableStateOf(Finishing())
     private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
@@ -192,6 +205,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             finishWith(SessionState.Over(error.failure, emptyList()))
             return
         }
+        getSystemService(DisplayManager::class.java).registerDisplayListener(screenListener, null)
         if (!SessionHost.isActive) SessionHost.reset()
         SessionService.start(this, launch.name)
         observe()
@@ -245,7 +259,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         lifecycleScope.launch {
             SessionHost.state.collect { state ->
                 val isRunning = state is SessionState.Active && state.phase == "running"
-                if (isRunning && !wasRunning) awaitPicture()
+                if (isRunning && !wasRunning) {
+                    awaitPicture()
+                    followScreen()
+                }
                 wasRunning = isRunning
                 updateOverlay()
                 setPreparing(state is SessionState.Active && state.phase == "shaders")
@@ -381,7 +398,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         // At 144 Hz, 30 images per second would be 28.8: the hot phone gets a slower screen.
         val shown = (if (rate != limit && rate == guard?.floor) coolMode else mode) ?: return
         window.attributes = window.attributes.apply { preferredDisplayModeId = shown.modeId }
-        NativeCore.limitFrameRate(rate, (shown.refreshRate * 1000).roundToInt())
+        followScreen()
+    }
+
+    /** Images are paced after what the screen really does, not after what was asked for. */
+    private fun followScreen() {
+        realRate = display?.refreshRate ?: return
+        NativeCore.limitFrameRate(appliedLimit, (realRate * 1000).roundToInt())
     }
 
     private suspend fun guardAgainstHeat(read: suspend () -> Heat) {
@@ -620,6 +643,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         limits = limits,
         limit = limit,
         coolingLimit = coolingLimit,
+        heldRate = mode?.let { heldRate(it.refreshRate, realRate, limit) }.takeIf { coolingLimit == null && realRate > 0 },
         deliversShaders = launch.request.settings["shader_delivery"]?.jsonPrimitive?.booleanOrNull != false,
         findings = findings,
         controls = controls,
@@ -725,6 +749,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         super.onDestroy()
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(screenListener)
         if (!::vibrations.isInitialized) return
         gyroscope.isOn = false
         vibrations.isPaused = true

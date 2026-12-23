@@ -941,5 +941,6 @@
  "Plantage du jeu": "Fechamento inesperado do jogo",
  "Constaté": "Observado",
  "Arrêt inattendu du jeu": "O jogo parou inesperadamente",
- "Dernière partie : {0} % des shaders déjà prêts.": "Última partida: {0}% dos shaders já prontos."
+ "Dernière partie : {0} % des shaders déjà prêts.": "Última partida: {0}% dos shaders já prontos.",
+ "Écran limité à {0} Hz par le téléphone. À régler dans son espace de jeu.": "Tela limitada a {0} Hz pelo celular. Ajuste no espaço de jogos dele."
 }

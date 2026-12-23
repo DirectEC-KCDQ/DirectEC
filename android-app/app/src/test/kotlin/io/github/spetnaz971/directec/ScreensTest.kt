@@ -892,7 +892,7 @@ class ScreensTest {
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
             showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
-            step = Step(72, 2),
+            step = Step(72, 2), heldRate = 60,
         )
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar(), actions) }
@@ -911,6 +911,8 @@ class ScreensTest {
         click("Réglages de la batterie")
         // Values in a row only scroll sideways by themselves.
         show("Images par seconde")
+        waitFor("Écran limité à 60 Hz par le téléphone.")
+        picture("sidebar-limit-night")
         click("40")
         waitFor("Mémoire presque pleine")
         click("Réglages")

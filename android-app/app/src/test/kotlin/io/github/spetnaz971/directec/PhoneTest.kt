@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.coolingFor
 import io.github.spetnaz971.directec.data.frameLimits
+import io.github.spetnaz971.directec.data.heldRate
 import io.github.spetnaz971.directec.data.refreshFor
 import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.session.Phone
@@ -21,6 +22,7 @@ import java.net.InetAddress
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,6 +63,16 @@ class RefreshTest {
         // 28 would be under it.
         assertEquals(36 to 144f, coolingFor(listOf(144f), 144f, factor = 1))
         assertEquals(60 to 60f, coolingFor(listOf(60f), 60f, factor = 3))
+    }
+
+    @Test
+    fun `the player is told when the phone holds its screen back`() {
+        assertEquals(60, heldRate(asked = 144f, real = 60f, limit = 0))
+        assertEquals(60, heldRate(asked = 90f, real = 60.000004f, limit = 90))
+        // Nobody would see the difference.
+        assertNull(heldRate(asked = 120f, real = 60f, limit = 30))
+        assertNull(heldRate(asked = 60f, real = 59.94f, limit = 0))
+        assertNull(heldRate(asked = 60f, real = 144f, limit = 0))
     }
 
     @Test

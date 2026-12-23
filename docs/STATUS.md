@@ -58,8 +58,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the player asks for it in the side bar, as it may hold a password.
 - `tools/verify.sh` does not run the client tests of the compositor on Windows; the
   CI does.
-- During a game, the frame limit can only go below the one it was started with, by whole
-  refresh periods of the screen.
+- The Redmagic 11 Pro holds its screen at 60 Hz for any application its own game space does not
+  know, whatever the application asks for. The side bar says so, and the images are paced on
+  the real rate of the screen. Only the player can choose 144 Hz, in the game space.
 - The temperatures of the CPU and of the GPU are refused to applications by the policy of
   the Redmagic 11 Pro, read on 2026-12-22. The HUD then shows the thermal headroom of
   Android. The CPU figure is the share of DirectEC and its game: Android hides the rest.
@@ -378,14 +379,25 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: the limit of images is chosen in the side bar only, takes effect at once and is
   kept for the next games. DXVK and VKD3D-Proton no longer have one of their own, which could
   not change during a game: the loader is the only one to wait.
-- 2026-12-23: Direct3D 9 and 12 with the driver of Qualcomm (0.842.44, Adreno 840). Both causes
-  were measured on the Redmagic, and the loader works around them (`repairs.rs`):
+- 2026-12-23: Direct3D 9 and 12 with the driver of Qualcomm (0.842.44, Adreno 840). The three
+  causes were measured on the Redmagic, and the loader works around them (`repairs.rs`):
   - the driver refuses any shader that copies a specialization constant with `OpCopyObject`,
     which the fixed pipeline of DXVK 3 does 37 times. The copy becomes an `OpBitcast` to the same
     type, which has the same length and the same meaning;
   - it announces that a texel buffer cannot start at any texel, and VKD3D-Proton gives up. It
     can: 3 920 readings in 9 formats, none wrong. The announcement is corrected for the Adreno
-    8xx only.
+    8xx only;
+  - it refuses a shader that loads a pointer to memory from a global structure outside of its
+    main function, as the decompressor of DirectStorage does, which VKD3D-Proton compiles before
+    anything else. The structure now holds the address as an integer.
+
+  Direct3D 12 then draws for x86-64, at the level 11 and with the shader model 6.0: this driver
+  has no tiled resources, which the level 12 requires. For x86 it still stops, on descriptors that
+  this driver does not map (`VK_ERROR_MEMORY_MAP_FAILED`). Turnip, on the same phone, reaches the
+  level 12 and the shader model 6.6 for x86-64.
+- 2026-12-23: images are paced on the rate the screen really has, read while the game runs, and
+  no longer on the one DirectEC asked for. The errors of VKD3D-Proton now go to the log of the
+  session.
 - 2026-12-23: a game was hidden on an external screen of the Redmagic, behind « Protection de la
   vie privée en cours ». The view of the game told Android it was a visible password, to avoid
   suggestions. It is now an ordinary text without suggestions, and what the keyboard is still

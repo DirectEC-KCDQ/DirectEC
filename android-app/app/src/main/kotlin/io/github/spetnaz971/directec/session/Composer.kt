@@ -18,6 +18,12 @@ class Composer(private val erase: (Int) -> Unit, private val type: (String) -> U
         word = text
     }
 
+    /** The keyboard takes back the last [count] characters, of this word or of those before. */
+    fun shorten(count: Int) {
+        erase(count)
+        word = word.dropLast(count)
+    }
+
     /** It will no longer change. */
     fun finish() {
         word = ""

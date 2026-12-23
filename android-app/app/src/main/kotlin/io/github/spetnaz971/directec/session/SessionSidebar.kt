@@ -94,6 +94,8 @@ data class SidebarState(
     val limit: Int,
     /** The lower limit the heat imposes for now. */
     val coolingLimit: Int?,
+    /** The rate at which the phone holds the screen, lower than what was asked for. */
+    val heldRate: Int? = null,
     val deliversShaders: Boolean,
     val findings: List<Finding>,
     val controls: Controls = Controls(),
@@ -264,6 +266,9 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
         Text(tr("Images par seconde"), style = MaterialTheme.typography.titleMedium)
         Choice(state.limits, state.limit, actions.limitFrameRate)
         Help(tr("Mémorisé pour ce jeu."))
+        if (state.heldRate != null) {
+            Text(tr("Écran limité à {0} Hz par le téléphone. À régler dans son espace de jeu.", state.heldRate), color = MaterialTheme.colorScheme.primary)
+        }
         SwitchRow(
             tr("Vitesse stable"), state.hud.steadiesSpeed,
             { actions.changeHud(state.hud.copy(steadiesSpeed = it)) },

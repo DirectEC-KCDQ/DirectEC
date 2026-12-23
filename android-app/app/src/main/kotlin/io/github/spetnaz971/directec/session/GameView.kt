@@ -227,7 +227,7 @@ class GameView(context: Context) : SurfaceView(context) {
         }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            erase(beforeLength)
+            composer.shorten(beforeLength)
             repeat(afterLength) { press(KeyEvent.KEYCODE_FORWARD_DEL) }
             return true
         }

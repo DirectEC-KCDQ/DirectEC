@@ -941,5 +941,6 @@
  "Plantage du jeu": "Вылет игры",
  "Constaté": "Зафиксировано",
  "Arrêt inattendu du jeu": "Неожиданная остановка игры",
- "Dernière partie : {0} % des shaders déjà prêts.": "Последняя игра: готово заранее {0} % шейдеров."
+ "Dernière partie : {0} % des shaders déjà prêts.": "Последняя игра: готово заранее {0} % шейдеров.",
+ "Écran limité à {0} Hz par le téléphone. À régler dans son espace de jeu.": "Телефон ограничивает экран до {0} Гц. Это меняется в его игровом режиме."
 }

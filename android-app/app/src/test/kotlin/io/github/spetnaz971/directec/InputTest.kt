@@ -489,6 +489,19 @@ class TextTest {
         composer.compose("a")
         assertEquals(listOf("\uD83D\uDE80", "erase 1"), typed)
     }
+
+    @Test
+    fun `letters taken back are not erased twice`() {
+        val typed = mutableListOf<String>()
+        val composer = Composer({ typed += "erase $it" }, { typed += it })
+        composer.compose("hey")
+        composer.shorten(1)
+        composer.compose("hex")
+        // More than the word: the rest was typed before it.
+        composer.shorten(5)
+        composer.compose("a")
+        assertEquals(listOf("hey", "erase 1", "x", "erase 5", "a"), typed)
+    }
 }
 
 class TouchMouseTest {
