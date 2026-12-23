@@ -323,7 +323,7 @@ private fun ImagesPanel(finishing: Finishing, change: (Finishing) -> Unit) {
         Text(tr("Netteté"), style = MaterialTheme.typography.titleMedium)
         Choice(sharpnesses, finishing.sharpness, { change(finishing.copy(sharpness = it)) })
     }
-    Help(tr("Valable pour cette partie ; l'image peut se figer un instant. Réglage permanent : « Moteur PC »."))
+    Help(tr("Conservé pour ce jeu. L'image peut se figer un instant."))
 }
 
 @Composable

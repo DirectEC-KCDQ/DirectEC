@@ -431,8 +431,10 @@ class ScreensTest {
         model.ended(SessionOutcome(dmc.id, 60))
         waitUntil { model.library.games.value.first { it.id == dmc.id }.playedSeconds == played + 60 }
         assertEquals(JsonPrimitive(40), kept())
-        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 0))
+        val images = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2")))
+        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 0, images = images))
         waitUntil { kept() == JsonPrimitive(0) }
+        assertEquals(JsonPrimitive("x2"), model.library.games.value.first { it.id == dmc.id }.player["frame_gen"])
     }
 
     @Test
@@ -1036,7 +1038,7 @@ class ScreensTest {
         waitUntil { finishing.images == 3 }
         click("Agrandissement net")
         waitFor("Netteté")
-        compose.onNode(hasText("Valable pour cette partie", substring = true)).performScrollTo()
+        compose.onNode(hasText("Conservé pour ce jeu", substring = true)).performScrollTo()
         click("Forte")
         click("Légère")
         waitUntil { finishing == Finishing(images = 3, isEnlarged = true, sharpness = 30) }
@@ -1044,6 +1046,11 @@ class ScreensTest {
         show("Agrandissement net")
         click("Désactivé")
         waitUntil { finishing.images == 1 }
+        // Only what changed is kept for the game.
+        val changes = mapOf("frame_gen" to JsonPrimitive("off"), "upscaler" to JsonPrimitive("spatial"), "sharpness" to JsonPrimitive(30))
+        assertEquals(changes, finishing.changesFrom(Finishing.of(settings)).toMap())
+        assertEquals(finishing, Finishing.of(finishing.changesFrom(Finishing.of(settings))))
+        assertEquals(emptyMap<String, Any>(), finishing.changesFrom(finishing).toMap())
     }
 
     @Test

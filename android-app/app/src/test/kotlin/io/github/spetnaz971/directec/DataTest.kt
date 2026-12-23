@@ -128,6 +128,8 @@ class SettingsTest {
         val source = File(repository, "directec-core/auto-profiler/src/settings.rs").readText()
         val keys = engineSettings.flatMap { it.settings }.flatMap { it.keys } + listOf("width", "height", "power_mode")
         for (key in keys) assertTrue(key, "pub $key:" in source)
+        // One is chosen in the side bar, the other by the engine alone.
+        assertEquals(emptySet<String>(), keys intersect setOf("frame_gen", "bcn_mode"))
     }
 
     @Test

@@ -774,7 +774,9 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (isFinishing) return
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
         val changed = limit.takeIf { it != chosenLimit() }
-        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed)))
+        val images = finishing.changesFrom(Finishing.of(launch.request.settings))
+        val outcome = SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed, images)
+        setResult(RESULT_OK, PlayGame.write(outcome))
         finish()
     }
 

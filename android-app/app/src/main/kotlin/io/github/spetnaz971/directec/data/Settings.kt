@@ -87,6 +87,15 @@ data class Finishing(
     /** In percent. */
     val sharpness: Int = 30,
 ) {
+    /** The settings that differ from those of [before]. */
+    fun changesFrom(before: Finishing): JsonObject = JsonObject(
+        buildMap {
+            if (images != before.images) put("frame_gen", JsonPrimitive(if (images == 1) "off" else "x$images"))
+            if (isEnlarged != before.isEnlarged) put("upscaler", JsonPrimitive(if (isEnlarged) "spatial" else "off"))
+            if (sharpness != before.sharpness) put("sharpness", JsonPrimitive(sharpness))
+        },
+    )
+
     companion object {
         fun of(settings: JsonObject): Finishing {
             fun text(id: String) = settings[id]?.jsonPrimitive?.contentOrNull
@@ -167,18 +176,6 @@ val engineSettings get() = listOf(
                 "hdr",
                 "HDR10",
                 tr("Couleurs et luminosité étendues, pour les jeux et écrans compatibles. Appliqué au prochain lancement. À désactiver si l'image paraît délavée ou trop sombre."),
-            ),
-            choice(
-                "bcn_mode",
-                tr("Textures compressées (BC1 à BC7)"),
-                tr("Décode les textures que le GPU ne lit pas, notamment sur Mali. Elles occupent alors 4 à 8 fois plus de mémoire. « Toutes » : si un pilote les affiche mal."),
-                "auto" to tr("Automatique"), "full" to tr("Toutes"), "partial" to tr("BC6 et BC7"), "none" to tr("Aucune conversion"),
-            ),
-            choice(
-                "frame_gen",
-                "Opti'FrameGen",
-                tr("Ajoute des images intermédiaires pour des mouvements plus fluides, avec une légère latence. Recommandé à partir de 40 images par seconde. La limite d'images les inclut."),
-                "off" to tr("Désactivé"), "x2" to tr("× 2"), "x3" to tr("× 3"), "x4" to tr("× 4"),
             ),
             Setting.Toggle(
                 "gpu_turbo",

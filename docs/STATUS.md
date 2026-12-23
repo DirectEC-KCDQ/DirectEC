@@ -417,3 +417,6 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: the figures over the game are dragged with a finger and stay where they are left,
   never out of the screen. They are under the buttons of the screen, which still answer. Without
   buttons, nothing but the figures covers the game any more. Not tried on a phone yet.
+- 2026-12-23: Opti'FrameGen and the decoding of compressed textures leave « Moteur PC ». The
+  first is chosen in the side bar, and kept for the game with the enlargement and its sharpness;
+  the second is decided by the engine alone. Both still work as before.
