@@ -8,6 +8,7 @@ import android.hardware.input.InputManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.VibratorManager
+import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -44,6 +45,7 @@ import io.github.spetnaz971.directec.data.ControlsStore
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.coolingModeFor
 import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.ui.DirectEcTheme
@@ -112,6 +114,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var limit by mutableIntStateOf(0)
     private var appliedLimit = 0
     private var guard: HeatGuard? = null
+    private var mode: Display.Mode? = null
+    private var coolMode: Display.Mode? = null
     private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
     private var isPhoneHot by mutableStateOf(false)
@@ -177,7 +181,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         limits = liveLimits(mode.refreshRate.roundToInt(), limit)
         this.limit = limit
         appliedLimit = limit
-        guard = HeatGuard(limits.drop(1).map { it.first })
+        val factor = settings["frame_gen"]?.jsonPrimitive?.contentOrNull?.removePrefix("x")?.toIntOrNull() ?: 1
+        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode, factor)
+        this.mode = mode
+        this.coolMode = coolMode
+        guard = HeatGuard(coolLimit, limits.drop(1).map { it.first })
         window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             preferredDisplayModeId = mode.modeId
@@ -270,7 +278,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyLimit(rate: Int) {
         if (rate == appliedLimit) return
         appliedLimit = rate
-        NativeCore.limitFrameRate(rate)
+        // At 144 Hz, 30 images per second would be 28.8: the hot phone gets a slower screen.
+        val shown = (if (rate != limit && rate == guard?.floor) coolMode else mode) ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = shown.modeId }
+        NativeCore.limitFrameRate(rate, (shown.refreshRate * 1000).roundToInt())
     }
 
     private suspend fun guardAgainstHeat(read: suspend () -> Heat) {

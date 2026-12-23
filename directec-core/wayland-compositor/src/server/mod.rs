@@ -62,6 +62,15 @@ pub struct Frame<H> {
     pub commit: u32,
 }
 
+/// How fast games draw, once they run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameRate {
+    /// In frames per second, 0 without limit.
+    pub limit: u32,
+    /// Of the screen, in millihertz.
+    pub refresh: u32,
+}
+
 /// Displays what the compositor decides.
 pub trait Presenter: 'static {
     /// Image shared by the Vulkan loader, an `AHardwareBuffer` on Android.
@@ -180,7 +189,7 @@ pub struct Compositor<P: Presenter> {
     serial: u32,
     frame_callbacks: Vec<WlCallback>,
     /// Chosen during the session: `None` until then.
-    frame_rate: Option<u32>,
+    frame_rate: Option<FrameRate>,
     seat: seat::Seat,
     keymap: String,
     /// Scratch space for reading images.
@@ -511,10 +520,9 @@ impl<P: Presenter> Server<P> {
         }
     }
 
-    /// Changes the highest frame rate of the games, 0 for none, with the next
-    /// [`Self::dispatch`].
-    pub fn limit_frame_rate(&mut self, limit: u32) {
-        self.state.limit_frame_rate(limit);
+    /// Changes the frame rate of the games, with the next [`Self::dispatch`].
+    pub fn limit_frame_rate(&mut self, rate: FrameRate) {
+        self.state.limit_frame_rate(rate);
     }
 
     /// Forwards an input event, with the next [`Self::dispatch`]. `time` is in

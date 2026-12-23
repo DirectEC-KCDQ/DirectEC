@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Images rendered by the graphics processor: `directec_buffer_v1`.
 
-use super::{Compositor, Frame, Next, Presenter, SurfaceState};
+use super::{Compositor, Frame, FrameRate, Next, Presenter, SurfaceState};
 use crate::scene::SurfaceId;
 use directec_buffer_protocol::server::{
     directec_buffer_manager_v1::{self, DirectecBufferManagerV1},
@@ -98,13 +98,13 @@ impl<P: Presenter> Compositor<P> {
         }
     }
 
-    pub(super) fn limit_frame_rate(&mut self, limit: u32) {
-        self.frame_rate = Some(limit);
+    pub(super) fn limit_frame_rate(&mut self, rate: FrameRate) {
+        self.frame_rate = Some(rate);
         let syncs = self
             .surfaces
             .values()
             .filter_map(|state| state.sync.as_ref());
-        syncs.for_each(|sync| tell_limit(sync, limit));
+        syncs.for_each(|sync| tell_rate(sync, rate));
     }
 
     pub(super) fn retire(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) {
@@ -140,9 +140,9 @@ impl<P: Presenter> Compositor<P> {
     }
 }
 
-fn tell_limit(sync: &DirectecSurfaceSyncV1, limit: u32) {
+fn tell_rate(sync: &DirectecSurfaceSyncV1, rate: FrameRate) {
     if sync.version() >= directec_surface_sync_v1::EVT_FRAME_RATE_SINCE {
-        sync.frame_rate(limit);
+        sync.frame_rate(rate.limit, rate.refresh);
     }
 }
 
@@ -196,7 +196,7 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
             directec_buffer_manager_v1::Request::GetSurfaceSync { id, surface } => {
                 let surface = surface.data::<SurfaceId>().copied().unwrap_or_default();
                 let sync = init.init(id, surface);
-                let limit = state.frame_rate;
+                let rate = state.frame_rate;
                 let Some(state) = state.surfaces.get_mut(&surface) else {
                     return;
                 };
@@ -207,8 +207,8 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
                 let sync = state.sync.insert(sync);
                 state.commits = 0;
                 // Games replace their surfaces when they change of resolution.
-                if let Some(limit) = limit {
-                    tell_limit(sync, limit);
+                if let Some(rate) = rate {
+                    tell_rate(sync, rate);
                 }
             }
             _ => {}

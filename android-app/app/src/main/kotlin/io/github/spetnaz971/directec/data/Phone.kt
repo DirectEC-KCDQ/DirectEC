@@ -16,6 +16,9 @@ import kotlin.math.roundToInt
 private const val LOWEST_REFRESH = 60
 private const val LOWEST_LIMIT = 24
 
+/** What a game keeps on a phone that is too hot, chosen by the owner of the project. */
+private const val COOL_RATE = 30
+
 private fun isMultiple(refresh: Float, rate: Int): Boolean {
     val ratio = refresh / rate
     return ratio > 0.98f && abs(ratio - ratio.roundToInt()) < 0.02f
@@ -42,13 +45,37 @@ fun liveLimits(refresh: Int, atStart: Int): List<Pair<Int, String>> {
     return listOf(first) + rates.map { it to "$it" }
 }
 
+/**
+ * The limit and the refresh rate for a phone that is too hot, on a screen now at [refresh].
+ * The game itself keeps [COOL_RATE] frames per second, or the closest above that the screen
+ * can show, when [factor] images are displayed for each of its own.
+ */
+fun coolingFor(rates: List<Float>, refresh: Float, factor: Int): Pair<Int, Float> {
+    val wanted = COOL_RATE * factor
+    val calm = rates.filter { it > LOWEST_REFRESH - 1 && it <= refresh && isMultiple(it, wanted) }.minOrNull()
+    if (calm != null) return wanted to calm
+    val rounded = refresh.roundToInt()
+    return ((4 downTo 1).map { rounded / it }.firstOrNull { it >= wanted } ?: rounded) to refresh
+}
+
+private fun modesOf(display: Display): List<Display.Mode> {
+    val current = display.mode
+    return display.supportedModes
+        .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+}
+
 /** The mode for such a game, at the current resolution. */
 fun modeFor(display: Display, limit: Int = 0, savesPower: Boolean = false): Display.Mode {
-    val current = display.mode
-    val modes = display.supportedModes
-        .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+    val modes = modesOf(display)
     val refresh = refreshFor(modes.map(Display.Mode::getRefreshRate), limit, savesPower)
-    return modes.find { it.refreshRate == refresh } ?: current
+    return modes.find { it.refreshRate == refresh } ?: display.mode
+}
+
+/** The limit and the mode for a phone that is too hot, see [coolingFor]. */
+fun coolingModeFor(display: Display, mode: Display.Mode, factor: Int): Pair<Int, Display.Mode> {
+    val modes = modesOf(display)
+    val (limit, refresh) = coolingFor(modes.map(Display.Mode::getRefreshRate), mode.refreshRate, factor)
+    return limit to (modes.find { it.refreshRate == refresh } ?: mode)
 }
 
 suspend fun describePhone(context: Context, core: Core): Hardware {

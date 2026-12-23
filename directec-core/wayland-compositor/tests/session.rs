@@ -6,7 +6,9 @@
 use directec_buffer_protocol::client::{directec_buffer_manager_v1, directec_surface_sync_v1};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Layer, Rect, SurfaceId};
-use directec_compositor::server::{Frame, Image, Monitor, PointerState, Presenter, Server};
+use directec_compositor::server::{
+    Frame, FrameRate, Image, Monitor, PointerState, Presenter, Server,
+};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -183,7 +185,7 @@ record! {
             nanoseconds,
             ..
         } => Some(format!("presented {commit} at {seconds_low}.{nanoseconds:09}")),
-        directec_surface_sync_v1::Event::FrameRate { limit } => Some(format!("limit {limit}")),
+        directec_surface_sync_v1::Event::FrameRate { limit, refresh } => Some(format!("limit {limit} at {refresh}")),
         _ => None,
     };
     xdg_toplevel::XdgToplevel => |_, event| match event {
@@ -680,14 +682,15 @@ fn the_limit_chosen_during_a_game_reaches_every_surface() {
     let _sync = session.buffers.get_surface_sync(&surface, &handle, ());
     // The limit the game was started with is its own business.
     assert!(!session.log().iter().any(|line| line.starts_with("limit")));
-    session.server.limit_frame_rate(60);
-    assert_eq!(session.log(), ["limit 60"]);
+    let rate = |limit, refresh| FrameRate { limit, refresh };
+    session.server.limit_frame_rate(rate(60, 120_000));
+    assert_eq!(session.log(), ["limit 60 at 120000"]);
     // Also those that come later.
     let other = session.surface();
     let _other = session.buffers.get_surface_sync(&other, &handle, ());
-    assert_eq!(session.log(), ["limit 60"]);
-    session.server.limit_frame_rate(0);
-    assert_eq!(session.log(), ["limit 0", "limit 0"]);
+    assert_eq!(session.log(), ["limit 60 at 120000"]);
+    session.server.limit_frame_rate(rate(0, 144_000));
+    assert_eq!(session.log(), ["limit 0 at 144000"; 2]);
 }
 
 #[test]

@@ -5,6 +5,7 @@
 use crate::core::{Core, Failure};
 use crate::session::{Panel, Session};
 use directec_compositor::input::InputEvent;
+use directec_compositor::server::FrameRate;
 use directec_gamepad_hub::{axis, Pad};
 use directec_presenter::Window;
 use jni::objects::{JObject, JShortArray, JString};
@@ -155,15 +156,21 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_skipShader
     with(Session::skip_shaders);
 }
 
-/// Highest frame rate of the running game, 0 for none.
+/// Highest frame rate of the running game, 0 for none, and refresh rate of the screen in
+/// millihertz.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_limitFrameRate(
     _: JNIEnv<'_>,
     _: JObject<'_>,
     limit: jint,
+    refresh: jint,
 ) {
-    let limit = u32::try_from(limit).unwrap_or(0);
-    with(|session| session.display.limit_frame_rate(limit));
+    let positive = |value| u32::try_from(value).unwrap_or(0);
+    let rate = FrameRate {
+        limit: positive(limit),
+        refresh: positive(refresh),
+    };
+    with(|session| session.display.limit_frame_rate(rate));
 }
 
 /// Ends the session, which may take a few seconds.

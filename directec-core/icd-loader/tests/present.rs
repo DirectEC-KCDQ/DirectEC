@@ -6,6 +6,7 @@
 mod game;
 
 use ash::vk;
+use directec_compositor::server::FrameRate;
 use directec_vulkan::vkGetInstanceProcAddr;
 use game::*;
 use std::time::Duration;
@@ -164,6 +165,7 @@ fn the_limit_of_the_player_wins_over_the_mode_of_the_game() {
 
 #[test]
 fn the_limit_can_change_during_the_game() {
+    let rate = |limit, refresh| FrameRate { limit, refresh };
     let game = Game::new();
     let swapchain = game.swapchain(vk::PresentModeKHR::IMMEDIATE, vk::SwapchainKHR::null());
     let next = || {
@@ -178,11 +180,21 @@ fn the_limit_can_change_during_the_game() {
     // The message crosses two threads: a few frames may still leave without it.
     let becomes = |is_limited: bool| (0..1000).any(|_| next().is_some() == is_limited);
     assert_eq!(next(), None);
-    game.session.run(|server| server.limit_frame_rate(72));
+    game.session
+        .run(move |server| server.limit_frame_rate(rate(72, 144_000)));
     assert!(becomes(true));
     let times: Vec<_> = (0..3).map(|_| next().unwrap()).collect();
     assert!(times.windows(2).all(|pair| pair[1] - pair[0] > 13_000_000));
-    game.session.run(|server| server.limit_frame_rate(0));
+    // A screen at 60 Hz shows exactly 30 images per second, which one at 144 Hz cannot.
+    game.session
+        .run(move |server| server.limit_frame_rate(rate(30, 60_000)));
+    let is_steady = |_| {
+        let gap = next().unwrap().abs_diff(next().unwrap());
+        (33_200_000..33_500_000).contains(&gap)
+    };
+    assert!((0..100).any(is_steady));
+    game.session
+        .run(move |server| server.limit_frame_rate(rate(0, 144_000)));
     assert!(becomes(false));
     game.destroy_swapchain(swapchain);
     game.finish();

@@ -188,3 +188,6 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   one pass, before or after Opti'FrameGen. Off by default: the display enlarges for free.
 - 2026-12-23: the store of Steam was asked again for each game without a cover, at each
   start of the application. It is now asked once, unless the player insists.
+- 2026-12-23: at 95 % of the heat Android allows, a game goes to 30 images per second at
+  once, never under, instead of going down step by step. The screen goes to 60 Hz
+  meanwhile: at 144 Hz, 30 would be 28.8. The switch is in the side bar.

@@ -64,9 +64,12 @@
     </event>
     <event name="frame_rate" since="2">
       <description summary="the player changed the highest frame rate">
-        Replaces the limit the program was started with.
+        Replaces the limit the program was started with. The screen may change its
+        refresh rate at the same time, which the wl_output does not tell: Windows
+        would see another monitor.
       </description>
       <arg name="limit" type="uint" summary="in frames per second, 0 without limit"/>
+      <arg name="refresh" type="uint" summary="of the screen, in millihertz"/>
     </event>
   </interface>
 </protocol>

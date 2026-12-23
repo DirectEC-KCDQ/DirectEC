@@ -158,14 +158,14 @@ private fun GamePage(state: SidebarState, actions: SessionActions) {
         if (state.limits.size > 1) {
             Text("Limite pour cette partie", style = MaterialTheme.typography.titleMedium)
             Choice(state.limits, state.limit, actions.limitFrameRate)
-            SwitchRow(
-                "Protection contre la surchauffe", state.hud.avoidsHeat,
-                { actions.changeHud(state.hud.copy(avoidsHeat = it)) },
-                "Baisse la limite d'un cran avant que le téléphone ne se bride, puis la remonte quand il a refroidi.",
-            )
-            if (state.coolingLimit != null) {
-                Text("Limite baissée à ${state.coolingLimit} le temps de refroidir.", color = MaterialTheme.colorScheme.primary)
-            }
+        }
+        SwitchRow(
+            "Protection contre la surchauffe", state.hud.avoidsHeat,
+            { actions.changeHud(state.hud.copy(avoidsHeat = it)) },
+            "À 95 % de chauffe, la limite descend à 30 images par seconde, jamais en dessous. Elle remonte par paliers quand le téléphone a refroidi.",
+        )
+        if (state.coolingLimit != null) {
+            Text("Limite baissée à ${state.coolingLimit} le temps de refroidir.", color = MaterialTheme.colorScheme.primary)
         }
     }
     Panel(Modifier.fillMaxWidth(), "Direct Shader Delivery") {

@@ -6,7 +6,7 @@ use crate::looper::Looper;
 use crate::stats::{FrameTimes, Smoothness};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Fit, SurfaceId};
-use directec_compositor::server::{Monitor, PointerState, Server};
+use directec_compositor::server::{FrameRate, Monitor, PointerState, Server};
 use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use std::io;
@@ -25,7 +25,7 @@ enum Command {
     Input(InputEvent, u32),
     Text(String),
     ReleaseKeys(u32),
-    LimitFrameRate(u32),
+    LimitFrameRate(FrameRate),
     Stop,
 }
 
@@ -158,9 +158,9 @@ impl Display {
         self.send(Command::Text(text));
     }
 
-    /// Changes the highest frame rate of the game while it runs, 0 for none.
-    pub fn limit_frame_rate(&self, limit: u32) {
-        self.send(Command::LimitFrameRate(limit));
+    /// Changes the frame rate of the game while it runs.
+    pub fn limit_frame_rate(&self, rate: FrameRate) {
+        self.send(Command::LimitFrameRate(rate));
     }
 
     /// To be called when the application loses the focus.
@@ -275,7 +275,7 @@ impl Loop {
             Command::Input(event, time) => self.server.input(event, time),
             Command::Text(text) => self.server.commit_text(&text),
             Command::ReleaseKeys(time) => self.server.release_keys(time),
-            Command::LimitFrameRate(limit) => self.server.limit_frame_rate(limit),
+            Command::LimitFrameRate(rate) => self.server.limit_frame_rate(rate),
             Command::Stop => return Ok(false),
         }
         Ok(true)

@@ -3,12 +3,13 @@
 package io.github.spetnaz971.directec.session
 
 /**
- * Lowers the frame limit just before the phone slows itself down, and gives it back once it
- * has cooled. A steady lower rate is smoother than what a hot phone makes of a higher one.
+ * Lowers the frame limit to [floor], never under, just before the phone slows itself down,
+ * and gives it back step by step once it has cooled. A steady lower rate is smoother than
+ * what a hot phone makes of a higher one.
  *
  * [rates] are those the screen can keep, from the highest.
  */
-class HeatGuard(private val rates: List<Int>) {
+class HeatGuard(val floor: Int, private val rates: List<Int>) {
     /** Null while the choice of the player stands. */
     var limit: Int? = null
         private set
@@ -23,7 +24,7 @@ class HeatGuard(private val rates: List<Int>) {
     fun update(now: Long, heat: Heat, fps: Double, wanted: Int): Int {
         hotSince = if (heat.isHigh) hotSince ?: now else null
         coolSince = if (heat.isLow) coolSince ?: now else null
-        // Heat follows the load with a delay: each step gets the time to show its effect.
+        // Heat follows the load with a delay: each change gets the time to show its effect.
         val isSettled = changedAt?.let { now - it >= SETTLING_MS } != false
         if (isSettled && lasts(hotSince, now, HOT_MS)) lower(now, fps, wanted)
         if (isSettled && lasts(coolSince, now, COOL_MS)) raise(now)
@@ -47,8 +48,8 @@ class HeatGuard(private val rates: List<Int>) {
         // A limit the game does not reach would change nothing.
         val reached = if (fps >= 1) fps.toInt() else Int.MAX_VALUE
         val current = minOf(limit ?: Int.MAX_VALUE, if (wanted > 0) wanted else Int.MAX_VALUE, reached)
-        val lower = rates.firstOrNull { it in LOWEST_RATE until current } ?: return
-        limit = lower
+        if (current <= floor) return
+        limit = floor
         changedAt = now
     }
 
@@ -68,7 +69,6 @@ data class Heat(val share: Int? = null, val status: Int = 0) {
 
 private const val HIGH = 95
 private const val LOW = 85
-private const val LOWEST_RATE = 30
 private const val HOT_MS = 5_000L
 private const val COOL_MS = 30_000L
 private const val SETTLING_MS = 30_000L

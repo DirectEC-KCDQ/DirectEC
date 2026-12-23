@@ -105,7 +105,7 @@ class SensorsTest {
 }
 
 class HeatGuardTest {
-    private val guard = HeatGuard(listOf(144, 72, 48, 36, 28))
+    private val guard = HeatGuard(floor = 30, listOf(144, 72, 48, 36, 28))
     private var now = 0L
 
     /** The limit after [seconds] at this heat. */
@@ -129,35 +129,38 @@ class HeatGuardTest {
     }
 
     @Test
-    fun `a hot phone goes down step by step, then back`() {
-        assertEquals(72, after(8, 97))
-        assertEquals(72, after(20, 97, fps = 71.0))
-        assertEquals(48, after(12, 97, fps = 71.0))
+    fun `a hot phone goes down to 30 at once, then back step by step`() {
+        assertEquals(0, after(300, 94))
+        assertEquals(30, after(8, 95))
         // Between the two, the limit stays: it would go back and forth.
-        assertEquals(48, after(300, 90, fps = 48.0))
+        assertEquals(30, after(300, 90, fps = 30.0))
+        assertEquals(36, after(32, 70, fps = 30.0))
+        assertEquals(48, after(32, 70, fps = 36.0))
         assertEquals(72, after(32, 70, fps = 48.0))
         assertEquals(144, after(32, 70, fps = 72.0))
         assertEquals(0, after(32, 70))
     }
 
     @Test
-    fun `the steps are below what the game really does`() {
-        assertEquals(48, after(8, 97, fps = 55.0))
-        // Never under what can be played.
-        assertEquals(36, after(300, 100, fps = 48.0))
+    fun `the limit never goes under 30`() {
+        assertEquals(30, after(600, 100, fps = 55.0))
+        guard.release()
+        // It would change nothing for a game that is slower.
+        assertEquals(0, after(600, 100, fps = 28.0))
+        assertEquals(24, after(600, 100, fps = 24.0, wanted = 24))
     }
 
     @Test
     fun `the player keeps the last word`() {
-        assertEquals(48, after(8, 97, fps = 72.0, wanted = 72))
-        assertEquals(36, after(1, 97, fps = 36.0, wanted = 36))
+        assertEquals(30, after(8, 97, fps = 72.0, wanted = 72))
+        assertEquals(24, after(1, 97, fps = 24.0, wanted = 24))
         guard.release()
         assertEquals(72, after(1, 97, wanted = 72))
     }
 
     @Test
     fun `the status is enough when the phone tells nothing else`() {
-        assertEquals(72, after(8, null, status = 2))
+        assertEquals(30, after(8, null, status = 2))
     }
 }
 

@@ -30,7 +30,7 @@ object NativeCore {
     external fun closeSession()
 
     /** Highest frame rate of the running game, 0 for none. */
-    external fun limitFrameRate(limit: Int)
+    external fun limitFrameRate(limit: Int, refresh: Int)
 
     /** Starts the game without waiting for its shaders. */
     external fun skipShaders()

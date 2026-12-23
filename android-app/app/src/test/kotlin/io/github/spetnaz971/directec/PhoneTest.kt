@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.KeyboardLayout
+import io.github.spetnaz971.directec.data.coolingFor
 import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.data.refreshFor
 import io.github.spetnaz971.directec.session.Phone
@@ -43,6 +44,18 @@ class RefreshTest {
         // Slower rates are for videos and the lock screen.
         assertEquals(60f, refreshFor(listOf(1f, 30f, 60f), 30, savesPower = true))
         assertEquals(50f, refreshFor(listOf(48f, 50f), 0, savesPower = false))
+    }
+
+    @Test
+    fun `a hot phone shows 30 images of the game, never less`() {
+        assertEquals(30 to 60.000004f, coolingFor(rates, 144.00002f, factor = 1))
+        // Generated images are added to those 30.
+        assertEquals(60 to 60.000004f, coolingFor(rates, 144.00002f, factor = 2))
+        assertEquals(90 to 90f, coolingFor(rates, 144.00002f, factor = 3))
+        assertEquals(120 to 120.00001f, coolingFor(rates, 144.00002f, factor = 4))
+        // 28 would be under it.
+        assertEquals(36 to 144f, coolingFor(listOf(144f), 144f, factor = 1))
+        assertEquals(60 to 60f, coolingFor(listOf(60f), 60f, factor = 3))
     }
 
     @Test

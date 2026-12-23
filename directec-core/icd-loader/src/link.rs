@@ -368,12 +368,13 @@ impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
                 drop(timeline);
                 events.common.changed.notify_all();
             }
-            directec_surface_sync_v1::Event::FrameRate { limit } => {
+            directec_surface_sync_v1::Event::FrameRate { limit, refresh } => {
                 let mut timeline = events.common.timeline();
-                let config = PacerConfig {
-                    target_fps: limit_of(limit),
-                    ..*timeline.pacer.config()
-                };
+                let mut config = *timeline.pacer.config();
+                config.target_fps = limit_of(limit);
+                if refresh > 0 {
+                    config.refresh_period = 1_000_000_000_000 / Nanos::from(refresh);
+                }
                 timeline.pacer.reconfigure(config);
             }
             _ => {}
