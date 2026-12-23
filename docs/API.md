@@ -6,12 +6,14 @@ account.
 
 | Address | Content |
 |---|---|
-| `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/api/v1/feed.json` | everything, in one request |
-| `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/api/v1/components.json` | the catalogue alone |
-| `https://github.com/DirectEC-KCDQ/DirectEC/releases/download/components/<file>` | a component, its notices or its source code |
+| `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC-API/main/v1/feed.json` | everything, in one request |
+| `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC-API/main/v1/components.json` | the catalogue alone |
+| `https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/<file>` | a component, its notices or its source code |
 
-They only answer while the repository is public. Otherwise the application keeps the
-catalogue it was built with, and downloads each component from its `origin`.
+They are in a small repository of their own,
+[DirectEC-API](https://github.com/DirectEC-KCDQ/DirectEC-API), which stays public when this
+one is private. Without an answer, the application keeps the catalogue it was built with,
+and downloads each component from its `origin`.
 
 ## Limits
 
@@ -47,14 +49,16 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
 
 ## Publishing
 
-- **An announcement**: add `api/news/<year>-<month>-<day>-<name>.md` to `main`, with a
+Everything is prepared here, then published by hand from a computer, once merged in `main`:
+`bash tools/publish_api.sh <work folder>`. Releases are those of DirectEC-API.
+
+- **An announcement**: add `api/news/<year>-<month>-<day>-<name>.md`, with a
   title (`# …`) and a text, in French: players read it. `<same name>.es.md`, `.pt.md` and
   `.ru.md` translate it.
 - **An update of the application**: add `DirectEC-<version>.apk`, signed with the key of the
-  project, to the release `update`, then run the workflow `API` by hand: GitHub does not
-  tell it about files added to a release. Phones are offered the highest version when the
+  project, to the release `update`, then publish. Phones are offered the highest version when the
   player looks for updates.
-- **Other files**: publish a GitHub release. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz`, `.tar.gz` and
+- **Other files**: publish a GitHub release, then the API. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz`, `.tar.gz` and
   `.so` files can then be installed from the application, and an `.apk` is announced as
   a new version. GitHub computes the digests.
 - **A component of the catalogue**: change the manifest and increase its `revision`. Only
@@ -70,4 +74,4 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
   them from Microsoft, and only keeps the libraries named by
   [`windows-modules.json`](../third_party/manifests/windows-modules.json).
 
-The workflow `API` then rebuilds the branch `api`, which must not be edited by hand.
+The branch `main` of DirectEC-API is replaced each time: it must not be edited by hand.

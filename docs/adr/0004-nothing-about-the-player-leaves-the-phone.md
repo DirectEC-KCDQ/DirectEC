@@ -37,5 +37,5 @@ for a permission missing from its list.
 - A bug on a phone is only known when a player reports it. The log can be exported and
   shared safely.
 - A value may be hidden from the log although it was harmless.
-- The API only answers while the repository is public. The application then says that the
-  news are not available, and keeps working.
+- Without an answer of the API, the application says that the news are not available, and
+  keeps working.
