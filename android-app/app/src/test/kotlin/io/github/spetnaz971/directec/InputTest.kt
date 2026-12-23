@@ -2,13 +2,18 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec
 
+import android.app.Activity
 import android.content.Context
 import android.hardware.input.InputManager
+import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.Surface
+import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
@@ -30,6 +35,7 @@ import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.PadArrangement
 import io.github.spetnaz971.directec.session.PadSink
 import io.github.spetnaz971.directec.session.PadState
+import io.github.spetnaz971.directec.session.Pointer
 import io.github.spetnaz971.directec.session.Rumble
 import io.github.spetnaz971.directec.session.Seat
 import io.github.spetnaz971.directec.session.TouchMouse
@@ -52,7 +58,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class PadStateTest {
@@ -469,6 +477,30 @@ class TextTest {
         assertEquals(InputType.TYPE_CLASS_TEXT, editor.inputType and InputType.TYPE_MASK_CLASS)
         // The Redmagic covers its external screen for any kind of password, even a visible one.
         assertEquals(InputType.TYPE_TEXT_VARIATION_NORMAL, editor.inputType and InputType.TYPE_MASK_VARIATION)
+    }
+
+    @Test
+    fun `what is over the game gets the keys and the mouse`() {
+        val screen = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val game = GameView(screen)
+        val menu = View(screen).apply { isFocusableInTouchMode = true }
+        screen.setContentView(FrameLayout(screen).apply { addView(game); addView(menu) })
+        shadowOf(Looper.getMainLooper()).idle()
+        game.requestFocus()
+        game.setPointer(Pointer(isLocked = true, cursor = "none"))
+        game.isPlayed = false
+        // Even after a touch, when Android leaves the focus where it is.
+        assertFalse(game.isFocused)
+        assertFalse(game.requestFocusFromTouch())
+        assertTrue(menu.requestFocus())
+        val mouse = MotionEvent.obtain(0, 0, MotionEvent.ACTION_HOVER_MOVE, 10f, 10f, 0)
+        val arrow = PointerIcon.getSystemIcon(screen, PointerIcon.TYPE_ARROW)
+        // The game hides its own.
+        assertEquals(arrow, game.onResolvePointerIcon(mouse, 0))
+        game.isPlayed = true
+        assertTrue(game.isFocused)
+        assertEquals(PointerIcon.getSystemIcon(screen, PointerIcon.TYPE_NULL), game.onResolvePointerIcon(mouse, 0))
+        mouse.recycle()
     }
 
     @Test

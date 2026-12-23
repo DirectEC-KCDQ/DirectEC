@@ -65,6 +65,19 @@ class GameView(context: Context) : SurfaceView(context) {
         contentDescription = tr("Jeu")
     }
 
+    /**
+     * Whether the player plays. Otherwise the keys, the sticks and the mouse belong to what covers
+     * the game: after a touch, Android leaves them to the view that had them.
+     */
+    var isPlayed = true
+        set(value) {
+            field = value
+            isFocusable = value
+            isFocusableInTouchMode = value
+            if (value) requestFocus()
+            updateCapture()
+        }
+
     fun setPointer(pointer: Pointer) {
         cursor = PointerIcon.getSystemIcon(context, iconOf(pointer.cursor))
         wantsCapture = pointer.isLocked
@@ -73,7 +86,7 @@ class GameView(context: Context) : SurfaceView(context) {
     }
 
     private fun updateCapture() {
-        if (wantsCapture && hasWindowFocus() && isFocused) requestPointerCapture() else releasePointerCapture()
+        if (wantsCapture && isPlayed && hasWindowFocus() && isFocused) requestPointerCapture() else releasePointerCapture()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -86,7 +99,9 @@ class GameView(context: Context) : SurfaceView(context) {
         updateCapture()
     }
 
-    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon = cursor
+    /** The game may hide its cursor, but not the one the player needs elsewhere. */
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon =
+        if (isPlayed) cursor else PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
 
     // Taps belong to the game, not to accessibility actions of this view.
     @SuppressLint("ClickableViewAccessibility")

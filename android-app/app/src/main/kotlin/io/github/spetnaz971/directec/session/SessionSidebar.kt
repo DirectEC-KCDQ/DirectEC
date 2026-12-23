@@ -42,9 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -208,6 +211,8 @@ fun SessionSidebar(state: SidebarState, actions: SessionActions) {
                 Modifier
                     .fillMaxSize()
                     .background(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
+                    // A controller would stop there, without seeing where it is.
+                    .focusProperties { canFocus = false }
                     .clickable(interactionSource = null, indication = null, onClick = actions.resume),
             )
         }
@@ -221,7 +226,10 @@ fun SessionSidebar(state: SidebarState, actions: SessionActions) {
 private fun Bar(state: SidebarState, actions: SessionActions) {
     val first = remember { FocusRequester() }
     val layout = actions.layout
+    val input = LocalInputModeManager.current
     LaunchedEffect(Unit) {
+        // After a touch, nothing can be reached with a controller until Android is told of it.
+        if (state.peripherals.isNotEmpty()) input.requestInputMode(InputMode.Keyboard)
         first.requestFocus()
         // Nobody opens the bar twice in a row to leave.
         if (layout.page == Page.Leave) layout.page = Page.Commands

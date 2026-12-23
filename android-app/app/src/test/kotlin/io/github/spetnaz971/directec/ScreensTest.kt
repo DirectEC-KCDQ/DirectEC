@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
@@ -50,13 +52,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -1060,6 +1065,40 @@ class ScreensTest {
         click("Rester")
         click("Fermer")
         assertEquals(listOf("battery", "limit 40", "keys 2", "paste", "resume", "close"), done)
+    }
+
+    @Test
+    fun `a controller reaches the whole side bar after a touch`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        var resumed = 0
+        val sidebar = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
+            limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+            peripherals = listOf(Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1)),
+        )
+        compose.setContent {
+            val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, {})
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) }
+        }
+        fun isOn(text: String) = compose.onAllNodes(hasText(text) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        fun press(key: Key) = compose.onAllNodes(isFocused())[0].performKeyInput { pressKey(key) }
+        waitUntil { isOn("Reprendre") }
+        press(Key.DirectionDown)
+        waitUntil { isOn("Performances") }
+        press(Key.DirectionLeft)
+        waitUntil { isOn("Commandes") }
+        press(Key.DirectionRight)
+        waitUntil { isOn("Performances") }
+        picture("sidebar-controller-night")
+        press(Key.DirectionCenter)
+        waitFor("Vitesse stable")
+        // Nothing of what is behind the bar can be reached.
+        repeat(4) { press(Key.DirectionUp) }
+        waitUntil { isOn("Reprendre") }
+        press(Key.DirectionLeft)
+        waitUntil { isOn("Reprendre") }
+        press(Key.DirectionCenter)
+        waitUntil { resumed == 1 }
     }
 
     @Test

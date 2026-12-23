@@ -462,7 +462,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun setPreparing(isPreparing: Boolean) {
         if (isPreparing == this.isPreparing) return
         this.isPreparing = isPreparing
-        if (isPreparing || isMenuOpen) overlay.requestFocus() else game.requestFocus()
+        updateFocus()
+    }
+
+    /** What is over the game gets the keys, the controllers and the mouse as long as it is there. */
+    private fun updateFocus() {
+        game.isPlayed = !isMenuOpen && !isArranging && !isPreparing
+        if (!game.isPlayed) overlay.requestFocus()
     }
 
     private fun setMenu(isOpen: Boolean) {
@@ -480,7 +486,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateOverlay()
         updateTouchPad()
         updateSenses()
-        if (isOpen || isPreparing) overlay.requestFocus() else game.requestFocus()
+        updateFocus()
     }
 
     private val showsPad: Boolean get() = controls.showsPad ?: launch.options.showsTouchPad
@@ -537,7 +543,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateTouchPad()
         updateSenses()
         updateOverlay()
-        game.requestFocus()
+        updateFocus()
     }
 
     private fun updateTouchPad() {
