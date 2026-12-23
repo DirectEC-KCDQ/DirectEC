@@ -260,3 +260,44 @@ void test_numbers(void)
     say("  200 million steps of a loop: %.0f ms (%#x)", milliseconds() - start, hash);
 #endif
 }
+
+static BOOL holds(const uint32_t *words, size_t count, uint32_t first)
+{
+    for (size_t i = 0; i < count; i++)
+        if (words[i] != (first ? first + (uint32_t)i : 0)) return FALSE;
+    return TRUE;
+}
+
+// The big blocks of a game, those that DirectEC may put in its page file.
+void test_blocks(void)
+{
+    enum { MIB = 1 << 20, SIZE = 64 * MIB, WORDS = MIB / 4 };
+    MEMORYSTATUSEX status = { .dwLength = sizeof status };
+    MEMORY_BASIC_INFORMATION info;
+    uint32_t *blocks[4];
+    DWORD old;
+
+    for (int b = 0; b < (int)COUNT(blocks); b++) {
+        blocks[b] = VirtualAlloc(NULL, SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        CHECK(blocks[b] != NULL);
+        if (!blocks[b]) return;
+        CHECK(holds(blocks[b], WORDS, 0));
+        for (int i = 0; i < SIZE / 4; i++) blocks[b][i] = (b + 1) * 0x10000000u + i;
+    }
+    for (int b = 0; b < (int)COUNT(blocks); b++) CHECK(holds(blocks[b], SIZE / 4, (b + 1) * 0x10000000u));
+    CHECK(VirtualQuery(blocks[0], &info, sizeof info) && info.Type == MEM_PRIVATE && info.RegionSize == SIZE);
+
+    // What is given back comes again empty, and its neighbours stay.
+    CHECK(VirtualFree(blocks[1] + 8 * WORDS, 16 * MIB, MEM_DECOMMIT));
+    CHECK(VirtualAlloc(blocks[1] + 8 * WORDS, 16 * MIB, MEM_COMMIT, PAGE_READWRITE) == blocks[1] + 8 * WORDS);
+    CHECK(holds(blocks[1] + 8 * WORDS, 16 * WORDS, 0));
+    CHECK(blocks[1][8 * WORDS - 1] == 0x20000000u + 8 * WORDS - 1);
+    CHECK(blocks[1][24 * WORDS] == 0x20000000u + 24 * WORDS);
+
+    CHECK(VirtualProtect(blocks[2], MIB, PAGE_READONLY, &old) && old == PAGE_READWRITE);
+    CHECK(holds(blocks[2], WORDS, 0x30000000u));
+    CHECK(VirtualProtect(blocks[2], MIB, PAGE_READWRITE, &old));
+    CHECK(blocks[2][0]++ == 0x30000000u);
+    CHECK(GlobalMemoryStatusEx(&status) && status.ullTotalPageFile >= status.ullTotalPhys);
+    for (int b = 0; b < (int)COUNT(blocks); b++) CHECK(VirtualFree(blocks[b], 0, MEM_RELEASE));
+}

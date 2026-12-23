@@ -54,6 +54,7 @@ HANDLE start_self(const char *arguments, HANDLE output);
     X(threads) \
     X(waits) \
     X(memory) \
+    X(blocks) \
     X(faults) \
     X(numbers) \
     X(ordering) \
@@ -66,6 +67,7 @@ HANDLE start_self(const char *arguments, HANDLE output);
     X(fonts) \
     X(pictures) \
     X(window) \
+    X(clipboard) \
     X(gamepad) \
     X(modules) \
     DIRECT3D_TESTS(X)

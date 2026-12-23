@@ -33,6 +33,7 @@ def fetch(entry, cache):
     """Path of a pinned file, downloaded if it is not in the cache folder."""
     path = cache / entry.get("file", PurePosixPath(entry["url"]).name)
     if not path.exists():
+        cache.mkdir(parents=True, exist_ok=True)
         part = path.with_name(path.name + ".part")
         with urllib.request.urlopen(entry["url"], timeout=120) as answer, part.open("wb") as file:
             shutil.copyfileobj(answer, file, 1 << 20)

@@ -42,7 +42,7 @@ mod android {
     use std::cell::{Cell, RefCell};
     use std::collections::{HashMap, VecDeque};
     use std::error::Error;
-    use std::io::{self, Write};
+    use std::io::{self, Read, Write};
     use std::os::fd::{AsFd, OwnedFd};
     use std::path::{Path, PathBuf};
     use std::process::ExitCode;
@@ -203,6 +203,10 @@ mod android {
                 self.screen.send(Command::Picture(words.next()?.to_owned()));
                 return Some(());
             }
+            if name == "phone" {
+                self.screen.send(Command::Phone);
+                return Some(());
+            }
             let numbers: Vec<i32> = words.map(str::parse).collect::<Result<_, _>>().ok()?;
             match (name, numbers.as_slice()) {
                 ("key", &[code, pressed]) => self.input(InputEvent::Key {
@@ -314,6 +318,9 @@ mod android {
         Input(InputEvent, u32),
         Finish(Finishing),
         Picture(String),
+        /// Copies a text, as the player would. From then on, adds a word to each text that a
+        /// program copies.
+        Phone,
     }
 
     /// The compositor of the application, with a picture in memory instead of a panel.
@@ -373,6 +380,7 @@ mod android {
         let period = Duration::from_nanos(16_666_667);
         let mut next = start + period;
         let mut asked = Vec::new();
+        let mut answers = false;
         loop {
             let left = next.saturating_duration_since(Instant::now());
             let left = Timespec {
@@ -395,6 +403,10 @@ mod android {
                 match command {
                     Command::Input(event, time) => server.input(event, time),
                     Command::Finish(finishing) => server.finish_images(finishing),
+                    Command::Phone => {
+                        server.set_clipboard("Épée du téléphone");
+                        answers = true;
+                    }
                     Command::Picture(name) => asked.push(pictures.join(format!("{name}.ppm"))),
                 }
             }
@@ -414,6 +426,12 @@ mod android {
                 server.vsync(time);
             }
             server.dispatch()?;
+            if let Some(copied) = server.take_copied().filter(|_| answers) {
+                // Its program was just asked for it.
+                let mut text = String::new();
+                std::fs::File::from(copied).read_to_string(&mut text)?;
+                server.set_clipboard(&(text + ", lu"));
+            }
             has_windows.store(server.has_windows(), Ordering::Relaxed);
         }
     }
