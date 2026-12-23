@@ -74,14 +74,15 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// Creates the image of `create`, number `index` of `owner`.
+    /// Creates the image of `create`, number `index` of `owner`. `link` comes with what the
+    /// colours of the image mean.
     ///
     /// # Safety
     /// `create` must be valid for the device, for a single image of `size`.
     pub unsafe fn fill(
         &mut self,
         device: &Device,
-        link: Option<&Link>,
+        link: Option<(&Link, vk::ColorSpaceKHR)>,
         create: vk::ImageCreateInfo<'_>,
         size: (i32, i32),
         (owner, index): (&Arc<Shared>, usize),
@@ -124,7 +125,7 @@ impl Slot {
                 None,
             )?;
         }
-        let Some(link) = link else {
+        let Some((link, colours)) = link else {
             return Ok(());
         };
         let image = ImageRef {
@@ -132,7 +133,7 @@ impl Slot {
             index,
         };
         self.shared = Some(
-            link.create_buffer(pixels, size, image)
+            link.create_buffer(pixels, colours, size, image)
                 .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?,
         );
         Ok(())
@@ -254,7 +255,7 @@ impl Swapchain {
             unsafe {
                 swapchain.slots[index].fill(
                     &swapchain.device,
-                    swapchain.link.as_deref(),
+                    swapchain.link.as_deref().zip(Some(info.image_color_space)),
                     create,
                     swapchain.size,
                     owner,
@@ -264,9 +265,10 @@ impl Swapchain {
         if let Some((link, choice)) = &shown {
             let device = swapchain.device.clone();
             // A game shown as it is is better than none.
+            let output = (&**link, info.image_color_space, *choice);
             // SAFETY: `drop` ends it before the images.
             swapchain.finishing =
-                unsafe { Finishing::new(device, (link, *choice), &create, &swapchain.images()) }
+                unsafe { Finishing::new(device, output, &create, &swapchain.images()) }
                     .inspect_err(|error| {
                         eprintln!("directec-vulkan: images shown as they are: {error}")
                     })

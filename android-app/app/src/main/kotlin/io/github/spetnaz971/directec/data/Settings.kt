@@ -157,8 +157,13 @@ val engineSettings get() = listOf(
             choice(
                 "ubwc",
                 tr("Compression UBWC (Adreno)"),
-                tr("Économise la mémoire et la batterie. À désactiver si l'image est corrompue."),
+                tr("Économise la mémoire et la batterie. À désactiver si l'image est corrompue. Agit sur le pilote Turnip, pas sur celui du téléphone."),
                 "auto" to tr("Automatique"), "off" to tr("Désactivée"),
+            ),
+            Setting.Toggle(
+                "hdr",
+                "HDR10",
+                tr("Couleurs et lumières plus intenses, pour les jeux qui le proposent dans leurs options et les écrans HDR. Compte au prochain lancement du jeu. À désactiver si l'image paraît délavée ou trop sombre."),
             ),
             choice(
                 "bcn_mode",
@@ -230,14 +235,25 @@ val engineSettings get() = listOf(
             choice(
                 "audio",
                 tr("Sortie audio"),
-                tr("Le pont AAudio a la plus faible latence. DirectAudio est le pilote fourni avec Proton."),
-                "auto" to tr("Automatique"), "alsa-bridge" to "AAudio", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
+                tr("Le pont AAudio a la plus faible latence. OpenSL ES est à essayer si le son craque malgré un grand tampon. DirectAudio est le pilote fourni avec Proton."),
+                "auto" to tr("Automatique"), "alsa-bridge" to "AAudio", "open-sl" to "OpenSL ES", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
             ),
             choice(
                 "audio_buffer_ms",
                 tr("Tampon audio"),
                 tr("À augmenter si le son craque."),
                 0 to tr("Automatique"), 10 to "10 ms", 20 to "20 ms", 40 to "40 ms", 80 to "80 ms",
+            ),
+        ),
+    ),
+    SettingGroup(
+        tr("Mémoire"),
+        listOf(
+            choice(
+                "pagefile_mb",
+                tr("Fichier d'échange (pagefile.sys)"),
+                tr("Quand il reste moins d'un quart de la mémoire du téléphone, les gros blocs du jeu vont dans un fichier du stockage. Évite des fermetures sur les téléphones de 8 Go ou moins, mais peut ajouter des saccades et use un peu le stockage. Demande le Proton de DirectEC le plus récent."),
+                0 to tr("Désactivé"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 16384 to tr("16 Go"),
             ),
         ),
     ),
@@ -252,6 +268,7 @@ val engineSettings get() = listOf(
                 "es-ES" to tr("Espagnol"), "it-IT" to tr("Italien"), "pt-BR" to tr("Portugais"), "ja-JP" to tr("Japonais"),
                 "ko-KR" to tr("Coréen"), "zh-CN" to tr("Chinois"), "ru-RU" to tr("Russe"),
             ),
+            Setting.Toggle("media_codecs", tr("Vidéos des jeux"), tr("Lit les vidéos d'introduction et les cinématiques. À désactiver si un jeu se bloque dessus : la plupart les sautent alors.")),
             Setting.Text("arguments", tr("Arguments du jeu"), tr("Par exemple : -windowed -nointro")),
             Setting.Variables("env", tr("Variables d'environnement"), tr("Une par ligne : NOM=valeur")),
             Setting.Variables("dll_overrides", tr("Bibliothèques remplacées"), tr("Une par ligne : d3d9=n,b")),

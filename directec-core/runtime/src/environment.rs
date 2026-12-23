@@ -3,7 +3,7 @@
 //! Translation of settings into the variables each component documents.
 
 use directec_auto_profiler::{
-    AudioBackend, BcnMode, FrameGen, ResourceType, Settings, TranslationPreset, Tristate, Upscaler,
+    AudioBackend, BcnMode, FrameGen, PowerMode, Settings, TranslationPreset, Tristate, Upscaler,
 };
 use std::collections::BTreeMap;
 
@@ -196,6 +196,10 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         // Read by GPLAsync builds, ignored by vanilla DXVK.
         put(env, &[("DXVK_ASYNC", "1")]);
     }
+    if settings.power_mode != PowerMode::Battery {
+        // The loader tells Android what the images of the game need, see its `hints.rs`.
+        put(env, &[("DIRECTEC_CORES", "1")]);
+    }
     if settings.gpu_turbo {
         put(env, &[("DIRECTEC_GPU_TURBO", "1")]);
     }
@@ -203,15 +207,8 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         put(env, &[("DXVK_HDR", "1"), ("DIRECTEC_HDR", "1")]);
     }
     if settings.ubwc == Tristate::Off {
-        put(env, &[("TU_DEBUG", "noubwc"), ("DIRECTEC_UBWC", "0")]);
+        put(env, &[("TU_DEBUG", "noubwc")]);
     }
-    let resource = match settings.resource_type {
-        ResourceType::Auto => "auto",
-        ResourceType::Ahb => "ahb",
-        ResourceType::Dmabuf => "dmabuf",
-        ResourceType::Opaque => "opaque",
-    };
-    put(env, &[("DIRECTEC_RESOURCE", resource)]);
 
     let bcn = match settings.bcn_mode {
         BcnMode::Auto => "auto",

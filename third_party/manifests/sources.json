@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "archives": {
-    "proton-11.0-3-directec2": {
+    "proton-11.0-3-directec3": {
       "files": [
         "patches/copyleft-export/wine",
         "third_party/manifests/wine.json",

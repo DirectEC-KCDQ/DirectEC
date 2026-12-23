@@ -62,6 +62,8 @@ struct SyncFenceInfo {
 const TRANSPARENCY_TRANSLUCENT: i8 = 1;
 const TRANSPARENCY_OPAQUE: i8 = 2;
 const DATASPACE_SRGB: i32 = 142_671_872;
+/// `ADATASPACE_BT2020_PQ`
+const DATASPACE_HDR10: i32 = 163_971_072;
 
 type OnComplete = unsafe extern "C" fn(*mut c_void, *mut ASurfaceTransactionStats);
 
@@ -113,6 +115,11 @@ extern "C" {
         transaction: *mut ASurfaceTransaction,
         control: *mut ASurfaceControl,
         transparency: i8,
+    );
+    fn ASurfaceTransaction_setBufferDataSpace(
+        transaction: *mut ASurfaceTransaction,
+        control: *mut ASurfaceControl,
+        dataspace: i32,
     );
     fn ASurfaceTransaction_setColor(
         transaction: *mut ASurfaceTransaction,
@@ -367,6 +374,19 @@ impl Transaction {
         unsafe {
             ASurfaceTransaction_setBuffer(self.raw(), control.0.as_ptr(), buffer.as_ptr(), acquire);
             ASurfaceTransaction_setBufferTransparency(self.raw(), control.0.as_ptr(), transparency);
+        }
+    }
+
+    /// Tells what the colours of the image mean.
+    pub fn set_colours(&mut self, control: &Control, is_hdr10: bool) {
+        let dataspace = if is_hdr10 {
+            DATASPACE_HDR10
+        } else {
+            DATASPACE_SRGB
+        };
+        // SAFETY: all objects are alive.
+        unsafe {
+            ASurfaceTransaction_setBufferDataSpace(self.raw(), control.0.as_ptr(), dataspace);
         }
     }
 

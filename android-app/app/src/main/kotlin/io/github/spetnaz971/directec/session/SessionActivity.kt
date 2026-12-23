@@ -3,6 +3,8 @@
 package io.github.spetnaz971.directec.session
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.ActivityInfo
 import android.hardware.input.InputManager
 import android.os.Bundle
@@ -231,6 +233,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
         lifecycleScope.launch { SessionHost.pointer.collect(game::setPointer) }
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        lifecycleScope.launch {
+            SessionHost.copies.collect { clipboard.setPrimaryClip(ClipData.newPlainText(launch.name, it)) }
+        }
         lifecycleScope.launch {
             SessionHost.rumbles.collectLatest {
                 vibrations.orders = it
@@ -518,6 +524,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 skipShaders = SessionHost::skipShaders,
                 limitFrameRate = ::limitFrameRate,
                 finishImages = ::finishImages,
+                paste = {
+                    setMenu(false)
+                    getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.let { game.paste(it.toString()) }
+                },
                 tasks = tasks,
                 layout = layout,
                 press = ::press,
@@ -675,7 +685,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun finishWith(end: SessionState.Over) {
         if (isFinishing) return
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
-        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings)))
+        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit)))
         finish()
     }
 

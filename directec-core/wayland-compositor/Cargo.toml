@@ -9,8 +9,9 @@ publish.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 directec-buffer-protocol = { path = "../buffer-protocol", features = ["server"] }
-rustix = { version = "1", features = ["event", "fs"] }
+rustix = { version = "1", features = ["event", "fs", "pipe"] }
 wayland-protocols = { version = "0.32", features = ["server", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["server"] }
 # Its version 1.23 is the one where the space for late clients can be chosen.
 wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
 
@@ -19,6 +20,7 @@ directec-buffer-protocol = { path = "../buffer-protocol", features = ["client"] 
 tempfile = "3"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [lints]
 workspace = true

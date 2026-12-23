@@ -64,6 +64,15 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
             component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
         }
+        // As the real one without a choice: a version of the catalogue comes before an imported one.
+        "session/components" -> {
+            val settings = body.getValue("session").jsonObject.getValue("settings").jsonObject
+            val chosen = parts.groupBy { it.getValue("kind").jsonPrimitive.content }.mapNotNull { (kind, all) ->
+                val id = (settings[kind.replace('-', '_')] as? JsonPrimitive)?.content.orEmpty()
+                if (id.isEmpty()) all.first() else all.find { it.getValue("id").jsonPrimitive.content == id }
+            }
+            JsonArray(chosen)
+        }
         "components/remove" -> parts.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
         "jobs/progress", "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
         "hardware/probe" -> parse(

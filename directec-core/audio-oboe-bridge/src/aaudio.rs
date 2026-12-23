@@ -3,13 +3,12 @@
 //! AAudio engine. Declarations follow `aaudio/AAudio.h` of the NDK.
 
 use crate::errno::ENODEV;
+use crate::gate::{requested_latency, Gate};
 use crate::params::Config;
 use crate::pcm::{End, Engine};
-use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::Ordering;
 
 #[repr(C)]
 struct Builder {
@@ -63,65 +62,6 @@ extern "C" {
     fn AAudioStream_getXRunCount(stream: *mut Stream) -> i32;
 }
 
-/// What the callbacks see of a stream.
-///
-/// The NDK does not promise that no callback runs once `AAudioStream_close` has
-/// returned. The gate itself, about a hundred bytes per opened stream, is
-/// therefore never freed; its ring is, once no callback can reach it.
-struct Gate {
-    open: AtomicBool,
-    busy: AtomicBool,
-    disconnected: AtomicBool,
-    frame_bytes: usize,
-    end: UnsafeCell<Option<End>>,
-}
-
-// SAFETY: `end` is accessed by the data callback between setting `busy` and
-// clearing it, only if `open`, and by `Gate::close` once `open` is false and
-// `busy` was seen false. The sequentially consistent order of these flags makes
-// the two accesses exclusive. AAudio never runs two callbacks of a stream at a
-// time.
-unsafe impl Sync for Gate {}
-
-impl Gate {
-    fn render(&self, audio: *mut u8, frames: i32) -> i32 {
-        let bytes = usize::try_from(frames).unwrap_or(0) * self.frame_bytes;
-        self.busy.store(true, Ordering::SeqCst);
-        let result = if self.open.load(Ordering::SeqCst) {
-            // SAFETY: exclusive access as explained above; the buffer holds
-            // `frames` frames of the format requested at creation.
-            unsafe {
-                match &mut *self.end.get() {
-                    Some(End::Playback(consumer)) => {
-                        ptr::write_bytes(audio, 0, bytes);
-                        consumer.read(std::slice::from_raw_parts_mut(audio, bytes));
-                    }
-                    Some(End::Capture(producer)) => {
-                        producer.write(std::slice::from_raw_parts(audio, bytes));
-                    }
-                    None => {}
-                }
-            }
-            CALLBACK_RESULT_CONTINUE
-        } else {
-            CALLBACK_RESULT_STOP
-        };
-        self.busy.store(false, Ordering::SeqCst);
-        result
-    }
-
-    /// Waits for the callback in progress, at most a few milliseconds, then
-    /// frees the ring.
-    fn close(&self) {
-        self.open.store(false, Ordering::SeqCst);
-        while self.busy.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_micros(200));
-        }
-        // SAFETY: no callback accesses `end` any more, see above.
-        drop(unsafe { (*self.end.get()).take() });
-    }
-}
-
 pub struct AAudio {
     stream: *mut Stream,
     gate: &'static Gate,
@@ -141,7 +81,15 @@ unsafe extern "C" fn on_data(
     frames: i32,
 ) -> i32 {
     // SAFETY: gates are never freed.
-    unsafe { &*user.cast::<Gate>() }.render(audio.cast(), frames)
+    let gate = unsafe { &*user.cast::<Gate>() };
+    let bytes = usize::try_from(frames).unwrap_or(0) * gate.frame_bytes;
+    // SAFETY: the buffer holds `frames` frames of the format requested at creation, and
+    // AAudio never runs two callbacks of a stream at a time.
+    if unsafe { gate.render(audio.cast(), bytes) } {
+        CALLBACK_RESULT_CONTINUE
+    } else {
+        CALLBACK_RESULT_STOP
+    }
 }
 
 /// # Safety
@@ -153,27 +101,13 @@ unsafe extern "C" fn on_error(_: *mut Stream, user: *mut c_void, _: i32) {
     gate.disconnected.store(true, Ordering::Release);
 }
 
-/// Extra latency requested by the player, in milliseconds.
-fn requested_latency() -> u32 {
-    std::env::var("DIRECTEC_AUDIO_BUFFER_MS")
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(0)
-}
-
 impl Engine for AAudio {
     fn open(config: &Config, end: End) -> Result<Self, i32> {
         let direction = match end {
             End::Playback(_) => DIRECTION_OUTPUT,
             End::Capture(_) => DIRECTION_INPUT,
         };
-        let gate: &'static Gate = Box::leak(Box::new(Gate {
-            open: AtomicBool::new(true),
-            busy: AtomicBool::new(false),
-            disconnected: AtomicBool::new(false),
-            frame_bytes: config.frame_bytes(),
-            end: UnsafeCell::new(Some(end)),
-        }));
+        let gate = Gate::new(config.frame_bytes(), end);
         let user = ptr::from_ref(gate).cast_mut().cast::<c_void>();
         let mut stream = ptr::null_mut();
         // SAFETY: the builder is created, used and deleted here; the user

@@ -67,6 +67,25 @@ fn window_functions_are_added_without_the_driver_knowing() {
 }
 
 #[test]
+fn hdr10_images_reach_the_display_as_such() {
+    let game = Game::new();
+    let mut old = vk::SwapchainKHR::null();
+    let sdr = vk::ColorSpaceKHR::SRGB_NONLINEAR;
+    for colours in [sdr, vk::ColorSpaceKHR::HDR10_ST2084_EXT, sdr] {
+        let swapchain = game.coloured_swapchain(vk::PresentModeKHR::MAILBOX, old, colours);
+        let index = game.acquire(swapchain, u64::MAX).unwrap();
+        assert_eq!(game.present(swapchain, index, 0), vk::Result::SUCCESS);
+        assert_eq!(game.session.frame().is_hdr10, colours != sdr);
+        if old != vk::SwapchainKHR::null() {
+            game.destroy_swapchain(old);
+        }
+        old = swapchain;
+    }
+    game.destroy_swapchain(old);
+    game.finish();
+}
+
+#[test]
 fn frames_go_to_the_display_and_come_back() {
     let game = Game::new();
     let swapchain = game.swapchain(vk::PresentModeKHR::FIFO, vk::SwapchainKHR::null());

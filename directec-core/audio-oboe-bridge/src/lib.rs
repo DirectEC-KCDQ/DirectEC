@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! `libasound.so` as seen by Wine, on top of AAudio.
+//! `libasound.so` as seen by Wine, on top of AAudio or OpenSL ES.
 //!
 //! Written from the public ALSA interface, limited to what `winealsa.so`
 //! imports. Sound crosses a lock-free ring between Wine's timer thread and the
-//! real-time callback of AAudio.
+//! real-time callback of Android.
 //!
 //! Differences with a sound card, all in favour of uninterrupted playback:
 //!
@@ -18,6 +18,7 @@
 //!   once the player has granted the permission;
 //! - there is no MIDI sequencer: Wine then reports no MIDI device.
 
+pub mod gate;
 pub mod params;
 pub mod pcm;
 pub mod ring;
@@ -39,3 +40,7 @@ pub mod errno {
 mod aaudio;
 #[cfg(target_os = "android")]
 mod alsa;
+#[cfg(target_os = "android")]
+mod opensl;
+#[cfg(target_os = "android")]
+mod output;

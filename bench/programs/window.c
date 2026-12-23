@@ -429,3 +429,39 @@ void test_window(void)
     }
     DestroyWindow(window);
 }
+
+static BOOL clipboard_is(const WCHAR *expected)
+{
+    BOOL result = FALSE;
+
+    if (!OpenClipboard(NULL)) return FALSE;
+    HANDLE data = GetClipboardData(CF_UNICODETEXT);
+    const WCHAR *text = data ? GlobalLock(data) : NULL;
+    if (text) {
+        result = !lstrcmpW(text, expected);
+        GlobalUnlock(data);
+    }
+    CloseClipboard();
+    return result;
+}
+
+// Texts go to the phone and come back, see `Command::Phone` of the bench.
+void test_clipboard(void)
+{
+    static const WCHAR copied[] = L"\u00c9p\u00e9e de Windows";
+    HWND window = open_window(WS_OVERLAPPEDWINDOW, 100, 100, 400, 300);
+    HANDLE data = GlobalAlloc(GMEM_MOVEABLE, sizeof copied);
+    BOOL has_phone = order("phone");
+
+    if (has_phone) WAIT(clipboard_is(L"\u00c9p\u00e9e du t\u00e9l\u00e9phone"));
+    memcpy(GlobalLock(data), copied, sizeof copied);
+    GlobalUnlock(data);
+    CHECK(OpenClipboard(window));
+    CHECK(EmptyClipboard());
+    CHECK(SetClipboardData(CF_UNICODETEXT, data) != NULL);
+    CHECK(CloseClipboard());
+    // The bench adds a word to what it receives, and copies that.
+    if (has_phone) WAIT(clipboard_is(L"\u00c9p\u00e9e de Windows, lu"));
+    else CHECK(clipboard_is(copied));
+    DestroyWindow(window);
+}

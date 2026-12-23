@@ -4,7 +4,7 @@ use crate::environment::{self, Env};
 use crate::layout::Layout;
 use crate::prefix::HOME;
 use directec_auto_profiler::{PowerMode, Settings, TranslationPreset, Translator, Tristate};
-use directec_components::Component;
+use directec_components::{Component, Kind};
 use directec_direct_debug::Verbosity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -39,6 +39,23 @@ impl Stack {
             .chain(direct3d.into_iter().filter(|_| !settings.use_wined3d))
             .flatten()
             .chain(&self.modules)
+            .collect()
+    }
+
+    /// What a launch really uses, among what was selected for it.
+    pub fn used(&self, settings: &Settings) -> Vec<&Component> {
+        let box32 = uses_box64(settings.translator32, &self.fex, &self.wowbox64);
+        let box64 = uses_box64(settings.translator64, &self.fex, &self.box64ec);
+        let is_used = |component: &&Component| match component.info.kind {
+            Kind::Fex => !(box32 && box64),
+            Kind::Wowbox64 => box32,
+            Kind::Box64ec => box64,
+            _ => true,
+        };
+        let others = [&self.gpu_driver, &self.runtime_libs, &self.mono];
+        std::iter::once(&self.wine)
+            .chain(others.into_iter().flatten())
+            .chain(self.overlays(settings).into_iter().filter(is_used))
             .collect()
     }
 
@@ -134,6 +151,9 @@ pub struct LaunchPlan {
 }
 
 const LINKER: &str = "/system/bin/linker64";
+/// The page file is used while less than this percentage of the memory is available. Before
+/// that it would only cost writes, and Android starts to close applications well after.
+const PAGEFILE_THRESHOLD: u32 = 25;
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
 const EPIC: &str =
     "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
@@ -327,6 +347,13 @@ pub fn plan(
         env.insert("DIRECTEC_SHADERS".into(), text(&cache.join("shaders")));
     }
     environment::audio(settings, &mut env);
+    if settings.pagefile_mb > 0 && *target != Target::Boot {
+        let (size, folder) = (settings.pagefile_mb, text(&layout.tmp()));
+        env.insert(
+            "DIRECTEC_PAGEFILE".into(),
+            format!("{PAGEFILE_THRESHOLD};{size};{folder}"),
+        );
+    }
     match &stack.gpu_driver {
         Some(driver) => {
             let library = driver.info.library.clone().unwrap_or_default();
@@ -461,6 +488,9 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
     // Wine would otherwise offer to download Mono and Gecko in a dialog.
     entries.push(("winemenubuilder.exe".into(), "d".into()));
     entries.push(("mshtml".into(), "d".into()));
+    if !settings.media_codecs {
+        entries.push(("winegstreamer".into(), "d".into()));
+    }
     for (module, order) in &settings.dll_overrides {
         let module = module.trim_end_matches(".dll").to_ascii_lowercase();
         entries.retain(|(m, _)| *m != module);
@@ -476,8 +506,8 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use directec_auto_profiler::FrameGen;
-    use directec_components::{FileMapping, Kind, PackageInfo, Target as FileTarget};
+    use directec_auto_profiler::{AudioBackend, FrameGen};
+    use directec_components::{FileMapping, PackageInfo, Target as FileTarget};
 
     fn component(kind: Kind, id: &str, files: &[&str]) -> Component {
         Component {
@@ -763,6 +793,64 @@ mod tests {
         assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "120");
         assert_eq!(plan.environment["VKD3D_FRAME_RATE"], "60");
         assert!(plan.environment["DXVK_CONFIG"].contains("dxvk.maxFrameRate=60"));
+    }
+
+    #[test]
+    fn the_page_file_is_only_there_when_the_player_asks_for_it() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert!(!plan.environment.contains_key("DIRECTEC_PAGEFILE"));
+        let settings = Settings {
+            pagefile_mb: 4096,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(
+            plan.environment["DIRECTEC_PAGEFILE"],
+            format!("25;4096;{}", plan.environment["TMPDIR"])
+        );
+        // The environment that new games start from does not depend on one game.
+        let boot = launch(&settings, &Target::Boot);
+        assert!(!boot.environment.contains_key("DIRECTEC_PAGEFILE"));
+    }
+
+    #[test]
+    fn videos_and_the_way_the_sound_goes_out_can_be_changed() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert!(!plan.environment["WINEDLLOVERRIDES"].contains("winegstreamer"));
+        assert_eq!(plan.environment["DIRECTEC_AUDIO"], "aaudio");
+        let settings = Settings {
+            media_codecs: false,
+            audio: AudioBackend::OpenSl,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert!(plan.environment["WINEDLLOVERRIDES"].contains("winegstreamer=d"));
+        assert_eq!(plan.environment["DIRECTEC_AUDIO"], "opensl");
+    }
+
+    #[test]
+    fn android_hears_of_the_images_unless_the_battery_comes_first() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert_eq!(plan.environment["DIRECTEC_CORES"], "1");
+        let settings = Settings {
+            power_mode: PowerMode::Battery,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert!(!plan.environment.contains_key("DIRECTEC_CORES"));
+    }
+
+    #[test]
+    fn hdr10_is_only_there_when_the_player_asks_for_it() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert!(!plan.environment.contains_key("DIRECTEC_HDR"));
+        let settings = Settings {
+            hdr: true,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["DIRECTEC_HDR"], "1");
+        assert_eq!(plan.environment["DXVK_HDR"], "1");
     }
 
     #[test]

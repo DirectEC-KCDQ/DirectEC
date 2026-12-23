@@ -3,7 +3,7 @@
 //! A running session: programs, screen, controllers and log.
 
 use crate::core::{monitor_size, Core, Failure, Phone, SessionRequest};
-use directec_compositor::server::Monitor;
+use directec_compositor::server::{Monitor, PointerState};
 use directec_direct_debug::Capture;
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
@@ -188,13 +188,18 @@ impl Session {
             }));
         })?;
         let pointers = sender.clone();
-        let display = Display::start(config, panel.window, panel.size, move |pointer| {
+        let copies = sender.clone();
+        let on_pointer = move |pointer: PointerState| {
             let _ = pointers.send(json!({
                 "type": "pointer",
                 "is_locked": pointer.is_locked,
                 "cursor": pointer.cursor,
             }));
-        })?;
+        };
+        let on_copy = move |text| {
+            let _ = copies.send(json!({ "type": "copied", "text": text }));
+        };
+        let display = Display::start(config, panel.window, panel.size, on_pointer, on_copy)?;
         let display = Arc::new(display);
         let log = File::create(layout.logs().join("session.log"))?;
         let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));

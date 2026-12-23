@@ -9,14 +9,14 @@
 //! ALSA allows it, null.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::aaudio::AAudio;
 use crate::errno::{EACCES, EINVAL, ENODEV, ENOENT};
+use crate::output::Output;
 use crate::params::{silence, Format, HwParams, SwParams, MAX_CHANNELS, MAX_RATE, MIN_RATE};
 use crate::pcm::{Direction, Pcm};
 use libc::{c_char, c_int, c_long, c_uint, c_ulong, c_void, size_t};
 use std::ptr;
 
-type Stream = Pcm<AAudio>;
+type Stream = Pcm<Output>;
 
 const ACCESS_RW_INTERLEAVED: c_int = 3;
 

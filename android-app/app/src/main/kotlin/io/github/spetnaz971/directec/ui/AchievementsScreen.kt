@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ fun AchievementsScreen(model: AppModel, id: String) {
     val game = games.find { it.id == id } ?: return
     val achievements = achievementsOf(model, game)
     var shown by remember { mutableStateOf(Shown.All) }
+    var search by rememberSaveable { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle(tr("Succès Steam"), model::back) }
         if (achievements.isNullOrEmpty()) return@LazyColumn
@@ -97,14 +99,22 @@ fun AchievementsScreen(model: AppModel, id: String) {
                 Choice(Shown.entries.map { it to it.label }, shown, { shown = it })
             }
         }
-        items(achievements.filter(shown.holds), key = { it.id }) { Panel(Modifier.fillMaxWidth()) { AchievementRow(it) } }
+        if (achievements.size >= LONG_LIST) item(key = "search") { SearchField(search) { search = it } }
+        val found = achievements.filter(shown.holds).filter { it.answers(search) }
+        if (found.isEmpty() && search.isNotBlank()) item(key = "nothing") { NothingFound(search) }
+        items(found, key = { it.id }) { Panel(Modifier.fillMaxWidth()) { AchievementRow(it) } }
     }
 }
+
+private val Achievement.isSecret get() = isHidden && !isUnlocked
+
+private fun Achievement.answers(search: String) =
+    if (isSecret) isFound(search, tr("Succès caché")) else isFound(search, name, description)
 
 /** A secret one says nothing before it is obtained. */
 @Composable
 private fun AchievementRow(achievement: Achievement) {
-    val isSecret = achievement.isHidden && !achievement.isUnlocked
+    val isSecret = achievement.isSecret
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Icon(

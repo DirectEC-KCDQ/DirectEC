@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.core
 
+import android.system.OsConstants
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -21,7 +22,10 @@ data class Component(
     val sha256: String = "",
     val imported: Boolean = false,
     @SerialName("unpacked_bytes") val unpackedBytes: Long = 0,
-)
+) {
+    /** Two kinds may use the same name. */
+    val key: String get() = "$kind/$id"
+}
 
 @Serializable
 data class Executable(
@@ -261,13 +265,18 @@ data class SessionEvent(
     @SerialName("is_locked") val isLocked: Boolean = false,
     /** Name of a CSS cursor, or none. */
     val cursor: String? = null,
+    /** What a program just copied. */
+    val text: String? = null,
     /** Shaders prepared so far. */
     val done: Int = 0,
     val total: Int = 0,
 )
 
 @Serializable
-data class Exit(val code: Int? = null, val signal: Int? = null)
+data class Exit(val code: Int? = null, val signal: Int? = null) {
+    /** Those two come from DirectEC, when the player leaves, or from Android. */
+    val isCrash: Boolean get() = signal != null && signal != OsConstants.SIGTERM && signal != OsConstants.SIGKILL
+}
 
 @Serializable
 data class Smoothness(

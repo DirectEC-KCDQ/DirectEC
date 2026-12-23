@@ -61,6 +61,7 @@ class SessionActions(
     val tasks: TaskSource? = null,
     val layout: SidebarLayout = SidebarLayout(),
     val finishImages: (Finishing) -> Unit = {},
+    val paste: () -> Unit = {},
 )
 
 /** What the side bar changes of the way to play. */

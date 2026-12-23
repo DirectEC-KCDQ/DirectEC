@@ -129,7 +129,7 @@ impl Finishing {
     /// must outlive the result.
     pub unsafe fn new(
         device: Arc<Device>,
-        (link, choice): (&Link, Choice),
+        (link, colours, choice): (&Link, vk::ColorSpaceKHR, Choice),
         create: &vk::ImageCreateInfo<'_>,
         images: &[vk::Image],
     ) -> Result<Self, vk::Result> {
@@ -166,7 +166,9 @@ impl Finishing {
             new.slots.push(Slot::default());
             let owner = (&new.shared, index);
             // SAFETY: a valid structure.
-            unsafe { new.slots[index].fill(&new.device, Some(link), output, new.size, owner) }?;
+            unsafe {
+                new.slots[index].fill(&new.device, Some((link, colours)), output, new.size, owner)
+            }?;
         }
         let outputs: Vec<_> = new.slots.iter().map(|slot| slot.image).collect();
         let memory = new.device.memory_properties();

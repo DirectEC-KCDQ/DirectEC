@@ -368,6 +368,18 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_commitText
     }
 }
 
+/// What programs paste from now on.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_setClipboard(
+    mut env: JNIEnv<'_>,
+    _: JObject<'_>,
+    string: JString<'_>,
+) {
+    if let Ok(string) = text(&mut env, &string) {
+        with(|session| session.display.set_clipboard(string));
+    }
+}
+
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_releaseKeys(
     _: JNIEnv<'_>,

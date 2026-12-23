@@ -21,6 +21,9 @@ import io.github.spetnaz971.directec.core.tr
 /** Android scrolls by notches, Wayland by pixels. */
 private const val NOTCH = 15f
 
+/** Longer texts would take seconds to be typed. */
+private const val LONGEST_TYPED = 1_000
+
 /** Mouse buttons of Android and of Linux. */
 private val MOUSE_BUTTONS = listOf(
     MotionEvent.BUTTON_PRIMARY to BUTTON_LEFT,
@@ -170,6 +173,27 @@ class GameView(context: Context) : SurfaceView(context) {
         return true
     }
 
+    /** Types a short text where the player writes. Any program may paste a longer one with Ctrl+V. */
+    fun paste(text: String) {
+        NativeCore.setClipboard(text)
+        if (text.length <= LONGEST_TYPED) type(text)
+    }
+
+    private fun type(text: String) {
+        // Windows expects the Enter key, not a character.
+        text.lines().forEachIndexed { index, line ->
+            if (index > 0) press(KeyEvent.KEYCODE_ENTER)
+            if (line.isNotEmpty()) NativeCore.commitText(line)
+        }
+    }
+
+    private fun press(keyCode: Int) {
+        val code = codeOf(keyCode) ?: return
+        val time = SystemClock.uptimeMillis()
+        NativeCore.key(code, true, time)
+        NativeCore.key(code, false, time)
+    }
+
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(attributes: EditorInfo): InputConnection {
@@ -208,21 +232,6 @@ class GameView(context: Context) : SurfaceView(context) {
         }
 
         override fun sendKeyEvent(event: KeyEvent): Boolean = key(event)
-
-        private fun type(text: String) {
-            // Windows expects the Enter key, not a character.
-            text.split('\n').forEachIndexed { index, line ->
-                if (index > 0) press(KeyEvent.KEYCODE_ENTER)
-                if (line.isNotEmpty()) NativeCore.commitText(line)
-            }
-        }
-
-        private fun press(keyCode: Int) {
-            val code = codeOf(keyCode) ?: return
-            val time = SystemClock.uptimeMillis()
-            NativeCore.key(code, true, time)
-            NativeCore.key(code, false, time)
-        }
     }
 
     private companion object {

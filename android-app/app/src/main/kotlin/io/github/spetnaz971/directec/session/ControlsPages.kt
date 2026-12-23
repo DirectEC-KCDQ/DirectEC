@@ -122,6 +122,7 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
     Section(layout, Part.Keyboard) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(tr("Clavier à l'écran"), actions.openKeyboard)
+            ActionButton(tr("Coller le texte du téléphone"), actions.paste)
             for ((name, keys) in keys) ActionButton(name, { actions.press(keys) })
         }
     }
