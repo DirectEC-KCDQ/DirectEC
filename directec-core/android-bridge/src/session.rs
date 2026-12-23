@@ -41,6 +41,7 @@ pub struct Session {
     events: Mutex<Receiver<Value>>,
     is_cancelled: Arc<AtomicBool>,
     is_impatient: Arc<AtomicBool>,
+    manager: LaunchPlan,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -207,6 +208,7 @@ impl Session {
             is_impatient: is_impatient.clone(),
             events: sender,
         };
+        let manager = launch.plan(&Target::TaskManager);
         let thread = std::thread::Builder::new()
             .name("directec-session".into())
             .spawn(move || {
@@ -223,6 +225,7 @@ impl Session {
             events: Mutex::new(events),
             is_cancelled,
             is_impatient,
+            manager,
             thread: Some(thread),
         })
     }
@@ -241,6 +244,11 @@ impl Session {
     /// Starts the game without waiting for its shaders.
     pub fn skip_shaders(&self) {
         self.is_impatient.store(true, Ordering::Relaxed);
+    }
+
+    /// Shows the task manager of Windows over the game.
+    pub fn open_task_manager(&self) -> io::Result<()> {
+        Program::start(&self.manager, &self.capture).map(drop)
     }
 
     pub fn log(&self, after: u64, limit: usize) -> Value {

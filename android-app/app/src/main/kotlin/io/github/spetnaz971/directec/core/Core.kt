@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.core
 
 import android.content.Context
 import io.github.spetnaz971.directec.data.SteamSpeed
+import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.data.steamLanguages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -129,6 +130,31 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         put("app", app)
         put("languages", JsonArray(steamLanguages(language).map(::JsonPrimitive)))
         put("after", after)
+    }
+
+    // Programs of the session. Their numbers are those of Android.
+
+    suspend fun tasks(): List<Task> = ask("tasks/list")
+
+    suspend fun threads(id: Int): List<TaskThread> = ask("tasks/threads") { put("id", id) }
+
+    suspend fun stack(id: Int, thread: Int): TaskStack = ask("tasks/stack") {
+        put("id", id)
+        put("thread", thread)
+    }
+
+    suspend fun endTask(id: Int) {
+        request("tasks/end", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun setPriority(id: Int, priority: TaskPriority) {
+        request(
+            "tasks/priority",
+            buildJsonObject {
+                put("id", id)
+                put("priority", json.encodeToJsonElement(TaskPriority.serializer(), priority))
+            },
+        )
     }
 
     suspend fun saves(prefix: String): List<SaveCopy> = ask("saves/list") { put("prefix", prefix) }

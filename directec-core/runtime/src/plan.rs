@@ -75,6 +75,8 @@ pub enum Target {
     },
     /// Asks the running Steam client to finish its work, then to end.
     SteamExit,
+    /// The task manager of Windows, beside the program that runs.
+    TaskManager,
     /// Prefix creation and updates.
     Boot,
 }
@@ -374,6 +376,10 @@ fn target_arguments(
         Target::SteamExit => {
             arguments.extend([STEAM.into(), "-shutdown".into()]);
             drive_c.join("Program Files (x86)/Steam")
+        }
+        Target::TaskManager => {
+            arguments.push("taskmgr.exe".into());
+            drive_c
         }
         Target::Boot => {
             arguments.extend(["wineboot.exe".into(), "-u".into()]);
@@ -744,6 +750,8 @@ mod tests {
         let asked = r#"{"type":"steam","big_picture":false,"page":"downloads"}"#;
         let downloads = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
         assert_eq!(downloads.arguments[2..], ["steam://open/downloads"]);
+        let manager = launch(&Settings::default(), &Target::TaskManager);
+        assert_eq!(manager.arguments[1..], ["taskmgr.exe"]);
         let exit = launch(&Settings::default(), &Target::SteamExit);
         assert_eq!(exit.arguments[1..], [STEAM, "-shutdown"]);
     }

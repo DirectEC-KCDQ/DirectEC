@@ -49,6 +49,7 @@ import io.github.spetnaz971.directec.data.ControlsStore
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.data.coolingModeFor
 import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.data.modeFor
@@ -95,6 +96,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var isAttached = false
 
     private var isMenuOpen by mutableStateOf(false)
+    private lateinit var tasks: TaskSource
+    private lateinit var layout: SidebarLayout
     private var hasController by mutableStateOf(false)
     private var hud by mutableStateOf(Hud())
     private var readings by mutableStateOf(Readings())
@@ -170,6 +173,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         applyControls()
         onBackPressedDispatcher.addCallback(this) { setMenu(!isMenuOpen) }
         val core = Core(this)
+        tasks = SessionTasks(core)
+        layout = SidebarLayout()
         try {
             core.open()
         } catch (error: CoreException) {
@@ -501,6 +506,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 },
                 skipShaders = SessionHost::skipShaders,
                 limitFrameRate = ::limitFrameRate,
+                tasks = tasks,
+                layout = layout,
                 press = ::press,
                 controls = ControlActions(
                     change = ::change,

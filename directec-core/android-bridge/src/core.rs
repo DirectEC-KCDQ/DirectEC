@@ -10,6 +10,8 @@ use directec_auto_profiler::{
 use directec_components::{Error as ComponentError, InstallRequest, Kind, Progress, Store};
 use directec_runtime::{plan, LaunchPlan, Layout, Missing, Prefix, Stack, Target};
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
+#[cfg(target_os = "android")]
+use directec_session::tasks;
 use directec_shader_delivery::Error as ShaderError;
 use directec_steam::{app_of, Speed, Steam};
 use serde::de::DeserializeOwned;
@@ -348,6 +350,22 @@ impl Core {
                 let question: SteamGame = read(request)?;
                 Ok(self.steam_achievements(&question))
             }
+            #[cfg(target_os = "android")]
+            "tasks/list" => answer(tasks::list()),
+            #[cfg(target_os = "android")]
+            "tasks/threads" => answer(tasks::threads(read::<TaskChoice>(request)?.id)?),
+            #[cfg(target_os = "android")]
+            "tasks/stack" => {
+                let TaskThread { id, thread } = read(request)?;
+                answer(tasks::stack(id, thread)?)
+            }
+            #[cfg(target_os = "android")]
+            "tasks/end" => answer(tasks::end(read::<TaskChoice>(request)?.id)?),
+            #[cfg(target_os = "android")]
+            "tasks/priority" => {
+                let TaskPriority { id, priority } = read(request)?;
+                answer(tasks::set_priority(id, priority)?)
+            }
             "saves/list" => answer(self.vault(&read::<Saves>(request)?.prefix)?.list()),
             "saves/keep" => {
                 let saves: Saves = read(request)?;
@@ -575,6 +593,27 @@ struct SteamGame {
     /// Only what was written later is of interest, in milliseconds since 1970.
     #[serde(default)]
     after: Option<u64>,
+}
+
+/// A program of the session, by its number in Android.
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct TaskChoice {
+    id: i32,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct TaskThread {
+    id: i32,
+    thread: i32,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct TaskPriority {
+    id: i32,
+    priority: tasks::Priority,
 }
 
 /// The Windows environment that holds the Steam client and its games.

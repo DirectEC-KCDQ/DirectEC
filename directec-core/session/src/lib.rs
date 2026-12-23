@@ -15,3 +15,5 @@ pub mod process;
 #[cfg(unix)]
 mod shaders;
 pub mod stats;
+#[cfg(unix)]
+pub mod tasks;

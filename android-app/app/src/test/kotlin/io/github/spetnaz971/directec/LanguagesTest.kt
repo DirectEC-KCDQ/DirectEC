@@ -35,6 +35,7 @@ import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.session.ControlActions
+import io.github.spetnaz971.directec.session.Part
 import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.SessionActions
 import io.github.spetnaz971.directec.session.SessionOverlay
@@ -186,7 +187,9 @@ class LanguagesTest {
     @Test
     fun `the side bar is translated while a game runs`() {
         var controls by mutableStateOf(Controls())
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, ControlActions({ controls = it }, {}, {}, {}))
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, ControlActions({ controls = it }, {}, {}, {}), FakeTasks())
+        // Everything is unfolded.
+        actions.layout.open += Part.entries
         val finding = Finding("missing", "fatal", "Bibliothèque manquante : d3dx9_43.dll", "Stockage plein")
         val pad = Peripheral(1, "Xbox", Peripheral.Kind.Controller, player = 1, battery = 60, vibrates = true)
         compose.setContent {
@@ -199,7 +202,7 @@ class LanguagesTest {
         }
         val found = translated.flatMap { language ->
             compose.runOnUiThread { speak(language) }
-            listOf("Jeu", "HUD", "Tactile et gyro", "Commandes").flatMap { page ->
+            listOf("Commandes", "Performances", "Réglages", "Quitter").flatMap { page ->
                 compose.waitForIdle()
                 compose.onAllNodes(hasText(tr(page)))[0].performScrollTo().performClick()
                 leftovers("$language, $page")

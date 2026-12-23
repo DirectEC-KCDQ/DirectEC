@@ -111,7 +111,8 @@ pub trait Host {
 }
 
 impl Launch {
-    fn plan(&self, target: &Target) -> LaunchPlan {
+    /// How any program is started in the environment of the session.
+    pub fn plan(&self, target: &Target) -> LaunchPlan {
         let mut plan = plan(
             &self.layout,
             &self.stack,
@@ -130,7 +131,7 @@ impl Launch {
         match &self.target {
             Target::Program { folder, .. } => Some(folder),
             Target::Installer { path } => path.parent(),
-            Target::Steam { .. } | Target::SteamExit | Target::Boot => None,
+            Target::Steam { .. } | Target::SteamExit | Target::TaskManager | Target::Boot => None,
         }
     }
 

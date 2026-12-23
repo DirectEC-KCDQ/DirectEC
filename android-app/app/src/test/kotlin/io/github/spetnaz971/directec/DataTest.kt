@@ -5,6 +5,7 @@ package io.github.spetnaz971.directec
 import com.sun.net.httpserver.HttpServer
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Failure
+import io.github.spetnaz971.directec.core.Task
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.readAnswer
@@ -12,6 +13,9 @@ import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
+import io.github.spetnaz971.directec.data.LoadMeter
+import io.github.spetnaz971.directec.data.TaskOrder
+import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.data.componentKinds
 import io.github.spetnaz971.directec.data.needs
 import io.github.spetnaz971.directec.data.download
@@ -266,5 +270,29 @@ class DownloadTest {
             assertThrows(IOException::class.java) { runBlocking { download(url.replace("file", "none"), target) {} } }
             assertFalse(target.exists())
         }
+    }
+
+    @Test
+    fun `the load of a program is its share of the whole processor`() {
+        val meter = LoadMeter(processors = 8)
+        assertTrue(meter.update(1_000, mapOf(1 to 500L, 2 to 0L)).isEmpty())
+        // Two processors out of eight during one second. The third one has just started.
+        assertEquals(mapOf(1 to 25.0, 2 to 0.0), meter.update(2_000, mapOf(1 to 2_500L, 2 to 0L, 3 to 90L)))
+        assertEquals(mapOf(3 to 0.0), meter.update(3_000, mapOf(3 to 90L)))
+    }
+
+    @Test
+    fun `programs are sorted by what they take`() {
+        val tasks = listOf(
+            Task(1, "b.exe", threads = 1, memory = 10, swapped = 90, cpuMs = 0, nice = 10),
+            Task(2, "A.exe", threads = 1, memory = 50, cpuMs = 0, nice = -8),
+            Task(3, "c.exe", threads = 1, memory = 20, cpuMs = 0),
+        )
+        fun order(order: TaskOrder) = order.sort(tasks, mapOf(3 to 60.0, 1 to 5.0)).map { it.id }
+        assertEquals(listOf(3, 1, 2), order(TaskOrder.Processor))
+        assertEquals(listOf(1, 2, 3), order(TaskOrder.Memory))
+        assertEquals(listOf(2, 3, 1), order(TaskOrder.Priority))
+        assertEquals(listOf(2, 1, 3), order(TaskOrder.Name))
+        assertEquals(listOf(TaskPriority.High, TaskPriority.Normal, TaskPriority.Low), listOf(-8, 0, 10).map(TaskPriority::of))
     }
 }

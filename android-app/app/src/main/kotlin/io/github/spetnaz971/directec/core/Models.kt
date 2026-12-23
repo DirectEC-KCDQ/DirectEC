@@ -303,3 +303,57 @@ data class LogEvent(
 
 @Serializable
 data class SessionLog(val events: List<LogEvent>, val findings: List<Finding>)
+
+/** A program of the session. */
+@Serializable
+data class Task(
+    /** Given by Android, not by Windows. */
+    val id: Int,
+    val name: String,
+    /** Part of Windows rather than of the game. */
+    @SerialName("is_system") val isSystem: Boolean = false,
+    @SerialName("can_end") val canEnd: Boolean = true,
+    val threads: Int,
+    val memory: Long,
+    /** Bytes that Android compressed or moved. */
+    val swapped: Long = 0,
+    /** Processor time since its start, in milliseconds. */
+    @SerialName("cpu_ms") val cpuMs: Long,
+    /** From -20, the first served, to 19. */
+    val nice: Int = 0,
+)
+
+@Serializable
+enum class TaskActivity {
+    @SerialName("running")
+    Running,
+
+    @SerialName("waiting")
+    Waiting,
+
+    @SerialName("blocked")
+    Blocked,
+
+    @SerialName("stopped")
+    Stopped,
+
+    @SerialName("ended")
+    Ended,
+}
+
+@Serializable
+data class TaskThread(
+    val id: Int,
+    val name: String,
+    val activity: TaskActivity,
+    @SerialName("cpu_ms") val cpuMs: Long,
+    val nice: Int = 0,
+)
+
+/** [module] is null for code made in memory. [offset] is in hexadecimal. */
+@Serializable
+data class TaskFrame(val module: String? = null, val offset: String)
+
+/** The function that runs comes first. */
+@Serializable
+data class TaskStack(val frames: List<TaskFrame>, val used: Long)

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -32,7 +31,6 @@ import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Help
-import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
 import kotlin.math.roundToInt
@@ -45,11 +43,17 @@ private val keys get() = listOf(
     tr("Alt + Entrée") to listOf(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ENTER),
 )
 
-/** Playing without a controller. */
+/** Every way to play: screen, gyroscope, controllers and keyboard. */
 @Composable
-internal fun TouchPage(state: SidebarState, actions: ControlActions) {
+internal fun CommandsPage(state: SidebarState, actions: SessionActions) {
+    TouchSections(state, actions.controls, actions.layout)
+    DeviceSections(state, actions)
+}
+
+@Composable
+private fun TouchSections(state: SidebarState, actions: ControlActions, layout: SidebarLayout) {
     val controls = state.controls
-    Panel(Modifier.fillMaxWidth(), tr("Boutons virtuels")) {
+    Section(layout, Part.Pad) {
         val hasController = state.peripherals.any { it.player != null }
         SwitchRow(
             tr("Afficher les boutons"), state.showsTouchPad, { actions.change(controls.copy(showsPad = it)) },
@@ -63,10 +67,10 @@ internal fun TouchPage(state: SidebarState, actions: ControlActions) {
         SliderRow(tr("Sensibilité de la souris virtuelle"), controls.mouseSpeed, 20..300, 20, { actions.change(controls.copy(mouseSpeed = it)) })
         Help(tr("Vitesse de la vue quand tu glisses le doigt. Dans un menu, la souris reste sous ton doigt."))
     }
-    Panel(Modifier.fillMaxWidth(), tr("Visée gyroscopique")) {
+    Section(layout, Part.Gyroscope) {
         if (!state.hasGyroscope) {
             Text(tr("Ce téléphone n'a pas de gyroscope."))
-            return@Panel
+            return@Section
         }
         SwitchRow(
             tr("Viser en bougeant le téléphone"), controls.aimsByGyro, { actions.change(controls.copy(aimsByGyro = it)) },
@@ -79,13 +83,13 @@ internal fun TouchPage(state: SidebarState, actions: ControlActions) {
     }
 }
 
-/** Controllers, keyboard and vibrations. */
 @Composable
-internal fun ControlsPage(state: SidebarState, actions: SessionActions) {
+private fun DeviceSections(state: SidebarState, actions: SessionActions) {
     val controls = state.controls
+    val layout = actions.layout
     val change = actions.controls.change
     val pads = state.peripherals.filter { it.player != null }
-    Panel(Modifier.fillMaxWidth(), tr("Périphériques")) {
+    Section(layout, Part.Devices) {
         if (state.peripherals.isEmpty()) Text(tr("Aucun. Branche ou associe une manette, une souris ou un clavier."))
         for (device in state.peripherals) Column {
             Text(device.name, style = MaterialTheme.typography.titleMedium)
@@ -93,14 +97,14 @@ internal fun ControlsPage(state: SidebarState, actions: SessionActions) {
         }
     }
     if (pads.isNotEmpty()) {
-        Panel(Modifier.fillMaxWidth(), tr("Manette")) {
+        Section(layout, Part.Controller) {
             Exchange(state, actions.controls)
             SliderRow(tr("Sensibilité des sticks"), controls.stickSpeed, 50..200, 10, { change(controls.copy(stickSpeed = it)) })
             SliderRow(tr("Zone morte des sticks"), controls.deadZone, 0..40, 5, { change(controls.copy(deadZone = it)) })
             Help(tr("À augmenter si la vue bouge toute seule."))
         }
     }
-    Panel(Modifier.fillMaxWidth(), tr("Vibrations")) {
+    Section(layout, Part.Rumble) {
         Choice(RumbleTarget.entries.map { it to it.label }, controls.rumble, { change(controls.copy(rumble = it)) })
         if (controls.rumble == RumbleTarget.Auto) {
             Help(tr("Vers la manette dès qu'elle est branchée, avec ou sans fil. Sinon, vers le téléphone."))
@@ -115,7 +119,7 @@ internal fun ControlsPage(state: SidebarState, actions: SessionActions) {
             }
         }
     }
-    Panel(Modifier.fillMaxWidth(), tr("Clavier")) {
+    Section(layout, Part.Keyboard) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(tr("Clavier à l'écran"), actions.openKeyboard)
             for ((name, keys) in keys) ActionButton(name, { actions.press(keys) })

@@ -24,6 +24,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `shader-engine`, `shader-delivery` | tested on Android 16 without a phone | whole sessions on an ARM64 server with a software driver: 64 pipelines of Direct3D 11 and 12 test programs recorded, compiled before the next start, and compiled again after a change of driver; those shaders accepted by `spirv-val`. No commercial game, no Adreno yet, and the gain in smoothness is not measured |
 | Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow only runs on GitHub once it is on `main` |
 | Side bar in game, live frame limit | tested on a computer | screen tests; the limit through a real Wayland connection on Linux; never seen over a running game |
+| Process manager of the side bar | tested on a computer | unit tests on Linux for the reading of a program, its priority, its stack and its end; screen tests. Never used on a phone: Android may refuse the stacks, and the task manager of Windows was not opened over a game |
 | Vibrations, controls of the side bar | tested on a computer | unit tests of the routing, of the exchange of buttons, of the sticks, of the gyroscope and of the layout; pictures of the screens. No motor, no gyroscope and no controller tried on a phone yet |
 | Windows modules on demand | tested on the bench | with every module chosen, a program for x86-64 loads 189 libraries of Microsoft and one for x86 loads 192, all of them; a shader is compiled, XAudio 2.7, XACT 2.10 and 3.7 are created. Pictures of the screens. No game tried yet |
 | Commands and places of the buttons of the screen | tested on a computer | unit tests of what each control sends: a command of the controller, a key, a click, or four keys for a stick; each control is placed freely, the arrows one by one if the player wants; pictures. Never used over a running game |
@@ -214,3 +215,12 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   correctly from the files of a real client on a computer; neither the speeds nor the
   announcement were tried with Steam running on a phone. An achievement is not announced
   for a game started from Big Picture, whose number the session does not know.
+- 2026-12-23: the side bar has four menus: "Commandes", "Performances", "Réglages" and
+  "Quitter". Their sections fold, and stay as the player left them until the game ends.
+  "Performances" holds a process manager (`session/src/tasks.rs`): name, PID, threads with
+  their TID, state and priority, processor, memory, stack of a thread, priority of a
+  program, and its end. Only the programs of the session can be reached. `wineserver` can
+  be looked at, not ended. The numbers are those of Android; the task manager of Wine
+  opens from there and shows those of Windows. A stack gives modules and offsets, without
+  names of functions. It follows the frame pointers: code without them, and the x86 code
+  that FEX translates, cut it short.

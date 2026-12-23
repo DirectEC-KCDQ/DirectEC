@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// Between the threads of Android that draw (-4 to -10) and those that play sound (-16):
 /// the game passes before the other applications, never before its own image and sound.
-const HIGH: i32 = -8;
+pub(crate) const HIGH: i32 = -8;
 /// A game with fewer processors than this stutters, whatever they save.
 const FEWEST: usize = 4;
 

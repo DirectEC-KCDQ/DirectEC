@@ -88,6 +88,7 @@ impl Program {
         std::thread::Builder::new()
             .name("directec-wait".into())
             .spawn(move || {
+                await_end(id);
                 let exit = child.wait().map_or(Exit::Unknown, Exit::from);
                 *watched.exit() = Some(exit);
                 watched.changed.notify_all();
@@ -107,6 +108,33 @@ impl Program {
             .wait_timeout_while(self.state.exit(), timeout, |exit| exit.is_none())
             .unwrap_or_else(PoisonError::into_inner)
             .0
+    }
+}
+
+/// Returns when a program of this one ended, and leaves its result to be read.
+///
+/// Reading its stack stops it for an instant. As it is done by this very program, the
+/// system tells it here too, which must not be taken for the end.
+fn await_end(id: u32) {
+    loop {
+        // SAFETY: zeros are valid, and only `event` is written.
+        let (result, event) = unsafe {
+            let mut event: libc::siginfo_t = std::mem::zeroed();
+            let options = libc::WEXITED | libc::WNOWAIT;
+            let result = libc::waitid(libc::P_PID, id, &mut event, options);
+            (result, event)
+        };
+        let is_interrupted =
+            result != 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted;
+        let is_stopped = result == 0
+            && !matches!(
+                event.si_code,
+                libc::CLD_EXITED | libc::CLD_KILLED | libc::CLD_DUMPED
+            );
+        if !is_interrupted && !is_stopped {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -142,7 +170,7 @@ pub fn is_running(is_guest: impl Fn(&Path) -> bool, part: &str) -> bool {
 
 /// Processes whose executable satisfies `is_guest`. The system only shows those
 /// of the application.
-fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
+pub(crate) fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
     let Ok(entries) = fs::read_dir("/proc") else {
         return Vec::new();
     };

@@ -156,6 +156,16 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_skipShader
     with(Session::skip_shaders);
 }
 
+/// The task manager of Windows. Nothing happens without session.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_openTaskManager(
+    env: JNIEnv<'_>,
+    _: JObject<'_>,
+) -> jstring {
+    let result = with(Session::open_task_manager).unwrap_or(Ok(()));
+    outcome(&env, result.map_err(Failure::from))
+}
+
 /// Highest frame rate of the running game, 0 for none, and refresh rate of the screen in
 /// millihertz.
 #[no_mangle]

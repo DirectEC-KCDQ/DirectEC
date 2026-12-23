@@ -628,11 +628,12 @@ class ScreensTest {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar(), actions) }
         }
         waitFor("Reprendre")
+        click("Performances")
         picture("sidebar-night")
         show("Protection contre la surchauffe")
         click("48")
         waitFor("Mémoire presque pleine")
-        click("HUD")
+        click("Réglages")
         click("Afficher sur le jeu")
         // Values in a row only scroll sideways by themselves.
         show("Choisir les mesures")
@@ -642,20 +643,22 @@ class ScreensTest {
         // Refused by the phone, which is said instead of a wrong figure.
         waitFor("la chauffe : 64 %")
         click("RAM")
-        show("Fermer le jeu")
+        show("Direct Shader Delivery")
         click("Bas droite")
         picture("sidebar-hud-night")
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
         show("Reprendre")
         click("Commandes")
+        // Folded until it is asked for.
+        compose.onAllNodes(hasText("Alt + Entrée")).assertCountEquals(0)
+        click("Clavier")
         click("Alt + Entrée")
-        click("Fermer le jeu")
+        click("Quitter")
         waitFor("sera perdu")
         picture("sidebar-closing-night")
         click("Rester")
-        click("Fermer le jeu")
         click("Fermer")
-        assertEquals(listOf("limit 48", "keys 2", "close"), done)
+        assertEquals(listOf("limit 48", "keys 2", "resume", "close"), done)
     }
 
     @Test
@@ -676,7 +679,7 @@ class ScreensTest {
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, false, sidebar(), actions) }
         }
-        click("Tactile et gyro")
+        click("Visée gyroscopique")
         click("Viser en bougeant le téléphone")
         waitFor("Sensibilité verticale : 100 %")
         waitUntil { controls.aimsByGyro }
@@ -713,13 +716,16 @@ class ScreensTest {
         click("Afficher les boutons")
         waitUntil { controls.showsPad == false }
         show("Reprendre")
-        click("Commandes")
+        click("Périphériques")
         waitFor("Aucun. Branche ou associe")
         peripherals = listOf(
             Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1, battery = 80, vibrates = true),
             Peripheral(5, "Logitech G305", Peripheral.Kind.Mouse),
         )
         waitFor("Manette, joueur 1  ·  batterie 80 %")
+        click("Vibrations")
+        click("Visée gyroscopique")
+        compose.onAllNodes(hasText("Manette"))[0].performScrollTo().performClick()
         picture("sidebar-controls-night")
         show("Changer un bouton")
         click("A/B et X/Y inversés")
@@ -736,6 +742,61 @@ class ScreensTest {
         click("Aucune")
         waitUntil { compose.onAllNodes(hasText("Tester le téléphone")).fetchSemanticsNodes().isEmpty() }
         assertEquals(listOf("arrange null", "arrange RT", "test 4", "test null"), done)
+    }
+
+    @Test
+    fun `the programs of the game are shown and managed`() {
+        val tasks = FakeTasks()
+        var resumed = 0
+        val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, {}, tasks = tasks)
+        val sidebar = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
+            limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+        )
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, false, sidebar, actions) }
+        }
+        click("Performances")
+        // Nothing is read while nobody looks.
+        assertEquals(0, tasks.reads)
+        click("Gestionnaire de processus")
+        waitFor("programmes")
+        compose.onAllNodes(hasText("services.exe")).assertCountEquals(0)
+        click("Afficher ceux de Windows")
+        waitFor("services.exe")
+        click("DevilMayCry4SpecialEdition.exe")
+        waitFor("compressés ou déplacés")
+        // Its row only scrolls sideways.
+        show("Voir les threads")
+        picture("tasks-night")
+        click("Haute")
+        waitUntil { tasks.done == listOf("priority 4242 High") }
+        click("Voir les threads")
+        waitFor("TID 4243")
+        click("dxvk-submit")
+        waitFor("code créé en mémoire + 1f40")
+        show("Relire")
+        picture("tasks-stack-night")
+        click("Masquer les threads")
+        click("Arrêter")
+        waitFor("sera perdu")
+        click("Annuler")
+        assertEquals(1, tasks.done.size)
+        click("Arrêter")
+        click("Arrêter")
+        waitUntil { compose.onAllNodes(hasText("DevilMayCry4SpecialEdition.exe")).fetchSemanticsNodes().isEmpty() }
+        // The one everything depends on can only be looked at.
+        click("wineserver")
+        waitFor("Voir les threads")
+        compose.onAllNodes(hasText("Arrêter")).assertCountEquals(0)
+        tasks.isRefusing = true
+        click("Gestionnaire des tâches de Windows")
+        waitFor("Windows n'a pas pu l'ouvrir")
+        assertEquals(0, resumed)
+        tasks.isRefusing = false
+        click("Gestionnaire des tâches de Windows")
+        waitUntil { resumed == 1 }
+        assertEquals(listOf("priority 4242 High", "end 4242", "windows"), tasks.done)
     }
 
     @Test

@@ -38,6 +38,7 @@ import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Emoji
 import io.github.spetnaz971.directec.ui.EmojiView
@@ -55,6 +56,9 @@ class SessionActions(
     /** Codes of `KeyEvent`, pressed together. */
     val press: (List<Int>) -> Unit,
     val controls: ControlActions = ControlActions(),
+    /** Null where there is nothing to manage. */
+    val tasks: TaskSource? = null,
+    val layout: SidebarLayout = SidebarLayout(),
 )
 
 /** What the side bar changes of the way to play. */

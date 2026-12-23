@@ -9,18 +9,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,17 +35,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.Texts
@@ -60,6 +74,7 @@ import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
+import io.github.spetnaz971.directec.ui.focusFrame
 
 /** What the side bar shows of the game being played. */
 data class SidebarState(
@@ -86,14 +101,90 @@ data class SidebarState(
     val awaited: Int? = null,
 )
 
-private enum class Page(private val french: String) {
-    Game("Jeu"),
-    Hud("HUD"),
-    Touch("Tactile et gyro"),
-    Controls("Commandes"),
+internal enum class Page(private val french: String, val icon: Int) {
+    Commands("Commandes", R.drawable.ic_games),
+    Performance("Performances", R.drawable.ic_speed),
+    Settings("Réglages", R.drawable.ic_options),
+    Leave("Quitter", R.drawable.ic_exit),
     ;
 
     val label: String get() = tr(french)
+}
+
+/** What can be unfolded in a menu. */
+internal enum class Part(private val french: String) {
+    Pad("Boutons virtuels"),
+    Gyroscope("Visée gyroscopique"),
+    Devices("Périphériques"),
+    Controller("Manette"),
+    Rumble("Vibrations"),
+    Keyboard("Clavier"),
+    Smoothness("Fluidité"),
+    Debug("Direct Debug"),
+    Tasks("Gestionnaire de processus"),
+    Hud("HUD"),
+    Shaders("Direct Shader Delivery"),
+    ;
+
+    val label: String get() = tr(french)
+}
+
+/** What the player unfolded, kept while the side bar is closed. */
+class SidebarLayout {
+    internal var page by mutableStateOf(Page.Commands)
+    internal val open = mutableStateSetOf(Part.Pad, Part.Smoothness, Part.Debug, Part.Hud)
+}
+
+/** Folds under its title, so that the bar only shows what is needed. */
+@Composable
+internal fun Section(layout: SidebarLayout, part: Part, content: @Composable ColumnScope.() -> Unit) {
+    val isOpen = part in layout.open
+    val source = remember { MutableInteractionSource() }
+    val state = if (isOpen) tr("Ouvert") else tr("Replié")
+    Panel(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+                .clickable(source, null, role = Role.Button) { if (isOpen) layout.open -= part else layout.open += part }
+                .semantics { stateDescription = state },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(part.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Icon(
+                painterResource(R.drawable.ic_next), null, Modifier.size(24.dp).rotate(if (isOpen) -90f else 90f),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (isOpen) content()
+    }
+}
+
+/** All four fit, in any language. */
+@Composable
+private fun Menus(page: Page, onSelect: (Page) -> Unit) = Row(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp)) {
+    val colors = MaterialTheme.colorScheme
+    for (one in Page.entries) {
+        val source = remember { MutableInteractionSource() }
+        val isChosen = one == page
+        val color = if (isChosen) colors.onPrimary else colors.onSurface
+        Column(
+            Modifier
+                .weight(1f)
+                .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+                .background(if (isChosen) colors.primary else colors.surfaceContainerHigh, MaterialTheme.shapes.small)
+                .selectable(isChosen, source, null, role = Role.Tab) { onSelect(one) }
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+            Arrangement.spacedBy(4.dp),
+            Alignment.CenterHorizontally,
+        ) {
+            Icon(painterResource(one.icon), null, Modifier.size(24.dp), tint = color)
+            Text(
+                one.label, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                autoSize = TextAutoSize.StepBased(9.sp, 13.sp, 0.5.sp),
+            )
+        }
+    }
 }
 
 /** Slides over the right side of the game, which stays visible. */
@@ -120,8 +211,12 @@ fun SessionSidebar(state: SidebarState, actions: SessionActions) {
 @Composable
 private fun Bar(state: SidebarState, actions: SessionActions) {
     val first = remember { FocusRequester() }
-    var page by rememberSaveable { mutableStateOf(Page.Game) }
-    LaunchedEffect(Unit) { first.requestFocus() }
+    val layout = actions.layout
+    LaunchedEffect(Unit) {
+        first.requestFocus()
+        // Nobody opens the bar twice in a row to leave.
+        if (layout.page == Page.Leave) layout.page = Page.Commands
+    }
     Surface(
         Modifier.fillMaxHeight().width(430.dp),
         color = MaterialTheme.colorScheme.background,
@@ -139,22 +234,21 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
                 }
             }
             ActionButton(tr("Reprendre"), actions.resume, Modifier.fillMaxWidth().focusRequester(first), isMain = true)
-            Choice(Page.entries.map { it to it.label }, page, { page = it })
-            when (page) {
-                Page.Game -> GamePage(state, actions)
-                Page.Hud -> HudPanel(state, actions.changeHud)
-                Page.Touch -> TouchPage(state, actions.controls)
-                Page.Controls -> ControlsPage(state, actions)
+            Menus(layout.page) { layout.page = it }
+            when (layout.page) {
+                Page.Commands -> CommandsPage(state, actions)
+                Page.Performance -> PerformancePage(state, actions)
+                Page.Settings -> SettingsPage(state, actions)
+                Page.Leave -> Closing(actions)
             }
-            Closing(actions.close)
             Help(tr("Manette : Select et Start ensemble ouvrent cette barre."))
         }
     }
 }
 
 @Composable
-private fun GamePage(state: SidebarState, actions: SessionActions) {
-    Panel(Modifier.fillMaxWidth(), tr("Fluidité")) {
+private fun PerformancePage(state: SidebarState, actions: SessionActions) {
+    Section(actions.layout, Part.Smoothness) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Figure("%.0f".format(Texts.locale, state.smoothness.fps), tr("images/s"))
             Figure("%.0f".format(Texts.locale, state.smoothness.onePercentLow), tr("1 % les plus lentes"))
@@ -173,7 +267,21 @@ private fun GamePage(state: SidebarState, actions: SessionActions) {
             Text(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit), color = MaterialTheme.colorScheme.primary)
         }
     }
-    Panel(Modifier.fillMaxWidth(), "Direct Shader Delivery") {
+    if (state.findings.isNotEmpty()) {
+        Section(actions.layout, Part.Debug) {
+            for (finding in state.findings) {
+                Text(trCore(finding.title), style = MaterialTheme.typography.titleMedium)
+                Help(tr(finding.advice))
+            }
+        }
+    }
+    actions.tasks?.let { Section(actions.layout, Part.Tasks) { TasksPanel(it, actions.resume) } }
+}
+
+@Composable
+private fun SettingsPage(state: SidebarState, actions: SessionActions) {
+    Section(actions.layout, Part.Hud) { HudPanel(state, actions.changeHud) }
+    Section(actions.layout, Part.Shaders) {
         Text(
             if (state.deliversShaders) {
                 tr("Activé. Les shaders rencontrés maintenant seront prêts au prochain lancement.")
@@ -183,22 +291,14 @@ private fun GamePage(state: SidebarState, actions: SessionActions) {
         )
         Help(tr("Se règle avant de jouer, dans « Moteur PC »."))
     }
-    if (state.findings.isNotEmpty()) {
-        Panel(Modifier.fillMaxWidth(), "Direct Debug") {
-            for (finding in state.findings) {
-                Text(trCore(finding.title), style = MaterialTheme.typography.titleMedium)
-                Help(tr(finding.advice))
-            }
-        }
-    }
 }
 
 @Composable
-private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) = Panel(Modifier.fillMaxWidth(), "HUD") {
+private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) {
     val hud = state.hud
     var isChoosing by remember { mutableStateOf(false) }
     SwitchRow(tr("Afficher sur le jeu"), hud.isShown, { change(hud.copy(isShown = it)) })
-    if (!hud.isShown) return@Panel
+    if (!hud.isShown) return
     Choice(hudPresets, hud.measures, { change(hud.copy(measures = it)) })
     ActionButton(if (isChoosing) tr("Masquer les mesures") else tr("Choisir les mesures"), { isChoosing = !isChoosing })
     if (isChoosing) {
@@ -234,19 +334,12 @@ private fun Figure(value: String, label: String) = Column {
 
 /** A game does not always save when it is asked to stop. */
 @Composable
-private fun Closing(close: () -> Unit) {
-    var isAsking by remember { mutableStateOf(false) }
-    if (!isAsking) {
-        ActionButton(tr("Fermer le jeu"), { isAsking = true }, Modifier.fillMaxWidth())
-        return
-    }
-    val safest = remember { FocusRequester() }
-    LaunchedEffect(Unit) { safest.requestFocus() }
+private fun Closing(actions: SessionActions) {
     Panel(Modifier.fillMaxWidth(), tr("Fermer le jeu ?")) {
         Text(tr("Ce que le jeu n'a pas encore sauvegardé sera perdu."))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ActionButton(tr("Rester"), { isAsking = false }, Modifier.focusRequester(safest))
-            ActionButton(tr("Fermer"), close, isMain = true)
+            ActionButton(tr("Rester"), actions.resume)
+            ActionButton(tr("Fermer"), actions.close, isMain = true)
         }
     }
 }
