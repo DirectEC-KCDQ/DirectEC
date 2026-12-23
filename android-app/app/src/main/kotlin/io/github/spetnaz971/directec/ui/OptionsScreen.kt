@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -29,6 +30,8 @@ import io.github.spetnaz971.directec.BuildConfig
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Theme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The end of the log says why a game stopped. */
 private const val SHOWN_LINES = 400
@@ -131,9 +134,15 @@ fun LogScreen(model: AppModel) {
 fun AboutScreen(model: AppModel) {
     val links = LocalUriHandler.current
     val catalog by model.setup.catalog.collectAsStateWithLifecycle()
+    val (modules, components) = catalog.components.partition { it.kind == "windows-modules" }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle("Licences", model::back) }
-        item { Text("DirectEC télécharge ces logiciels libres chez leurs éditeurs. Merci à leurs auteurs.") }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Dans l'application") {
+                Text("DirectEC contient des bibliothèques libres. Merci à leurs auteurs.")
+                ActionButton("Lire leurs licences", { model.open(Screen.Licences) })
+            }
+        }
         item {
             Panel(Modifier.fillMaxWidth(), "Noto Emoji animés") {
                 Text("Dessins de Google, sous licence CC BY 4.0. DirectEC les a réduits et convertis en WebP.")
@@ -141,11 +150,40 @@ fun AboutScreen(model: AppModel) {
                 ActionButton("Licence", { links.openUri("https://creativecommons.org/licenses/by/4.0/deed.fr") })
             }
         }
-        items(catalog.components, key = { it.id }) {
+        item { Text("Logiciels libres que DirectEC télécharge, chez leurs éditeurs ou dans son propre dépôt :") }
+        items(components, key = { it.id }) {
             Panel(Modifier.fillMaxWidth(), it.name) {
                 Text("Licence ${it.license}")
                 ActionButton("Page du projet", { links.openUri(it.homepage) })
             }
+        }
+        if (modules.isNotEmpty()) {
+            item {
+                Panel(Modifier.fillMaxWidth(), "Modules Windows") {
+                    Text("Ces bibliothèques appartiennent à Microsoft et ne sont pas libres. Ton téléphone les prend sur les serveurs de Microsoft, seulement si tu les demandes.")
+                    Text(modules.joinToString("\n") { it.name }, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+/** Made by tools/licences.py. */
+@Composable
+fun LicencesScreen(model: AppModel) {
+    val assets = LocalContext.current.assets
+    val lines by produceState(emptyList<String>()) {
+        value = withContext(Dispatchers.IO) { assets.open("runtime/licences.txt").bufferedReader().use { it.readLines() } }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding) {
+        item { ScreenTitle("Dans l'application", model::back) }
+        items(lines) {
+            val isName = it.startsWith("■")
+            Text(
+                it,
+                color = if (isName) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                style = if (isName) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

@@ -138,6 +138,7 @@ private fun Content(
         Screen.AddGame -> AddGameScreen(model)
         Screen.Log -> LogScreen(model)
         Screen.About -> AboutScreen(model)
+        Screen.Licences -> LicencesScreen(model)
     }
 }
 

@@ -728,6 +728,23 @@ class ScreensTest {
     }
 
     @Test
+    fun `the licences tell what is inside and what is not free`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.About)
+        waitFor("Dans l'application")
+        picture("licences-night")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Modules Windows"))
+        compose.onNode(hasText("appartiennent à Microsoft", substring = true)).assertIsDisplayed()
+        list.performScrollToNode(hasText("Lire leurs licences"))
+        click("Lire leurs licences")
+        waitFor("■ adler2")
+        picture("licences-text-night")
+        val text = compose.onNode(hasScrollToNodeAction())
+        for (name in listOf("androidx.compose", "libgnutls", "Fossilize")) text.performScrollToNode(hasText(name, substring = true))
+    }
+
+    @Test
     fun `options are listed`() {
         val model = show(FakeCore.ready(), Theme.Day)
         model.open(Screen.Main(Tab.Options))

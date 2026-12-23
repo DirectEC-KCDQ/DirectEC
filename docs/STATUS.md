@@ -165,3 +165,6 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   under the LGPL: `third_party/manifests/sources.json` pins the source of each of the 25
   projects, with the recipes of GStreamer and our patches. The libraries of Termux inside
   the application had no source beside them either: they have it now (`runtime-libs-1`).
+- 2026-12-23: `tools/licences.py` writes the licences of the 100 projects inside the
+  application at each build, and fails for one without a text. The screen of the licences
+  said that the libraries of Microsoft were free software: they now have a part of their own.

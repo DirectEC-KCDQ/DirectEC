@@ -23,3 +23,4 @@ python=$(command -v python3 || command -v python)
 "$python" tools/runtime_libs.py build third_party/manifests/runtime-libs.json \
     "$cache" "$app/assets/runtime/runtime-libs.zip"
 cp third_party/manifests/catalog.json "$app/assets/runtime/"
+"$python" -B tools/licences.py "$cache" "$app/assets/runtime/licences.txt"

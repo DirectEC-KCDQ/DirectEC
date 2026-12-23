@@ -103,6 +103,8 @@ sealed interface Screen {
     data object Log : Screen
 
     data object About : Screen
+
+    data object Licences : Screen
 }
 
 /** Steps of the import of a game. */
