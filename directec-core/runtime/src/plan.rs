@@ -27,6 +27,8 @@ pub struct Stack {
     pub modules: Vec<Component>,
     /// Shared by every game: Wine is told where it is.
     pub mono: Option<Component>,
+    /// Answers for DLSS, once the game is known to accept it.
+    pub upscaler: Option<Component>,
 }
 
 impl Stack {
@@ -52,7 +54,12 @@ impl Stack {
             Kind::Box64ec => box64,
             _ => true,
         };
-        let others = [&self.gpu_driver, &self.runtime_libs, &self.mono];
+        let others = [
+            &self.gpu_driver,
+            &self.runtime_libs,
+            &self.mono,
+            &self.upscaler,
+        ];
         std::iter::once(&self.wine)
             .chain(others.into_iter().flatten())
             .chain(self.overlays(settings).into_iter().filter(is_used))
@@ -561,6 +568,7 @@ mod tests {
             wowbox64: Some(component(Kind::Wowbox64, "0.4.5", &["wowbox64.dll"])),
             modules: Vec::new(),
             mono: None,
+            upscaler: None,
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
             runtime_libs: None,

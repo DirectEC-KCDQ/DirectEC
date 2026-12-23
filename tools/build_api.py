@@ -20,8 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = 1
 LONGEST_NEWS = 30
-PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".so")
-KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver", "windows-modules", "mono"}
+PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".7z", ".so")
+KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver", "windows-modules", "mono", "upscaler"}
 # Components are hosted here, see host_components.py. This release is not an update.
 HOSTED_TAG = "components"
 # Holds the application itself, as DirectEC-<version>.apk: phones are offered the newest.
@@ -43,6 +43,7 @@ PUBLISHERS = (
     "https://download.microsoft.com/download/",
     "https://download.visualstudio.microsoft.com/download/",
     "https://dl.winehq.org/wine/wine-mono/",
+    "https://github.com/optiscaler/OptiScaler/releases/download/",
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
 

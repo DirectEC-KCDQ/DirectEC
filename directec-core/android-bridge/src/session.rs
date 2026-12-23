@@ -157,8 +157,12 @@ impl Session {
                 },
             },
         };
+        let mut stack = core.stack(&request)?;
+        let dlss = core.replace_dlss(&mut request, &mut stack)?;
+        let refusal = dlss.as_ref().err().copied();
         let launch = Launch {
-            stack: core.stack(&request)?,
+            stack,
+            dlss: dlss.ok().flatten(),
             prefix: core.prefix(&request)?,
             layout: layout.clone(),
             settings: request.settings,
@@ -214,6 +218,9 @@ impl Session {
             is_impatient: is_impatient.clone(),
             events: sender,
         };
+        if let Some(refusal) = refusal {
+            host.note(&refusal.to_string());
+        }
         let manager = launch.plan(&Target::TaskManager);
         let thread = std::thread::Builder::new()
             .name("directec-session".into())

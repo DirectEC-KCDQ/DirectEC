@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod dlss;
 mod environment;
 mod layout;
 mod plan;
@@ -20,6 +21,7 @@ mod select;
 mod shaders;
 mod windows;
 
+pub use dlss::{take_back, Refusal, Replacement};
 pub use layout::Layout;
 pub use plan::{plan, split_arguments, EpicGame, LaunchPlan, Stack, SteamPage, Target};
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};

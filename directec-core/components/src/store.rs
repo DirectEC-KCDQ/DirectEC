@@ -433,6 +433,25 @@ mod tests {
     }
 
     #[test]
+    fn optiscaler_is_known_by_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("components")).unwrap();
+        let files = [
+            ("OptiScaler.dll", ""),
+            ("amd_fidelityfx_dx12.dll", ""),
+            ("amd_fidelityfx_upscaler_dx12.dll", ""),
+        ];
+        let archive = package(dir.path(), "opti.wcp", &files);
+        let request = InstallRequest {
+            label: Some("optiscaler-0.9.5"),
+            ..request(&archive)
+        };
+        let component = store.install(&request, &mut |_| true).unwrap();
+        assert_eq!(component.info.kind, Kind::Upscaler);
+        assert_eq!(component.id, "optiscaler-0.9.5");
+    }
+
+    #[test]
     fn a_wine_must_be_able_to_draw() {
         const PROFILE: &str = r#"{"type":"Wine","versionName":"11",
             "wine":{"binPath":"bin","libPath":"lib"}}"#;

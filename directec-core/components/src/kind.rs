@@ -29,10 +29,12 @@ pub enum Kind {
     WindowsModules,
     /// Runs the programs made for .NET Framework, which Wine leaves to Mono.
     Mono,
+    /// Answers the games that ask for DLSS with the upscaler of another maker.
+    Upscaler,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Wine,
         Kind::Dxvk,
         Kind::Vkd3d,
@@ -44,6 +46,7 @@ impl Kind {
         Kind::RuntimeLibs,
         Kind::WindowsModules,
         Kind::Mono,
+        Kind::Upscaler,
     ];
 
     /// Directory name, also used as the stable identifier in JSON.
@@ -60,6 +63,7 @@ impl Kind {
             Kind::RuntimeLibs => "runtime-libs",
             Kind::WindowsModules => "windows-modules",
             Kind::Mono => "mono",
+            Kind::Upscaler => "upscaler",
         }
     }
 

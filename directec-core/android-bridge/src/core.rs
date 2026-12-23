@@ -9,7 +9,9 @@ use directec_auto_profiler::{
 };
 use directec_components::{Error as ComponentError, InstallRequest, Kind, Progress, Store};
 use directec_epic::Epic;
-use directec_runtime::{plan, LaunchPlan, Layout, Missing, Prefix, Stack, Target};
+use directec_runtime::{
+    plan, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement, Stack, Target,
+};
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
 #[cfg(target_os = "android")]
 use directec_session::tasks;
@@ -437,6 +439,8 @@ impl Core {
                 let data: Data = read(request)?;
                 let prefix = self.layout.prefixes().join(check_name(&data.prefix)?);
                 let cache = self.layout.cache(check_name(&data.fingerprint)?);
+                // What it says of the folder of the game goes with it.
+                take_back(&prefix)?;
                 remove_folder(&prefix)?;
                 answer(remove_folder(&cache)?)
             }
@@ -459,8 +463,11 @@ impl Core {
             "shaders/delete" => shaders::delete(self, &read(request)?),
             "session/preview" => answer(self.preview(&read(request)?)?),
             "session/components" => {
-                let request: SessionRequest = read(request)?;
-                answer(self.stack(&request)?.used(&request.settings))
+                let mut request: SessionRequest = read(request)?;
+                let mut stack = self.stack(&request)?;
+                // What a refusal means is told by the session.
+                let _ = self.replace_dlss(&mut request, &mut stack)?;
+                answer(stack.used(&request.settings))
             }
             #[cfg(target_os = "android")]
             "hardware/probe" => answer(crate::hardware::probe()),
@@ -589,6 +596,17 @@ impl Core {
             &request.settings,
             hardware.gpu_family(),
         )?)
+    }
+
+    /// See [`Stack::replace_dlss`]. Nothing is changed when it is refused.
+    pub fn replace_dlss(
+        &self,
+        request: &mut SessionRequest,
+        stack: &mut Stack,
+    ) -> Result<Result<Option<Replacement>, Refusal>, Failure> {
+        let installed = self.store.list()?;
+        let prefix = self.prefix(request)?;
+        Ok(stack.replace_dlss(&installed, &mut request.settings, &request.target, &prefix))
     }
 
     /// Folder of the Windows environment of a request.
@@ -923,6 +941,25 @@ mod tests {
         // Twice does no harm.
         f.call("games/forget", game).unwrap();
         assert!(!files.join("prefixes/dmc4").exists());
+    }
+
+    #[test]
+    fn a_forgotten_game_gets_its_folder_back() {
+        let f = Fixture::new();
+        let (theirs, ours) = (
+            f.directory.path().join("game/a.exe"),
+            f.directory.path().join("game/dxgi.dll"),
+        );
+        write(theirs.clone(), "game");
+        write(ours.clone(), "optiscaler");
+        let record = f
+            .directory
+            .path()
+            .join("files/prefixes/dmc4/directec-upscaler.json");
+        write(record, &json!([ours]).to_string());
+        let game = json!({ "prefix": "dmc4", "fingerprint": "0123" });
+        f.call("games/forget", game).unwrap();
+        assert!(theirs.exists() && !ours.exists());
     }
 
     fn write(path: PathBuf, content: &str) {

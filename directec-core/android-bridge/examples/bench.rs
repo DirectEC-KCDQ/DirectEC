@@ -102,8 +102,14 @@ mod android {
         phone.complete(&mut request.settings);
         let layout = core.layout().clone();
         layout.prepare()?;
+        let mut stack = core.stack(&request).map_err(|e| e.detail)?;
+        let dlss = (core.replace_dlss(&mut request, &mut stack)).map_err(|e| e.detail)?;
+        if let Err(refusal) = &dlss {
+            println!("== {refusal}");
+        }
         let launch = Launch {
-            stack: core.stack(&request).map_err(|e| e.detail)?,
+            stack,
+            dlss: dlss.ok().flatten(),
             prefix: core.prefix(&request).map_err(|e| e.detail)?,
             layout: layout.clone(),
             settings: request.settings,

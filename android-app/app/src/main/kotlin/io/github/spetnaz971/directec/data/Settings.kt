@@ -154,6 +154,12 @@ val engineSettings get() = listOf(
                 *sharpnesses.toTypedArray(),
             ),
             choice(
+                "dlss",
+                tr("Remplacer le DLSS"),
+                tr("Pour les jeux qui proposent le DLSS : ils voient une GeForce RTX 2060 et dessinent avec le FSR d'AMD. Il faut OptiScaler, et les versions « officiel, x86 » de DXVK et VKD3D-Proton, à installer dans « Composants ». FSR 4 est plus net et beaucoup plus lourd. Sans effet sur un jeu protégé par un anti-triche."),
+                "off" to tr("Désactivé"), "fsr31" to "FSR 3.1", "fsr4" to "FSR 4 Lite",
+            ),
+            choice(
                 "vram_limit_mb",
                 tr("Mémoire vidéo annoncée"),
                 tr("Certains jeux refusent de démarrer sous un seuil, d'autres remplissent tout ce qu'ils voient."),

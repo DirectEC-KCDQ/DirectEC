@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Safe extraction of tar.zst, tar.xz, tar.gz, tar and ZIP archives.
+//! Safe extraction of tar.zst, tar.xz, tar.gz, tar, ZIP and 7z archives.
 //!
 //! Checks applied to every entry:
 //! - the path is relative and stays inside the destination;
@@ -23,6 +23,7 @@ pub enum Format {
     TarGzip,
     Tar,
     Zip,
+    SevenZip,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -62,6 +63,8 @@ impl Format {
             Ok(Self::TarGzip)
         } else if head.starts_with(b"PK\x03\x04") {
             Ok(Self::Zip)
+        } else if head.starts_with(&[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C]) {
+            Ok(Self::SevenZip)
         } else if head.len() >= 262 && &head[257..262] == b"ustar" {
             Ok(Self::Tar)
         } else {
@@ -139,6 +142,7 @@ pub fn extract_mapped(
                 .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?,
         ),
         Format::Zip => writer.zip(file),
+        Format::SevenZip => writer.seven_zip(file),
     }
 }
 
@@ -317,6 +321,49 @@ impl Writer<'_> {
         Ok(())
     }
 
+    fn seven_zip(&mut self, reader: impl Read + Seek) -> Result<()> {
+        let to_io = |e: sevenz_rust2::Error| Error::Io(std::io::Error::other(e.to_string()));
+        let password = sevenz_rust2::Password::empty();
+        let mut archive = sevenz_rust2::ArchiveReader::new(reader, password).map_err(to_io)?;
+        // Our own errors go through a library that only knows its own.
+        let mut failure = None;
+        let result = archive.for_each_entries(|entry, content| {
+            self.seven_zip_entry(entry, content).map_err(|error| {
+                failure = Some(error);
+                // Only an error ends the reading: `false` goes on with the next block.
+                sevenz_rust2::Error::Io(std::io::ErrorKind::Interrupted.into(), "".into())
+            })?;
+            Ok(true)
+        });
+        match failure {
+            Some(error) => Err(error),
+            None => result.map_err(to_io),
+        }
+    }
+
+    fn seven_zip_entry(
+        &mut self,
+        entry: &sevenz_rust2::ArchiveEntry,
+        content: &mut dyn Read,
+    ) -> Result<()> {
+        self.count_entry()?;
+        // Attributes of Unix are in the upper half: a link holds its target as content.
+        const LINK: u32 = 0o120_000;
+        if (entry.windows_attributes >> 16) & 0o170_000 == LINK {
+            return Err(Error::UnsafePath(entry.name.clone()));
+        }
+        // The files of an archive share their stream: one that is skipped is read as well.
+        let Some(relative) = self.mapped(Path::new(&entry.name))? else {
+            std::io::copy(content, &mut std::io::sink())?;
+            return Ok(());
+        };
+        if entry.is_directory {
+            fs::create_dir_all(self.resolve(&relative)?)?;
+            return Ok(());
+        }
+        self.write_file(&relative, content, false)
+    }
+
     fn symlink(&mut self, relative: &Path, target: &Path) -> Result<()> {
         if !link_stays_inside(relative, target) {
             return Err(Error::UnsafePath(format!(
@@ -445,6 +492,45 @@ mod tests {
     fn special_files_are_refused() {
         let (_dir, result) = unpack(&tar_with(&[("pipe", Fifo, "", b"")]), Limits::default());
         assert!(matches!(result, Err(Error::UnsafePath(_))));
+    }
+
+    /// Written with `sevenz_rust2`, whose reader is the only part DirectEC contains.
+    fn seven_zip_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer =
+            sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+        for (name, content) in entries {
+            let entry = sevenz_rust2::ArchiveEntry::new_file(name);
+            writer.push_archive_entry(entry, Some(*content)).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_7z_archive_gets_the_same_checks() {
+        let good = seven_zip_with(&[
+            ("a.dll", b"one"),
+            ("Licenses/b.txt", b"two"),
+            ("empty", b""),
+        ]);
+        let (dir, result) = unpack(&good, Limits::default());
+        result.unwrap();
+        let read = |name: &str| fs::read(dir.path().join("out").join(name)).unwrap();
+        assert_eq!(
+            (read("a.dll"), read("Licenses/b.txt")),
+            (b"one".into(), b"two".into())
+        );
+        assert_eq!(read("empty"), b"");
+
+        // The first of the two blocks fails: the second one must not hide it.
+        let bad = seven_zip_with(&[("../evil", b"x"), ("fine", b"y")]);
+        let (dir, result) = unpack(&bad, Limits::default());
+        assert!(matches!(result, Err(Error::UnsafePath(_))));
+        assert!(!dir.path().join("evil").exists());
+        let limits = Limits {
+            max_unpacked: 4,
+            ..Limits::default()
+        };
+        assert!(matches!(unpack(&good, limits).1, Err(Error::TooLarge(_))));
     }
 
     #[test]

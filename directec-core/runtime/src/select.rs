@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Chooses the components of a launch among those installed.
 
+use crate::dlss::Refusal;
 use crate::plan::Stack;
-use directec_auto_profiler::{GpuFamily, Settings};
-use directec_components::{modules, Component, Kind, Module};
+use directec_auto_profiler::{is_arm64ec, GpuFamily, Settings};
+use directec_components::{modules, Component, Kind, Module, Target};
 use std::cmp::Ordering;
 
 /// Value of `Settings::gpu_driver` for the driver of the phone.
@@ -52,6 +53,27 @@ fn suits(driver: &Component, gpu: GpuFamily) -> bool {
     names.iter().any(|name| library.contains(name))
 }
 
+/// Versions tested with DirectEC first, then the most recent one.
+fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Component> {
+    components.max_by(|a, b| {
+        let order = b.imported.cmp(&a.imported);
+        order.then_with(|| compare_versions(&a.id, &b.id))
+    })
+}
+
+/// Whether a program for x86-64 can change the libraries of this component as they run.
+fn can_be_hooked(component: &Component) -> bool {
+    let files = component.info.files.iter();
+    let mut libraries = files
+        .filter(|file| file.target == Target::System32)
+        .peekable();
+    libraries.peek().is_some()
+        && libraries.all(|file| {
+            let library = component.path.join(&file.source);
+            is_arm64ec(&library).is_ok_and(|is_native| !is_native)
+        })
+}
+
 /// The modules this game uses. Names of a more recent DirectEC are left out.
 fn chosen_modules(settings: &Settings) -> impl Iterator<Item = &'static Module> + '_ {
     let is_chosen = |module: &&Module| settings.modules.get(&module.id) == Some(&true);
@@ -77,6 +99,30 @@ fn select_modules(installed: &[Component], settings: &Settings) -> Vec<Component
 }
 
 impl Stack {
+    /// Prepares the replacement of DLSS: gives OptiScaler, once DXVK and VKD3D-Proton are
+    /// versions it can work with. They are translated, thus slower: only for this.
+    pub(crate) fn allow_hooks(
+        &mut self,
+        installed: &[Component],
+        settings: &Settings,
+    ) -> Result<Component, Refusal> {
+        let of_kind = |kind| installed.iter().filter(move |c| c.info.kind == kind);
+        let replace = |slot: &Option<Component>, kind, chosen: &str| {
+            if slot.as_ref().is_some_and(can_be_hooked) {
+                return Ok(slot.clone());
+            }
+            let other = newest(of_kind(kind).filter(|component| can_be_hooked(component)));
+            // What the player chose is never replaced by something else.
+            let other = other.filter(|_| chosen.is_empty());
+            other.cloned().map(Some).ok_or(Refusal::Components)
+        };
+        let upscaler = newest(of_kind(Kind::Upscaler)).ok_or(Refusal::Components)?;
+        let dxvk = replace(&self.dxvk, Kind::Dxvk, &settings.dxvk)?;
+        let vkd3d = replace(&self.vkd3d, Kind::Vkd3d, &settings.vkd3d)?;
+        (self.dxvk, self.vkd3d) = (dxvk, vkd3d);
+        Ok(upscaler.clone())
+    }
+
     /// Modules that were chosen but not downloaded. The game starts without them.
     pub fn missing_modules(&self, settings: &Settings) -> Vec<&'static str> {
         let is_missing = |module: &&Module| {
@@ -97,15 +143,8 @@ impl Stack {
         gpu: GpuFamily,
     ) -> Result<Self, Missing> {
         let of_kind = |kind| installed.iter().filter(move |c| c.info.kind == kind);
-        // Versions tested with DirectEC first, then the most recent one.
         let default = |kind, is_usable: &dyn Fn(&Component) -> bool| {
-            of_kind(kind)
-                .filter(|component| is_usable(component))
-                .max_by(|a, b| {
-                    let order = b.imported.cmp(&a.imported);
-                    order.then_with(|| compare_versions(&a.id, &b.id))
-                })
-                .cloned()
+            newest(of_kind(kind).filter(|component| is_usable(component))).cloned()
         };
         let choose = |kind, id: &str| {
             if id.is_empty() {
@@ -137,6 +176,7 @@ impl Stack {
             runtime_libs: default(Kind::RuntimeLibs, &|_| true),
             modules: select_modules(installed, settings),
             mono: default(Kind::Mono, &|_| true),
+            upscaler: None,
         })
     }
 }

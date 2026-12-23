@@ -4,7 +4,9 @@
 
 use crate::process::{Exit, Program};
 use directec_auto_profiler::Settings;
-use directec_runtime::{plan, LaunchPlan, Layout, Prefix, PrefixError, Stack, Target};
+use directec_runtime::{
+    plan, take_back, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack, Target,
+};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -80,6 +82,8 @@ pub struct Launch {
     pub build: String,
     /// Size of the screen, for games that draw in a smaller one.
     pub panel: (i32, i32),
+    /// Answers for DLSS. `settings` already know of it.
+    pub dlss: Option<Replacement>,
 }
 
 /// What a session needs from its surroundings.
@@ -148,6 +152,10 @@ impl Launch {
         let result = self.run_programs(host);
         // Including the services Windows leaves behind.
         host.stop_all();
+        // Nothing uses the files any more.
+        if let Err(error) = take_back(&self.prefix) {
+            host.note(&format!("files left in the folder of the game: {error}"));
+        }
         result
     }
 
@@ -156,6 +164,11 @@ impl Launch {
         // A session killed by the system leaves processes, whose registry would
         // overwrite the one prepared here.
         host.stop_all();
+        // Nor did it give its folder back to the game. Before anything replaces the
+        // environment, which is the only one to know of it.
+        if let Err(error) = take_back(&self.prefix) {
+            host.note(&format!("files left in the folder of the game: {error}"));
+        }
         self.layout.prepare()?;
         let prefix = Prefix::new(&self.prefix);
         let model = self.layout.model(&self.stack.wine.id);
@@ -198,6 +211,9 @@ impl Launch {
         let _shaders = crate::shaders::prepare(self, &plan, host);
         if host.is_cancelled() {
             return Ok(None);
+        }
+        if let Some(Err(error)) = self.dlss.as_ref().map(|dlss| dlss.place(&self.prefix)) {
+            host.note(&format!("DLSS not replaced: {error}"));
         }
         host.enter(Phase::Running);
         let program = host.start(&plan).map_err(LaunchError::Start)?;
