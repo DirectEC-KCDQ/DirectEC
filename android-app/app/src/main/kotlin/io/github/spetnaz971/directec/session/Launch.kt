@@ -29,6 +29,8 @@ data class SessionOutcome(
     val failure: Failure? = null,
     val findings: List<Finding> = emptyList(),
     val exit: Exit? = null,
+    /** The limit in images per second, 0 for none, if the player changed it. */
+    val frameLimit: Int? = null,
 ) {
     /** The program started, and nothing it was given made it fall. */
     val hasRun: Boolean get() = failure == null && exit?.isCrash != true && findings.none { it.severity == "fatal" }

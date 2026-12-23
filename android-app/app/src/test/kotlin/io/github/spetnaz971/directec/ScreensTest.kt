@@ -73,7 +73,7 @@ import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Theme
-import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.session.Arranging
 import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.ControlActions
@@ -385,6 +385,26 @@ class ScreensTest {
         model.ended(SessionOutcome(dmc.id, 60))
         waitUntil { model.setup.fresh.value.isEmpty() }
         waitUntil { compose.onAllNodes(hasText("Nouveau : ", substring = true)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `the limit chosen during a game is kept for the next ones`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        fun kept() = model.library.games.value.first { it.id == dmc.id }.player["fps_cap"]
+        model.open(Screen.GamePage(dmc.id))
+        waitFor("Énergie")
+        // It belongs to the side bar, where its effect is seen. The engine stays here.
+        compose.onAllNodes(hasText("Images par seconde")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Moteur PC")).assertCountEquals(1)
+        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 40))
+        waitUntil { kept() == JsonPrimitive(40) }
+        // Not touched during the next one.
+        val played = model.library.games.value.first { it.id == dmc.id }.playedSeconds
+        model.ended(SessionOutcome(dmc.id, 60))
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.playedSeconds == played + 60 }
+        assertEquals(JsonPrimitive(40), kept())
+        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 0))
+        waitUntil { kept() == JsonPrimitive(0) }
     }
 
     @Test
@@ -871,7 +891,7 @@ class ScreensTest {
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
-            showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
+            showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
             step = Step(72, 2),
         )
         compose.setContent {
@@ -890,8 +910,8 @@ class ScreensTest {
         picture("sidebar-steady-night")
         click("Réglages de la batterie")
         // Values in a row only scroll sideways by themselves.
-        show("Limite pour cette partie")
-        click("48")
+        show("Images par seconde")
+        click("40")
         waitFor("Mémoire presque pleine")
         click("Réglages")
         click("Afficher sur le jeu")
@@ -919,7 +939,7 @@ class ScreensTest {
         picture("sidebar-closing-night")
         click("Rester")
         click("Fermer")
-        assertEquals(listOf("battery", "limit 48", "keys 2", "paste", "resume", "close"), done)
+        assertEquals(listOf("battery", "limit 40", "keys 2", "paste", "resume", "close"), done)
     }
 
     @Test
@@ -931,7 +951,7 @@ class ScreensTest {
         compose.setContent {
             val state = SidebarState(
                 dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
-                limits = liveLimits(144, 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(), finishing = finishing,
+                limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(), finishing = finishing,
             )
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, state, actions) }
         }

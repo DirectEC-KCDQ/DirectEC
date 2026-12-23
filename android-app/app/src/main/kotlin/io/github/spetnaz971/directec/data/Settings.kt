@@ -99,8 +99,6 @@ data class Finishing(
     }
 }
 
-val frameRateCaps get() = listOf(0 to tr("Sans limite"), 30 to "30", 40 to "40", 60 to "60", 90 to "90", 120 to "120", 144 to "144")
-
 /** The menu "Moteur PC" of a game: its shaders, its components, then everything else. */
 val engineSettings get() = listOf(
     SettingGroup(

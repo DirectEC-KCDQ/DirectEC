@@ -5,7 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use ash::vk::{self, Handle};
-use directec_vulkan::{install, vkGetInstanceProcAddr, Driver};
+use directec_vulkan::{chain, install, vkGetInstanceProcAddr, Driver};
 use std::collections::BTreeMap;
 use std::ffi::{c_char, c_void, CStr};
 use std::path::Path;
@@ -24,6 +24,8 @@ struct State {
     given: Vec<Vec<u8>>,
     /// Cache used by each compilation.
     compiled: Vec<u64>,
+    /// Shaders this driver was given, with their pipeline or not.
+    shaders: Vec<Vec<u32>>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -45,6 +47,9 @@ fn properties() -> vk::PhysicalDeviceProperties {
         api_version: vk::API_VERSION_1_3,
         vendor_id: 0x5143,
         device_id: 9,
+        device_name: std::array::from_fn(|index| {
+            *b"Adreno (TM) 840\0".get(index).unwrap_or(&0) as c_char
+        }),
         pipeline_cache_uuid: [7; 16],
         ..Default::default()
     }
@@ -109,18 +114,58 @@ unsafe extern "system" fn get_properties2(
     _: vk::PhysicalDevice,
     output: *mut vk::PhysicalDeviceProperties2<'_>,
 ) {
-    // SAFETY: the loader gives a chain with this single structure.
+    // SAFETY: the chain is valid, and the type is that of the structure.
     unsafe {
         (*output).properties = properties();
-        let driver = (*output)
-            .p_next
-            .cast::<vk::PhysicalDeviceDriverProperties<'_>>();
-        assert_eq!(
-            (*driver).s_type,
-            vk::StructureType::PHYSICAL_DEVICE_DRIVER_PROPERTIES
-        );
-        (*driver).driver_id = state(|state| state.driver);
+        let kind = vk::StructureType::PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+        if let Some(driver) = chain::find_mut((*output).p_next, kind) {
+            let driver = driver.cast::<vk::PhysicalDeviceDriverProperties<'_>>();
+            (*driver).driver_id = state(|state| state.driver);
+        }
     }
+}
+
+/// # Safety
+/// `info` must be valid.
+unsafe fn keep_shader(info: *const vk::ShaderModuleCreateInfo<'_>) {
+    // SAFETY: according to the caller.
+    let code = unsafe { std::slice::from_raw_parts((*info).p_code, (*info).code_size / 4) };
+    state(|state| state.shaders.push(code.to_vec()));
+}
+
+/// # Safety
+/// `stage` must be valid.
+unsafe fn keep_stage(stage: &vk::PipelineShaderStageCreateInfo<'_>) {
+    // SAFETY: the chain is valid according to the caller.
+    unsafe {
+        let kind = vk::StructureType::SHADER_MODULE_CREATE_INFO;
+        if let Some(info) = chain::find(stage.p_next, kind) {
+            keep_shader(info.cast());
+        }
+    }
+}
+
+unsafe extern "system" fn create_module(
+    _: vk::Device,
+    info: *const vk::ShaderModuleCreateInfo<'_>,
+    _: *const vk::AllocationCallbacks<'_>,
+    output: *mut vk::ShaderModule,
+) -> vk::Result {
+    // SAFETY: the loader forwards valid pointers.
+    unsafe {
+        keep_shader(info);
+        *output = vk::ShaderModule::from_raw(next());
+    }
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn identify_code(
+    _: vk::Device,
+    info: *const vk::ShaderModuleCreateInfo<'_>,
+    _: *mut vk::ShaderModuleIdentifierEXT<'_>,
+) {
+    // SAFETY: the loader forwards a valid pointer.
+    unsafe { keep_shader(info) };
 }
 
 unsafe extern "system" fn get_memory_properties(
@@ -219,13 +264,18 @@ unsafe extern "system" fn create_graphics(
     _: vk::Device,
     cache: vk::PipelineCache,
     count: u32,
-    _: *const vk::GraphicsPipelineCreateInfo<'_>,
+    info: *const vk::GraphicsPipelineCreateInfo<'_>,
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::Pipeline,
 ) -> vk::Result {
     assert_eq!(count, 1);
-    // SAFETY: the loader forwards the valid pointer of the test.
-    unsafe { *output = compile(cache) };
+    // SAFETY: the loader forwards the valid pointers of the test.
+    unsafe {
+        for stage in 0..(*info).stage_count as usize {
+            keep_stage(&*(*info).p_stages.add(stage));
+        }
+        *output = compile(cache);
+    }
     vk::Result::SUCCESS
 }
 
@@ -233,13 +283,16 @@ unsafe extern "system" fn create_compute(
     _: vk::Device,
     cache: vk::PipelineCache,
     count: u32,
-    _: *const vk::ComputePipelineCreateInfo<'_>,
+    info: *const vk::ComputePipelineCreateInfo<'_>,
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::Pipeline,
 ) -> vk::Result {
     assert_eq!(count, 1);
-    // SAFETY: the loader forwards the valid pointer of the test.
-    unsafe { *output = compile(cache) };
+    // SAFETY: the loader forwards the valid pointers of the test.
+    unsafe {
+        keep_stage(&(*info).stage);
+        *output = compile(cache);
+    }
     vk::Result::SUCCESS
 }
 
@@ -271,6 +324,9 @@ unsafe extern "system" fn device_function(
         b"vkGetPipelineCacheData\0" => get_cache_data, vk::PFN_vkGetPipelineCacheData;
         b"vkCreateGraphicsPipelines\0" => create_graphics, vk::PFN_vkCreateGraphicsPipelines;
         b"vkCreateComputePipelines\0" => create_compute, vk::PFN_vkCreateComputePipelines;
+        b"vkCreateShaderModule\0" => create_module, vk::PFN_vkCreateShaderModule;
+        b"vkGetShaderModuleCreateInfoIdentifierEXT\0" => identify_code,
+            vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT;
     }
 }
 
@@ -364,6 +420,93 @@ fn files(directory: &Path) -> Vec<Vec<u8>> {
         .filter(|path| path.extension() != Some("lock".as_ref()))
         .map(|path| std::fs::read(path).unwrap())
         .collect()
+}
+
+/// A specialization constant copied by the instruction `operation`.
+fn copying(operation: u32) -> Vec<u32> {
+    vec![
+        0x0723_0203,
+        0x0001_0600,
+        0,
+        9,
+        0,
+        4 << 16 | 21,
+        1,
+        32,
+        0,
+        4 << 16 | 50,
+        1,
+        2,
+        0,
+        4 << 16 | operation,
+        1,
+        3,
+        2,
+    ]
+}
+
+#[test]
+fn shaders_are_repaired_for_the_driver_that_refuses_them() {
+    const COPY: u32 = 83;
+    const BITCAST: u32 = 124;
+    for (driver, given) in [
+        (vk::DriverId::QUALCOMM_PROPRIETARY, BITCAST),
+        (vk::DriverId::MESA_TURNIP, COPY),
+    ] {
+        let _serial = prepare(driver, &[]);
+        let code = copying(COPY);
+        session(|instance, _, device| {
+            let mut module = vk::ShaderModuleCreateInfo::default().code(&code);
+            let null = vk::PipelineCache::null();
+            // SAFETY: every structure lives long enough, and the types are those of the names.
+            unsafe {
+                device.create_shader_module(&module, None).unwrap();
+                let name = c"vkGetShaderModuleCreateInfoIdentifierEXT".as_ptr();
+                let identify = instance.get_device_proc_addr(device.handle(), name);
+                let identify: vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT =
+                    std::mem::transmute(identify.unwrap());
+                let mut identifier = vk::ShaderModuleIdentifierEXT::default();
+                identify(device.handle(), &module, &mut identifier);
+                let stage = vk::PipelineShaderStageCreateInfo::default().push_next(&mut module);
+                let compute = [vk::ComputePipelineCreateInfo::default().stage(stage)];
+                device
+                    .create_compute_pipelines(null, &compute, None)
+                    .unwrap();
+                let stages = [stage];
+                let graphics = [vk::GraphicsPipelineCreateInfo::default().stages(&stages)];
+                device
+                    .create_graphics_pipelines(null, &graphics, None)
+                    .unwrap();
+            }
+            // Those of the application are as before.
+            assert_eq!(module.p_code, code.as_ptr());
+        });
+        state(|state| assert_eq!(state.shaders, vec![copying(given); 4]));
+        assert_eq!(code, copying(COPY));
+    }
+}
+
+#[test]
+fn texel_buffers_are_announced_as_they_work() {
+    for (driver, announced) in [
+        (vk::DriverId::QUALCOMM_PROPRIETARY, vk::TRUE),
+        (vk::DriverId::MESA_TURNIP, vk::FALSE),
+    ] {
+        let _serial = prepare(driver, &[]);
+        session(|instance, physical, _| {
+            let mut found = vk::PhysicalDeviceVulkan13Properties::default();
+            let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut found);
+            // SAFETY: the structures are valid.
+            unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
+            assert_eq!(
+                [
+                    found.storage_texel_buffer_offset_single_texel_alignment,
+                    found.uniform_texel_buffer_offset_single_texel_alignment,
+                ],
+                [announced; 2]
+            );
+        });
+    }
 }
 
 #[test]

@@ -57,8 +57,10 @@ import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.data.coolingModeFor
-import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.modeFor
+import io.github.spetnaz971.directec.data.refreshRatesOf
+import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -153,7 +155,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         hud = HudStore(this).read()
         controls = ControlsStore(this, launch.gameId).read()
         startedAt = savedInstanceState?.getLong(STARTED_AT) ?: SystemClock.elapsedRealtime()
-        prepareWindow()
+        prepareWindow(savedInstanceState?.getInt(LIMIT) ?: chosenLimit())
 
         game = GameView(this)
         game.holder.addCallback(this)
@@ -197,22 +199,16 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (steamApp != null && launch.options.announcesAchievements) followAchievements(core, steamApp)
     }
 
-    private fun prepareWindow() {
+    /** The limit this game was started with. */
+    private fun chosenLimit(): Int = launch.request.settings["fps_cap"]?.jsonPrimitive?.intOrNull ?: 0
+
+    private fun prepareWindow(limit: Int) {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val settings = launch.request.settings
-        val savesPower = settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
-        val limit = settings["fps_cap"]?.jsonPrimitive?.intOrNull ?: 0
-        val mode = modeFor(display ?: return, limit, savesPower)
+        finishing = Finishing.of(launch.request.settings)
+        limits = frameLimits(refreshRatesOf(display ?: return), limit)
+        val mode = choose(limit) ?: return
         refresh = (mode.refreshRate * 1000).roundToInt()
-        limits = liveLimits(mode.refreshRate.roundToInt(), limit)
-        this.limit = limit
         appliedLimit = limit
-        finishing = Finishing.of(settings)
-        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode, finishing.images)
-        this.mode = mode
-        this.coolMode = coolMode
-        guard = HeatGuard(coolLimit, limits.drop(1).map { it.first })
-        steady = SteadySpeed(liveLimits(mode.refreshRate.roundToInt(), 0).drop(1).map { it.first })
         window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             preferredDisplayModeId = mode.modeId
@@ -220,6 +216,24 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideBars()
+    }
+
+    /** Finds the mode of the screen that suits [limit], and what a hot phone falls back to from there. */
+    private fun choose(limit: Int): Display.Mode? {
+        val display = display ?: return null
+        val savesPower = launch.request.settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
+        val mode = modeFor(display, limit, savesPower)
+        val (coolLimit, coolMode) = coolingModeFor(display, mode, step?.images ?: finishing.images)
+        val rates = wholeRates(mode.refreshRate.roundToInt())
+        this.limit = limit
+        this.mode = mode
+        this.coolMode = coolMode
+        guard = guard?.also {
+            it.floor = coolLimit
+            it.rates = rates
+        } ?: HeatGuard(coolLimit, rates)
+        steady = steady?.also { it.rates = rates } ?: SteadySpeed(rates)
+        return mode
     }
 
     private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
@@ -340,7 +354,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun limitFrameRate(rate: Int) {
-        limit = rate
+        choose(rate)
         applyLimit(guard?.limit?.takeIf { rate == 0 || it < rate } ?: rate)
     }
 
@@ -706,6 +720,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(STARTED_AT, startedAt)
+        outState.putInt(LIMIT, limit)
     }
 
     override fun onDestroy() {
@@ -720,11 +735,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun finishWith(end: SessionState.Over) {
         if (isFinishing) return
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
-        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit)))
+        val changed = limit.takeIf { it != chosenLimit() }
+        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed)))
         finish()
     }
 
     private companion object {
         const val STARTED_AT = "started-at"
+        const val LIMIT = "limit"
     }
 }

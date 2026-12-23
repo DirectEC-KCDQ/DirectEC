@@ -18,7 +18,7 @@ data class Step(val limit: Int, val images: Int) {
  *
  * [rates] are those the screen can keep, from the highest.
  */
-class SteadySpeed(private val rates: List<Int>) {
+class SteadySpeed(var rates: List<Int>) {
     /** Null while the choice of the player stands. */
     var step: Step? = null
         private set

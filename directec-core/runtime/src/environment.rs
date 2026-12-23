@@ -139,11 +139,8 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
             ("MESA_SHADER_CACHE_DIR", cache),
             (
                 "VKD3D_DEBUG",
-                if settings.direct_debug {
-                    "warn"
-                } else {
-                    "none"
-                },
+                // Why a game cannot use DirectX 12 is only told here.
+                if settings.direct_debug { "warn" } else { "err" },
             ),
             ("VKD3D_SHADER_DEBUG", "none"),
         ],
@@ -164,17 +161,9 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     }
     let mut dxvk = Vec::new();
     if settings.fps_cap > 0 {
-        // Each library delays the game itself, which is the most responsive. The
-        // loader then gives whole refresh periods to the frames, and also limits
-        // the games that use none of them.
+        // Our loader delays the game, whatever draws it. The libraries could too, but
+        // they only read their limit once, and the player changes it during the game.
         env.insert("DIRECTEC_FPS_CAP".into(), settings.fps_cap.to_string());
-        // Generated images count: the game only draws its share.
-        let rate = settings.fps_cap.div_ceil(images);
-        env.insert("VKD3D_FRAME_RATE".into(), rate.to_string());
-        // The first name since DXVK 3, the others before.
-        for option in ["dxvk", "dxgi", "d3d9"] {
-            dxvk.push(format!("{option}.maxFrameRate={rate}"));
-        }
     }
     if settings.vram_limit_mb > 0 {
         // The loader clamps the Vulkan heaps, which covers D3D12 and OpenGL.

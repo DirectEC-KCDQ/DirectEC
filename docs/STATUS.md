@@ -375,3 +375,18 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the page of the components does it now.
 - 2026-12-23: the loader keeps the names of the pipelines that a session used. The screen of the
   shaders says how many were ready before the last game started; the goal is 90 %.
+- 2026-12-23: the limit of images is chosen in the side bar only, takes effect at once and is
+  kept for the next games. DXVK and VKD3D-Proton no longer have one of their own, which could
+  not change during a game: the loader is the only one to wait.
+- 2026-12-23: Direct3D 9 and 12 with the driver of Qualcomm (0.842.44, Adreno 840). Both causes
+  were measured on the Redmagic, and the loader works around them (`repairs.rs`):
+  - the driver refuses any shader that copies a specialization constant with `OpCopyObject`,
+    which the fixed pipeline of DXVK 3 does 37 times. The copy becomes an `OpBitcast` to the same
+    type, which has the same length and the same meaning;
+  - it announces that a texel buffer cannot start at any texel, and VKD3D-Proton gives up. It
+    can: 3 920 readings in 9 formats, none wrong. The announcement is corrected for the Adreno
+    8xx only.
+- 2026-12-23: a game was hidden on an external screen of the Redmagic, behind « Protection de la
+  vie privée en cours ». The view of the game told Android it was a visible password, to avoid
+  suggestions. It is now an ordinary text without suggestions, and what the keyboard is still
+  composing is typed letter by letter.

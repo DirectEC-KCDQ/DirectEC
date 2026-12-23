@@ -261,10 +261,9 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
             Figure("%.0f".format(Texts.locale, state.smoothness.onePercentLow), tr("1 % les plus lentes"))
             Figure("%.1f ms".format(Texts.locale, state.smoothness.worstMs), tr("pire image"))
         }
-        if (state.limits.size > 1) {
-            Text(tr("Limite pour cette partie"), style = MaterialTheme.typography.titleMedium)
-            Choice(state.limits, state.limit, actions.limitFrameRate)
-        }
+        Text(tr("Images par seconde"), style = MaterialTheme.typography.titleMedium)
+        Choice(state.limits, state.limit, actions.limitFrameRate)
+        Help(tr("Mémorisé pour ce jeu."))
         SwitchRow(
             tr("Vitesse stable"), state.hud.steadiesSpeed,
             { actions.changeHud(state.hud.copy(steadiesSpeed = it)) },

@@ -729,7 +729,8 @@ class AppModel @JvmOverloads constructor(
             )
             return@attempt
         }
-        library.update(outcome.gameId) { it.copy(playedSeconds = it.playedSeconds + outcome.seconds) }
+        val chosen = outcome.frameLimit?.let { mapOf("fps_cap" to JsonPrimitive(it)) }.orEmpty()
+        library.update(outcome.gameId) { it.changedBy(chosen).copy(playedSeconds = it.playedSeconds + outcome.seconds) }
         val worst = outcome.findings.firstOrNull { it.severity == "fatal" }
         val failure = outcome.failure
         mutableNotice.value = when {

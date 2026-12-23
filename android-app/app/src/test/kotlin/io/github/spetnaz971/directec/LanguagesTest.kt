@@ -33,7 +33,7 @@ import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
-import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.session.ControlActions
 import io.github.spetnaz971.directec.session.Part
 import io.github.spetnaz971.directec.session.Peripheral
@@ -201,7 +201,7 @@ class LanguagesTest {
         compose.setContent {
             val state = SidebarState(
                 game.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = true, hud = Hud(), readings = Readings(heat = 64),
-                showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, coolingLimit = 30, deliversShaders = true,
+                showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true,
                 findings = listOf(finding), controls = controls, peripherals = listOf(pad), hasGyroscope = true,
             )
             DirectEcTheme(Theme.Night) { SessionOverlay(game.name, SessionState.Active("running"), null, true, state, actions) }

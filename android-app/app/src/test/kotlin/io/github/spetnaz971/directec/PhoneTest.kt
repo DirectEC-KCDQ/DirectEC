@@ -11,8 +11,9 @@ import android.net.LinkProperties
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.coolingFor
-import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.refreshFor
+import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.session.Phone
 import io.github.spetnaz971.directec.session.SessionActivity
 import io.github.spetnaz971.directec.session.phoneForWindows
@@ -64,11 +65,20 @@ class RefreshTest {
 
     @Test
     fun `only true limits are offered during a game`() {
-        // At 144 Hz, 60 would become 48 without a word.
-        assertEquals(listOf(0, 144, 72, 48, 36), liveLimits(144, 0).map { it.first })
-        assertEquals(listOf(60, 40, 30), liveLimits(120, 60).map { it.first })
-        assertEquals(listOf(0 to "Sans limite", 60 to "60", 30 to "30"), liveLimits(60, 0))
-        assertEquals(listOf(30 to "30"), liveLimits(60, 30))
+        // The screen changes its rate along with the limit.
+        assertEquals(listOf(0, 30, 40, 60, 90, 120, 144), frameLimits(rates, 0).map { it.first })
+        assertEquals(listOf(0 to "Sans limite", 30 to "30", 60 to "60"), frameLimits(listOf(60f), 0))
+        // At 144 Hz only, 60 would become 48 without a word.
+        assertEquals(listOf(0, 36, 48, 72, 144), frameLimits(listOf(144f), 0).map { it.first })
+        assertEquals(listOf(0, 30, 40, 60, 90, 120, 165), frameLimits(rates.dropLast(1) + 165f, 0).map { it.first })
+        // What was chosen on another screen stays visible.
+        assertEquals(listOf(0, 30, 40, 60), frameLimits(listOf(60f), 40).map { it.first })
+    }
+
+    @Test
+    fun `a screen that keeps its rate only has its own shares`() {
+        assertEquals(listOf(144, 72, 48, 36), wholeRates(144))
+        assertEquals(listOf(60, 30), wholeRates(60))
     }
 }
 
