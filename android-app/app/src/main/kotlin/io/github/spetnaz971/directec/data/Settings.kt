@@ -123,6 +123,12 @@ val engineSettings = listOf(
                 "Économise la mémoire et la batterie. À désactiver si l'image est corrompue.",
                 "auto" to "Automatique", "off" to "Désactivée",
             ),
+            choice(
+                "frame_gen",
+                "Opti'FrameGen",
+                "Dessine des images entre celles du jeu : les mouvements sont plus fluides, avec un léger retard des commandes. Idéal quand le jeu tourne déjà à 40 images par seconde ou plus. La limite d'images par seconde compte aussi ces images.",
+                "off" to "Désactivé", "x2" to "× 2", "x3" to "× 3", "x4" to "× 4",
+            ),
             Setting.Toggle(
                 "gpu_turbo",
                 "GPU Turbo (Adreno)",

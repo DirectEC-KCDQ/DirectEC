@@ -594,6 +594,36 @@ fn fence(name: &str) -> OwnedFd {
 }
 
 #[test]
+fn images_made_at_once_for_different_moments_are_all_displayed() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let sync = session.buffers.get_surface_sync(&surface, &handle, ());
+    session.pump();
+    let images = [session.hardware_image(1), session.hardware_image(2)];
+    for (image, second) in images.iter().zip([7, 8]) {
+        sync.set_target_time(0, second, 0);
+        surface.attach(Some(image), 0, 0);
+        surface.commit();
+    }
+    session.pump();
+    let frames = std::mem::take(&mut session.recorder().frames);
+    let shown: Vec<_> = (frames.iter())
+        .map(|frame| (*frame.image, frame.target_time))
+        .collect();
+    assert_eq!(shown, [(1, Some(7_000_000_000)), (2, Some(8_000_000_000))]);
+
+    // Without a moment of its own, only the last one counts.
+    for image in &images {
+        surface.attach(Some(image), 0, 0);
+        surface.commit();
+    }
+    session.pump();
+    let frames = std::mem::take(&mut session.recorder().frames);
+    assert_eq!(frames.len(), 1);
+}
+
+#[test]
 fn a_rendered_image_travels_with_its_fences_and_is_never_copied() {
     let mut session = Session::new();
     let (surface, _toplevel) = session.window(1920, 1080);

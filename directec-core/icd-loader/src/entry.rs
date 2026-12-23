@@ -3,6 +3,7 @@
 //! The Vulkan functions given to applications instead of the driver's.
 
 use crate::driver::{self, Driver};
+use crate::link::images_per_frame;
 use crate::pipelines::{Keeper, Store, QUIET};
 use crate::platform;
 use crate::recording::{self, Functions, Graphics, Program, Recording};
@@ -35,6 +36,8 @@ pub struct Device {
     physical: vk::PhysicalDevice,
     pipelines: Option<Pipelines>,
     recording: Option<Recording>,
+    /// Families of the queues that draw, by queue. Only known if images are generated.
+    drawing_queues: HashMap<u64, u32>,
 }
 
 /// Compiled shaders, kept for a driver that does not do it.
@@ -205,6 +208,24 @@ impl Device {
                 recording.keep_pipelines(kind, self.raw.handle(), infos, pipelines);
             }
         }
+    }
+
+    /// The family of a queue, if it draws.
+    pub fn drawing_family(&self, queue: vk::Queue) -> Option<u32> {
+        self.drawing_queues.get(&queue.as_raw()).copied()
+    }
+
+    pub fn memory_properties(&self) -> vk::PhysicalDeviceMemoryProperties {
+        // SAFETY: the physical device belongs to the instance.
+        unsafe { (self.instance.raw).get_physical_device_memory_properties(self.physical) }
+    }
+
+    /// Whether the driver shares images of this kind.
+    pub fn can_share(&self, create: &vk::ImageCreateInfo<'_>) -> bool {
+        let (format, usage) = (create.format, create.usage);
+        // SAFETY: the physical device belongs to the instance.
+        unsafe { shared_image_usage(&self.instance, self.physical, format, usage, create.flags) }
+            .is_some()
     }
 
     /// Flags the driver wants on the buffers behind such an image.
@@ -859,9 +880,15 @@ unsafe extern "system" fn create_device(
             info.p_next = chain;
             record(&instance, physical, &raw, &info)
         };
+        let drawing_queues = match images_per_frame() {
+            1 => HashMap::new(),
+            // SAFETY: the device is new, and was created from this structure.
+            _ => unsafe { drawing_queues(&instance, physical, &raw, &info) },
+        };
         let device = Device {
             pipelines,
             recording,
+            drawing_queues,
             buffers: ash::android::external_memory_android_hardware_buffer::Device::new(
                 &instance.raw,
                 &raw,
@@ -875,6 +902,34 @@ unsafe extern "system" fn create_device(
         DEVICES.insert(handle, Arc::new(device));
     }
     result
+}
+
+/// # Safety
+/// `device` must have been created from `info`.
+unsafe fn drawing_queues(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+    device: &ash::Device,
+    info: &vk::DeviceCreateInfo<'_>,
+) -> HashMap<u64, u32> {
+    // SAFETY: according to the caller, and the physical device belongs to the instance.
+    unsafe {
+        let families = (instance.raw).get_physical_device_queue_family_properties(physical);
+        slice(info.p_queue_create_infos, info.queue_create_info_count)
+            .iter()
+            // The others are only found by another function, with their flags.
+            .filter(|create| create.flags.is_empty())
+            .filter(|create| {
+                (families.get(create.queue_family_index as usize))
+                    .is_some_and(|family| family.queue_flags.contains(vk::QueueFlags::GRAPHICS))
+            })
+            .flat_map(|create| {
+                let family = create.queue_family_index;
+                (0..create.queue_count)
+                    .map(move |index| (device.get_device_queue(family, index).as_raw(), family))
+            })
+            .collect()
+    }
 }
 
 fn can_turbo(instance: &Instance, physical: vk::PhysicalDevice, requested: &[&CStr]) -> bool {

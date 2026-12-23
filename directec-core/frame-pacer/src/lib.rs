@@ -61,6 +61,14 @@ pub struct PresentPlan {
     pub divisor: u32,
 }
 
+/// An image to display between two frames of the game, or the last of these.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Between {
+    pub plan: PresentPlan,
+    /// What it shows: 0 is the previous frame, 1 the new one.
+    pub time: f32,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PacerStats {
     pub presented: u64,
@@ -237,7 +245,51 @@ impl Pacer {
     /// Plans a frame that finished rendering at `ready`.
     pub fn plan(&mut self, ready: Nanos) -> PresentPlan {
         self.observe(ready);
+        let present_at = self.place(ready);
+        self.register(present_at)
+    }
 
+    /// Plans a frame that finished rendering at `ready`, after images generated between
+    /// the previous one and it: at most `factor` in all, the frame of the game last.
+    ///
+    /// The frame waits for these images. Each shows the moment at which it is displayed:
+    /// even with an uneven number of refresh periods, what moves does so steadily.
+    pub fn plan_filled(&mut self, ready: Nanos, factor: u32) -> Vec<Between> {
+        self.observe(ready);
+        let previous = self.last_present_at;
+        let images = factor.min(self.divisor).max(1);
+        let first = f64::from(self.divisor) / f64::from(images);
+        let wait = (f64::from(self.divisor) - first.round()) * self.period;
+        let present_at = self.place(ready + wait as Nanos);
+
+        let earliest = self.vsync_after(ready);
+        let mut moments = Vec::with_capacity(images as usize);
+        if let Some(previous) = previous {
+            let whole = |time: Nanos| (time as f64 / self.period).round();
+            let periods = whole(present_at - previous);
+            // After a late frame, what is left of the wait is used all the same.
+            let soonest = whole(earliest - previous).max(1.0);
+            for index in 1..images {
+                let after = (periods * f64::from(index) / f64::from(images)).round();
+                let after = after.max(soonest);
+                if after < periods {
+                    let moment = self.snap(previous as f64 + after * self.period);
+                    moments.push((moment, (after / periods) as f32));
+                }
+            }
+            moments.dedup_by_key(|&mut (moment, _)| moment);
+        }
+        moments.push((present_at, 1.0));
+        (moments.into_iter())
+            .map(|(moment, time)| Between {
+                plan: self.register(moment),
+                time,
+            })
+            .collect()
+    }
+
+    /// Chooses the vsync of a frame.
+    fn place(&self, ready: Nanos) -> Nanos {
         let step = self.period * f64::from(self.divisor);
         let earliest = self.vsync_after(ready);
         let present_at = match self.last_present_at {
@@ -254,13 +306,15 @@ impl Pacer {
             None => earliest,
         };
         // Two frames must never target the same vsync.
-        let present_at = match self.last_present_at {
+        match self.last_present_at {
             Some(last) if (present_at - last) as f64 <= self.period * 0.5 => {
                 self.snap(last as f64 + self.period)
             }
             _ => present_at,
-        };
+        }
+    }
 
+    fn register(&mut self, present_at: Nanos) -> PresentPlan {
         let frame_id = self.next_frame_id;
         self.next_frame_id += 1;
         self.last_present_at = Some(present_at);

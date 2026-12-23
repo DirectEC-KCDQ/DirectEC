@@ -154,13 +154,23 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         "DIRECTEC_PIPELINE_CACHE".into(),
         format!("{cache}/pipelines"),
     );
+    let images = match settings.frame_gen {
+        FrameGen::Off => 1,
+        FrameGen::X2 => 2,
+        FrameGen::X3 => 3,
+        FrameGen::X4 => 4,
+    };
+    if images > 1 {
+        env.insert("DIRECTEC_FRAMEGEN".into(), images.to_string());
+    }
     let mut dxvk = Vec::new();
     if settings.fps_cap > 0 {
         // Each library delays the game itself, which is the most responsive. The
         // loader then gives whole refresh periods to the frames, and also limits
         // the games that use none of them.
-        let rate = settings.fps_cap;
-        env.insert("DIRECTEC_FPS_CAP".into(), rate.to_string());
+        env.insert("DIRECTEC_FPS_CAP".into(), settings.fps_cap.to_string());
+        // Generated images count: the game only draws its share.
+        let rate = settings.fps_cap.div_ceil(images);
         env.insert("VKD3D_FRAME_RATE".into(), rate.to_string());
         // The first name since DXVK 3, the others before.
         for option in ["dxvk", "dxgi", "d3d9"] {
@@ -223,15 +233,6 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         env.insert("DIRECTEC_BCN_CACHE".into(), format!("{cache}/bcn"));
     }
 
-    let generated = match settings.frame_gen {
-        FrameGen::Off => None,
-        FrameGen::X2 => Some("2"),
-        FrameGen::X3 => Some("3"),
-        FrameGen::X4 => Some("4"),
-    };
-    if let Some(factor) = generated {
-        put(env, &[("DIRECTEC_FRAMEGEN", factor)]);
-    }
     if settings.upscaler == Upscaler::Spatial {
         put(env, &[("DIRECTEC_UPSCALER", "spatial")]);
         env.insert("DIRECTEC_SHARPNESS".into(), settings.sharpness.to_string());

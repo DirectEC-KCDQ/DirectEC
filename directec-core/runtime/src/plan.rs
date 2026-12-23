@@ -400,6 +400,7 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use directec_auto_profiler::FrameGen;
     use directec_components::{FileMapping, Kind, PackageInfo, Target as FileTarget};
 
     fn component(kind: Kind, id: &str, files: &[&str]) -> Component {
@@ -671,6 +672,20 @@ mod tests {
         let fast = launch(&settings, &Target::Boot);
         assert_eq!(fast.power, PowerMode::Performance);
         assert_eq!(fast.environment["DIRECTEC_GPU_TURBO"], "1");
+    }
+
+    #[test]
+    fn generated_images_count_in_the_limit() {
+        let settings = Settings {
+            frame_gen: FrameGen::X2,
+            fps_cap: 120,
+            ..Settings::default()
+        };
+        let plan = launch(&settings, &Target::Boot);
+        assert_eq!(plan.environment["DIRECTEC_FRAMEGEN"], "2");
+        assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "120");
+        assert_eq!(plan.environment["VKD3D_FRAME_RATE"], "60");
+        assert!(plan.environment["DXVK_CONFIG"].contains("dxvk.maxFrameRate=60"));
     }
 
     #[test]

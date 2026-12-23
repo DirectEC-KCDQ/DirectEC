@@ -4,11 +4,14 @@
 
 use crate::chain;
 use crate::entry::Device;
+use crate::filling::Filling;
 use crate::images::Images;
-use crate::link::{ImageRef, Link, Submission};
+use crate::link::{images_per_frame, ImageRef, Link, Submission};
 use crate::platform::Buffer;
 use crate::surface::MIN_IMAGES;
 use ash::vk;
+use directec_frame_pacer::PresentPlan;
+use directec_optiframegen::INPUT;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -25,7 +28,14 @@ pub struct Shared {
 }
 
 impl Shared {
-    fn images(&self) -> MutexGuard<'_, Images<OwnedFd>> {
+    pub fn new(count: usize) -> Arc<Self> {
+        Arc::new(Self {
+            images: Mutex::new(Images::new(count)),
+            changed: Condvar::new(),
+        })
+    }
+
+    pub fn images(&self) -> MutexGuard<'_, Images<OwnedFd>> {
         self.images.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -35,15 +45,109 @@ impl Shared {
     }
 }
 
-/// Null handles stand for what is not created yet.
+/// An image shared with the compositor. Null handles stand for what is not created yet.
 #[derive(Default)]
-struct Slot {
-    image: vk::Image,
+pub struct Slot {
+    pub image: vk::Image,
     memory: vk::DeviceMemory,
     /// Signalled by the driver when the image is rendered, then exported.
-    rendered: vk::Semaphore,
-    shared: Option<WlBuffer>,
+    pub finished: vk::Semaphore,
+    pub shared: Option<WlBuffer>,
     pixels: Option<Buffer>,
+}
+
+impl Slot {
+    /// Creates the image of `create`, number `index` of `owner`.
+    ///
+    /// # Safety
+    /// `create` must be valid for the device, for a single image of `size`.
+    pub unsafe fn fill(
+        &mut self,
+        device: &Device,
+        link: &Link,
+        create: vk::ImageCreateInfo<'_>,
+        size: (i32, i32),
+        (owner, index): (&Arc<Shared>, usize),
+    ) -> Result<(), vk::Result> {
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(vk::ExternalMemoryHandleTypeFlags::ANDROID_HARDWARE_BUFFER_ANDROID);
+        let create = create
+            .image_type(vk::ImageType::TYPE_2D)
+            .mip_levels(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .push_next(&mut external);
+        let usage = device.buffer_usage(&create);
+        let pixels = Buffer::allocate(size, create.format, usage)
+            .ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+        let pixels = self.pixels.insert(pixels);
+
+        let mut properties = vk::AndroidHardwareBufferPropertiesANDROID::default();
+        // SAFETY: the structures are valid for the calls. The driver takes its own
+        // reference to the buffer, which can only hold this image.
+        unsafe {
+            self.image = device.raw.create_image(&create, None)?;
+            device
+                .buffers
+                .get_android_hardware_buffer_properties(pixels.as_ptr(), &mut properties)?;
+            let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(self.image);
+            let mut import =
+                vk::ImportAndroidHardwareBufferInfoANDROID::default().buffer(pixels.as_ptr());
+            let allocate = vk::MemoryAllocateInfo::default()
+                .allocation_size(properties.allocation_size)
+                .memory_type_index(properties.memory_type_bits.trailing_zeros())
+                .push_next(&mut dedicated)
+                .push_next(&mut import);
+            self.memory = device.raw.allocate_memory(&allocate, None)?;
+            device.raw.bind_image_memory(self.image, self.memory, 0)?;
+            let mut export = vk::ExportSemaphoreCreateInfo::default()
+                .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+            self.finished = device.raw.create_semaphore(
+                &vk::SemaphoreCreateInfo::default().push_next(&mut export),
+                None,
+            )?;
+        }
+        let image = ImageRef {
+            swapchain: Arc::downgrade(owner),
+            index,
+        };
+        self.shared = Some(
+            link.create_buffer(pixels, size, image)
+                .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?,
+        );
+        Ok(())
+    }
+
+    /// Takes the fence of the image out of its semaphore, which is ready for the next
+    /// one.
+    ///
+    /// # Safety
+    /// A submission that signals the semaphore must have been made.
+    pub unsafe fn rendered(&self, device: &Device) -> Result<Option<OwnedFd>, vk::Result> {
+        let export = vk::SemaphoreGetFdInfoKHR::default()
+            .semaphore(self.finished)
+            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+        // SAFETY: according to the caller. The driver gives the descriptor away, -1
+        // meaning none.
+        unsafe {
+            let fence = device.semaphores.get_semaphore_fd(&export)?;
+            Ok((fence >= 0).then(|| OwnedFd::from_raw_fd(fence)))
+        }
+    }
+
+    /// # Safety
+    /// Nothing may use the image any more.
+    pub unsafe fn destroy(&self, device: &Device) {
+        if let Some(buffer) = &self.shared {
+            buffer.destroy();
+        }
+        // SAFETY: according to the caller; null handles are ignored.
+        unsafe {
+            device.raw.destroy_semaphore(self.finished, None);
+            device.raw.destroy_image(self.image, None);
+            device.raw.free_memory(self.memory, None);
+        }
+    }
 }
 
 pub struct Swapchain {
@@ -55,6 +159,8 @@ pub struct Swapchain {
     mode: AtomicI32,
     /// Replaced by a newer swapchain.
     is_retired: AtomicBool,
+    /// Generates images between those of the game.
+    filling: Option<Mutex<Filling>>,
 }
 
 impl Swapchain {
@@ -75,10 +181,7 @@ impl Swapchain {
         let mut swapchain = Self {
             device,
             link,
-            shared: Arc::new(Shared {
-                images: Mutex::new(Images::new(count)),
-                changed: Condvar::new(),
-            }),
+            shared: Shared::new(count),
             slots: Vec::with_capacity(count),
             size: (
                 size(info.image_extent.width)?,
@@ -86,106 +189,73 @@ impl Swapchain {
             ),
             mode: AtomicI32::new(info.present_mode.as_raw()),
             is_retired: AtomicBool::new(false),
+            filling: None,
         };
-        for index in 0..count {
-            // Dropping the swapchain destroys what was created before a failure.
-            swapchain.slots.push(Slot::default());
-            // SAFETY: valid according to the caller.
-            unsafe { swapchain.fill(index, info) }?;
-        }
-        Ok(swapchain)
-    }
-
-    /// # Safety
-    /// `info` must be valid for the device.
-    unsafe fn fill(
-        &mut self,
-        index: usize,
-        info: &vk::SwapchainCreateInfoKHR<'_>,
-    ) -> Result<(), vk::Result> {
-        let device = &self.device;
-        let slot = &mut self.slots[index];
-        // SAFETY: the chain is valid according to the caller.
-        let formats = unsafe {
-            chain::find(
-                info.p_next,
-                vk::StructureType::IMAGE_FORMAT_LIST_CREATE_INFO,
-            )
-            .map(|list| *list.cast::<vk::ImageFormatListCreateInfo>())
-        };
-        let mut external = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::ANDROID_HARDWARE_BUFFER_ANDROID);
-        let mut create = vk::ImageCreateInfo::default()
-            .image_type(vk::ImageType::TYPE_2D)
-            .format(info.image_format)
-            .extent(vk::Extent3D {
-                width: info.image_extent.width,
-                height: info.image_extent.height,
-                depth: 1,
-            })
-            .mip_levels(1)
-            .array_layers(info.image_array_layers)
-            .samples(vk::SampleCountFlags::TYPE_1)
-            .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(info.image_usage)
-            .push_next(&mut external);
-        create.sharing_mode = info.image_sharing_mode;
-        create.queue_family_index_count = info.queue_family_index_count;
-        create.p_queue_family_indices = info.p_queue_family_indices;
+        let formats = Self::formats(info);
         let mut formats = formats.map(|list| vk::ImageFormatListCreateInfo {
             p_next: std::ptr::null(),
             ..list
         });
-        if info
-            .flags
-            .contains(vk::SwapchainCreateFlagsKHR::MUTABLE_FORMAT)
-        {
+        let mut create = vk::ImageCreateInfo::default()
+            .format(info.image_format)
+            .extent(info.image_extent.into())
+            .array_layers(info.image_array_layers)
+            .usage(info.image_usage);
+        create.sharing_mode = info.image_sharing_mode;
+        create.queue_family_index_count = info.queue_family_index_count;
+        create.p_queue_family_indices = info.p_queue_family_indices;
+        let mutable = vk::SwapchainCreateFlagsKHR::MUTABLE_FORMAT;
+        if info.flags.contains(mutable) {
             create.flags |=
                 vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
             if let Some(formats) = &mut formats {
                 create = create.push_next(formats);
             }
         }
-        let usage = device.buffer_usage(&create);
-        let pixels = Buffer::allocate(self.size, info.image_format, usage)
-            .ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
-        let pixels = slot.pixels.insert(pixels);
-
-        let mut properties = vk::AndroidHardwareBufferPropertiesANDROID::default();
-        // SAFETY: the structures are valid for the calls. The driver takes its own
-        // reference to the buffer, which can only hold this image.
-        unsafe {
-            slot.image = device.raw.create_image(&create, None)?;
-            device
-                .buffers
-                .get_android_hardware_buffer_properties(pixels.as_ptr(), &mut properties)?;
-            let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(slot.image);
-            let mut import =
-                vk::ImportAndroidHardwareBufferInfoANDROID::default().buffer(pixels.as_ptr());
-            let allocate = vk::MemoryAllocateInfo::default()
-                .allocation_size(properties.allocation_size)
-                .memory_type_index(properties.memory_type_bits.trailing_zeros())
-                .push_next(&mut dedicated)
-                .push_next(&mut import);
-            slot.memory = device.raw.allocate_memory(&allocate, None)?;
-            device.raw.bind_image_memory(slot.image, slot.memory, 0)?;
-            let mut export = vk::ExportSemaphoreCreateInfo::default()
-                .handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-            slot.rendered = device.raw.create_semaphore(
-                &vk::SemaphoreCreateInfo::default().push_next(&mut export),
-                None,
-            )?;
+        let is_filled = images_per_frame() > 1 && Filling::suits(&swapchain.device, &create);
+        if is_filled {
+            create.usage |= INPUT;
         }
-        let image = ImageRef {
-            swapchain: Arc::downgrade(&self.shared),
-            index,
-        };
-        slot.shared = Some(
-            self.link
-                .create_buffer(pixels, self.size, image)
-                .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?,
-        );
-        Ok(())
+        for index in 0..count {
+            // Dropping the swapchain destroys what was created before a failure.
+            swapchain.slots.push(Slot::default());
+            let owner = (&swapchain.shared, index);
+            // SAFETY: valid according to the caller.
+            unsafe {
+                swapchain.slots[index].fill(
+                    &swapchain.device,
+                    &swapchain.link,
+                    create,
+                    swapchain.size,
+                    owner,
+                )
+            }?;
+        }
+        if is_filled {
+            let (device, link) = (swapchain.device.clone(), &swapchain.link);
+            // A game without generated images is better than none.
+            // SAFETY: `drop` ends it before the images.
+            swapchain.filling =
+                unsafe { Filling::new(device, link, &create, swapchain.size, &swapchain.images()) }
+                    .inspect_err(|error| eprintln!("directec-vulkan: no generated images: {error}"))
+                    .ok()
+                    .map(Mutex::new);
+        }
+        Ok(swapchain)
+    }
+
+    /// The formats of the views, if the application lists them.
+    fn formats(
+        info: &vk::SwapchainCreateInfoKHR<'_>,
+    ) -> Option<vk::ImageFormatListCreateInfo<'static>> {
+        // SAFETY: the chain of the application is valid during the creation.
+        unsafe {
+            chain::find(
+                info.p_next,
+                vk::StructureType::IMAGE_FORMAT_LIST_CREATE_INFO,
+            )
+            .map(|list| *list.cast::<vk::ImageFormatListCreateInfo>())
+        }
     }
 
     pub fn images(&self) -> Vec<vk::Image> {
@@ -313,38 +383,62 @@ impl Swapchain {
             .slots
             .get(index as usize)
             .ok_or(vk::Result::ERROR_OUT_OF_DATE_KHR)?;
-        let Some(shared) = &slot.shared else {
-            return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
-        };
+        if let Some(filling) = &self.filling {
+            let mut filling = filling.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(family) = self.device.drawing_family(queue) {
+                // SAFETY: according to the caller.
+                let shown = unsafe {
+                    filling.present(&self.link, (queue, family), slot, index, waits, done)
+                };
+                if let Some(shown) = shown {
+                    let (rendered, plan) = shown?;
+                    self.hand_over(slot, index, rendered, present_id, Some(plan))?;
+                    self.link.wait_for_turn();
+                    return Ok(());
+                }
+            }
+        }
         let stages = vec![vk::PipelineStageFlags::ALL_COMMANDS; waits.len()];
-        let signals = [slot.rendered];
+        let signals = [slot.finished];
         let submit = vk::SubmitInfo::default()
             .wait_semaphores(waits)
             .wait_dst_stage_mask(&stages)
             .signal_semaphores(&signals);
-        let export = vk::SemaphoreGetFdInfoKHR::default()
-            .semaphore(slot.rendered)
-            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-        // SAFETY: valid according to the caller. Exporting resets the semaphore,
-        // ready for the next frame.
+        // SAFETY: valid according to the caller.
         let rendered = unsafe {
             self.device.raw.queue_submit(queue, &[submit], done)?;
-            self.device.semaphores.get_semaphore_fd(&export)?
+            slot.rendered(&self.device)?
         };
-        // SAFETY: the driver gives the descriptor away, -1 meaning none.
-        let rendered = (rendered >= 0).then(|| unsafe { OwnedFd::from_raw_fd(rendered) });
+        self.hand_over(slot, index, rendered, present_id, None)
+    }
+
+    /// Gives an image to the compositor, at the time of `plan` or as the game wants.
+    fn hand_over(
+        &self,
+        slot: &Slot,
+        index: u32,
+        rendered: Option<OwnedFd>,
+        present_id: u64,
+        plan: Option<PresentPlan>,
+    ) -> Result<(), vk::Result> {
+        let Some(shared) = &slot.shared else {
+            return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
+        };
         if !self.shared.images().present(index as usize) {
             return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
         }
-        self.link
-            .present(Submission {
-                buffer: shared,
-                size: self.size,
-                rendered,
-                present_id,
-                is_paced: self.mode.load(Ordering::Relaxed) == vk::PresentModeKHR::FIFO.as_raw(),
-            })
-            .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)
+        let submission = Submission {
+            buffer: shared,
+            size: self.size,
+            rendered,
+            present_id,
+            is_paced: self.mode.load(Ordering::Relaxed) == vk::PresentModeKHR::FIFO.as_raw(),
+        };
+        match plan {
+            Some(plan) => self.link.present_at(submission, plan),
+            None => self.link.present(submission),
+        }
+        .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)
     }
 
     pub fn wait_for_present(&self, present_id: u64, timeout: u64) -> vk::Result {
@@ -360,17 +454,11 @@ impl Swapchain {
 
 impl Drop for Swapchain {
     fn drop(&mut self) {
+        // Reads the images: it ends first.
+        self.filling = None;
         for slot in &self.slots {
-            if let Some(buffer) = &slot.shared {
-                buffer.destroy();
-            }
-            // SAFETY: the application must have stopped using the images; null
-            // handles are ignored.
-            unsafe {
-                self.device.raw.destroy_semaphore(slot.rendered, None);
-                self.device.raw.destroy_image(slot.image, None);
-                self.device.raw.free_memory(slot.memory, None);
-            }
+            // SAFETY: the application must have stopped using the images.
+            unsafe { slot.destroy(&self.device) };
         }
     }
 }

@@ -311,6 +311,13 @@ impl<P: Presenter> Compositor<P> {
         acquire: Option<OwnedFd>,
         target_time: Option<u64>,
     ) {
+        // Images made at once, each for its own moment, are all displayed.
+        let has_a_moment = |state: &SurfaceState<P::Hardware>| {
+            (state.next.as_ref()).is_some_and(|next| next.frame.target_time.is_some())
+        };
+        if target_time.is_some() && self.surfaces.get(&id).is_some_and(has_a_moment) {
+            self.present();
+        }
         if let Some(state) = self.surfaces.get_mut(&id) {
             hardware::drop_unshown(&mut state.next);
             if let Some(buffer) = &buffer {

@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 step() { printf '\n== %s\n' "$1"; }
 
 step "licence headers"
-missing=$(git ls-files -co --exclude-standard '*.rs' '*.zig' '*.kt' '*.c' '*.cpp' '*.h' '*.comp' |
+missing=$(git ls-files -co --exclude-standard '*.rs' '*.zig' '*.kt' '*.c' '*.cpp' '*.h' '*.comp' '*.wgsl' |
     while read -r file; do
         [ ! -f "$file" ] || head -n 3 "$file" | grep -q 'SPDX-License-Identifier' || echo "$file"
     done)
