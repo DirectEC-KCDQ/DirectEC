@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -118,7 +120,7 @@ private val Tab.icon: Int get() = when (this) {
     Tab.Games -> R.drawable.ic_games
     Tab.Stores -> R.drawable.ic_store
     Tab.Components -> R.drawable.ic_components
-    Tab.News -> R.drawable.ic_news
+    Tab.Doctor -> R.drawable.ic_doctor
     Tab.Options -> R.drawable.ic_options
 }
 
@@ -170,7 +172,7 @@ private fun Content(
             Tab.Games -> GamesScreen(model)
             Tab.Stores -> StoresScreen(model, start)
             Tab.Components -> ComponentsScreen(model)
-            Tab.News -> NewsScreen(model)
+            Tab.Doctor -> DoctorScreen(model)
             Tab.Options -> OptionsScreen(model)
         }
         is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)
@@ -188,8 +190,16 @@ private fun Content(
         Screen.Storage -> StorageScreen(model)
         Screen.Feedback -> FeedbackScreen(model)
         Screen.Updates -> UpdatesScreen(model)
+        Screen.News -> NewsScreen(model)
         is Screen.Legal -> LegalScreen(model, screen.text)
     }
+}
+
+/** The doctor keeps its own colours. */
+@Composable
+private fun TabIcon(tab: Tab) = when (tab) {
+    Tab.Doctor -> Image(painterResource(tab.icon), null, Modifier.size(28.dp))
+    else -> Icon(painterResource(tab.icon), null)
 }
 
 /** At the thumb in portrait, on the side in landscape. */
@@ -203,7 +213,7 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
                         NavigationRailItem(
                             selected = tab == current,
                             onClick = { onSelect(tab) },
-                            icon = { Icon(painterResource(tab.icon), null) },
+                            icon = { TabIcon(tab) },
                             label = { Text(tab.label) },
                         )
                         Spacer(Modifier.height(4.dp))
@@ -220,7 +230,7 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
                     NavigationBarItem(
                         selected = tab == current,
                         onClick = { onSelect(tab) },
-                        icon = { Icon(painterResource(tab.icon), null) },
+                        icon = { TabIcon(tab) },
                         // A fifth of the screen: smaller rather than on two lines.
                         label = { Text(tab.label, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 12.sp, 0.5.sp)) },
                     )

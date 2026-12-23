@@ -18,6 +18,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
 
@@ -51,6 +53,18 @@ object NativeBackend : Backend {
 
     override fun call(method: String, request: String): String = NativeCore.call(method, request)
 }
+
+/** A game as shown to Direct'Doctor. */
+data class Visit(
+    val session: SessionRequest,
+    val folder: String,
+    val executable: String,
+    val is32Bit: Boolean,
+    /** Identifiers of the catalogue that suit the phone, by kind. */
+    val offered: Map<String, List<String>>,
+    /** What the player sees, if they said it. */
+    val symptom: String?,
+)
 
 /** Suspending access to the core. */
 class Core(context: Context, private val backend: Backend = NativeBackend) {
@@ -255,6 +269,59 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun deleteShaders(session: SessionRequest) {
         request("shaders/delete", buildJsonObject { session(session) })
+    }
+
+    // Direct'Doctor
+
+    suspend fun consult(visit: Visit): Consultation = ask("doctor/consult") { visit(visit) }
+
+    /** The settings of the player to change; null gives the choice back to DirectEC. */
+    suspend fun treat(visit: Visit, cause: String, treatment: String, player: JsonObject, now: Long): Map<String, JsonElement?> =
+        changes(
+            request(
+                "doctor/treat",
+                buildJsonObject {
+                    visit(visit)
+                    put("cause", cause)
+                    put("treatment", treatment)
+                    put("player", player)
+                    put("now", now)
+                },
+            ),
+        )
+
+    suspend fun undoTreatment(id: Long, player: JsonObject): Map<String, JsonElement?> = changes(
+        request(
+            "doctor/restore",
+            buildJsonObject {
+                put("id", id)
+                put("player", player)
+            },
+        ),
+    )
+
+    suspend fun concludeTreatment(id: Long, hasWorked: Boolean, session: SessionRequest) {
+        request(
+            "doctor/conclude",
+            buildJsonObject {
+                put("id", id)
+                put("has_worked", hasWorked)
+                put("gpu", session.gpu)
+                put("system", session.build)
+            },
+        )
+    }
+
+    private fun changes(answer: JsonElement): Map<String, JsonElement?> =
+        answer.jsonObject.mapValues { (_, value) -> value.takeIf { it !is JsonNull } }
+
+    private fun JsonObjectBuilder.visit(visit: Visit) {
+        session(visit.session)
+        put("folder", visit.folder)
+        put("executable", visit.executable)
+        put("is_32bit", visit.is32Bit)
+        put("offered", json.encodeToJsonElement(visit.offered))
+        put("symptom", visit.symptom)
     }
 
     private fun JsonObjectBuilder.session(session: SessionRequest) {

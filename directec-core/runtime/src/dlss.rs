@@ -166,11 +166,6 @@ impl Replacement {
     /// Adds the files, none of which may exist.
     pub fn place(&self, prefix: &Path) -> io::Result<()> {
         take_back(prefix)?;
-        let companions = prefix.join(COMPANIONS);
-        if let Some(parent) = companions.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        replace_link(&self.component, &companions)?;
         let library = self.folder.join(format!("{}.dll", self.place));
         let settings = self.folder.join(SETTINGS);
         let mut original = File::open(self.component.join(LIBRARY))?;
@@ -182,6 +177,11 @@ impl Replacement {
                 ));
             }
         }
+        let companions = prefix.join(COMPANIONS);
+        if let Some(parent) = companions.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        replace_link(&self.component, &companions)?;
         // Written first: the game gets its folder back even if the phone is switched off.
         let mut files = recorded(prefix)?;
         files.extend([library.clone(), settings.clone()]);
@@ -444,6 +444,7 @@ mod tests {
         fs::write(&theirs, b"a mod").unwrap();
         let error = replacement.place(&f.at("prefix")).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(!f.at("prefix").join(COMPANIONS).exists());
         take_back(&f.at("prefix")).unwrap();
         assert_eq!(fs::read(&theirs).unwrap(), b"a mod");
         assert_eq!(f.names(), ["Game.exe", "dxgi.dll"]);

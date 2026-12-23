@@ -169,10 +169,16 @@ class LanguagesTest {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(model) }
             }
         }
+        // What the doctor found stays on its screen.
+        compose.runOnUiThread { model.examine(game, "crash") }
+        compose.waitUntil(5_000) {
+            compose.waitForIdle()
+            model.doctor.state.value.consultation != null
+        }
         val screens = Tab.entries.map { Screen.Main(it) } + listOf(
             Screen.GamePage(game.id), Screen.Engine(game.id), Screen.Modules(game.id), Screen.Saves(game.id), Screen.Shaders(game.id),
             Screen.AddGame, Screen.Log, Screen.About, Screen.ComponentLicences, Screen.Device, Screen.Storage, Screen.Feedback,
-            Screen.Updates, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy),
+            Screen.Updates, Screen.News, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy),
         )
         val found = translated.flatMap { language ->
             compose.runOnUiThread { speak(language) }

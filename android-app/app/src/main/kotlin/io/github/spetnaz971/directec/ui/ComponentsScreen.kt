@@ -89,7 +89,7 @@ fun ComponentsScreen(model: AppModel) {
             ScreenTitle(tr("Composants"), onBack = null) {
                 ActionButton(tr("Importer"), { picker.launch(arrayOf("*/*")) }, Modifier.tip(Tip.Components), icon = R.drawable.ic_add)
             }
-            Help(tr("Fichiers acceptés : .wcp, .zip (AdrenoTools), .so pour un pilote graphique, et les archives officielles de DXVK, VKD3D-Proton et D7VK."))
+            Help(tr("Fichiers acceptés : .wcp, .zip (AdrenoTools), .so pour un pilote graphique, et les archives officielles de DXVK, VKD3D-Proton, D7VK et OptiScaler (.7z)."))
         }
         if (!missing.isNullOrEmpty()) item { SetupPanel(model, missing) }
         item(key = "search") { SearchField(search) { search = it } }
@@ -145,8 +145,12 @@ fun ComponentsScreen(model: AppModel) {
 }
 
 /** The games for which the player chose it. */
-private fun usersOf(component: Component, games: List<Game>, modules: List<WindowsModule>): List<Game> {
+fun usersOf(component: Component, games: List<Game>, modules: List<WindowsModule>): List<Game> {
     if (component.kind != "windows-modules") {
+        // It is used by a setting of another name, whatever its version.
+        if (component.kind == "upscaler") {
+            return games.filter { ((it.player["dlss"] as? JsonPrimitive)?.contentOrNull ?: "off") != "off" }
+        }
         val setting = component.kind.replace('-', '_')
         return games.filter { (it.player[setting] as? JsonPrimitive)?.contentOrNull == component.id }
     }

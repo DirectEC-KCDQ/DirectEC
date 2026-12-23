@@ -51,6 +51,11 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     /** The list of keys it was given. */
     var keys: String? = null
 
+    /** What the doctor says of the last session, what it did, and what the player answered. */
+    var isHealthy = false
+    val treated = mutableListOf<JsonElement>()
+    val verdicts = mutableListOf<String>()
+
     /** A profile the library has shaders for, when it has none for this phone. */
     var others: String? = null
     var fit = "same"
@@ -91,6 +96,25 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         "storage/usage" -> parse(
             """{"components":2140000000,"environments":31200000000,"saves":48000000,"caches":$caches}""",
         )
+        "doctor/consult" -> consultation(body["symptom"] as? JsonPrimitive)
+        "doctor/treat" -> {
+            val key = body.getValue("treatment").jsonPrimitive.content
+            treated += parse(
+                """{"id":${treated.size + 1},"title":"Le jeu a planté","treatment":${JsonPrimitive(key)},
+                    "label":"${if (key == "set-aside") "" else "Traduction « Compatible »"}","is_tried":true,
+                    "files":${if (key == "set-aside") """["dxgi.dll"]""" else "[]"}}""",
+            )
+            parse(if (key == "set-aside") "{}" else """{"translation_preset":"compatible"}""")
+        }
+        "doctor/restore" -> {
+            treated.removeAll { it.jsonObject["id"] == body["id"] }
+            parse("""{"translation_preset":null}""")
+        }
+        "doctor/conclude" -> {
+            verdicts += body.getValue("has_worked").jsonPrimitive.content
+            treated.replaceAll { JsonObject(it.jsonObject + ("has_worked" to body.getValue("has_worked"))) }
+            JsonNull
+        }
         "storage/clear-caches" -> {
             caches = 0
             JsonNull
@@ -147,6 +171,18 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         "games/usage" -> parse("""{"prefix":734003200,"cache":52428800}""")
         "games/resolve" -> resolve(body.getValue("game").jsonObject, body.getValue("player").jsonObject)
         else -> null
+    }
+
+    /** Of a game that fell in a library added by a mod. */
+    private fun consultation(symptom: JsonPrimitive?): JsonElement {
+        val crash = """{"id":"crash","origin":"dxvk","severity":"fatal","certainty":"sure","title":"Le jeu a planté",
+            "advice":"La cause exacte n'est pas écrite dans le journal. DirectEC essaie une correction à la fois, de la plus probable à la plus lourde.",
+            "evidence":["wine: Unhandled page fault on read access to 0000 at address 7B01 (thread 0024), starting debugger..."],"opens":null,
+            "treatments":[{"key":"translation_preset=\"compatible\"","label":"Traduction « Compatible »","changes":{},"component":null,"module":null,"files":[],"has_worked":true},
+                {"key":"dxvk=dxvk-2.7.1-arm64ec","label":"","changes":{},"component":{"kind":"dxvk","id":"dxvk-2.7.1-arm64ec"},"module":null,"files":[],"has_worked":false},
+                {"key":"set-aside","label":"","changes":{},"component":null,"module":null,"files":["dxgi.dll"],"has_worked":false}]}"""
+        val isIll = symptom?.isString == true || !isHealthy
+        return parse("""{"has_log":true,"is_healthy":$isHealthy,"causes":[${if (isIll) crash else ""}],"treatments":${JsonArray(treated.reversed())}}""")
     }
 
     private fun shaders(): JsonElement {

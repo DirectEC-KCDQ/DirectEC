@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Requests of the application, except those of a running session.
 
-use crate::shaders;
+use crate::{doctor, shaders};
 use directec_auto_profiler::{
     find_cover, find_executables, icon, inspect, product_name, GameReport, Hardware, PeError,
     ProfileDb, ProfileError, Settings,
 };
-use directec_components::{Error as ComponentError, InstallRequest, Kind, Progress, Store};
+use directec_components::{
+    Component, Error as ComponentError, InstallRequest, Kind, Progress, Store,
+};
 use directec_epic::Epic;
 use directec_runtime::{
     plan, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement, Stack, Target,
@@ -261,6 +263,10 @@ impl Core {
         &self.layout
     }
 
+    pub fn components(&self) -> Result<Vec<Component>, Failure> {
+        Ok(self.store.list()?)
+    }
+
     /// Answers `{"ok": …}` or `{"error": {"code": …, "detail": …}}`. May last as
     /// long as an installation.
     pub fn call(&self, method: &str, request: &str) -> String {
@@ -439,6 +445,7 @@ impl Core {
                 let data: Data = read(request)?;
                 let prefix = self.layout.prefixes().join(check_name(&data.prefix)?);
                 let cache = self.layout.cache(check_name(&data.fingerprint)?);
+                doctor::doctor(self).forget(&data.fingerprint)?;
                 // What it says of the folder of the game goes with it.
                 take_back(&prefix)?;
                 remove_folder(&prefix)?;
@@ -451,10 +458,17 @@ impl Core {
                     "components": folder_size(&self.layout.components()),
                     "environments": environments,
                     "saves": folder_size(&self.all_saves()),
-                    "caches": folder_size(&self.layout.caches()),
+                    "caches": folder_size(&self.layout.caches()) + doctor::doctor(self).size(),
                 }))
             }
-            "storage/clear-caches" => answer(remove_folder(&self.layout.caches())?),
+            "storage/clear-caches" => {
+                doctor::doctor(self).clear()?;
+                answer(remove_folder(&self.layout.caches())?)
+            }
+            "doctor/consult" => doctor::consult(self, &read(request)?),
+            "doctor/treat" => doctor::treat(self, &read(request)?),
+            "doctor/restore" => doctor::restore(self, &read(request)?),
+            "doctor/conclude" => doctor::conclude(self, &read(request)?),
             "shaders/status" => shaders::status(self, &read(request)?),
             "shaders/keys" => shaders::keys(self, &read(request)?),
             "shaders/offer" => shaders::offer(self, &read(request)?),
@@ -746,6 +760,88 @@ mod tests {
             zip.finish().unwrap();
             path
         }
+    }
+
+    #[test]
+    fn the_doctor_works_from_the_last_session() {
+        use directec_direct_doctor::{End, Journal, Playing};
+        let fixture = Fixture::new();
+        let logs = fixture.core.layout().logs();
+        std::fs::create_dir_all(&logs).unwrap();
+        let line = "err:   DxvkSubmissionQueue: Command submission failed: VK_ERROR_DEVICE_LOST";
+        std::fs::write(logs.join("session.log"), line).unwrap();
+        let mut journal = Journal {
+            game: "0123".into(),
+            started: 1,
+            end: Some(End::default()),
+            ..Journal::default()
+        };
+        journal.write(&logs).unwrap();
+        let visit = json!({
+            "session": {
+                "target": { "type": "program", "folder": "/games/a", "executable": "a.exe" },
+                "settings": { "gpu_turbo": true },
+                "prefix": "a",
+                "fingerprint": "0123",
+                "gpu": "Adreno (TM) 840",
+                "build": "android-16",
+            },
+            "folder": "/games/a",
+            "executable": "a.exe",
+            "is_32bit": false,
+            "offered": { "gpu-driver": ["turnip-26.0.0-r8"] },
+        });
+        let found = fixture.call("doctor/consult", visit.clone()).unwrap();
+        assert_eq!(found["causes"][0]["id"], "device-lost");
+        assert_eq!(found["causes"][0]["origin"], "driver");
+        let keys = |found: &Value| -> Vec<String> {
+            let treatments = found["causes"][0]["treatments"].as_array().unwrap();
+            let key = |it: &Value| it["key"].as_str().unwrap().to_owned();
+            treatments.iter().map(key).collect()
+        };
+        assert_eq!(
+            keys(&found),
+            ["gpu_turbo=false", "gpu-driver=turnip-26.0.0-r8"]
+        );
+
+        let mut order = visit.clone();
+        order["cause"] = "device-lost".into();
+        order["treatment"] = "gpu_turbo=false".into();
+        order["player"] = json!({ "gpu_turbo": true });
+        order["now"] = 2.into();
+        let changes = fixture.call("doctor/treat", order.clone()).unwrap();
+        assert_eq!(changes, json!({ "gpu_turbo": false }));
+        let undo = json!({ "id": 2, "player": changes });
+        let changes = fixture.call("doctor/restore", undo.clone()).unwrap();
+        assert_eq!(changes, json!({ "gpu_turbo": true }));
+        assert_eq!(
+            fixture.call("doctor/restore", undo),
+            Err("not-found".into())
+        );
+
+        // The player says that it did not help: it is not proposed again.
+        fixture.call("doctor/treat", order).unwrap();
+        let verdict = json!({
+            "id": 2, "has_worked": false, "gpu": "Adreno (TM) 840", "system": "android-16",
+        });
+        fixture.call("doctor/conclude", verdict).unwrap();
+        let found = fixture.call("doctor/consult", visit.clone()).unwrap();
+        assert_eq!(keys(&found), ["gpu-driver=turnip-26.0.0-r8"]);
+
+        // What it learnt counts as a cache, and goes with them.
+        let caches = |fixture: &Fixture| {
+            let usage = fixture.call("storage/usage", Value::Null).unwrap();
+            usage["caches"].as_u64().unwrap()
+        };
+        assert!(caches(&fixture) > 0);
+        fixture.call("storage/clear-caches", Value::Null).unwrap();
+        assert_eq!(caches(&fixture), 0);
+
+        let playing = Playing::start(&logs).unwrap();
+        journal.end = None;
+        let refused = fixture.call("doctor/consult", visit);
+        assert_eq!(refused, Err("game-running".into()));
+        drop(playing);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
 use directec_compositor::server::{Monitor, PointerState};
 use directec_direct_debug::Capture;
+use directec_direct_doctor::{End, Journal, Playing};
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
 use directec_runtime::{LaunchPlan, PrefixError, Target};
@@ -19,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Time left to Windows to save its registry.
 const GRACE: Duration = Duration::from_secs(5);
@@ -206,6 +207,17 @@ impl Session {
         };
         let display = Display::start(config, panel.window, panel.size, on_pointer, on_copy)?;
         let display = Arc::new(display);
+        // Before the log of the last session goes: the doctor may be reading it.
+        let playing = Playing::start(&layout.logs())?;
+        let mut journal = Journal {
+            game: launch.fingerprint.clone(),
+            settings: serde_json::from_value(json!(launch.settings)).unwrap_or_default(),
+            started: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.as_millis() as u64),
+            end: None,
+        };
+        journal.write(&layout.logs())?;
         let log = File::create(layout.logs().join("session.log"))?;
         let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));
         let is_cancelled = Arc::new(AtomicBool::new(false));
@@ -222,13 +234,33 @@ impl Session {
             host.note(&refusal.to_string());
         }
         let manager = launch.plan(&Target::TaskManager);
+        let logs = layout.logs();
         let thread = std::thread::Builder::new()
             .name("directec-session".into())
             .spawn(move || {
+                let start = Instant::now();
+                let mut end = End::default();
                 let event = match launch.run(&host) {
-                    Ok(exit) => json!({ "type": "ended", "exit": describe(exit) }),
-                    Err(error) => json!({ "type": "failed", "error": Failure::from(error) }),
+                    Ok(exit) => {
+                        match exit {
+                            Some(Exit::Code(code)) => end.code = Some(code),
+                            Some(Exit::Signal(signal)) => end.signal = Some(signal),
+                            Some(Exit::Unknown) | None => {}
+                        }
+                        json!({ "type": "ended", "exit": describe(exit) })
+                    }
+                    Err(error) => {
+                        let failure = Failure::from(error);
+                        end.error = Some(failure.detail.clone());
+                        json!({ "type": "failed", "error": failure })
+                    }
                 };
+                end.seconds = start.elapsed().as_secs();
+                journal.end = Some(end);
+                if let Err(error) = journal.write(&logs) {
+                    host.note(&format!("the doctor will not know how it ended: {error}"));
+                }
+                drop(playing);
                 let _ = host.events.send(event);
             })?;
         Ok(Self {

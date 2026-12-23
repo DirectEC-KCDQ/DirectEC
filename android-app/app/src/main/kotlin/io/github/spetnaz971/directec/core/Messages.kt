@@ -30,6 +30,7 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "nothing-to-share" -> tr("Rien à partager pour l'instant : joue d'abord une partie avec ce jeu.")
     "bad-signature" -> tr("Shaders refusés : ils ne portent pas la signature de la bibliothèque DirectEC. Rien n'a été installé.")
     "shaders-in-use" -> tr("Ce jeu est en cours et se sert de ses shaders. Réessaie quand il sera fermé.")
+    "game-running" -> tr("Un jeu est en cours. Ferme-le d'abord : Direct'Doctor ne travaille jamais pendant une partie.")
     "bad-shaders" -> tr("Shaders refusés : le fichier est abîmé ou incomplet. Rien n'a été installé.")
     "cancelled" -> tr("Opération annulée.")
     "start-failed" -> tr("Le jeu n'a pas pu démarrer. Le journal Direct Debug donne la raison.")

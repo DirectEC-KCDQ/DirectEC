@@ -13,6 +13,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `components` | tested | unit tests, import of the real packages of the catalogue, without a Wine, which it does not have |
 | `auto-profiler` | tested | unit tests; not run on a commercial game yet |
 | `direct-debug` | tested | unit tests |
+| `direct-doctor` | tested on a computer | unit tests on logs written after the messages of Wine, DXVK and VKD3D-Proton: causes, order of the treatments, files set aside and put back, memory kept under 10 MB; whole path through the screens with a fake core. Never tried on the log of a real game nor on a phone |
 | `runtime` | tested on the bench | unit tests; starts Wine and test programs for x86, x86-64 and ARM64 |
 | `trampoline` | builds for Android | unit tests of the decisions; refused system calls tested on Linux with a real seccomp filter |
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
@@ -350,3 +351,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   sees a GeForce RTX 2060 with the memory of the phone. Two files are added beside the
   executable for the time of the session, never over an existing one, and removed at its end,
   at the next start if it was killed, or when the game is removed from DirectEC.
+- 2026-12-23: Direct'Doctor takes the place of the news in the navigation (ADR 9). It reads the
+  last session, names the cause and whose fault it is, and changes settings, installs another
+  version of a component or sets a library of a mod aside. Each change can be undone. It is
+  only started from its screen and refuses to work while a game runs. The news are in
+  « Paramètres ».
+- 2026-12-23: the mark of a new OptiScaler leaves once a game replaces DLSS, and nothing is
+  linked in the environment of a game when a file of the player forbids it.

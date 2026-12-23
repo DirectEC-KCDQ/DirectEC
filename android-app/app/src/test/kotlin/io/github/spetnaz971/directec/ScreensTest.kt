@@ -448,10 +448,76 @@ class ScreensTest {
         // Recent enough not to ask for it.
         File(files, "news.json").writeText("""{"feed":$feed,"checkedAt":${System.currentTimeMillis()}}""")
         val model = show(FakeCore.ready(), Theme.Night)
-        model.open(Screen.Main(Tab.News))
+        model.open(Screen.News)
         waitFor("Nouvelle version de DirectEC")
         waitFor("turnip-28.tar.zst")
         picture("news-night")
+    }
+
+    @Test
+    fun `the doctor names the cause and repairs it`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night, games)
+        model.open(Screen.Main(Tab.Doctor))
+        waitFor("Quel jeu ?")
+        // Nothing happens until the player asks.
+        assertTrue(core.calls.none { it.startsWith("doctor/") })
+        picture("doctor-idle-night")
+        click("Examiner")
+        waitFor("Le jeu a planté")
+        show("Le jeu a planté")
+        waitFor("DXVK")
+        picture("doctor-night")
+        click("Corriger")
+        waitFor("Corrections en place")
+        val player = { model.library.games.value.first { it.id == dmc.id }.player }
+        assertEquals("compatible", player().getValue("translation_preset").jsonPrimitive.content)
+        // Nothing to install, and no file touched: no copy of the saves.
+        val treating = core.calls.drop(core.calls.indexOf("doctor/consult"))
+        assertTrue(treating.none { it == "components/install" || it == "saves/keep" })
+        show("Non, toujours pareil")
+        picture("doctor-treated-night")
+        click("Non, toujours pareil")
+        waitUntil { core.verdicts == listOf("false") }
+        waitUntil { model.doctor.state.value.work == null }
+        waitFor("Tout remettre comme avant")
+        click("Tout remettre comme avant")
+        waitUntil { player().isEmpty() }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the doctor copies the saves before it touches the files of a game`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Day, games)
+        model.open(Screen.Main(Tab.Doctor))
+        waitFor("Quel jeu ?")
+        picture("doctor-idle-day-portrait")
+        click("Examiner")
+        waitFor("Le jeu a planté")
+        picture("doctor-day-portrait")
+        waitFor("Mettre de côté : dxgi.dll")
+        compose.onAllNodes(hasText("Essayer"))[1].performScrollTo().performClick()
+        waitFor("Garde une copie de tes parties")
+        assertTrue("doctor/treat" !in core.calls)
+        picture("doctor-files-day-portrait")
+        compose.onAllNodes(hasText("Copier et corriger"))[0].performClick()
+        waitUntil { "doctor/treat" in core.calls }
+        assertTrue(core.calls.indexOf("saves/keep") in 0 until core.calls.indexOf("doctor/treat"))
+    }
+
+    @Test
+    fun `the doctor leaves when a game starts`() {
+        val core = FakeCore.ready().apply { isHealthy = true }
+        val model = show(core, Theme.Night, games)
+        model.open(Screen.Main(Tab.Doctor))
+        waitFor("Quel jeu ?")
+        click("Examiner")
+        waitFor("Rien d'anormal")
+        var hasStarted = false
+        model.play(dmc) { hasStarted = true }
+        waitUntil { hasStarted }
+        assertNull(model.doctor.state.value.consultation)
     }
 
     /** Something that is clearly a picture, in the shape of a box or of a banner. */
@@ -1046,7 +1112,7 @@ class ScreensTest {
     @Test
     fun `tips guide the first launch`() {
         val model = show(FakeCore.ready(), Theme.Night, showsTips = true)
-        waitFor("Découvrir DirectEC  1/4")
+        waitFor("Découvrir DirectEC  1/5")
         whole("tip-navigation-night")
         press("Compris")
         waitFor("Lancer un jeu  1/3")

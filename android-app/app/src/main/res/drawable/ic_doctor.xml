@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary -->
+<!-- Drawn again after the picture of Spetnaz971. Its eyes and its cross show what is behind.
+     The robot is reproduced or modified from work created and shared by Google and used
+     according to terms described in the Creative Commons 3.0 Attribution License. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1332"
+    android:viewportHeight="1332">
+    <group android:translateX="-300" android:translateY="-142">
+        <path android:pathData="M702,181 L772,302 M1230,181 L1160,302" android:strokeColor="#1BBD6D" android:strokeWidth="58" android:strokeLineCap="round" />
+        <path android:fillType="evenOdd" android:fillColor="#1BBD6D" android:pathData="M555,635 A411.6,411.6 0 0 1 1377,635 Z M779,419 A31,31 0 0 0 748,450 V493 A31,31 0 0 0 810,493 V450 A31,31 0 0 0 779,419 Z M1153,419 A31,31 0 0 0 1122,450 V493 A31,31 0 0 0 1184,493 V450 A31,31 0 0 0 1153,419 Z" />
+        <path android:fillColor="#E93F22" android:pathData="M617,677 H945 V832 H884 V988 H729 V1049 H555 V739 A62,62 0 0 1 617,677 Z" />
+        <path android:fillColor="#65B200" android:pathData="M987,677 H1315 A62,62 0 0 1 1377,739 V1049 H1203 V988 H1048 V832 H987 Z" />
+        <path android:fillColor="#007FE2" android:pathData="M555,1091 H729 V1151 H884 V1307 H945 V1463 H617 A62,62 0 0 1 555,1401 Z" />
+        <path android:fillColor="#F8A400" android:pathData="M1203,1091 H1377 V1401 A62,62 0 0 1 1315,1463 H987 V1307 H1048 V1151 H1203 Z" />
+    </group>
+</vector>

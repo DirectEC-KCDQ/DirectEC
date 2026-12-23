@@ -34,7 +34,7 @@ fun NewsScreen(model: AppModel) {
     LaunchedEffect(Unit) { model.refreshNews(isAsked = false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            ScreenTitle(tr("Actualités"), onBack = null) {
+            ScreenTitle(tr("Actualités"), model::back) {
                 ActionButton(
                     if (state.isLoading) tr("Recherche…") else tr("Actualiser"), { model.refreshNews(isAsked = true) },
                     isEnabled = !state.isLoading,

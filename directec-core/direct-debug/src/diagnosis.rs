@@ -55,7 +55,8 @@ fn finding(
     })
 }
 
-pub(crate) fn diagnose(line: &Line<'_>) -> Option<Finding> {
+/// What a line says about a failure, if anything.
+pub fn diagnose(line: &Line<'_>) -> Option<Finding> {
     if line.level < Level::Warning || line.source == Source::Program {
         return None;
     }

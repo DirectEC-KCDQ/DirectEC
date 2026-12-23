@@ -50,7 +50,7 @@ enum class Lesson(private val french: String) {
 enum class Tip(val lesson: Lesson, private val french: String) {
     Navigate(
         Lesson.Discover,
-        "Tout est là : tes jeux, Steam, les composants, les actualités et les réglages. À la manette, la croix déplace le cadre orange, A valide et B revient.",
+        "Tout est là : tes jeux, Steam, les composants, Direct'Doctor et les réglages. À la manette, la croix déplace le cadre orange, A valide et B revient.",
     ),
     AddGame(Lesson.Launch, "Commence ici pour ajouter un jeu Windows, celui de ton choix, avec son fichier .exe."),
     Browse(
@@ -69,6 +69,10 @@ enum class Tip(val lesson: Lesson, private val french: String) {
     Components(
         Lesson.Discover,
         "Pilotes, traducteurs et DirectX : plusieurs versions peuvent cohabiter. Importe les tiennes en .zip, .wcp, .tar.zst ou .so.",
+    ),
+    Doctor(
+        Lesson.Discover,
+        "Un jeu plante ? Direct'Doctor cherche la cause et la corrige, sans Internet. Garde une copie de tes sauvegardes avant de le laisser toucher aux fichiers d'un jeu.",
     ),
     ;
 

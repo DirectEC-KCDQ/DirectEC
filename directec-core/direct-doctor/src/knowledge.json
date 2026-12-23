@@ -1,0 +1,551 @@
+{
+ "revision": 1,
+ "never": [
+  "turnip-26.0.0-a8xx"
+ ],
+ "first": {
+  "dxvk": [
+   "dxvk-3.1.1-arm64ec",
+   "dxvk-2.7.1-arm64ec",
+   "dxvk-2.4.1-arm64ec"
+  ]
+ },
+ "cases": [
+  {
+   "id": "disk-full",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "Le stockage est plein",
+   "opens": "storage",
+   "advice": "Windows ne peut plus écrire dans l'environnement du jeu. Libère de la place, puis relance."
+  },
+  {
+   "id": "not-started",
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "Le jeu n'a pas démarré",
+   "opens": "components",
+   "symptoms": [
+    "no-start"
+   ],
+   "advice": "Il manque quelque chose à DirectEC pour lancer ce jeu. Vérifie que tous les composants demandés sont installés."
+  },
+  {
+   "id": "no-mono",
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "Il manque Mono",
+   "opens": "components",
+   "signs": [
+    "Wine Mono is not installed",
+    "mscoree.dll not found, IL-only binary"
+   ],
+   "advice": "Ce programme est écrit en .NET. Installe Mono depuis les composants.",
+   "words": "mscoree mono clr runtime assembly dotnet"
+  },
+  {
+   "id": "wrong-architecture",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Un fichier du jeu ne convient pas",
+   "signs": [
+    "failed (error c000007b)",
+    "failed, status c000007b"
+   ],
+   "advice": "Une bibliothèque est en 32 bits dans un jeu en 64 bits, ou l'inverse, ou bien elle est abîmée. Vérifie les fichiers du jeu, ou réinstalle-le.",
+   "words": "import library loading architecture invalid image"
+  },
+  {
+   "id": "no-gpu",
+   "origin": "driver",
+   "severity": "fatal",
+   "title": "Le pilote graphique ne démarre pas",
+   "signs": [
+    "No physical device available",
+    "Failed to create Vulkan instance",
+    "Failed to enumerate physical devices",
+    "Failed to enumerate adapters",
+    "Failed to load vulkan-1 library"
+   ],
+   "advice": "Le pilote choisi ne fonctionne pas sur ce téléphone.",
+   "words": "vulkan instance adapter physical device icd loader winevulkan",
+   "treatments": [
+    {
+     "other": "gpu-driver"
+    }
+   ]
+  },
+  {
+   "id": "driver-features",
+   "origin": "driver",
+   "severity": "fatal",
+   "title": "Le pilote graphique ne sait pas tout faire",
+   "findings": [
+    "feature-level"
+   ],
+   "signs": [
+    "not supported by this implementation",
+    "not supported. This is required",
+    "Failed to create Vulkan device",
+    "Failed to initialize DXVK"
+   ],
+   "advice": "Ce jeu demande des fonctions que le pilote n'a pas. Un autre pilote, ou une version plus ancienne de DirectX pour Vulkan, peut suffire.",
+   "words": "vulkan extension feature required unsupported device create level robustness",
+   "symptoms": [
+    "no-start"
+   ],
+   "treatments": [
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    }
+   ]
+  },
+  {
+   "id": "device-lost",
+   "origin": "driver",
+   "severity": "fatal",
+   "title": "Le pilote graphique a cessé de répondre",
+   "signs": [
+    "contains DEVICE_LOST",
+    "contains WATCHDOG_TIMEOUT"
+   ],
+   "advice": "Le processeur graphique s'est bloqué pendant le jeu. DirectEC retire d'abord ce qui le pousse à bout, puis essaie un autre pilote.",
+   "words": "gpu hang lost submission fence watchdog timeout fault",
+   "symptoms": [
+    "crash"
+   ],
+   "treatments": [
+    {
+     "label": "Sans GPU Turbo",
+     "set": {
+      "gpu_turbo": false
+     }
+    },
+    {
+     "label": "Sans images générées",
+     "set": {
+      "frame_gen": "off"
+     }
+    },
+    {
+     "label": "Sans remplacement du DLSS",
+     "set": {
+      "dlss": "off"
+     }
+    },
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    }
+   ]
+  },
+  {
+   "id": "out-of-vram",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "La mémoire graphique est épuisée",
+   "advice": "Le jeu charge plus d'images que le téléphone ne peut en garder. Lui annoncer moins de mémoire l'oblige à en charger moins.",
+   "words": "memory allocation heap vram device local budget buffer image",
+   "treatments": [
+    {
+     "label": "2 Go de mémoire graphique annoncés",
+     "set": {
+      "vram_limit_mb": 2048
+     }
+    },
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    }
+   ]
+  },
+  {
+   "id": "out-of-memory",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "La mémoire est épuisée",
+   "signs": [
+    "out of memory for allocation"
+   ],
+   "advice": "Le jeu a demandé plus de mémoire qu'il n'en reste. Un fichier d'échange ajoute de la place, plus lente.",
+   "words": "virtual memory allocation commit exhausted address space",
+   "treatments": [
+    {
+     "label": "Fichier d'échange de 4 Go",
+     "set": {
+      "pagefile_mb": 4096
+     }
+    },
+    {
+     "label": "2 Go de mémoire graphique annoncés",
+     "set": {
+      "vram_limit_mb": 2048
+     }
+    },
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    }
+   ]
+  },
+  {
+   "id": "pipeline",
+   "origin": "driver",
+   "severity": "degraded",
+   "title": "Le pilote refuse des shaders du jeu",
+   "signs": [
+    "Failed to compile pipeline",
+    "Failed to create base pipeline"
+   ],
+   "advice": "Des objets peuvent manquer à l'écran. Un autre pilote ou une autre version de DXVK les affiche souvent.",
+   "words": "shader pipeline compile spirv graphics compute library missing objects",
+   "symptoms": [
+    "graphics"
+   ],
+   "treatments": [
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    }
+   ]
+  },
+  {
+   "id": "swapchain",
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "L'image n'arrive pas à l'écran",
+   "signs": [
+    "Failed to create Vulkan swapchain",
+    "Failed to create Vulkan surface",
+    "Failed to get surface capabilities"
+   ],
+   "advice": "Le jeu tourne, mais son image se perd en chemin. DirectEC revient à l'affichage le plus simple.",
+   "words": "presenter swapchain surface present wayland window format color",
+   "symptoms": [
+    "black-screen"
+   ],
+   "treatments": [
+    {
+     "label": "Sans HDR10",
+     "set": {
+      "hdr": false
+     }
+    },
+    {
+     "label": "Sans images générées",
+     "set": {
+      "frame_gen": "off"
+     }
+    },
+    {
+     "other": "dxvk"
+    }
+   ]
+  },
+  {
+   "id": "own-graphics",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Un mod remplace DirectX",
+   "advice": "Une bibliothèque graphique est posée à côté du jeu, sans doute par un mod. Le jeu la prend à la place de celle de DirectEC. Elle peut être mise de côté, sans être supprimée.",
+   "words": "reshade enb mod wrapper proxy hook",
+   "treatments": [
+    {
+     "set_aside": true
+    }
+   ]
+  },
+  {
+   "id": "illegal-instruction",
+   "origin": "translator",
+   "severity": "fatal",
+   "title": "Une instruction du jeu est inconnue",
+   "advice": "Le traducteur, qui fait comprendre le jeu au processeur du téléphone, a rencontré une instruction qu'il ne connaît pas.",
+   "words": "illegal instruction opcode translator fex box64 avx sse",
+   "treatments": [
+    {
+     "label": "Traducteur Box64",
+     "set": {
+      "translator32": "box64"
+     },
+     "needs": "wowbox64",
+     "bits": 32
+    },
+    {
+     "other": "fex"
+    },
+    {
+     "label": "Traduction « Compatible »",
+     "set": {
+      "translation_preset": "compatible"
+     }
+    }
+   ]
+  },
+  {
+   "id": "module-refused",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Une bibliothèque du jeu refuse de démarrer",
+   "signs": [
+    "failed to initialize, aborting"
+   ],
+   "advice": "Une partie du jeu s'est arrêtée avant même le premier écran.",
+   "words": "initialize dll attach entry point abort",
+   "treatments": [
+    {
+     "label": "Traduction « Compatible »",
+     "set": {
+      "translation_preset": "compatible"
+     }
+    },
+    {
+     "set_aside": true
+    },
+    {
+     "label": "Traducteur Box64",
+     "set": {
+      "translator32": "box64"
+     },
+     "needs": "wowbox64",
+     "bits": 32
+    },
+    {
+     "other": "fex"
+    }
+   ]
+  },
+  {
+   "id": "no-sound",
+   "origin": "directec",
+   "severity": "degraded",
+   "title": "Le son ne sort pas",
+   "signs": [
+    "could be initialized. "
+   ],
+   "symptoms": [
+    "no-sound"
+   ],
+   "advice": "DirectEC sait parler au son d'Android de plusieurs façons. Une autre peut convenir à ce jeu.",
+   "words": "audio sound driver mmdevapi alsa wasapi xaudio endpoint stream",
+   "treatments": [
+    {
+     "label": "Sortie DirectAudio",
+     "set": {
+      "audio": "direct-audio"
+     }
+    },
+    {
+     "label": "Sortie OpenSL ES",
+     "set": {
+      "audio": "open-sl"
+     }
+    },
+    {
+     "label": "Tampon audio de 80 ms",
+     "set": {
+      "audio_buffer_ms": 80
+     }
+    }
+   ]
+  },
+  {
+   "id": "codec",
+   "origin": "wine",
+   "severity": "degraded",
+   "title": "Une cinématique est illisible",
+   "symptoms": [
+    "videos",
+    "black-screen"
+   ],
+   "advice": "Windows n'a pas réussi à lire une vidéo. Sans lecteur, la plupart des jeux la passent.",
+   "words": "video media foundation decoder codec mfplat quartz gstreamer playback h264 wmv",
+   "treatments": [
+    {
+     "label": "Passer les cinématiques",
+     "set": {
+      "media_codecs": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "killed",
+   "origin": "phone",
+   "severity": "fatal",
+   "title": "Android a fermé le jeu",
+   "advice": "Le jeu s'est arrêté sans rien dire : Android l'a fermé, souvent par manque de mémoire, ou le téléphone s'est éteint.",
+   "treatments": [
+    {
+     "label": "2 Go de mémoire graphique annoncés",
+     "set": {
+      "vram_limit_mb": 2048
+     }
+    },
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    }
+   ]
+  },
+  {
+   "id": "crash",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Le jeu a planté",
+   "symptoms": [
+    "crash",
+    "no-start"
+   ],
+   "advice": "La cause exacte n'est pas écrite dans le journal. DirectEC essaie une correction à la fois, de la plus probable à la plus lourde.",
+   "words": "exception page fault access violation crash",
+   "treatments": [
+    {
+     "label": "Traduction « Compatible »",
+     "set": {
+      "translation_preset": "compatible"
+     }
+    },
+    {
+     "set_aside": true
+    },
+    {
+     "label": "Traducteur Box64",
+     "set": {
+      "translator32": "box64"
+     },
+     "needs": "wowbox64",
+     "bits": 32
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    },
+    {
+     "other": "fex"
+    },
+    {
+     "other": "gpu-driver"
+    }
+   ]
+  },
+  {
+   "id": "black-screen",
+   "origin": "dxvk",
+   "severity": "fatal",
+   "title": "L'écran reste noir",
+   "symptoms": [
+    "black-screen"
+   ],
+   "advice": "Le jeu tourne sans rien montrer. Le passage de DirectX à Vulkan est le premier suspect.",
+   "treatments": [
+    {
+     "set_aside": true
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    },
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "label": "DirectX de Wine, sans DXVK",
+     "set": {
+      "use_wined3d": true
+     }
+    }
+   ]
+  },
+  {
+   "id": "broken-image",
+   "origin": "driver",
+   "severity": "degraded",
+   "title": "L'image est abîmée",
+   "symptoms": [
+    "graphics"
+   ],
+   "advice": "Des textures ou des couleurs fausses viennent presque toujours du pilote.",
+   "words": "texture format bc bcn compression ubwc corruption artifact",
+   "treatments": [
+    {
+     "label": "Textures décodées par DirectEC",
+     "set": {
+      "bcn_mode": "full"
+     }
+    },
+    {
+     "label": "Sans compression UBWC",
+     "set": {
+      "ubwc": "off"
+     }
+    },
+    {
+     "other": "gpu-driver"
+    },
+    {
+     "other": "dxvk"
+    }
+   ]
+  },
+  {
+   "id": "slow",
+   "origin": "phone",
+   "severity": "degraded",
+   "title": "Le jeu est lent ou saccadé",
+   "symptoms": [
+    "slow"
+   ],
+   "advice": "DirectEC allège d'abord ce qui coûte le plus. Les premières minutes sont souvent plus lentes, le temps d'apprendre les shaders.",
+   "treatments": [
+    {
+     "label": "Rendu à 75 %",
+     "set": {
+      "render_scale": 75
+     }
+    },
+    {
+     "label": "Énergie « Performances »",
+     "set": {
+      "power_mode": "performance"
+     }
+    },
+    {
+     "label": "Traduction « Performance »",
+     "set": {
+      "translation_preset": "performance"
+     }
+    },
+    {
+     "label": "Sans remplacement du DLSS",
+     "set": {
+      "dlss": "off"
+     }
+    }
+   ]
+  }
+ ]
+}

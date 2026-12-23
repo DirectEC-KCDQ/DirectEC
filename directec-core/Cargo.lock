@@ -289,6 +289,7 @@ dependencies = [
  "directec-components",
  "directec-compositor",
  "directec-direct-debug",
+ "directec-direct-doctor",
  "directec-epic",
  "directec-gamepad-hub",
  "directec-hardware-buffer",
@@ -353,6 +354,17 @@ name = "directec-direct-debug"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "directec-direct-doctor"
+version = "0.1.0"
+dependencies = [
+ "directec-auto-profiler",
+ "directec-direct-debug",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

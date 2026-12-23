@@ -19,7 +19,7 @@ mod diagnosis;
 mod parser;
 mod redact;
 
-pub use diagnosis::{Action, Finding, Severity};
+pub use diagnosis::{diagnose, Action, Finding, Severity};
 pub use parser::{parse_line, Level, Line, Source};
 pub use redact::redact;
 

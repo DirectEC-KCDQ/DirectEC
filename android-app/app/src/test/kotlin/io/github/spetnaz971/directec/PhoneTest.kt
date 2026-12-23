@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import androidx.test.core.app.ApplicationProvider
@@ -11,6 +14,7 @@ import io.github.spetnaz971.directec.data.coolingFor
 import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.data.refreshFor
 import io.github.spetnaz971.directec.session.Phone
+import io.github.spetnaz971.directec.session.SessionActivity
 import io.github.spetnaz971.directec.session.phoneForWindows
 import java.net.InetAddress
 import java.util.Locale
@@ -73,6 +77,15 @@ class RefreshTest {
 class PhoneTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val network = context.getSystemService(ConnectivityManager::class.java)
+
+    @Test
+    fun `a game is always shown in landscape`() {
+        val screen = context.packageManager.getActivityInfo(ComponentName(context, SessionActivity::class.java), 0)
+        // Even if the player locked the rotation of the phone.
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, screen.screenOrientation)
+        // Android 16 ignores it on large screens, except for games.
+        assertEquals(ApplicationInfo.CATEGORY_GAME, context.applicationInfo.category)
+    }
     private val language = Locale.getDefault()
 
     @After

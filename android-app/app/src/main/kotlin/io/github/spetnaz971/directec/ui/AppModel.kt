@@ -12,7 +12,9 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.spetnaz971.directec.core.Achievement
+import io.github.spetnaz971.directec.core.AppliedTreatment
 import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.Cause
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
@@ -29,6 +31,7 @@ import io.github.spetnaz971.directec.core.ShaderExport
 import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.Treatment
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.core.json
@@ -39,6 +42,7 @@ import io.github.spetnaz971.directec.data.Capture
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Covers
+import io.github.spetnaz971.directec.data.Doctor
 import io.github.spetnaz971.directec.data.EPIC_PREFIX
 import io.github.spetnaz971.directec.data.EpicGame
 import io.github.spetnaz971.directec.data.Game
@@ -56,6 +60,7 @@ import io.github.spetnaz971.directec.data.StoreGame
 import io.github.spetnaz971.directec.data.Update
 import io.github.spetnaz971.directec.data.Updates
 import io.github.spetnaz971.directec.data.Volume
+import io.github.spetnaz971.directec.data.changedBy
 import io.github.spetnaz971.directec.data.clearCaches
 import io.github.spetnaz971.directec.data.copyTree
 import io.github.spetnaz971.directec.data.decodePicture
@@ -79,6 +84,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,7 +103,7 @@ enum class Tab(private val french: String) {
     Games("Jeux"),
     Stores("Boutiques"),
     Components("Composants"),
-    News("Actualités"),
+    Doctor("Direct'Doctor"),
     Options("Paramètres"),
     ;
 
@@ -149,6 +155,8 @@ sealed interface Screen {
 
     data object Updates : Screen
 
+    data object News : Screen
+
     data class Legal(val text: LegalText) : Screen
 }
 
@@ -187,6 +195,7 @@ class AppModel @JvmOverloads constructor(
     val news = News(File(application.filesDir, "news.json"))
     val updates = Updates(application, news)
     val sounds = Sounds(application) { preferences.options.value }
+    val doctor = Doctor(core, setup, library, ::sessionOf) { hardware.first { it != null }!!.gpu }
     val shaderLibrary = ShaderLibrary(core, File(application.filesDir, "shaders.json"), File(application.cacheDir, "shaders"), shaderSource)
 
     private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
@@ -387,10 +396,7 @@ class AppModel @JvmOverloads constructor(
 
     /** Null gives the choice back to DirectEC. */
     fun change(game: Game, values: Map<String, JsonElement?>) = attempt {
-        library.update(game.id) { current ->
-            val kept = current.player.filterKeys { it !in values }
-            current.copy(player = JsonObject(kept + values.mapNotNull { (key, value) -> value?.let { key to it } }))
-        }
+        library.update(game.id) { it.changedBy(values) }
     }
 
     fun rename(game: Game, name: String) = attempt {
@@ -454,6 +460,9 @@ class AppModel @JvmOverloads constructor(
         SessionRequest(target, settings, prefix, fingerprint, hardware.first { it != null }!!.gpu, Build.FINGERPRINT)
 
     private suspend fun launch(launch: SessionLaunch, start: suspend (SessionLaunch) -> Unit) {
+        // Never while a game runs.
+        doctorJob?.cancelAndJoin()
+        doctor.leave()
         val phone = hardware.first { it != null }!!
         val missing = setup.missing(core.components(), phone.gpu).filter { it.isVital }
         if (missing.isNotEmpty()) {
@@ -464,6 +473,25 @@ class AppModel @JvmOverloads constructor(
         }
         setup.starting(core.componentsOf(launch.request))
         start(launch)
+    }
+
+    // Direct'Doctor: only from its own screen
+
+    private var doctorJob: Job? = null
+
+    fun examine(game: Game, symptom: String?) = visit { doctor.examine(game, symptom) }
+
+    /** Applies [treatment], after a copy of the saves if it touches the files of the game. */
+    fun treat(game: Game, cause: Cause, treatment: Treatment) = visit {
+        if (doctor.treat(game, cause, treatment, modules())) sounds.play(Sound.Done)
+    }
+
+    fun undo(game: Game, treatment: AppliedTreatment) = visit { doctor.undo(game, treatment) }
+
+    fun conclude(game: Game, treatment: AppliedTreatment, hasWorked: Boolean) = visit { doctor.conclude(game, treatment, hasWorked) }
+
+    private fun visit(work: suspend () -> Unit) {
+        if (doctorJob?.isActive != true) doctorJob = attempt(work = work)
     }
 
     // Steam

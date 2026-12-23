@@ -25,6 +25,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | Montserrat (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, for Russian: Latin and Cyrillic letters only, kept with `fontTools.subset` | `licenses/OFL-Montserrat.txt` |
 | Noto Animated Emoji (thermometer, hourglass, rocket, books, gear) | https://googlefonts.github.io/noto-emoji-animation/ | GIF files compared with fonts.gstatic.com on 2026-12-22 | CC BY 4.0, Google | Pictures of the application, made smaller and converted to WebP | `licenses/CC-BY-4.0.txt` |
 | Fluent Emoji (index pointing up, new button) | https://github.com/microsoft/fluentui-emoji | `1ffb34c752ecf5d402f04cfb4b392c77f57c54bc`, `assets/Index pointing up/Default/3D` and `assets/New button/3D` | MIT, Microsoft | `emoji_blocked.webp` and `emoji_new.webp`: made smaller, and animated by DirectEC | `licenses/MIT-Fluent-Emoji.txt` |
+| Android robot (head of the icon of Direct'Doctor) | https://developer.android.com/distribute/marketing-tools/brand-guidelines | drawn again in `ic_doctor.xml` after a picture supplied by the owner | CC BY 3.0, Google | Picture of the application. Portions are modifications based on work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License | none; the attribution is in « Licences » |
 
 The exact sources and every notice of the components hosted by DirectEC are
 published beside them, in the release `components`: `<name>-notices.txt`.

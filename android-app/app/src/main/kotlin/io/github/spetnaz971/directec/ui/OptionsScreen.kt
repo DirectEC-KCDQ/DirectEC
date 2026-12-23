@@ -118,6 +118,7 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth()) {
                 LinkRow(tr("Stockage"), tr("Place prise par DirectEC et par les jeux, composants, cache"), { model.open(Screen.Storage) })
+                LinkRow(tr("Actualités"), tr("Nouveautés de DirectEC et de ses composants"), { model.open(Screen.News) })
                 LinkRow(tr("Aide"), tr("Signaler un problème, journal, info-bulles"), { model.open(Screen.Feedback) })
                 LinkRow(tr("À propos"), tr("Appareil, mises à jour, contrat, confidentialité, licences"), { model.open(Screen.About) })
             }
@@ -168,6 +169,12 @@ fun ComponentLicencesScreen(model: AppModel) {
             Panel(Modifier.fillMaxWidth(), "Fluent Emoji") {
                 Text(tr("Dessin de Microsoft, sous licence MIT : la main. DirectEC l'a réduite et animée."))
                 ActionButton(tr("Page du projet"), { links.openUri("https://github.com/microsoft/fluentui-emoji") })
+            }
+        }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Android") {
+                Text(tr("Le robot de l'icône de Direct'Doctor est adapté d'une œuvre créée et partagée par Google, utilisée selon la licence Creative Commons Attribution 3.0."))
+                ActionButton(tr("Licence"), { links.openUri("https://creativecommons.org/licenses/by/3.0/deed.fr") })
             }
         }
         item { Text(tr("Logiciels libres que DirectEC télécharge, chez leurs éditeurs ou dans son propre dépôt :")) }
