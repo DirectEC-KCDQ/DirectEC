@@ -247,3 +247,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the catalogue that comes from WineHQ. One copy serves every game (`RuntimePath` in the
   registry). Windows starts once more in an environment that did not know it. There is no
   Mono for ARM64: a .NET program runs as x86 or x86-64.
+- 2026-12-23: tried on the bench with the package `proton-11.0-3-directec2`, not published
+  yet: .NET programs, x86 and "any processor", open their window; the login page of Epic
+  Games is complete and Epic Online Services runs, in an environment where the launcher was
+  already up to date. In a new one, the launcher's own update fails: it runs as a service of
+  Windows, to which Vulkan is refused, and the screen stays black.
