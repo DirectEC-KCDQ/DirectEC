@@ -16,7 +16,16 @@ Files, in the cache of each game:
 - `shaders/<translator>-<version>/recorded.foz`: what this player met.
 - `shaders/<translator>-<version>/shared/*.foz`: what the library gave.
 - `shaders/<translator>-<version>/device.txt`: the chip and the driver.
+- `shaders/<translator>-<version>/revision`: of the last manifest that was taken.
 - `gpu/prepared/<translator>-<version>.json`: what the current driver compiled or refused.
+
+One process writes at a time: the session holds `shaders.lock` until the game ends, and the
+application tells the player to come back later. Reading needs nothing. Files are written
+aside, sent to the storage, then renamed; a pack that is not whole is downloaded again. The
+recipes of a version of DXVK or VKD3D-Proton that was not used for 30 days are deleted.
+
+For tests, the variable `DSD_OVERRIDE_DB` of a game names a folder of
+`<translator>-<version>/*.foz` to use instead of what the library gave.
 
 The preparation never prevents a game from starting: an error is noted in Direct Debug,
 and "Passer" starts the game at once. The driver of a new system or of another component is
@@ -27,6 +36,7 @@ recognised, and everything is then compiled again.
 It is the branch `dsd` of this repository, read without an account from
 `https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/dsd/`:
 
+- `keys.json`: the keys that may sign the manifests, signed by the root key.
 - `<game>/<version>/<translator>.json`: the signed manifest. Its first line is
   `ed25519 <signature>`, which covers the JSON after it.
 - `<game>/packs/<sha256>.foz`: the packs.
@@ -34,6 +44,19 @@ It is the branch `dsd` of this repository, read without an account from
 
 `<game>` is `steam-<number>` for the games of Steam, `exe-<fingerprint>` for the others.
 `<version>` is the fingerprint of the program.
+
+A manifest says, for each offer, the generation of the chip, the driver with its version,
+and the versions of Android it was met on. The application compares them with the phone
+**before** any download of shaders:
+
+| Chip and driver | What happens |
+|---|---|
+| the same | the packs are received |
+| the same generation of chips, or another version of the same driver | received, and the player is told that some may be refused |
+| both different | nothing is downloaded, and the player is told what the library has |
+
+The version of Android is only informative: what counts is the driver, which changes with
+it. A manifest older than the last one that was taken is refused.
 
 The application asks once a day for each game whose page is opened, on a network that is
 not metered, and only after the player agreed. It only answers while the repository is
@@ -54,8 +77,16 @@ Issues start workflows of the default branch only: this works once `dsd.yml` is 
 ## For the maintainer
 
 - The key is the secret `DSD_SIGNING_KEY` of the repository. Keep a copy elsewhere: GitHub
-  never shows it again. With another key, change `PUBLIC_KEY` in
-  `shader-delivery/src/manifest.rs`; older applications then refuse the library.
+  never shows it again.
+- The **root key** never goes on a server: it only signs `keys.json`. The application knows
+  its public half, `ROOT` in `shader-delivery/src/keyring.rs`. Without the root, no key can
+  be changed for the applications that are already installed: keep two copies, offline.
+- **To replace the key**, or if it leaked: make another one, then run
+  `dsd keys <revision> <new public key> > keys.json` with the root in `DSD_ROOT_KEY` and a
+  revision larger than the last one, and `dsd renew <folder> <old public key>` with the new
+  key in `DSD_SIGNING_KEY`. Push both at once, and change the secret. Applications take the
+  list before they use a manifest, a day later at most, and never go back to an older one.
+  Votes start again.
 - `cargo run -p directec-shader-delivery --bin dsd -- verify <folder>` checks a copy of the
   branch.
 - **To remove a game**, for instance when its publisher asks for it: delete its folder and

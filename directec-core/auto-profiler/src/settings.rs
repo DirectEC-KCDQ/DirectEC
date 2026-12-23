@@ -137,7 +137,7 @@ pub struct Settings {
     /// before it starts whenever the driver changed.
     pub shader_delivery: bool,
     pub gpu_turbo: bool,
-    /// Reported video memory in MiB, 0 for the driver's own figure.
+    /// Reported video memory in MiB, 0 for half of the memory of the phone.
     pub vram_limit_mb: u32,
     pub bcn_mode: BcnMode,
     /// Without effect: images are always shared as an `AHardwareBuffer`, the only way Android
@@ -161,6 +161,8 @@ pub struct Settings {
 
     /// Largest size of the page file of each program in MiB, 0 to disable.
     pub pagefile_mb: u32,
+    /// Where it goes on a card or on a disk, empty for the storage of the phone.
+    pub pagefile_folder: String,
     pub direct_debug: bool,
 
     /// Libraries of Microsoft used instead of those of Wine, by the names of
@@ -211,6 +213,7 @@ impl Default for Settings {
             audio_buffer_ms: 0,
             media_codecs: true,
             pagefile_mb: 0,
+            pagefile_folder: String::new(),
             direct_debug: false,
             modules: BTreeMap::new(),
             dll_overrides: BTreeMap::new(),

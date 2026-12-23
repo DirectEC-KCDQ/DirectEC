@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.HttpServer
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.SessionRequest
+import io.github.spetnaz971.directec.core.ShaderProfile
 import io.github.spetnaz971.directec.data.Fetched
 import io.github.spetnaz971.directec.data.ShaderLibrary
 import java.io.File
@@ -19,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -78,10 +80,12 @@ class ShaderLibraryTest {
         publish()
         assertEquals(Fetched(isKnown = true, added = 42), library().fetch(session, isAsked = false))
         assertEquals(mapOf("aa" to "one!", "bb" to "two!"), backend.received.toMap())
-        assertEquals(listOf(MANIFEST, "packs/aa.foz", "packs/bb.foz"), requests)
+        // The library has no list of keys here: the one of the application is used.
+        assertEquals(listOf(MANIFEST, "keys.json", "packs/aa.foz", "packs/bb.foz"), requests)
+        assertEquals(null, backend.keys)
         assertFalse(work.exists())
         assertEquals(Fetched(isKnown = true, added = 0), library().fetch(session, isAsked = true))
-        assertEquals(4, requests.size)
+        assertEquals(5, requests.size)
     }
 
     @Test
@@ -95,6 +99,27 @@ class ShaderLibraryTest {
         library().forget(session)
         library().fetch(session, isAsked = false)
         assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun `the list of keys is given to the core before a manifest`() = runBlocking {
+        publish()
+        files["keys.json"] = "list"
+        library().fetch(session, isAsked = true)
+        assertEquals("list", backend.keys)
+        assertTrue(backend.calls.indexOf("shaders/keys") < backend.calls.indexOf("shaders/offer"))
+    }
+
+    @Test
+    fun `nothing is downloaded for another phone`() = runBlocking {
+        publish()
+        backend.others = "{\"family\":\"mali-g720\",\"driver\":\"arm-49.1.0\"}"
+        val fetched = library().fetch(session, isAsked = true)
+        assertEquals(Fetched(isKnown = false, added = 0, others = listOf(ShaderProfile("mali-g720", "arm-49.1.0"))), fetched)
+        assertEquals(listOf(MANIFEST, "keys.json"), requests)
+        backend.others = null
+        backend.fit = "close"
+        assertFalse(library().fetch(session, isAsked = true).isExact)
     }
 
     @Test

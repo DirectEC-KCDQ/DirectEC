@@ -88,6 +88,7 @@ impl From<ShaderError> for Failure {
             ShaderError::Io(error) => return error.into(),
             ShaderError::NothingToShare => "nothing-to-share",
             ShaderError::BadSignature => "bad-signature",
+            ShaderError::Busy => "shaders-in-use",
             _ => "bad-shaders",
         };
         Self::new(code, error)
@@ -151,6 +152,31 @@ impl Phone {
         if !self.dns.is_empty() {
             let servers = settings.env.entry("DIRECTEC_DNS".into());
             servers.or_insert_with(|| self.dns.join(","));
+        }
+    }
+}
+
+/// The disk of the page file may be unplugged: the storage of the phone takes its place. On some
+/// disks, the files of a game that was killed are still there.
+#[cfg(any(target_os = "android", test))]
+pub fn check_page_file(settings: &mut Settings) {
+    if settings.pagefile_folder.is_empty() {
+        return;
+    }
+    let Ok(files) = std::fs::read_dir(&settings.pagefile_folder) else {
+        settings.pagefile_folder.clear();
+        return;
+    };
+    for file in files.flatten() {
+        let name = file.file_name();
+        let is_ours = (name.to_str()).is_some_and(|name| {
+            let number = name.strip_prefix("pagefile-");
+            let number = number.and_then(|name| name.strip_suffix(".sys"));
+            number.is_some_and(|number| number.parse::<u32>().is_ok())
+        });
+        if is_ours {
+            // Without it, there is only less room.
+            let _ = std::fs::remove_file(file.path());
         }
     }
 }
@@ -426,6 +452,7 @@ impl Core {
             }
             "storage/clear-caches" => answer(remove_folder(&self.layout.caches())?),
             "shaders/status" => shaders::status(self, &read(request)?),
+            "shaders/keys" => shaders::keys(self, &read(request)?),
             "shaders/offer" => shaders::offer(self, &read(request)?),
             "shaders/receive" => shaders::receive(self, &read(request)?),
             "shaders/export" => shaders::export(self, &read(request)?),
@@ -734,6 +761,27 @@ mod tests {
             "fingerprint": "0123abcd",
             "gpu": "Adreno (TM) 840",
         })
+    }
+
+    #[test]
+    fn the_page_file_follows_the_disks_that_are_there() {
+        let disk = tempfile::tempdir().unwrap();
+        for name in ["pagefile-71.sys", "pagefile-mine.sys", "photo.jpg"] {
+            std::fs::write(disk.path().join(name), "x").unwrap();
+        }
+        let folder = disk.path().to_str().unwrap().to_owned();
+        let mut settings = Settings {
+            pagefile_folder: folder.clone(),
+            ..Settings::default()
+        };
+        check_page_file(&mut settings);
+        assert_eq!(settings.pagefile_folder, folder);
+        assert!(!disk.path().join("pagefile-71.sys").exists());
+        assert!(disk.path().join("pagefile-mine.sys").exists());
+        assert!(disk.path().join("photo.jpg").exists());
+        drop(disk);
+        check_page_file(&mut settings);
+        assert_eq!(settings.pagefile_folder, "");
     }
 
     #[test]

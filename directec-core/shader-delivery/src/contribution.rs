@@ -84,6 +84,12 @@ impl Description {
         }
     }
 
+    /// The text was written by a stranger: only a number is taken from it.
+    pub fn version_of_android(&self) -> Option<u32> {
+        let number = self.system.strip_prefix("Android ")?.parse().ok()?;
+        (12..100).contains(&number).then_some(number)
+    }
+
     fn check(&self) -> Result<()> {
         let bad = |reason: &str| Err(Error::BadArchive(reason.into()));
         if self.schema != SCHEMA {
@@ -130,11 +136,18 @@ pub fn export(
     let mut files = Vec::new();
     let mut exported = Exported::default();
     let mut room = LARGEST - 1024;
+    // The files of a game that runs are its own: only what it added before is shared.
+    let editor = match library.editor() {
+        Err(Error::Busy) => None,
+        editor => Some(editor?),
+    };
     for stack in library.stacks()? {
         let Some(device) = stack.device() else {
             continue;
         };
-        stack.merge()?;
+        if let Some(editor) = &editor {
+            stack.merge(editor)?;
+        }
         let state = stack.state(driver);
         let mut recorded = stack.recorded_recipes()?;
         // The driver compiled them all when the game asked for it, unless told otherwise.
@@ -323,6 +336,43 @@ pub(crate) mod tests {
             read.recipes[0].pipelines(),
             [key("7.0000000000000002"), key("7.0000000000000001")]
         );
+    }
+
+    #[test]
+    fn sharing_during_a_game_leaves_its_files_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let stack = folder.path().join("shaders/dxvk-3.2.1");
+        fs::create_dir_all(&stack).unwrap();
+        fs::write(stack.join("device.txt"), DEVICE).unwrap();
+        let session = archive(stack.join("recorded.1.foz"), [1, 2]);
+        let library = Library::new(folder.path());
+        let share = || {
+            let (work, output) = (folder.path().join("work"), folder.path().join("a.zip"));
+            export(&library, "driver", game(), "Android 16", &work, &output)
+        };
+        let editor = library.editor().unwrap();
+        assert!(matches!(share(), Err(Error::NothingToShare)));
+        assert!(session.exists());
+        drop(editor);
+        assert_eq!(share().unwrap().pipelines, 2);
+        assert!(!session.exists());
+    }
+
+    #[test]
+    fn only_a_number_is_taken_from_the_name_of_the_system() {
+        let version = |system: &str| {
+            let description = Description {
+                schema: SCHEMA,
+                game: game(),
+                system: system.into(),
+                shares: Vec::new(),
+            };
+            description.version_of_android()
+        };
+        assert_eq!(version("Android 16"), Some(16));
+        for wrong in ["", "Android", "Android 16<script>", "Android 7000", "16"] {
+            assert_eq!(version(wrong), None, "{wrong}");
+        }
     }
 
     #[test]

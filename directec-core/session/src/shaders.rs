@@ -4,11 +4,12 @@
 
 use crate::launch::{Host, Launch, Phase};
 use directec_runtime::{process_name, LaunchPlan};
-use directec_shader_delivery::library::Library;
+use directec_shader_delivery::library::{Editor, Library};
 use directec_shader_delivery::runner::{Ending, Observer, Runner};
 use directec_shader_delivery::Result;
 use std::cell::Cell;
-use std::time::Duration;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 /// Shipped as a library: Android only keeps those executable.
 const PROGRAM: &str = "libdirectec_replay.so";
@@ -35,17 +36,44 @@ impl<H: Host> Observer for Player<'_, H> {
     }
 }
 
-/// A game starts without its shaders rather than not at all.
-pub fn prepare(launch: &Launch, plan: &LaunchPlan, host: &impl Host) {
+/// Folder of recipes to use instead of those of the shared library, for tests: it holds
+/// `<translator>-<version>/*.foz`.
+const REPLACEMENT: &str = "DSD_OVERRIDE_DB";
+
+/// A game starts without its shaders rather than not at all. Nobody else may change them
+/// while the result is kept: the game adds its own.
+pub fn prepare(launch: &Launch, plan: &LaunchPlan, host: &impl Host) -> Option<Editor> {
     if !launch.settings.shader_delivery {
-        return;
+        return None;
     }
-    if let Err(error) = compile(launch, plan, host) {
+    let replacement = plan.environment.get(REPLACEMENT).map(Path::new);
+    if let Some(folder) = replacement {
+        host.note(&format!(
+            "shaders of {} instead of the shared ones",
+            folder.display()
+        ));
+    }
+    let library = Library::new(&launch.layout.cache(&launch.fingerprint)).replaced_by(replacement);
+    let editor = match library.editor() {
+        Ok(editor) => editor,
+        Err(error) => {
+            host.note(&format!("shaders left as they are: {error}"));
+            return None;
+        }
+    };
+    if let Err(error) = compile(launch, plan, host, &library, &editor) {
         host.note(&format!("shaders not prepared: {error}"));
     }
+    Some(editor)
 }
 
-fn compile(launch: &Launch, plan: &LaunchPlan, host: &impl Host) -> Result<()> {
+fn compile(
+    launch: &Launch,
+    plan: &LaunchPlan,
+    host: &impl Host,
+    library: &Library,
+    editor: &Editor,
+) -> Result<()> {
     let player = Player {
         host,
         is_shown: Cell::new(false),
@@ -62,9 +90,10 @@ fn compile(launch: &Launch, plan: &LaunchPlan, host: &impl Host) -> Result<()> {
         process: &process_name(&launch.target),
         patience: PATIENCE,
     };
-    let library = Library::new(&launch.layout.cache(&launch.fingerprint));
-    for stack in library.current(&launch.stack.shader_stacks())? {
-        stack.merge()?;
+    let stacks = library.current(&launch.stack.shader_stacks())?;
+    library.forget(&stacks, SystemTime::now(), editor)?;
+    for stack in stacks {
+        stack.merge(editor)?;
         match runner.prepare(&stack, &player)? {
             Ending::Complete => {}
             Ending::Cancelled => break,

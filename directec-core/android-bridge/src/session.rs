@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! A running session: programs, screen, controllers and log.
 
-use crate::core::{monitor_size, Core, Failure, Phone, SessionRequest};
+use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
 use directec_compositor::server::{Monitor, PointerState};
 use directec_direct_debug::Capture;
 use directec_gamepad_hub::{Hub, SOCKET};
@@ -144,6 +144,7 @@ impl Session {
         phone: Phone,
     ) -> Result<Self, Failure> {
         phone.complete(&mut request.settings);
+        check_page_file(&mut request.settings);
         let layout = core.layout().clone();
         layout.prepare()?;
         let saves = Saves {

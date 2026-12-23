@@ -103,6 +103,8 @@ data class SidebarState(
     /** The button of the game waiting for one of the controller. */
     val awaited: Int? = null,
     val finishing: Finishing = Finishing(),
+    /** What [SteadySpeed] gives up for now. */
+    val step: Step? = null,
 )
 
 internal enum class Page(private val french: String, val icon: Int) {
@@ -264,6 +266,13 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
             Choice(state.limits, state.limit, actions.limitFrameRate)
         }
         SwitchRow(
+            tr("Vitesse stable"), state.hud.steadiesSpeed,
+            { actions.changeHud(state.hud.copy(steadiesSpeed = it)) },
+            tr("Baisse un peu la limite dès que le téléphone chauffe, avant qu'il ne ralentisse d'un coup. Sous 45 images calculées par seconde, Opti'FrameGen ajoute les autres."),
+        )
+        state.step?.let { Text(stepLine(it), color = MaterialTheme.colorScheme.primary) }
+        BatteryAdvice(state.readings, actions.openBatterySettings)
+        SwitchRow(
             tr("Protection contre la surchauffe"), state.hud.avoidsHeat,
             { actions.changeHud(state.hud.copy(avoidsHeat = it)) },
             tr("À 95 % de chauffe, la limite descend à 30 images par seconde, jamais en dessous. Elle remonte par paliers quand le téléphone a refroidi."),
@@ -282,6 +291,19 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
         }
     }
     actions.tasks?.let { Section(actions.layout, Part.Tasks) { TasksPanel(it, actions.resume) } }
+}
+
+private fun stepLine(step: Step): String =
+    if (step.images == 1) tr("Limite de {0} pour garder une vitesse stable.", step.limit)
+    else tr("{0} images par seconde pour une vitesse stable, dont {1} calculées par le jeu.", step.limit, step.drawn)
+
+/** No application may stop the charge: the phone itself can, on some models. */
+@Composable
+private fun BatteryAdvice(readings: Readings, openSettings: () -> Unit) {
+    val heat = readings.battery?.takeIf { readings.isPlugged && it >= HOT_BATTERY } ?: return
+    Text(tr("Batterie à {0} °C pendant la charge", "%.0f".format(Texts.locale, heat)), style = MaterialTheme.typography.titleMedium)
+    Help(tr("Si ton téléphone propose la charge directe, active-la : il alimente le jeu sans remplir la batterie. Sinon, débranche le chargeur un moment."))
+    ActionButton(tr("Réglages de la batterie"), openSettings)
 }
 
 @Composable

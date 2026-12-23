@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec
 
+import android.app.AppOpsManager
 import android.app.Application
 import android.app.usage.StorageStatsManager
 import android.graphics.Bitmap
@@ -11,6 +12,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import android.os.Environment
+import android.os.Process
 import android.os.storage.StorageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -82,6 +85,7 @@ import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.ShaderProgress
 import io.github.spetnaz971.directec.session.SidebarState
+import io.github.spetnaz971.directec.session.Step
 import io.github.spetnaz971.directec.session.TouchPadView
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
@@ -111,6 +115,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.StorageVolumeBuilder
 
 private const val LANDSCAPE = "w896dp-h405dp-land-xxhdpi"
 private const val PORTRAIT = "w405dp-h896dp-port-xxhdpi"
@@ -373,6 +378,47 @@ class ScreensTest {
         model.ended(SessionOutcome(dmc.id, 60))
         waitUntil { model.setup.fresh.value.isEmpty() }
         waitUntil { compose.onAllNodes(hasText("Nouveau : ", substring = true)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `the page file can go to a disk`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        fun volume(name: String, isPrimary: Boolean) = StorageVolumeBuilder(
+            name, File(application.cacheDir, name).apply { mkdirs() }, name, Process.myUserHandle(), Environment.MEDIA_MOUNTED,
+        ).setIsPrimary(isPrimary).build()
+        // A phone always has its own.
+        val storage = shadowOf(application.getSystemService(StorageManager::class.java))
+        storage.addStorageVolume(volume("Interne", isPrimary = true))
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shader Delivery")
+        type("disque")
+        waitFor("Branche un disque USB")
+        storage.addStorageVolume(volume("Disque USB", isPrimary = false))
+        val permissions = shadowOf(application.getSystemService(AppOpsManager::class.java))
+        val allow = { mode: Int ->
+            permissions.setMode("android:manage_external_storage", application.applicationInfo.uid, application.packageName, mode)
+        }
+        // The search is still there when the player comes back.
+        val comeBack = {
+            model.open(Screen.Main(Tab.Games))
+            waitFor("Hollow Knight")
+            model.open(Screen.Engine(dmc.id))
+        }
+        allow(AppOpsManager.MODE_ERRORED)
+        comeBack()
+        waitFor("Disque USB : Android demande")
+        allow(AppOpsManager.MODE_ALLOWED)
+        comeBack()
+        waitFor("Disque USB · ")
+        picture("engine-disk-night")
+        compose.onNode(hasText("Disque USB · ", substring = true)).performClick()
+        val folder = { model.library.games.value.first { it.id == dmc.id }.player["pagefile_folder"]?.jsonPrimitive?.content }
+        waitUntil { folder()?.endsWith("DirectEC") == true }
+        model.change(dmc, mapOf("pagefile_folder" to JsonPrimitive("/storage/1A2B-3C4D/DirectEC")))
+        waitFor("Disque débranché")
+        click("Téléphone")
+        waitUntil { folder() == "" }
     }
 
     @Test
@@ -723,12 +769,15 @@ class ScreensTest {
         var hud by mutableStateOf(Hud())
         val actions = SessionActions(
             { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
-            paste = { done += "paste" },
+            paste = { done += "paste" }, openBatterySettings = { done += "battery" },
         )
+        // Hot and being filled.
+        val readings = readings.copy(battery = 41.2, isPlugged = true)
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
             showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
+            step = Step(72, 2),
         )
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar(), actions) }
@@ -737,6 +786,16 @@ class ScreensTest {
         click("Performances")
         picture("sidebar-night")
         show("Protection contre la surchauffe")
+        show("72 images par seconde pour une vitesse stable, dont 36 calculées par le jeu.")
+        click("Vitesse stable")
+        waitUntil { !hud.steadiesSpeed }
+        click("Vitesse stable")
+        waitUntil { hud.steadiesSpeed }
+        show("Batterie à 41 °C pendant la charge")
+        picture("sidebar-steady-night")
+        click("Réglages de la batterie")
+        // Values in a row only scroll sideways by themselves.
+        show("Limite pour cette partie")
         click("48")
         waitFor("Mémoire presque pleine")
         click("Réglages")
@@ -765,7 +824,7 @@ class ScreensTest {
         picture("sidebar-closing-night")
         click("Rester")
         click("Fermer")
-        assertEquals(listOf("limit 48", "keys 2", "paste", "resume", "close"), done)
+        assertEquals(listOf("battery", "limit 48", "keys 2", "paste", "resume", "close"), done)
     }
 
     @Test

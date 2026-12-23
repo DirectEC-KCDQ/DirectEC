@@ -88,11 +88,16 @@ class PhoneSensors(private val context: Context) {
 
     /** The service behind `AThermalManager`. Not a number when it is asked too soon. */
     fun heat(): Heat {
+        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val temperature = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+        val isPlugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         val share = power.getThermalHeadroom(0)
         if (!share.isNaN() && share >= 0) lastHeat = (share * 100).roundToInt()
-        return Heat(lastHeat, power.currentThermalStatus)
+        return Heat(lastHeat, power.currentThermalStatus, (temperature / 10.0).takeIf { isPlugged && temperature > 0 })
     }
 }
+
+internal fun heatOf(readings: Readings) = Heat(readings.heat, readings.heatStatus, readings.battery?.takeIf { readings.isPlugged })
 
 /** Share of all the cores taken by the processes of DirectEC: Wine, the game and the screen. */
 class CpuMeter(private val cores: Int, private val ticksPerSecond: Long) {

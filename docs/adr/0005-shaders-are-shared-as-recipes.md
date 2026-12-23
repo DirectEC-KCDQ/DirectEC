@@ -29,13 +29,27 @@ them. Three things stand in the way:
 - **Publishing needs three people**. A pipeline is published for a profile once three
   distinct accounts, at least 30 days old, have sent exactly the same content for it. The
   drafts are not kept: only votes are, under names nobody can trace back.
-- **The library is signed** with Ed25519. The application holds the public key, and
-  refuses a manifest that is not signed or was made for another game. A manifest names
-  each pack by its SHA-256.
-- **Only what is missing is downloaded**: packs hold at most 2 MiB each, or 8 for a
-  pipeline larger than that, in the order the game used them.
+- **The library is signed** with Ed25519. The application refuses a manifest that is not
+  signed, was made for another game, or is older than the last one. A manifest names each
+  pack by its SHA-256.
+- **Keys can be replaced.** The one that signs manifests is on a server, so it may leak. A
+  root key, which never is, signs the list of the keys to trust.
+- **Nothing is received from phones that have neither the same generation of chips nor the
+  same driver**: the features of the driver change what the translators ask for, so most of
+  it would never be used.
+- **Only what is missing is downloaded**: packs hold about 512 KiB each, or up to 8 MiB for
+  a pipeline larger than that, in the order the game used them.
 - **The application never writes to GitHub**. A token inside an APK would be public within
   a day. The player attaches the `.zip` to an issue, with their own account.
+
+Not kept, among what was proposed on 2026-12-23:
+
+- *A database (SQLite) for the state of each game*: it would add a library in C for one list
+  of keys, which is written whole and renamed, and only costs one preparation if it is lost.
+  Each recipe already has its checksum.
+- *Compiled caches made on our own phones*: a cache only suits one build of one driver, and
+  loading it means trusting compiled code of the graphics processor. Recipes give the same
+  result after one preparation.
 
 ## Consequences
 

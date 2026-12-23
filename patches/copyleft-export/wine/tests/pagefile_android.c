@@ -3,10 +3,10 @@
  * Copyright (c) 2026 Spetnaz971
  *
  * Test of dlls/ntdll/unix/pagefile_android.h, run by build_wine.sh on the computer that
- * builds Wine. usage: pagefile_android <empty folder>
+ * builds Wine. usage: pagefile_android <empty folder> [<megabytes of its disk>]
  *
  * A game must find what it wrote, find zeros in new memory, and never lose more storage
- * than what it uses.
+ * than what it uses. The folder may be on a disk without holes, as exFAT and FAT32.
  */
 
 #define _GNU_SOURCE
@@ -55,6 +55,13 @@ static size_t disk(void)
     return (size_t)st.st_blocks * 512 / MB;
 }
 
+/* Without holes, only the end of the file is given back. */
+static int takes( size_t megabytes )
+{
+    size_t size = disk();
+    return pagefile.has_holes ? size == megabytes : size >= megabytes && size <= pagefile.end / MB + 1;
+}
+
 static int files_in( const char *folder )
 {
     DIR *dir = opendir( folder );
@@ -78,8 +85,9 @@ static void start( int percent, int megabytes, const char *folder )
 int main( int argc, char **argv )
 {
     char *a, *b, *c;
+    struct stat st;
 
-    check( argc == 2 );
+    check( argc == 2 || argc == 3 );
 
     /* Without a page file, nothing changes. */
     a = reserve( 4 * MB );
@@ -97,7 +105,7 @@ int main( int argc, char **argv )
     check( !pagefile_back( a, 2 * MB, PROT_READ | PROT_WRITE | PROT_EXEC ) );       /* code */
     check( !pagefile_back( a + 16, 2 * MB, PROT_READ | PROT_WRITE ) );              /* not a page */
     check( pagefile_back( a, 4 * MB, PROT_READ | PROT_WRITE ) );
-    check( files_in( argv[1] ) == 0 );                                              /* nothing is left behind */
+    check( !fstat( pagefile.fd, &st ) && files_in( argv[1] ) == (int)st.st_nlink ); /* nothing is left behind */
     check( is_zero( a, 4 * MB ) );
     fill( a, 4 * MB, 1 );
 
@@ -107,7 +115,7 @@ int main( int argc, char **argv )
     check( !mprotect( b, 16 * MB, PROT_READ | PROT_WRITE ) );
     fill( b, 16 * MB, 2 );
     check( holds( a, 4 * MB, 1 ) && holds( b, 16 * MB, 2 ) );
-    check( pagefile.used == 20 * MB && disk() == 20 );
+    check( pagefile.used == 20 * MB && takes( 20 ) );
 
     /* Over the limit. */
     c = reserve( 60 * MB );
@@ -123,7 +131,7 @@ int main( int argc, char **argv )
         pagefile_release( part, 2 * MB );
         check( mmap( part, 2 * MB, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0 ) == part );
         check( is_zero( part, 2 * MB ) );
-        check( pagefile.used == (18 - 2 * i) * MB && disk() == (size_t)(18 - 2 * i) );
+        check( pagefile.used == (18 - 2 * i) * MB && takes( 18 - 2 * i ) );
     }
     for (size_t i = 0; i < 16 * MB; i += MB)
     {
@@ -134,16 +142,17 @@ int main( int argc, char **argv )
 
     /* Used again: zeros, not what was there. */
     check( pagefile_back( b + 6 * MB, 2 * MB, PROT_READ | PROT_WRITE ) && is_zero( b + 6 * MB, 2 * MB ) );
+    check( pagefile.has_holes || pagefile.end <= 20 * (off_t)MB );
 
     /* Over several blocks at once, and memory that is not in the file. */
     pagefile_release( b, 16 * MB );
     munmap( b, 16 * MB );
-    check( pagefile.used == 4 * MB && disk() == 4 && holds( a, 4 * MB, 1 ) );
+    check( pagefile.used == 4 * MB && takes( 4 ) && holds( a, 4 * MB, 1 ) );
     pagefile_release( c, 60 * MB );
     pagefile_release( a, 4 * MB );
     munmap( a, 4 * MB );
     munmap( c, 60 * MB );
-    check( !pagefile.used && !pagefile.blocks && !pagefile.end && !disk() );
+    check( !pagefile.used && !pagefile.blocks && !pagefile.gaps && !pagefile.end && !disk() );
 
     /* A game that takes and gives back memory for a long time. */
     for (int i = 0; i < 2000; i++)
@@ -155,6 +164,51 @@ int main( int argc, char **argv )
         munmap( a, 8 * MB );
     }
     check( !pagefile.used && !disk() );
-    printf( "pagefile: OK\n" );
+
+    /* Blocks of every size, taken and given back in any order. */
+    {
+        struct { char *start; size_t size; uint32_t seed; } blocks[24] = { 0 };
+        uint32_t random = 1;
+
+        for (int i = 0; i < 4000; i++)
+        {
+            int n = (random = random * 1103515245 + 12345) >> 16 & 0x7fff;
+            size_t size = (1 + n / 24 % 4) * MB + n / 96 % 4 * 0x1000;
+            n %= 24;
+            if (blocks[n].start)
+            {
+                check( holds( blocks[n].start, blocks[n].size, blocks[n].seed ) );
+                pagefile_release( blocks[n].start, blocks[n].size );
+                munmap( blocks[n].start, blocks[n].size );
+                blocks[n].start = NULL;
+                continue;
+            }
+            blocks[n].start = reserve( size );
+            blocks[n].size  = size;
+            blocks[n].seed  = i;
+            pagefile_back( blocks[n].start, size, PROT_READ | PROT_WRITE );
+            check( is_zero( blocks[n].start, size ) );
+            fill( blocks[n].start, size, i );
+        }
+        for (int n = 0; n < 24; n++) if (blocks[n].start) pagefile_release( blocks[n].start, blocks[n].size );
+        check( !pagefile.used && !pagefile.blocks && !pagefile.gaps && !pagefile.end && !disk() );
+    }
+
+    /* On a small disk, argv[2] megabytes: what does not fit stays in memory. */
+    if (argc == 3)
+    {
+        int size = atoi( argv[2] ), count = 0;
+
+        start( 100, 4 * size, argv[1] );
+        a = reserve( 2 * size * MB );
+        for (int i = 0; i < 2 * size; i += 4)
+            count += pagefile_back( a + i * MB, 4 * MB, PROT_READ | PROT_WRITE );
+        check( count > size / 8 && count * 4 <= size );
+        fill( a, 2 * size * MB, 4 );
+        check( !msync( a, count * 4 * MB, MS_SYNC ) && holds( a, 2 * size * MB, 4 ) );
+        pagefile_release( a, 2 * size * MB );
+        check( !pagefile.used && !disk() );
+    }
+    printf( "pagefile: OK%s\n", pagefile.has_holes ? "" : ", without holes" );
     return 0;
 }

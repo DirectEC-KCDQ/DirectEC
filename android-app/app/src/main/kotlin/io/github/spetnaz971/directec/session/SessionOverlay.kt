@@ -62,6 +62,8 @@ class SessionActions(
     val layout: SidebarLayout = SidebarLayout(),
     val finishImages: (Finishing) -> Unit = {},
     val paste: () -> Unit = {},
+    /** Some phones can feed a game without filling the battery. */
+    val openBatterySettings: () -> Unit = {},
 )
 
 /** What the side bar changes of the way to play. */

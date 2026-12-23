@@ -16,7 +16,7 @@ use crate::packs::{self, Cut};
 use crate::profile::Profile;
 use crate::recipes::Collection;
 use crate::{hex, Error, Result};
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -55,6 +55,8 @@ pub struct Report {
 pub struct Pool {
     root: PathBuf,
     key: SigningKey,
+    /// Those it reads.
+    trusted: Vec<VerifyingKey>,
 }
 
 fn read_or_default<T: Default>(
@@ -80,6 +82,7 @@ impl Pool {
     pub fn new(root: &Path, key: SigningKey) -> Self {
         Self {
             root: root.into(),
+            trusted: vec![key.verifying_key()],
             key,
         }
     }
@@ -95,7 +98,7 @@ impl Pool {
     fn manifest(&self, subject: &Subject) -> Result<Manifest> {
         let path = self.root.join(subject.path());
         match fs::read_to_string(path) {
-            Ok(text) => Manifest::open(&text, &self.key.verifying_key(), subject),
+            Ok(text) => Manifest::open(&text, &self.trusted, subject),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 Ok(Manifest::new(subject.clone()))
             }
@@ -117,6 +120,7 @@ impl Pool {
         let mut report = Report::default();
         let description = &contribution.description;
         let voter = self.voter(&description.game.app, contributor);
+        let system = description.version_of_android();
         for (share, recipes) in description.shares.iter().zip(&mut contribution.recipes) {
             let subject = description.subject(share);
             subject.check()?;
@@ -164,14 +168,9 @@ impl Pool {
                     ready.push(pipeline);
                 }
             }
-            let mut published = self.publish(
-                &subject,
-                &mut manifest,
-                &share.profile,
-                recipes,
-                &ready,
-                folder,
-            )?;
+            let origin = (&share.profile, system);
+            let mut published =
+                self.publish(&subject, &mut manifest, origin, recipes, &ready, folder)?;
 
             // Phones of a profile may confirm what those of another one sent.
             let everything = manifest.offers.iter().flat_map(|offer| offer.packs.clone());
@@ -190,7 +189,7 @@ impl Pool {
             let more = self.publish(
                 &subject,
                 &mut manifest,
-                &share.profile,
+                origin,
                 &mut everything,
                 &ready,
                 folder,
@@ -204,12 +203,36 @@ impl Pool {
             let json = serde_json::to_vec(&ballot).map_err(io::Error::from)?;
             write(&path, &json)?;
             if !published.is_empty() {
-                let signed = manifest.sign(&self.key)?;
-                write(&self.root.join(subject.path()), signed.as_bytes())?;
+                self.sign(&mut manifest)?;
             }
         }
         self.clean(&description.game.app)?;
         Ok(report)
+    }
+
+    fn sign(&self, manifest: &mut Manifest) -> Result<()> {
+        manifest.revision += 1;
+        let signed = manifest.sign(&self.key)?;
+        write(&self.root.join(manifest.subject.path()), signed.as_bytes())
+    }
+
+    /// Signs again what `old` signed, after a change of key. Votes start again: the names
+    /// of the voters came from the old key. Returns the number of manifests.
+    pub fn renew(&mut self, old: VerifyingKey) -> Result<usize> {
+        self.trusted = vec![old];
+        let mut manifests = Vec::new();
+        for app in self.apps()? {
+            manifests.extend(self.manifests(&app)?);
+            let votes = self.root.join(&app).join("votes");
+            if votes.exists() {
+                fs::remove_dir_all(votes)?;
+            }
+        }
+        self.trusted = vec![self.key.verifying_key()];
+        for manifest in &mut manifests {
+            self.sign(manifest)?;
+        }
+        Ok(manifests.len())
     }
 
     /// Adds `pipelines` to the offer of `profile`. Returns those that are now in it.
@@ -217,7 +240,7 @@ impl Pool {
         &self,
         subject: &Subject,
         manifest: &mut Manifest,
-        profile: &Profile,
+        (profile, system): (&Profile, Option<u32>),
         source: &mut Collection,
         pipelines: &[Key],
         folder: &Path,
@@ -303,8 +326,13 @@ impl Pool {
             published.extend(pipelines);
         }
         published.retain(|pipeline| expected.contains_key(pipeline));
+        let mut systems = position.map_or_else(BTreeSet::new, |index| {
+            manifest.offers[index].systems.clone()
+        });
+        systems.extend(system);
         let offer = Offer {
             profile: profile.clone(),
+            systems,
             packs: kept,
         };
         match position {
@@ -361,14 +389,19 @@ impl Pool {
         Ok(())
     }
 
+    fn apps(&self) -> Result<Vec<String>> {
+        let folders = entries(&self.root)?
+            .into_iter()
+            .filter(|path| path.is_dir());
+        let names = folders.filter_map(|path| Some(path.file_name()?.to_string_lossy().into()));
+        Ok(names.collect())
+    }
+
     /// Checks everything that is published. Returns the number of manifests and of packs.
     pub fn verify(&self) -> Result<(usize, usize)> {
         let (mut count, mut packs) = (0, 0);
-        for app in entries(&self.root)? {
-            let Some(app) = app.is_dir().then(|| app.file_name()).flatten() else {
-                continue;
-            };
-            for manifest in self.manifests(&app.to_string_lossy())? {
+        for app in self.apps()? {
+            for manifest in self.manifests(&app)? {
                 count += 1;
                 for offer in &manifest.offers {
                     let mut paths = Vec::new();
@@ -503,6 +536,29 @@ mod tests {
         assert_eq!(confirm(&digest, "cat"), (2, 0, 2));
         assert_eq!(bench.manifest().offers.len(), 2);
         assert_eq!(bench.manifest().offers[1].packs[0].pipelines, 2);
+    }
+
+    #[test]
+    fn a_new_key_signs_everything_again_and_forgets_the_votes() {
+        let bench = Bench::new();
+        for who in ["ann", "bob", "cat"] {
+            bench.add(bench.read(&[1], DEVICE), who);
+        }
+        bench.add(bench.read(&[1, 2], DEVICE), "ann");
+        let before = bench.manifest();
+        assert_eq!(before.offers[0].systems, BTreeSet::from([16]));
+        let root = bench.folder.path().join("pool");
+        let mut renewed = Pool::new(&root, SigningKey::from_bytes(&[4; 32]));
+        assert!(matches!(renewed.verify(), Err(Error::BadSignature)));
+        let old = SigningKey::from_bytes(&[3; 32]).verifying_key();
+        assert_eq!(renewed.renew(old).unwrap(), 1);
+        assert_eq!(renewed.verify().unwrap(), (1, 1));
+        let after = renewed.manifest(&before.subject).unwrap();
+        assert_eq!(after.offers, before.offers);
+        assert!(after.revision > before.revision);
+        assert!(!root.join("steam-329050/votes").exists());
+        // The old key no longer opens anything.
+        assert!(matches!(bench.pool.verify(), Err(Error::BadSignature)));
     }
 
     #[test]

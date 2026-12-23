@@ -66,8 +66,11 @@ class HeatGuard(floor: Int, private val rates: List<Int>) {
     }
 }
 
-/** [share] is in hundredths of the heat at which Android slows the phone, null if it is not told. */
-data class Heat(val share: Int? = null, val status: Int = 0) {
+/**
+ * [share] is in hundredths of the heat at which Android slows the phone, null if it is not
+ * told. [chargingBattery] is in degrees, null while the battery is not being filled.
+ */
+data class Heat(val share: Int? = null, val status: Int = 0, val chargingBattery: Double? = null) {
     /** 2 is the first status at which the phone limits itself noticeably. */
     val isHigh: Boolean get() = status >= 2 || (share ?: 0) >= HIGH
     val isLow: Boolean get() = status == 0 && (share ?: 0) < LOW

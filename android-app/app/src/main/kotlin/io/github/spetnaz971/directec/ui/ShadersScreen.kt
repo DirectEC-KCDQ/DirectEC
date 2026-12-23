@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.ShaderProfile
 import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.ShaderSummary
 import io.github.spetnaz971.directec.core.tr
@@ -62,6 +63,9 @@ internal fun describe(summary: ShaderSummary): String {
         else -> tr("{0} prêts sur {1}. Le reste sera préparé au prochain lancement.", grouped(summary.compiled), tr(known, "{0} shader|{0} shaders"))
     }
 }
+
+/** "adreno-8xx, pilote turnip-26.3.3". */
+internal fun describe(profile: ShaderProfile): String = tr("{0}, pilote {1}", profile.family, profile.driver)
 
 /** On the page of a game: the state in one line, and the question asked once. */
 @Composable
@@ -112,7 +116,7 @@ fun ShadersScreen(model: AppModel, id: String) {
                 )
             }
         }
-        Receiving(model, game) { refresh++ }
+        Receiving(model, game, status?.stacks?.firstNotNullOfOrNull { it.profile }) { refresh++ }
         Sharing(model, game, isPossible = (status?.total?.let { it.recorded + it.compiled } ?: 0) > 0)
         if (status != null && status.total.bytes > 0) {
             Panel(Modifier.fillMaxWidth(), tr("Repartir de zéro")) {
@@ -148,13 +152,16 @@ private fun State(summary: ShaderSummary) {
 }
 
 @Composable
-private fun Receiving(model: AppModel, game: Game, onChange: () -> Unit) {
+private fun Receiving(model: AppModel, game: Game, profile: ShaderProfile?, onChange: () -> Unit) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
     val progress by model.shaderLibrary.progress.collectAsStateWithLifecycle()
     var isAsking by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<String?>(null) }
     Panel(Modifier.fillMaxWidth(), tr("Recevoir")) {
         Text(tr("Les shaders rencontrés par les joueurs qui ont le même jeu. Ils sont signés par DirectEC, puis compilés par ton propre pilote."))
+        profile?.let {
+            Help(tr("Ton téléphone : {0}. Seuls sont téléchargés les shaders de la même génération de puce ou du même pilote.", describe(it)))
+        }
         SwitchRow(
             tr("Automatiquement"), options.receivesShaders == true, { model.receiveShaders(it) },
             tr("En Wi-Fi, une fois par jour et par jeu."),
