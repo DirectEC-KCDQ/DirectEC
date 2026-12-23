@@ -77,7 +77,7 @@ fun GamesScreen(model: AppModel) {
                 ActionButton(tr("Ajouter un jeu"), model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
             }
         }
-        if (!isLying) item(key = "rotation", span = { GridItemSpan(maxLineSpan) }) { RotationToggle(model) }
+        if (!isLying) item(key = "rotation", span = { GridItemSpan(maxLineSpan) }) { Box { RotationToggle(model) } }
         if (!missing.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SetupPanel(model, missing) }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Welcome() }
         if (wantsCovers) item(span = { GridItemSpan(maxLineSpan) }) { CoverQuestion(model) }
@@ -91,14 +91,10 @@ fun GamesScreen(model: AppModel) {
 @Composable
 private fun RotationToggle(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
-    val shown = when {
-        options.rotation != Rotation.System -> options.rotation
-        isLyingDown() -> Rotation.Console
-        else -> Rotation.Vertical
+    val isConsole = if (options.rotation == Rotation.System) isLyingDown() else options.rotation == Rotation.Console
+    TwoSides(Rotation.Vertical.label, Rotation.Console.label, isConsole) { console ->
+        model.preferences.change { it.copy(rotation = if (console) Rotation.Console else Rotation.Vertical) }
     }
-    Choice(listOf(Rotation.Vertical, Rotation.Console).map { it to it.label }, shown, { chosen ->
-        model.preferences.change { it.copy(rotation = chosen) }
-    })
 }
 
 @Composable

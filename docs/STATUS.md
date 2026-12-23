@@ -370,6 +370,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
     cannot mix images with blue first. They are not offered to games any more, and refused
     before they reach Android;
   - the touch controls were drawn over the messages of the launch.
-- 2026-12-23: « Vertical » and « Console » are one press away, in the main menu.
+- 2026-12-23: one switch in the main menu turns it, « Vertical » or « Console ». The screen of the
+  news is gone, at the request of the owner. It was also the one that asked for the catalogue:
+  the page of the components does it now.
 - 2026-12-23: the loader keeps the names of the pipelines that a session used. The screen of the
   shaders says how many were ready before the last game started; the goal is 90 %.

@@ -8,7 +8,7 @@ Ta bibliothèque, tes réglages, tes sauvegardes, les shaders appris par tes jeu
 
 # Quand DirectEC se connecte
 Chaque serveur contacté voit ton adresse IP, comme n'importe quel site, et applique sa propre politique.
-•  GitHub : actualités quand tu ouvres leur page, mises à jour quand tu les demandes, composants que tu installes, et shaders des autres joueurs si tu as accepté de les recevoir.
+•  GitHub : catalogue quand tu ouvres la page des composants, mises à jour quand tu les demandes, composants que tu installes, et shaders de la bibliothèque DSD si tu as accepté de les recevoir.
 •  Valve : le nom des jeux sans pochette, si tu as accepté les pochettes en ligne ou quand tu cherches une pochette. L'installeur de Steam, si tu l'installes.
 •  Microsoft : les modules Windows que tu ajoutes à un jeu.
 

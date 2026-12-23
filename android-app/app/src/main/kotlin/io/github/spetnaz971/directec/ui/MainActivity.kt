@@ -193,7 +193,6 @@ private fun Content(
         Screen.Storage -> StorageScreen(model)
         Screen.Feedback -> FeedbackScreen(model)
         Screen.Updates -> UpdatesScreen(model)
-        Screen.News -> NewsScreen(model)
         is Screen.Legal -> LegalScreen(model, screen.text)
     }
 }

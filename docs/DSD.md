@@ -1,4 +1,4 @@
-# Direct Shader Delivery
+# Direct Shaders Delivery
 
 Prepares the shaders of a game before it starts, and lets players share them. The reasons
 are in [ADR 5](adr/0005-shaders-are-shared-as-recipes.md).

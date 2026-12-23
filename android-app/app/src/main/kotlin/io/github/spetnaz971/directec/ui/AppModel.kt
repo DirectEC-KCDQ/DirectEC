@@ -47,6 +47,7 @@ import io.github.spetnaz971.directec.data.EPIC_PREFIX
 import io.github.spetnaz971.directec.data.EpicGame
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
+import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.STEAM_PREFIX
@@ -155,7 +156,6 @@ sealed interface Screen {
 
     data object Updates : Screen
 
-    data object News : Screen
 
     data class Legal(val text: LegalText) : Screen
 }
@@ -183,6 +183,7 @@ class AppModel @JvmOverloads constructor(
     backend: Backend = NativeBackend,
     private val store: SteamStore = SteamStore(),
     shaderSource: String = ShaderLibrary.SOURCE,
+    feedSource: String = FEED,
     decode: (ByteArray) -> Bitmap = ::decodePicture,
 ) : AndroidViewModel(application) {
     private val context get() = getApplication<Application>()
@@ -192,7 +193,7 @@ class AppModel @JvmOverloads constructor(
     val setup = Setup(application, core, Catalog.load(application))
     val covers = Covers(File(application.filesDir, "covers"), decode)
     private val shelf = Shelf(application, core, library, covers, store) { preferences.options.value.looksForCovers == true }
-    val news = News(File(application.filesDir, "news.json"))
+    val news = News(File(application.filesDir, "news.json"), feedSource)
     val updates = Updates(application, news)
     val sounds = Sounds(application) { preferences.options.value }
     val doctor = Doctor(core, setup, library, ::sessionOf) { hardware.first { it != null }!!.gpu }
@@ -273,8 +274,9 @@ class AppModel @JvmOverloads constructor(
 
     fun remove(component: Component) = attempt { setup.remove(component) }
 
-    fun refreshNews(isAsked: Boolean) = attempt {
-        news.refresh(isAsked)
+    /** Asks for the last catalogue, unless it is recent. */
+    fun refreshCatalog() = attempt {
+        news.refresh(isAsked = false)
         setup.offer(news.catalog)
     }
 

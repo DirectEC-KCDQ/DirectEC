@@ -36,6 +36,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -49,6 +50,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.sun.net.httpserver.HttpServer
 import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Finding
@@ -98,6 +100,7 @@ import io.github.spetnaz971.directec.ui.antiCheatNotice
 import io.github.spetnaz971.directec.ui.isFound
 import java.io.File
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -119,6 +122,9 @@ import org.robolectric.shadows.StorageVolumeBuilder
 
 private const val LANDSCAPE = "w896dp-h405dp-land-xxhdpi"
 private const val PORTRAIT = "w405dp-h896dp-port-xxhdpi"
+
+/** Nothing listens there: tests never leave the computer. */
+private const val NOWHERE = "http://127.0.0.1:1/feed.json"
 
 /** Uses the screens like a player, and keeps pictures of them in `build/pictures`. */
 @OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
@@ -150,11 +156,12 @@ class ScreensTest {
         games: List<Game> = emptyList(),
         showsTips: Boolean = false,
         store: SteamStore = offline,
+        feed: String = NOWHERE,
     ): AppModel {
         val application = ApplicationProvider.getApplicationContext<Application>()
         // Unknown to Robolectric. It must not exist: its size is measured.
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
-        val model = AppModel(application, backend, store) {
+        val model = AppModel(application, backend, store, feedSource = feed) {
             // The decoder of the application is unknown to Robolectric on Windows; it has its own tests.
             BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")
         }
@@ -255,11 +262,11 @@ class ScreensTest {
         val model = show(FakeCore.ready(), Theme.Day, games)
         model.open(Screen.Engine(dmc.id))
         // First of all, and before the game starts.
-        waitFor("Direct Shader Delivery")
+        waitFor("Direct Shaders Delivery")
         picture("engine-day")
         val list = compose.onNode(hasScrollToNodeAction())
-        list.performScrollToNode(hasText("Direct Shader Delivery"))
-        click("Direct Shader Delivery")
+        list.performScrollToNode(hasText("Direct Shaders Delivery"))
+        click("Direct Shaders Delivery")
         waitUntil { model.library.games.value.first { it.id == dmc.id }.player["shader_delivery"].toString() == "false" }
         waitFor("Auto")
         click("Auto")
@@ -299,7 +306,7 @@ class ScreensTest {
         )
         val model = show(backend, Theme.Day, games)
         model.open(Screen.Engine(dmc.id))
-        waitFor("Direct Shader Delivery")
+        waitFor("Direct Shaders Delivery")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Modules Windows"))
         picture("engine-modules-day")
         click("Choisir")
@@ -364,9 +371,9 @@ class ScreensTest {
         picture("components-new-night")
         val added = model.setup.fresh.value.single().substringAfter('/')
         model.open(Screen.Engine(dmc.id))
-        waitFor("Direct Shader Delivery")
+        waitFor("Direct Shaders Delivery")
         type("dxvk")
-        waitUntil { compose.onAllNodes(hasText("Direct Shader Delivery")).fetchSemanticsNodes().isEmpty() }
+        waitUntil { compose.onAllNodes(hasText("Direct Shaders Delivery")).fetchSemanticsNodes().isEmpty() }
         picture("engine-new-night")
         click(added)
         waitUntil { model.library.games.value.first { it.id == dmc.id }.player["dxvk"] == JsonPrimitive(added) }
@@ -391,7 +398,7 @@ class ScreensTest {
         storage.addStorageVolume(volume("Interne", isPrimary = true))
         val model = show(FakeCore.ready(), Theme.Night, games)
         model.open(Screen.Engine(dmc.id))
-        waitFor("Direct Shader Delivery")
+        waitFor("Direct Shaders Delivery")
         type("disque")
         waitFor("Connecte un disque USB")
         storage.addStorageVolume(volume("Disque USB", isPrimary = false))
@@ -442,16 +449,24 @@ class ScreensTest {
     }
 
     @Test
-    fun `news offer the updates`() {
-        val files = ApplicationProvider.getApplicationContext<Application>().filesDir
-        val feed = File("../../api/example.json").readText()
-        // Recent enough not to ask for it.
-        File(files, "news.json").writeText("""{"feed":$feed,"checkedAt":${System.currentTimeMillis()}}""")
-        val model = show(FakeCore.ready(), Theme.Night)
-        model.open(Screen.News)
-        waitFor("Nouvelle version de DirectEC")
-        waitFor("turnip-28.tar.zst")
-        picture("news-night")
+    fun `the page of the components asks for the last catalogue`() {
+        val example = File("../../api/example.json").readText()
+        val feed = example.replace(Regex("\"revision\": *1\\b"), "\"revision\": 9999").encodeToByteArray()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/feed.json") {
+                it.sendResponseHeaders(200, feed.size.toLong())
+                it.responseBody.use { body -> body.write(feed) }
+            }
+            start()
+        }
+        try {
+            val model = show(FakeCore.ready(), Theme.Night, feed = "http://127.0.0.1:${server.address.port}/feed.json")
+            assertTrue(model.setup.catalog.value.components.none { it.id == "dxvk-9.9" })
+            model.open(Screen.Main(Tab.Components))
+            waitUntil { model.setup.catalog.value.components.any { it.id == "dxvk-9.9" } }
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test
@@ -734,11 +749,13 @@ class ScreensTest {
     @Config(qualifiers = PORTRAIT)
     fun `the main menu turns with one press`() {
         val model = show(FakeCore.ready(), Theme.Night, games)
-        for (rotation in listOf(Rotation.Console, Rotation.Vertical)) {
-            click(rotation.label)
+        picture("games-vertical")
+        // A single control: the same place each time.
+        for (rotation in listOf(Rotation.Console, Rotation.Vertical, Rotation.Console)) {
+            compose.onNode(isToggleable()).performClick()
             waitUntil { model.preferences.options.value.rotation == rotation }
         }
-        picture("games-rotation")
+        picture("games-console")
     }
 
     @Test
@@ -886,7 +903,7 @@ class ScreensTest {
         // Refused by the phone, which is said instead of a wrong figure.
         waitFor("Chauffe : 64 %")
         click("RAM")
-        show("Direct Shader Delivery")
+        show("Direct Shaders Delivery")
         click("Bas droite")
         picture("sidebar-hud-night")
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }

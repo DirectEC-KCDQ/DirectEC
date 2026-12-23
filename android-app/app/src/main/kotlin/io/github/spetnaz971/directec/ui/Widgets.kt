@@ -17,15 +17,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,8 +60,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.spetnaz971.directec.R
@@ -252,6 +259,45 @@ fun <T> Choice(
         Alignment.CenterVertically,
     ) {
         for ((value, label) in options) Chip(label, value == selected, { onSelect(value) }, isNew(value))
+    }
+}
+
+private val HALF = 104.dp
+
+/** One control with two sides: a press anywhere slides it to the other one. */
+@Composable
+fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolean) -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val colors = MaterialTheme.colorScheme
+    val light = LocalLight.current
+    val place by animateFloatAsState(if (isSecond) 1f else 0f, label = "side")
+    val chosen = if (isSecond) second else first
+    Box(
+        Modifier
+            .size(HALF * 2, 48.dp)
+            .focusFrame(source, CircleShape)
+            .background(colors.surfaceContainerHigh, CircleShape)
+            .border(1.dp, light.edge(), CircleShape)
+            .toggleable(isSecond, source, null, role = Role.Switch, onValueChange = onChange)
+            .semantics { stateDescription = chosen },
+    ) {
+        Box(
+            Modifier
+                .offset { IntOffset((HALF.toPx() * place).roundToInt(), 0) }
+                .size(HALF, 48.dp)
+                .padding(4.dp)
+                .background(Brush.verticalGradient(listOf(light.mainTop, light.mainBottom)), CircleShape),
+        )
+        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+            for (side in listOf(first, second)) {
+                Text(
+                    side, Modifier.width(HALF).padding(horizontal = 12.dp),
+                    color = if (side == chosen) colors.onPrimary else colors.onSurface,
+                    textAlign = TextAlign.Center, maxLines = 1, style = MaterialTheme.typography.labelLarge,
+                    autoSize = TextAutoSize.StepBased(10.sp, 14.sp, 0.5.sp),
+                )
+            }
+        }
     }
 }
 
