@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -39,21 +41,29 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.Measure
+import io.github.spetnaz971.directec.data.Place
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.session.Arranging
+import io.github.spetnaz971.directec.session.ControlActions
 import io.github.spetnaz971.directec.session.HudState
+import io.github.spetnaz971.directec.session.Pad
+import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.SessionActions
 import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.ShaderProgress
 import io.github.spetnaz971.directec.session.SidebarState
+import io.github.spetnaz971.directec.session.TouchPadView
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
@@ -404,7 +414,7 @@ class ScreensTest {
     @Test
     fun `the start of a game can skip the shaders`() {
         var skipped = 0
-        val actions = SessionActions({}, {}, {}, {}, {}, { skipped++ }, {}, {})
+        val actions = SessionActions({}, {}, {}, {}, { skipped++ }, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Night) {
                 SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, false, null, actions)
@@ -418,7 +428,7 @@ class ScreensTest {
 
     @Test
     fun `each step of the start has its emoji`() {
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, {})
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
         var phase by mutableStateOf("preparing")
         var isLaunching by mutableStateOf(true)
         var game by mutableStateOf(Color.Black)
@@ -450,7 +460,7 @@ class ScreensTest {
     fun `the figures can be read over any game`() {
         var hud by mutableStateOf(Hud(isShown = true, measures = Measure.entries.toSet()))
         var game by mutableStateOf(Color.White)
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, {})
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Day) {
                 Box(Modifier.fillMaxSize().background(game)) {
@@ -474,7 +484,7 @@ class ScreensTest {
         val done = mutableListOf<String>()
         var hud by mutableStateOf(Hud())
         val actions = SessionActions(
-            { done += "resume" }, {}, { hud = it }, {}, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
+            { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
         )
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
@@ -486,7 +496,10 @@ class ScreensTest {
         }
         waitFor("Reprendre")
         picture("sidebar-night")
+        show("Protection contre la surchauffe")
         click("48")
+        waitFor("Mémoire presque pleine")
+        click("HUD")
         click("Afficher sur le jeu")
         // Values in a row only scroll sideways by themselves.
         show("Choisir les mesures")
@@ -496,12 +509,13 @@ class ScreensTest {
         // Refused by the phone, which is said instead of a wrong figure.
         waitFor("la chauffe : 64 %")
         click("RAM")
-        show("Commandes")
+        show("Fermer le jeu")
         click("Bas droite")
         picture("sidebar-hud-night")
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
+        show("Reprendre")
+        click("Commandes")
         click("Alt + Entrée")
-        waitFor("Mémoire presque pleine")
         click("Fermer le jeu")
         waitFor("sera perdu")
         picture("sidebar-closing-night")
@@ -509,6 +523,88 @@ class ScreensTest {
         click("Fermer le jeu")
         click("Fermer")
         assertEquals(listOf("limit 48", "keys 2", "close"), done)
+    }
+
+    @Test
+    fun `the side bar changes the way to play`() {
+        val done = mutableListOf<String>()
+        var controls by mutableStateOf(Controls())
+        var awaited by mutableStateOf<Int?>(null)
+        var peripherals by mutableStateOf(emptyList<Peripheral>())
+        val actions = SessionActions(
+            {}, {}, {}, {}, {}, {}, {},
+            ControlActions({ controls = it }, { done += "arrange" }, { awaited = it }, { done += "test $it" }),
+        )
+        fun sidebar() = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = false, hud = Hud(), readings = readings,
+            showsTouchPad = controls.showsPad != false, limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true,
+            findings = emptyList(), controls = controls, peripherals = peripherals, hasGyroscope = true, awaited = awaited,
+        )
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, false, sidebar(), actions) }
+        }
+        click("Tactile et gyro")
+        click("Viser en bougeant le téléphone")
+        waitFor("Sensibilité verticale : 100 %")
+        waitUntil { controls.aimsByGyro }
+        picture("sidebar-touch-night")
+        click("Changer la disposition")
+        click("Afficher les boutons")
+        waitUntil { controls.showsPad == false }
+        show("Reprendre")
+        click("Commandes")
+        waitFor("Aucun. Branche ou associe")
+        peripherals = listOf(
+            Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1, battery = 80, vibrates = true),
+            Peripheral(5, "Logitech G305", Peripheral.Kind.Mouse),
+        )
+        waitFor("Manette, joueur 1  ·  batterie 80 %")
+        picture("sidebar-controls-night")
+        show("Changer un bouton")
+        click("A/B et X/Y inversés")
+        waitUntil { controls.buttons == Pad.lettersSwapped }
+        click("Changer un bouton")
+        click("LB ← LB")
+        waitFor("qui fera « LB »")
+        assertEquals(Pad.LEFT_SHOULDER, awaited)
+        click("Annuler")
+        click("Tester la manette 1")
+        click("Tester le téléphone")
+        click("Les deux")
+        waitUntil { controls.rumble == RumbleTarget.Both }
+        click("Aucune")
+        waitUntil { compose.onAllNodes(hasText("Tester le téléphone")).fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("arrange", "test 4", "test null"), done)
+    }
+
+    @Test
+    fun `the buttons of the screen can be moved`() {
+        var game by mutableStateOf(Color.White)
+        var hasChosen by mutableStateOf(false)
+        val done = mutableListOf<String>()
+        var places by mutableStateOf(emptyMap<String, Place>())
+        val chosen = mapOf("A" to Place(-0.05f, -0.1f, 1.5f), "arrows" to Place(0.06f, -0.12f))
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                Box(Modifier.fillMaxSize().background(game)) {
+                    key(places) { AndroidView({ TouchPadView(it, places, 1f) { _, _ -> } }, Modifier.fillMaxSize()) }
+                    val arranging = Arranging(hasChosen, { done += if (it > 1) "bigger" else "smaller" }, { done += "reset" }, { done += "end" })
+                    SessionOverlay(dmc.name, SessionState.Active("running"), null, false, null, actions, arranging)
+                }
+            }
+        }
+        waitFor("Touche un bouton")
+        picture("pad-white")
+        places = chosen
+        game = Color.Black
+        hasChosen = true
+        waitFor("change sa taille")
+        picture("pad-black")
+        press("Agrandir")
+        press("Tout remettre")
+        press("Terminer")
+        assertEquals(listOf("bigger", "reset", "end"), done)
     }
 
     @Test

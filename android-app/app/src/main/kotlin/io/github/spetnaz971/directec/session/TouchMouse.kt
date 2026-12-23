@@ -32,6 +32,9 @@ class TouchMouse(private val sink: MouseSink, private val slop: Float) {
 
     var isLocked = false
 
+    /** How fast a drag looks around. Elsewhere, the pointer is under the finger. */
+    var speed = 1f
+
     private var gesture = Gesture.None
     private var startX = 0f
     private var startY = 0f
@@ -112,7 +115,7 @@ class TouchMouse(private val sink: MouseSink, private val slop: Float) {
     }
 
     private fun look(x: Float, y: Float, time: Long) {
-        sink.look(x - lastX, y - lastY, time)
+        sink.look((x - lastX) * speed, (y - lastY) * speed, time)
         lastX = x
         lastY = y
     }

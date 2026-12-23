@@ -48,6 +48,11 @@ class GameView(context: Context) : SurfaceView(context) {
     private var cursor = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
     private var wantsCapture = false
 
+    /** In hundredths. */
+    fun setTouchSpeed(speed: Int) {
+        touchMouse.speed = speed / 100f
+    }
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true

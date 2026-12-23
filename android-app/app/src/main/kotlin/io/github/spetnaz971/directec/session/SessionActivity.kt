@@ -7,8 +7,10 @@ import android.content.pm.ActivityInfo
 import android.hardware.input.InputManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.VibratorManager
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager.LayoutParams
@@ -35,6 +37,8 @@ import io.github.spetnaz971.directec.core.NativeCore
 import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.Controls
+import io.github.spetnaz971.directec.data.ControlsStore
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Readings
@@ -44,6 +48,7 @@ import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,6 +61,13 @@ private const val METER_PERIOD_MS = 500L
 private const val SENSORS_PERIOD_MS = 1000L
 private const val PRESS_MS = 60L
 private const val PICTURE_PERIOD_MS = 100L
+private const val RUMBLE_PERIOD_MS = 1000L
+
+/** Radians per second that push the stick to its edge. */
+private const val FULL_STICK = 2.5f
+
+/** What a mouse on a table would travel. */
+private const val PIXELS_PER_RADIAN = 1200f
 
 /** A game that shows nothing for so long may be waiting for the player. */
 private const val LAUNCH_MS = 45_000L
@@ -75,7 +87,19 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var hasController by mutableStateOf(false)
     private var hud by mutableStateOf(Hud())
     private var readings by mutableStateOf(Readings())
-    private var wantsTouchPad by mutableStateOf(false)
+    private var controls by mutableStateOf(Controls())
+    private var peripherals by mutableStateOf(emptyList<Peripheral>())
+    private lateinit var vibrations: Vibrations
+    private lateinit var gyroscope: Gyroscope
+    private var phoneMotor: Motor? = null
+
+    /** The button of the game waiting for one of the controller. */
+    private var awaited by mutableStateOf<Int?>(null)
+
+    /** The key that answered, until it is released. */
+    private var answer = KeyEvent.KEYCODE_UNKNOWN
+    private var isArranging by mutableStateOf(false)
+    private var chosen by mutableStateOf<String?>(null)
     private var smoothness by mutableStateOf(Smoothness())
     private var isPreparing = false
     private var wasRunning = false
@@ -98,7 +122,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         this.launch = launch
         hud = HudStore(this).read()
-        wantsTouchPad = launch.options.showsTouchPad
+        controls = ControlsStore(this, launch.gameId).read()
         startedAt = savedInstanceState?.getLong(STARTED_AT) ?: SystemClock.elapsedRealtime()
         prepareWindow()
 
@@ -121,7 +145,12 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 updateTouchPad()
             },
             onMenu = { setMenu(true) },
+            onLeave = SessionHost::forgetRumble,
         )
+        phoneMotor = AndroidMotor.of(getSystemService(VibratorManager::class.java))
+        vibrations = Vibrations(phoneMotor, controllers::seatOf)
+        gyroscope = Gyroscope(this, { display?.rotation ?: Surface.ROTATION_90 }, ::aim)
+        applyControls()
         onBackPressedDispatcher.addCallback(this) { setMenu(!isMenuOpen) }
         try {
             Core(this).open()
@@ -172,7 +201,14 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         lifecycleScope.launch { SessionHost.pointer.collect(game::setPointer) }
         lifecycleScope.launch {
-            SessionHost.rumbles.collect { controllers.rumble(it.slot, it.low, it.high, it.milliseconds) }
+            SessionHost.rumbles.collectLatest {
+                vibrations.orders = it
+                while (true) {
+                    vibrations.update(SystemClock.elapsedRealtime())
+                    if (it.values.all { rumble -> rumble.low == 0 && rumble.high == 0 }) break
+                    delay(RUMBLE_PERIOD_MS)
+                }
+            }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -218,6 +254,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun look() {
         phone = phoneState(this)
         isPhoneHot = isHot(this)
+        peripherals = controllers.peripherals()
         if (SessionHost.isActive) findings = json.decodeFromString<SessionLog>(NativeCore.log(0, 1)).findings
     }
 
@@ -256,7 +293,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Without anything over it, the game goes straight to the screen. */
     private fun needsOverlay(state: SessionState): Boolean =
-        isMenuOpen || hud.isShown || isLaunching || state !is SessionState.Active || state.phase != "running" || state.isClosing
+        isMenuOpen || isArranging || hud.isShown || isLaunching || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
     /** A controller can press the button that starts the game at once. */
     private fun setPreparing(isPreparing: Boolean) {
@@ -268,27 +305,94 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun setMenu(isOpen: Boolean) {
         if (isOpen == isMenuOpen) return
         isMenuOpen = isOpen
-        if (isOpen) look()
+        awaited = null
+        if (isOpen) {
+            isArranging = false
+            look()
+        }
         val time = SystemClock.uptimeMillis()
         NativeCore.releaseKeys(time)
         controllers.release()
         overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
         updateTouchPad()
+        updateSenses()
         if (isOpen || isPreparing) overlay.requestFocus() else game.requestFocus()
     }
 
+    private val showsPad: Boolean get() = controls.showsPad ?: launch.options.showsTouchPad
+
+    private fun change(controls: Controls) {
+        this.controls = controls
+        ControlsStore(this, launch.gameId).write(controls)
+        applyControls()
+    }
+
+    private fun applyControls() {
+        controllers.settings = controls
+        game.setTouchSpeed(controls.mouseSpeed)
+        vibrations.target = controls.rumble
+        vibrations.strength = controls.rumbleStrength
+        updateSenses()
+    }
+
+    /** The phone neither shakes nor aims while the player does something else. */
+    private fun updateSenses() {
+        val isPlaying = isAttached && !isMenuOpen && !isArranging && hasWindowFocus()
+        gyroscope.isOn = isPlaying && controls.aimsByGyro
+        vibrations.isPaused = !isPlaying
+        vibrations.update(SystemClock.elapsedRealtime())
+    }
+
+    /** As the stick for who plays with a controller, as the mouse otherwise. */
+    private fun aim(turn: Turn, seconds: Float) {
+        val yaw = turn.yaw * controls.gyroSpeedX / 100
+        val pitch = turn.pitch * controls.gyroSpeedY / 100
+        if (controllers.isUsed) {
+            controllers.aim(yaw / FULL_STICK, pitch / FULL_STICK)
+        } else if (seconds > 0 && SessionHost.pointer.value.isLocked) {
+            val scale = PIXELS_PER_RADIAN * seconds
+            NativeCore.pointerDelta(yaw * scale, pitch * scale, SystemClock.uptimeMillis())
+        }
+    }
+
+    private fun arrange() {
+        chosen = null
+        isArranging = true
+        setMenu(false)
+    }
+
+    private fun endArranging() {
+        val places = touchPad?.arrangement?.places
+        isArranging = false
+        if (places != null) change(controls.copy(places = places))
+        // The view in place is made for arranging: the next one is for playing.
+        removeTouchPad()
+        updateTouchPad()
+        updateSenses()
+        overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+        game.requestFocus()
+    }
+
     private fun updateTouchPad() {
-        val isShown = wantsTouchPad && !hasController && !isMenuOpen && isAttached
+        val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController)
         val root = game.parent as FrameLayout
         val current = touchPad
         if (isShown && current == null) {
-            touchPad = TouchPadView(this, controllers::touch).also { root.addView(it, 1) }
+            val view = TouchPadView(this, controls.places, controls.padOpacity / 100f, controllers::touch)
+            if (isArranging) view.onArrange = { chosen = it }
+            touchPad = view
+            root.addView(view, 1)
         } else if (!isShown && current != null) {
-            current.release()
-            root.removeView(current)
-            touchPad = null
+            removeTouchPad()
             if (!isMenuOpen) controllers.removeTouch()
         }
+    }
+
+    private fun removeTouchPad() {
+        val view = touchPad ?: return
+        view.release()
+        (game.parent as FrameLayout).removeView(view)
+        touchPad = null
     }
 
     @androidx.compose.runtime.Composable
@@ -310,7 +414,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     hud = it
                     HudStore(this@SessionActivity).write(it)
                 },
-                toggleTouchPad = { wantsTouchPad = !wantsTouchPad },
                 close = {
                     setMenu(false)
                     SessionHost.close()
@@ -318,9 +421,29 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 skipShaders = SessionHost::skipShaders,
                 limitFrameRate = ::limitFrameRate,
                 press = ::press,
+                controls = ControlActions(
+                    change = ::change,
+                    arrange = ::arrange,
+                    await = { awaited = it },
+                    testRumble = { id -> (if (id == null) phoneMotor else controllers.motorOf(id))?.let(vibrations::test) },
+                ),
             ),
+            arranging = if (isArranging) arranging() else null,
         )
     }
+
+    private fun arranging() = Arranging(
+        hasChosen = chosen != null,
+        resize = { factor ->
+            touchPad?.arrangement?.resize(factor)
+            touchPad?.redraw()
+        },
+        reset = {
+            touchPad?.arrangement?.reset()
+            touchPad?.redraw()
+        },
+        end = ::endArranging,
+    )
 
     private fun sidebar() = SidebarState(
         name = launch.name,
@@ -329,12 +452,16 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         isHot = isPhoneHot,
         hud = hud,
         readings = readings,
-        showsTouchPad = wantsTouchPad,
+        showsTouchPad = showsPad,
         limits = limits,
         limit = limit,
         coolingLimit = coolingLimit,
         deliversShaders = launch.request.settings["shader_delivery"]?.jsonPrimitive?.booleanOrNull != false,
         findings = findings,
+        controls = controls,
+        peripherals = peripherals,
+        hasGyroscope = gyroscope.exists,
+        awaited = awaited,
     )
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
@@ -357,6 +484,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             isListening = true
         }
         updateTouchPad()
+        updateSenses()
     }
 
     private var isListening = false
@@ -370,17 +498,34 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         // The surface dies with this call: the core lets go of it before returning.
         if (isAttached) NativeCore.detachWindow()
         isAttached = false
+        updateSenses()
     }
 
     // The game is asked first; the menu and Android get the rest.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val isForGame = isAttached && !isMenuOpen && !isPreparing
+        if (answers(event)) return true
+        val isForGame = isAttached && !isMenuOpen && !isArranging && !isPreparing
         return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)
     }
 
+    /** Whether the key says which button of the controller to use. */
+    private fun answers(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == answer) {
+            answer = KeyEvent.KEYCODE_UNKNOWN
+            return true
+        }
+        val button = awaited ?: return false
+        val pressed = PadState.bitOf(event.keyCode)?.takeIf { bit -> Pad.names.any { it.first == bit } } ?: return false
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
+        answer = event.keyCode
+        awaited = null
+        change(controls.copy(buttons = Pad.exchange(controls.buttons, button, pressed)))
+        return true
+    }
+
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        isAttached && !isMenuOpen && !isPreparing && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
+        isAttached && !isMenuOpen && !isArranging && !isPreparing && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -391,6 +536,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             NativeCore.releaseKeys(SystemClock.uptimeMillis())
             controllers.release()
         }
+        updateSenses()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -400,6 +546,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (!::vibrations.isInitialized) return
+        gyroscope.isOn = false
+        vibrations.isPaused = true
+        vibrations.update(SystemClock.elapsedRealtime())
         if (isListening) controllers.stop()
     }
 

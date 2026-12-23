@@ -3,15 +3,44 @@
 package io.github.spetnaz971.directec.session
 
 import android.hardware.input.InputManager
-import android.os.CombinedVibration
-import android.os.VibrationEffect
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import io.github.spetnaz971.directec.core.NativeCore
+import io.github.spetnaz971.directec.data.Controls
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 private const val SLOTS = 8
 private const val TOUCH = Int.MIN_VALUE
+
+/** Something the player holds. */
+data class Peripheral(
+    val id: Int,
+    val name: String,
+    val kind: Kind,
+    /** From 1, null for what is not a controller of the game. */
+    val player: Int? = null,
+    /** In hundredths, null when it is not told. */
+    val battery: Int? = null,
+    val vibrates: Boolean = false,
+) {
+    enum class Kind(val label: String) { Controller("Manette"), Mouse("Souris"), Keyboard("Clavier") }
+}
+
+/** Where the state of the controllers goes. */
+interface PadSink {
+    fun send(slot: Int, vendor: Int, product: Int, version: Int, buttons: Int, axes: ShortArray, name: String)
+
+    fun gone(slot: Int)
+}
+
+object CorePads : PadSink {
+    override fun send(slot: Int, vendor: Int, product: Int, version: Int, buttons: Int, axes: ShortArray, name: String) =
+        NativeCore.gamepad(slot, vendor, product, version, buttons, axes, name)
+
+    override fun gone(slot: Int) = NativeCore.gamepadGone(slot)
+}
 
 /** Gives the controllers of the phone to the game. Belongs to the main thread. */
 class Controllers(
@@ -19,10 +48,27 @@ class Controllers(
     private val actsAsXbox: Boolean,
     private val onCountChange: (Int) -> Unit,
     private val onMenu: () -> Unit,
+    private val onLeave: (slot: Int) -> Unit,
+    private val sink: PadSink = CorePads,
 ) : InputManager.InputDeviceListener {
-    private class Player(val slot: Int, val vendor: Int, val product: Int, val name: String, val state: PadState)
+    private class Player(val slot: Int, val vendor: Int, val product: Int, val name: String, val state: PadState, val motor: Motor?)
 
     private val players = mutableMapOf<Int, Player>()
+    private var aimX = 0f
+    private var aimY = 0f
+
+    var settings = Controls()
+        set(value) {
+            field = value
+            players.values.forEach(::send)
+        }
+
+    /** Someone plays with a controller, real or drawn. */
+    val isUsed: Boolean get() = players.isNotEmpty()
+
+    fun seatOf(slot: Int): Seat? = players.values.find { it.slot == slot }?.let { Seat(it.motor) }
+
+    fun motorOf(id: Int): Motor? = players[id]?.motor
 
     private val physicalCount: Int get() = players.keys.count { it != TOUCH }
 
@@ -48,7 +94,16 @@ class Controllers(
             rightX = if (usesZ) MotionEvent.AXIS_Z else MotionEvent.AXIS_RX,
             rightY = if (usesZ) MotionEvent.AXIS_RZ else MotionEvent.AXIS_RY,
         )
-        add(deviceId, device.vendorId, device.productId, device.name, state)
+        plug(deviceId, device.vendorId, device.productId, device.name, state, AndroidMotor.of(device.vibratorManager))
+    }
+
+    internal fun plug(id: Int, vendor: Int, product: Int, name: String, state: PadState, motor: Motor?) {
+        // The first controller takes the place of the one on the screen: many games only
+        // listen to the first player. For the game, an Xbox controller remains the same one.
+        if (physicalCount == 0) {
+            if (actsAsXbox) players -= TOUCH else remove(TOUCH)
+        }
+        add(id, vendor, product, name, state, motor)
         onCountChange(physicalCount)
     }
 
@@ -78,9 +133,39 @@ class Controllers(
 
     /** The controller drawn on the screen is one more player, or the first one. */
     fun touch(buttons: Int, axes: ShortArray) {
-        val player = players[TOUCH] ?: add(TOUCH, XBOX_VENDOR, XBOX_PRODUCT, XBOX_NAME, PadState()) ?: return
-        NativeCore.gamepad(player.slot, player.vendor, player.product, VERSION, buttons, axes, player.name)
+        val isIdle = buttons == 0 && axes.all { it == 0.toShort() }
+        // Fingers that leave do not plug a controller in.
+        if (isIdle && TOUCH !in players) return
+        val player = players[TOUCH] ?: add(TOUCH, XBOX_VENDOR, XBOX_PRODUCT, XBOX_NAME, PadState(), null) ?: return
+        player.state.set(buttons, axes)
+        send(player)
     }
+
+    /** Turns the right stick of the first player, from -1 to 1, on top of the thumb. */
+    fun aim(x: Float, y: Float) {
+        val length = hypot(x, y)
+        // Games ignore the first part of the course of a stick.
+        val factor = if (length == 0f) 0f else (IGNORED + (1 - IGNORED) * minOf(length, 1f)) / length
+        if (aimX == x * factor && aimY == y * factor) return
+        aimX = x * factor
+        aimY = y * factor
+        players.values.minByOrNull { it.slot }?.let(::send)
+    }
+
+    /** What is connected to the phone, controllers first. */
+    fun peripherals(): List<Peripheral> = input.inputDeviceIds.toList().mapNotNull { id ->
+        val device = input.getInputDevice(id) ?: return@mapNotNull null
+        val kind = when {
+            isController(device) -> Peripheral.Kind.Controller
+            device.isVirtual || !device.isExternal -> null
+            device.supportsSource(InputDevice.SOURCE_MOUSE) -> Peripheral.Kind.Mouse
+            device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC -> Peripheral.Kind.Keyboard
+            else -> null
+        } ?: return@mapNotNull null
+        val battery = device.batteryState.takeIf { it.isPresent }?.capacity?.takeIf { it in 0f..1f }
+        val player = players[id]
+        Peripheral(id, device.name, kind, player?.slot?.plus(1), battery?.let { (it * 100).roundToInt() }, player?.motor != null)
+    }.sortedWith(compareBy({ it.kind }, { it.player }))
 
     fun removeTouch() = remove(TOUCH)
 
@@ -90,30 +175,12 @@ class Controllers(
         send(it)
     }
 
-    /** Strengths go from 0 to 65535. */
-    fun rumble(slot: Int, low: Int, high: Int, milliseconds: Long) {
-        val id = players.entries.find { it.value.slot == slot }?.key ?: return
-        val manager = input.getInputDevice(id)?.vibratorManager ?: return
-        // The first motor is the heavy one.
-        val motors = manager.vibratorIds.toList()
-        val strengths = if (motors.size == 1) listOf(maxOf(low, high)) else listOf(low, high)
-        val vibration = CombinedVibration.startParallel()
-        var isSilent = true
-        for ((motor, strength) in motors.zip(strengths)) {
-            val amplitude = strength.coerceIn(0, 0xFFFF) shr 8
-            if (amplitude == 0 || milliseconds <= 0) continue
-            vibration.addVibrator(motor, VibrationEffect.createOneShot(milliseconds, amplitude))
-            isSilent = false
-        }
-        if (isSilent) manager.cancel() else manager.vibrate(vibration.combine())
-    }
-
-    private fun add(id: Int, vendor: Int, product: Int, name: String, state: PadState): Player? {
+    private fun add(id: Int, vendor: Int, product: Int, name: String, state: PadState, motor: Motor?): Player? {
         val slot = (0 until SLOTS).firstOrNull { free -> players.values.none { it.slot == free } } ?: return null
         val player = if (actsAsXbox) {
-            Player(slot, XBOX_VENDOR, XBOX_PRODUCT, XBOX_NAME, state)
+            Player(slot, XBOX_VENDOR, XBOX_PRODUCT, XBOX_NAME, state, motor)
         } else {
-            Player(slot, vendor, product, name, state)
+            Player(slot, vendor, product, name, state, motor)
         }
         players[id] = player
         send(player)
@@ -122,7 +189,8 @@ class Controllers(
 
     private fun remove(id: Int) {
         val player = players.remove(id) ?: return
-        NativeCore.gamepadGone(player.slot)
+        sink.gone(player.slot)
+        onLeave(player.slot)
     }
 
     private fun send(player: Player) {
@@ -131,9 +199,15 @@ class Controllers(
             onMenu()
         }
         val state = player.state
-        NativeCore.gamepad(
-            player.slot, player.vendor, player.product, VERSION, state.buttons, state.axes, player.name,
-        )
+        // The buttons of the screen already have the names the game shows.
+        val isDrawn = players[TOUCH] === player
+        val buttons = if (isDrawn) state.buttons else Pad.translate(state.buttons, settings.buttons)
+        val axes = Pad.tune(state.axes, settings.stickSpeed, settings.deadZone)
+        if (players.values.minOf { it.slot } == player.slot) {
+            axes[Pad.RIGHT_X] = PadState.toShort(axes[Pad.RIGHT_X] / FULL + aimX)
+            axes[Pad.RIGHT_Y] = PadState.toShort(axes[Pad.RIGHT_Y] / FULL + aimY)
+        }
+        sink.send(player.slot, player.vendor, player.product, VERSION, buttons, axes, player.name)
     }
 
     companion object {
@@ -141,6 +215,8 @@ class Controllers(
         private const val XBOX_PRODUCT = 0x028E
         private const val XBOX_NAME = "Xbox 360 Controller"
         private const val VERSION = 0x0110
+        private const val FULL = Short.MAX_VALUE.toFloat()
+        private const val IGNORED = 0.12f
         private val TRIGGERS = listOf(
             MotionEvent.AXIS_LTRIGGER,
             MotionEvent.AXIS_RTRIGGER,

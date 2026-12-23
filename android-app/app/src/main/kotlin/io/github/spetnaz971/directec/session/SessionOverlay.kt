@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,9 +31,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Emoji
@@ -44,13 +46,33 @@ class SessionActions(
     val resume: () -> Unit,
     val openKeyboard: () -> Unit,
     val changeHud: (Hud) -> Unit,
-    val toggleTouchPad: () -> Unit,
     val close: () -> Unit,
     val skipShaders: () -> Unit,
     /** 0 is no limit. */
     val limitFrameRate: (Int) -> Unit,
     /** Codes of `KeyEvent`, pressed together. */
     val press: (List<Int>) -> Unit,
+    val controls: ControlActions = ControlActions(),
+)
+
+/** What the side bar changes of the way to play. */
+class ControlActions(
+    val change: (Controls) -> Unit = {},
+    /** Lets the player move the buttons of the screen. */
+    val arrange: () -> Unit = {},
+    /** A bit of [Pad], or null to give up. */
+    val await: (Int?) -> Unit = {},
+    /** An identifier of [Peripheral], or null for the phone. */
+    val testRumble: (Int?) -> Unit = {},
+)
+
+/** The buttons of the screen are being moved. */
+class Arranging(
+    /** Whether one is chosen. */
+    val hasChosen: Boolean,
+    val resize: (Float) -> Unit,
+    val reset: () -> Unit,
+    val end: () -> Unit,
 )
 
 /** What is shown over the game: its start, the figures and the side bar. */
@@ -65,6 +87,7 @@ fun SessionOverlay(
     /** Null when it is closed. */
     sidebar: SidebarState?,
     actions: SessionActions,
+    arranging: Arranging? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
         val message = messageOf(state)
@@ -78,6 +101,7 @@ fun SessionOverlay(
         if (isLaunching && message == null && sidebar == null) Launching(name)
         if (hud != null && message == null) HudView(hud)
         if (sidebar != null) SessionSidebar(sidebar, actions)
+        if (arranging != null) ArrangeBar(arranging, Modifier.align(Alignment.TopCenter).padding(top = 90.dp))
     }
 }
 

@@ -5,14 +5,18 @@ package io.github.spetnaz971.directec.session
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import io.github.spetnaz971.directec.data.Place
 import kotlin.math.hypot
 
 /** Something to touch. Positions and sizes are in pixels. */
 data class Control(
+    /** Shared by the arrows, which move together. */
+    val id: String,
     val label: String,
     val x: Float,
     val y: Float,
@@ -24,35 +28,46 @@ data class Control(
     val isStick: Boolean = false,
 )
 
-/** Where the controls are, for thumbs holding a phone of this size. */
+/**
+ * Where the controls are, for thumbs holding a phone of this size. Both halves mirror each
+ * other: a stick faces the four letters, the arrows face the other stick.
+ */
 fun touchControls(width: Float, height: Float, density: Float): List<Control> {
     // Small phones get smaller controls instead of overlapping ones.
     val unit = minOf(density, height / 400f, width / 760f)
     val button = 26 * unit
-    val gap = 54 * unit
-    val margin = 36 * unit
-    val faceX = width - margin - button - gap
-    val faceY = height - margin - button - gap - 40 * unit
-    val padX = margin + button + gap
+    val arrow = 24 * unit
     val stick = 62 * unit
-    val top = margin + button
+    val small = 21 * unit
+    // Between the middle of a group and its buttons.
+    val letters = 54 * unit
+    val arrows = 48 * unit
+    // Where thumbs rest, then where they reach.
+    val outerX = 116 * unit
+    val outerY = height - 156 * unit
+    val innerX = outerX + 156 * unit
+    val innerY = height - 98 * unit
+    val top = 62 * unit
+    val triggerX = 62 * unit
+    val shoulderX = triggerX + 70 * unit
+    val faceX = width - outerX
     return listOf(
-        Control("A", faceX, faceY + gap, button, Pad.A),
-        Control("B", faceX + gap, faceY, button, Pad.B),
-        Control("X", faceX - gap, faceY, button, Pad.X),
-        Control("Y", faceX, faceY - gap, button, Pad.Y),
-        Control("", padX, faceY, stick, Pad.LEFT_STICK, Pad.LEFT_X, isStick = true),
-        Control("", faceX - 3.6f * gap, height - margin - stick, stick, Pad.RIGHT_STICK, Pad.RIGHT_X, isStick = true),
-        Control("▲", padX + 3.6f * gap, height - margin - button - 1.5f * gap, button * 0.85f, Pad.UP),
-        Control("▼", padX + 3.6f * gap, height - margin - button, button * 0.85f, Pad.DOWN),
-        Control("◀", padX + 2.85f * gap, height - margin - button - 0.75f * gap, button * 0.85f, Pad.LEFT),
-        Control("▶", padX + 4.35f * gap, height - margin - button - 0.75f * gap, button * 0.85f, Pad.RIGHT),
-        Control("LT", margin + button, top, button, axis = Pad.LEFT_TRIGGER),
-        Control("LB", margin + button + 1.3f * gap, top, button, Pad.LEFT_SHOULDER),
-        Control("RB", width - margin - button - 1.3f * gap, top, button, Pad.RIGHT_SHOULDER),
-        Control("RT", width - margin - button, top, button, axis = Pad.RIGHT_TRIGGER),
-        Control("⧉", width / 2 - gap, top, button * 0.8f, Pad.BACK),
-        Control("≡", width / 2 + gap, top, button * 0.8f, Pad.START),
+        Control("A", "A", faceX, outerY + letters, button, Pad.A),
+        Control("B", "B", faceX + letters, outerY, button, Pad.B),
+        Control("X", "X", faceX - letters, outerY, button, Pad.X),
+        Control("Y", "Y", faceX, outerY - letters, button, Pad.Y),
+        Control("left-stick", "", outerX, outerY, stick, Pad.LEFT_STICK, Pad.LEFT_X, isStick = true),
+        Control("right-stick", "", width - innerX, innerY, stick, Pad.RIGHT_STICK, Pad.RIGHT_X, isStick = true),
+        Control("arrows", "▲", innerX, innerY - arrows, arrow, Pad.UP),
+        Control("arrows", "▼", innerX, innerY + arrows, arrow, Pad.DOWN),
+        Control("arrows", "◀", innerX - arrows, innerY, arrow, Pad.LEFT),
+        Control("arrows", "▶", innerX + arrows, innerY, arrow, Pad.RIGHT),
+        Control("LT", "LT", triggerX, top, button, axis = Pad.LEFT_TRIGGER),
+        Control("LB", "LB", shoulderX, top, button, Pad.LEFT_SHOULDER),
+        Control("RB", "RB", width - shoulderX, top, button, Pad.RIGHT_SHOULDER),
+        Control("RT", "RT", width - triggerX, top, button, axis = Pad.RIGHT_TRIGGER),
+        Control("back", "⧉", width / 2 - letters, top, small, Pad.BACK),
+        Control("start", "≡", width / 2 + letters, top, small, Pad.START),
     )
 }
 
@@ -135,7 +150,13 @@ class TouchPadState(private val controls: List<Control>) {
 
 /** Controller drawn over the game. */
 @SuppressLint("ViewConstructor")
-class TouchPadView(context: Context, private val onChange: (buttons: Int, axes: ShortArray) -> Unit) : View(context) {
+class TouchPadView(
+    context: Context,
+    private val places: Map<String, Place>,
+    /** Between 0 and 1. */
+    opacity: Float,
+    private val onChange: (buttons: Int, axes: ShortArray) -> Unit,
+) : View(context) {
     private var controls = emptyList<Control>()
     private var state = TouchPadState(controls)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -146,17 +167,36 @@ class TouchPadView(context: Context, private val onChange: (buttons: Int, axes: 
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     init {
-        contentDescription = "Manette tactile"
+        contentDescription = "Boutons virtuels"
+        alpha = opacity
     }
 
+    /** Set while the player moves the controls instead of playing. */
+    var arrangement: PadArrangement? = null
+        private set
+
+    /** Called with the control being moved, by its name. */
+    var onArrange: ((chosen: String?) -> Unit)? = null
+        set(value) {
+            field = value
+            // Faint controls cannot be placed.
+            if (value != null) alpha = 1f
+        }
+
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
-        controls = touchControls(width.toFloat(), height.toFloat(), resources.displayMetrics.density)
+        val usual = touchControls(width.toFloat(), height.toFloat(), resources.displayMetrics.density)
+        if (onArrange != null) arrangement = PadArrangement(usual, width.toFloat(), height.toFloat(), places)
+        controls = arrange(usual, places, width.toFloat(), height.toFloat())
         state = TouchPadState(controls)
     }
 
     // A controller has no "click" of its own.
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        arrangement?.let {
+            move(it, event)
+            return true
+        }
         val index = event.actionIndex
         val finger = event.getPointerId(index)
         when (event.actionMasked) {
@@ -181,6 +221,29 @@ class TouchPadView(context: Context, private val onChange: (buttons: Int, axes: 
         return true
     }
 
+    /** With one finger: the others are ignored. */
+    private fun move(arrangement: PadArrangement, event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> arrangement.grab(event.x, event.y)
+            MotionEvent.ACTION_MOVE -> arrangement.drag(event.x - lastX, event.y - lastY)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> arrangement.drop()
+            else -> return
+        }
+        lastX = event.x
+        lastY = event.y
+        redraw()
+    }
+
+    private var lastX = 0f
+    private var lastY = 0f
+
+    /** To be called after a change of the [arrangement]. */
+    fun redraw() {
+        controls = arrangement?.controls ?: controls
+        onArrange?.invoke(arrangement?.chosen)
+        invalidate()
+    }
+
     private fun publish() {
         onChange(state.buttons, state.axes)
         invalidate()
@@ -193,10 +256,12 @@ class TouchPadView(context: Context, private val onChange: (buttons: Int, axes: 
 
     override fun onDraw(canvas: Canvas) {
         for (control in controls) {
-            val isHeld = state.isHeld(control)
+            val isHeld = state.isHeld(control) || control.id == arrangement?.chosen
             fill.color = if (isHeld) HELD else IDLE
-            line.color = if (isHeld) ORANGE else LINE
             canvas.drawCircle(control.x, control.y, control.radius, fill)
+            line.color = SHADE
+            canvas.drawCircle(control.x, control.y, control.radius + line.strokeWidth, line)
+            line.color = if (isHeld) ORANGE else LINE
             canvas.drawCircle(control.x, control.y, control.radius, line)
             if (control.isStick) {
                 val axis = control.axis ?: continue
@@ -205,8 +270,14 @@ class TouchPadView(context: Context, private val onChange: (buttons: Int, axes: 
                 fill.color = if (isHeld) ORANGE else LINE
                 canvas.drawCircle(x, y, control.radius * 0.42f, fill)
             } else {
-                text.color = if (isHeld) ORANGE else LABEL
                 text.textSize = control.radius * 0.8f
+                // Readable over any game, from black to white.
+                text.style = Paint.Style.STROKE
+                text.strokeWidth = text.textSize / 8
+                text.color = Color.BLACK
+                canvas.drawText(control.label, control.x, control.y + text.textSize * 0.35f, text)
+                text.style = Paint.Style.FILL
+                text.color = if (isHeld) ORANGE else LABEL
                 canvas.drawText(control.label, control.x, control.y + text.textSize * 0.35f, text)
             }
         }
@@ -216,8 +287,9 @@ class TouchPadView(context: Context, private val onChange: (buttons: Int, axes: 
         const val STICK_CLICK_MS = 60L
         const val ORANGE = 0xFFFF7A1A.toInt()
         const val IDLE = 0x33000000
+        const val SHADE = 0x80000000.toInt()
         const val HELD = 0x66FF7A1A
-        const val LINE = 0x80FFFFFF.toInt()
-        const val LABEL = 0xCCFFFFFF.toInt()
+        const val LINE = 0xB3FFFFFF.toInt()
+        const val LABEL = Color.WHITE
     }
 }

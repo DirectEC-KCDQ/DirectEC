@@ -185,7 +185,6 @@ data class SessionEvent(
     val slot: Int = 0,
     val low: Int = 0,
     val high: Int = 0,
-    val milliseconds: Long = 0,
     /** The game wants movements instead of positions. */
     @SerialName("is_locked") val isLocked: Boolean = false,
     /** Name of a CSS cursor, or none. */

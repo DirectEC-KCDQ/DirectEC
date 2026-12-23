@@ -52,7 +52,7 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth(), "En jeu") {
                 SwitchRow(
-                    "Manette tactile", options.showsTouchPad,
+                    "Boutons virtuels", options.showsTouchPad,
                     { change { old -> old.copy(showsTouchPad = it) } }, "Affichée quand aucune manette n'est branchée.",
                 )
                 SwitchRow(

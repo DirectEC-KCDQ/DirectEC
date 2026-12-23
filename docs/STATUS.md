@@ -24,6 +24,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `shader-engine`, `shader-delivery` | tested on Android 16 without a phone | whole sessions on an ARM64 server with a software driver: 64 pipelines of Direct3D 11 and 12 test programs recorded, compiled before the next start, and compiled again after a change of driver; those shaders accepted by `spirv-val`. No commercial game, no Adreno yet, and the gain in smoothness is not measured |
 | Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow only runs on GitHub once it is on `main` |
 | Side bar in game, live frame limit | tested on a computer | screen tests; the limit through a real Wayland connection on Linux; never seen over a running game |
+| Vibrations, controls of the side bar | tested on a computer | unit tests of the routing, of the exchange of buttons, of the sticks, of the gyroscope and of the layout; pictures of the screens. No motor, no gyroscope and no controller tried on a phone yet |
 | Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
 | Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white; no figure read on a phone by DirectEC yet |
 | `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
@@ -136,3 +137,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   any public release.
 - 2026-12-22: on the Redmagic 11 Pro, Android announces GPU headroom as supported, every
   second, and a severe skin temperature of 50 °C. The heat guard acts at 95 % of it.
+- 2026-12-23: Wine gives every vibration of a controller a second, while games expect it
+  to last until they change it. The application ignores that time: it holds the last
+  strength asked, starts it again before Android ends it, and stops it at once on zero.
+- 2026-12-23: the arrows and the right stick of the screen had formulas of their own, and
+  stood at different heights and distances. Both halves now mirror each other, which a
+  test checks on three sizes of screens.

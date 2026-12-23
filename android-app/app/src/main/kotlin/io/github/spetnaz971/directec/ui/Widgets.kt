@@ -30,6 +30,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,9 +52,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.R
+import kotlin.math.roundToInt
 
 /** A surface that catches the light of the room, over a soft halo. */
 @Composable
@@ -177,6 +182,27 @@ fun Help(text: String, modifier: Modifier = Modifier) = Text(
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
+
+/** A share, in hundredths, in steps of [step]. */
+@Composable
+fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit, description: String = label) = Column {
+    Text("$label : $value %", style = MaterialTheme.typography.titleMedium)
+    val slider = remember {
+        SliderState(
+            value.toFloat(),
+            steps = (range.last - range.first) / step - 1,
+            trackRange = range.first.toFloat()..range.last.toFloat(),
+        )
+    }
+    Slider(
+        slider,
+        {
+            slider.value = it
+            onChange(it.roundToInt())
+        },
+        Modifier.semantics { contentDescription = description },
+    )
+}
 
 /** One value among a few, all visible. */
 @Composable

@@ -4,6 +4,8 @@ package io.github.spetnaz971.directec.session
 
 import android.view.KeyEvent
 import android.view.MotionEvent
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Bits and axes of a controller, as expected by the core. */
@@ -31,6 +33,56 @@ object Pad {
     const val LEFT_TRIGGER = 4
     const val RIGHT_TRIGGER = 5
     const val AXES = 6
+
+    /** Buttons the player can exchange, by the names written on an Xbox controller. */
+    val names = listOf(
+        A to "A", B to "B", X to "X", Y to "Y", LEFT_SHOULDER to "LB", RIGHT_SHOULDER to "RB",
+        LEFT_STICK to "L3", RIGHT_STICK to "R3", BACK to "Select", START to "Start",
+        UP to "Haut", DOWN to "Bas", LEFT to "Gauche", RIGHT to "Droite",
+    )
+
+    /** For controllers whose letters are the other way round. */
+    val lettersSwapped = mapOf(A to B, B to A, X to Y, Y to X)
+
+    /** Gives the game [button] when the player presses [pressed]. The two are exchanged, so that none is lost. */
+    fun exchange(buttons: Map<Int, Int>, button: Int, pressed: Int): Map<Int, Int> {
+        val given = { bit: Int -> buttons[bit] ?: bit }
+        val former = names.map { it.first }.firstOrNull { given(it) == button } ?: button
+        val changed = buttons + (former to given(pressed)) + (pressed to button)
+        return changed.filter { (from, to) -> from != to }
+    }
+
+    /** What the game receives for the buttons held. */
+    fun translate(held: Int, buttons: Map<Int, Int>): Int {
+        if (buttons.isEmpty()) return held
+        var given = 0
+        var rest = held
+        while (rest != 0) {
+            val bit = rest and -rest
+            given = given or (buttons[bit] ?: bit)
+            rest = rest xor bit
+        }
+        return given
+    }
+
+    /** Applies the choices of the player to both sticks. [speed] and [deadZone] are in hundredths. */
+    fun tune(axes: ShortArray, speed: Int, deadZone: Int): ShortArray {
+        val tuned = axes.copyOf()
+        if (speed == 100 && deadZone == 0) return tuned
+        for (axis in listOf(LEFT_X, RIGHT_X)) {
+            val x = axes[axis] / Short.MAX_VALUE.toFloat()
+            val y = axes[axis + 1] / Short.MAX_VALUE.toFloat()
+            val length = hypot(x, y)
+            val dead = deadZone / 100f
+            // Past the edge, the direction must not change.
+            val factor = if (length <= dead) 0f else {
+                minOf((length - dead) / (1 - dead) * speed / 100 / length, 1 / maxOf(abs(x), abs(y)))
+            }
+            tuned[axis] = PadState.toShort(x * factor)
+            tuned[axis + 1] = PadState.toShort(y * factor)
+        }
+        return tuned
+    }
 }
 
 /** Turns the events of a controller into its state. */
@@ -87,6 +139,13 @@ class PadState(
         if (y > HALF) hat = hat or Pad.DOWN
     }
 
+    /** For a controller that knows its own state. */
+    fun set(buttons: Int, values: ShortArray) {
+        keys = buttons
+        hat = 0
+        values.copyInto(axes)
+    }
+
     /** Nothing pressed any more. */
     fun release() {
         keys = 0
@@ -100,7 +159,7 @@ class PadState(
 
         fun toShort(value: Float): Short = (value.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
 
-        private fun bitOf(keyCode: Int): Int? = when (keyCode) {
+        fun bitOf(keyCode: Int): Int? = when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> Pad.A
             KeyEvent.KEYCODE_BUTTON_B -> Pad.B
             KeyEvent.KEYCODE_BUTTON_X -> Pad.X

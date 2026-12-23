@@ -12,12 +12,10 @@ import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.readAnswer
 import kotlin.concurrent.thread
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 private const val EVENT_WAIT_MS = 1_000
 
@@ -46,11 +44,13 @@ object SessionHost {
 
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Idle)
     private val mutablePointer = MutableStateFlow(FREE_POINTER)
-    private val mutableRumbles = MutableSharedFlow<SessionEvent>(extraBufferCapacity = 16)
+    private val mutableRumbles = MutableStateFlow(emptyMap<Int, Rumble>())
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
     val pointer: StateFlow<Pointer> = mutablePointer.asStateFlow()
-    val rumbles: SharedFlow<SessionEvent> = mutableRumbles.asSharedFlow()
+
+    /** The last strength the game asked for each controller: missing the end of one would never stop it. */
+    val rumbles: StateFlow<Map<Int, Rumble>> = mutableRumbles.asStateFlow()
 
     val isActive: Boolean get() = mutableState.value is SessionState.Active
 
@@ -65,6 +65,7 @@ object SessionHost {
         }
         mutableState.value = SessionState.Active("preparing")
         mutablePointer.value = FREE_POINTER
+        mutableRumbles.value = emptyMap()
         thread(name = "session-events") { follow() }
     }
 
@@ -75,6 +76,9 @@ object SessionHost {
         mutableState.value = current.copy(isClosing = true)
         NativeCore.cancelSession()
     }
+
+    /** The controller of this place left, or changed hands. */
+    fun forgetRumble(slot: Int) = mutableRumbles.update { it - slot }
 
     /** The rest of the shaders will be compiled while playing, as without DirectEC. */
     fun skipShaders() = NativeCore.skipShaders()
@@ -101,7 +105,8 @@ object SessionHost {
                     }
                 }
                 "pointer" -> mutablePointer.value = Pointer(event.isLocked, event.cursor ?: "default")
-                "rumble" -> mutableRumbles.tryEmit(event)
+                // Wine limits them to a second, which Windows does not: the time is ignored.
+                "rumble" -> mutableRumbles.update { it + (event.slot to Rumble(event.low, event.high)) }
                 "ended", "failed" -> {
                     val log = json.decodeFromString<SessionLog>(NativeCore.log(0, 1))
                     NativeCore.closeSession()
