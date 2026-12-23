@@ -4,10 +4,9 @@ package io.github.spetnaz971.directec.data
 
 import io.github.spetnaz971.directec.core.json
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URLEncoder
 import java.text.Normalizer
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -18,12 +17,29 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.CertificatePinner
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 private const val SEARCH = "https://store.steampowered.com/api/storesearch/"
 private const val ITEMS = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/"
 private const val PICTURES = "https://shared.akamai.steamstatic.com/store_item_assets/"
 private const val TIMEOUT_MS = 15_000
 private const val LARGEST_ANSWER = 8 shl 20
+
+private val PINNED_HTTP_CLIENT: OkHttpClient =
+    OkHttpClient.Builder()
+        .connectTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .certificatePinner(
+            CertificatePinner.Builder()
+                // TODO: Replace placeholders with real SHA-256 SPKI pins for each host.
+                .add("store.steampowered.com", "sha256/REPLACE_WITH_REAL_PIN_1=")
+                .add("api.steampowered.com", "sha256/REPLACE_WITH_REAL_PIN_2=")
+                .add("shared.akamai.steamstatic.com", "sha256/REPLACE_WITH_REAL_PIN_3=")
+                .build(),
+        )
+        .build()
 
 @Serializable
 data class StoreGame(val id: Int, val name: String, val type: String = "app")
@@ -102,17 +118,22 @@ fun comparable(name: String): String = Normalizer.normalize(name, Normalizer.For
     .filter { it.isLetterOrDigit() }
 
 private fun fetchPublic(url: String): ByteArray {
-    val connection = URI(url).toURL().openConnection() as HttpURLConnection
-    try {
-        connection.connectTimeout = TIMEOUT_MS
-        connection.readTimeout = TIMEOUT_MS
-        connection.setRequestProperty("User-Agent", "DirectEC")
-        if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-            throw IOException("Steam answered ${connection.responseCode}")
+    val request = Request.Builder()
+        .url(url)
+        .header("User-Agent", "DirectEC")
+        .build()
+
+    PINNED_HTTP_CLIENT.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) {
+            throw IOException("Steam answered ${response.code}")
         }
-        if (connection.contentLengthLong > LARGEST_ANSWER) throw IOException("the answer is too large")
-        return connection.inputStream.use { it.readBytes() }
-    } finally {
-        connection.disconnect()
+
+        val body = response.body ?: throw IOException("Steam answered with an empty body")
+        val announcedLength = body.contentLength()
+        if (announcedLength > LARGEST_ANSWER) throw IOException("the answer is too large")
+
+        val bytes = body.bytes()
+        if (bytes.size > LARGEST_ANSWER) throw IOException("the answer is too large")
+        return bytes
     }
 }
