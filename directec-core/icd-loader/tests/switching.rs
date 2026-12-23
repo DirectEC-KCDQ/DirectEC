@@ -48,7 +48,7 @@ fn the_player_switches_while_the_game_runs() {
     };
     let mode = vk::PresentModeKHR::IMMEDIATE;
     let mut swapchain = game.swapchain(mode, vk::SwapchainKHR::null());
-    let mut replace = |swapchain: &mut vk::SwapchainKHR| {
+    let replace = |swapchain: &mut vk::SwapchainKHR| {
         // The message crosses two threads: a few images may still leave without it.
         let end = (0..1000).find_map(|_| draw(&game, *swapchain).err());
         assert_eq!(end, Some(vk::Result::ERROR_OUT_OF_DATE_KHR));
