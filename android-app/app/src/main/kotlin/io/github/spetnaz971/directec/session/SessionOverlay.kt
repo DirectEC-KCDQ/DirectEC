@@ -34,6 +34,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Hud
@@ -92,6 +93,8 @@ fun SessionOverlay(
     sidebar: SidebarState?,
     actions: SessionActions,
     arranging: Arranging? = null,
+    /** The one just obtained. */
+    achievement: Achievement? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
         val message = messageOf(state)
@@ -104,6 +107,7 @@ fun SessionOverlay(
         // The game shows through: nothing can hide it if its pictures were not noticed.
         if (isLaunching && message == null && sidebar == null) Launching(name)
         if (hud != null && message == null) HudView(hud)
+        if (achievement != null && message == null) AchievementBanner(achievement, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (sidebar != null) SessionSidebar(sidebar, actions)
         if (arranging != null) ArrangeBar(arranging, Modifier.align(Alignment.TopCenter).padding(top = 90.dp))
     }

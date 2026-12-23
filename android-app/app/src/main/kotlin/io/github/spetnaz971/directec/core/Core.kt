@@ -3,15 +3,19 @@
 package io.github.spetnaz971.directec.core
 
 import android.content.Context
+import io.github.spetnaz971.directec.data.SteamSpeed
+import io.github.spetnaz971.directec.data.steamLanguages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
@@ -114,6 +118,18 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
     }
 
     suspend fun steam(): SteamStatus = ask("steam/status")
+
+    /** Before the client is started: it would write its own settings again. */
+    suspend fun setSteamSpeed(speed: SteamSpeed) {
+        request("steam/speed", buildJsonObject { put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed)) })
+    }
+
+    /** Null when Steam wrote nothing since [after]. */
+    suspend fun achievements(app: Int, language: Language, after: Long? = null): Achievements? = ask("steam/achievements") {
+        put("app", app)
+        put("languages", JsonArray(steamLanguages(language).map(::JsonPrimitive)))
+        put("after", after)
+    }
 
     suspend fun saves(prefix: String): List<SaveCopy> = ask("saves/list") { put("prefix", prefix) }
 

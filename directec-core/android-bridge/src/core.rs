@@ -11,7 +11,7 @@ use directec_components::{Error as ComponentError, InstallRequest, Kind, Progres
 use directec_runtime::{plan, LaunchPlan, Layout, Missing, Prefix, Stack, Target};
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
 use directec_shader_delivery::Error as ShaderError;
-use directec_steam::{app_of, Steam};
+use directec_steam::{app_of, Speed, Steam};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -268,6 +268,11 @@ impl Core {
         }
 
         #[derive(Deserialize)]
+        struct SteamSpeed {
+            speed: Speed,
+        }
+
+        #[derive(Deserialize)]
         struct Artwork {
             folder: PathBuf,
             executable: String,
@@ -332,6 +337,17 @@ impl Core {
                 self.artwork(&game.folder, &game.executable, &game.icon)
             }
             "steam/status" => Ok(self.steam_status()),
+            "steam/speed" => {
+                let choice: SteamSpeed = read(request)?;
+                if let Some(steam) = Steam::open(self.steam_folder()) {
+                    steam.set_download_speed(choice.speed)?;
+                }
+                Ok(Value::Null)
+            }
+            "steam/achievements" => {
+                let question: SteamGame = read(request)?;
+                Ok(self.steam_achievements(&question))
+            }
             "saves/list" => answer(self.vault(&read::<Saves>(request)?.prefix)?.list()),
             "saves/keep" => {
                 let saves: Saves = read(request)?;
@@ -467,6 +483,20 @@ impl Core {
         json!({ "is_installed": true, "program": steam.program(), "apps": apps })
     }
 
+    /// Null if nothing was written since `after`: a session asks often.
+    fn steam_achievements(&self, question: &SteamGame) -> Value {
+        let Some(steam) = Steam::open(self.steam_folder()) else {
+            return Value::Null;
+        };
+        let changed = steam.last_achievement_change(question.app).unwrap_or(0);
+        if question.after.is_some_and(|after| changed <= after) {
+            return Value::Null;
+        }
+        let languages: Vec<&str> = question.languages.iter().map(String::as_str).collect();
+        let achievements = steam.achievements(question.app, &languages);
+        json!({ "changed": changed, "achievements": achievements })
+    }
+
     fn saves(&self, prefix: &str) -> Result<PathBuf, Failure> {
         Ok(self.all_saves().join(check_name(prefix)?))
     }
@@ -535,6 +565,16 @@ pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
         length(settings.width, panel.0),
         length(settings.height, panel.1),
     )
+}
+
+#[derive(Deserialize)]
+struct SteamGame {
+    app: u32,
+    /// As Steam names them, the best first.
+    languages: Vec<String>,
+    /// Only what was written later is of interest, in milliseconds since 1970.
+    #[serde(default)]
+    after: Option<u64>,
 }
 
 /// The Windows environment that holds the Steam client and its games.
@@ -844,6 +884,17 @@ mod tests {
         let path = |value: &Value| PathBuf::from(value.as_str().unwrap());
         assert_eq!(path(&status["apps"][0]["picture"]), picture);
         assert!(!status.to_string().contains("76561198"));
+
+        let config = r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { } } } }"#;
+        write(steam.join("config/config.vdf"), config);
+        f.call("steam/speed", json!({ "speed": "slow" })).unwrap();
+        let config = std::fs::read_to_string(steam.join("config/config.vdf")).unwrap();
+        assert!(config.contains("DownloadThrottleKbps"));
+        let question = json!({ "app": 329_050, "languages": ["french"] });
+        let answer = f.call("steam/achievements", question).unwrap();
+        assert_eq!(answer, json!({ "changed": 0, "achievements": [] }));
+        let again = json!({ "app": 329_050, "languages": [], "after": 0 });
+        assert_eq!(f.call("steam/achievements", again).unwrap(), Value::Null);
 
         let folder = steam.join("steamapps/common/DMC4SE");
         write(folder.join("game.exe"), "not really");

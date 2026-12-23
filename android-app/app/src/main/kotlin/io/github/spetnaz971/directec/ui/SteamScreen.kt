@@ -27,6 +27,7 @@ import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.SteamEntry
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.session.SessionLaunch
 
 /** What the player should know about the saves of a game, and whether to worry. */
@@ -55,16 +56,34 @@ fun SteamScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
         item {
             Panel(Modifier.fillMaxWidth()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton("Big Picture", { model.openSteam(true, start) }, isMain = true, icon = R.drawable.ic_play)
-                    ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start) })
+                    ActionButton("Big Picture", { model.openSteam(true, start = start) }, isMain = true, icon = R.drawable.ic_play)
+                    ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start = start) })
+                    ActionButton(tr("Téléchargements"), { model.openSteam(false, "downloads", start) })
+                    ActionButton(tr("Boutique"), { model.openSteam(false, "store", start) })
                 }
                 Help(tr("La connexion se fait dans Steam : DirectEC ne voit ni ton compte, ni ton mot de passe."))
             }
         }
+        item { SteamOptions(model) }
         if (status.apps.isEmpty()) item { Text(tr("Installe un jeu depuis Big Picture : il apparaîtra ici et parmi tes jeux.")) }
         items(status.apps, key = { it.app.id }) { entry ->
             SteamRow(model, entry, games.find { it.isFromSteam && it.steamApp == entry.app.id })
         }
+    }
+}
+
+@Composable
+private fun SteamOptions(model: AppModel) {
+    val options by model.preferences.options.collectAsStateWithLifecycle()
+    Panel(Modifier.fillMaxWidth(), tr("Vitesse de téléchargement")) {
+        Choice(SteamSpeed.entries.map { it to it.label }, options.steamSpeed, model::chooseSteamSpeed)
+        Help(options.steamSpeed.help)
+        Help(tr("Prend effet à la prochaine ouverture de Steam."))
+        SwitchRow(
+            tr("Annoncer les succès"), options.announcesAchievements,
+            { isOn -> model.preferences.change { it.copy(announcesAchievements = isOn) } },
+            tr("Pendant la partie, pour les jeux lancés depuis DirectEC."),
+        )
     }
 }
 
@@ -96,7 +115,10 @@ private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?) = Panel(Mo
         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
             Text(app.name, style = MaterialTheme.typography.titleMedium)
             if (app.isInstalled) {
-                cloudLabel(app.cloud)?.let { (label, isWarning) -> Badge(label, isWarning) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cloudLabel(app.cloud)?.let { (label, isWarning) -> Badge(label, isWarning) }
+                    app.achievements?.let { Badge(tr("{0}/{1} succès", it.unlocked, it.total)) }
+                }
                 Help(readableSize(app.bytes))
             } else if (app.bytesToDownload > 0) {
                 Help(tr("{0} sur {1}, à finir dans Steam", readableSize(app.bytesDownloaded), readableSize(app.bytesToDownload)))

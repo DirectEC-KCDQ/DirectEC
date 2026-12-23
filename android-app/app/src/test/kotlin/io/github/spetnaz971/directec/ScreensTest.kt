@@ -44,9 +44,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.data.AchievementNews
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
@@ -59,6 +61,7 @@ import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.RumbleTarget
+import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Theme
@@ -70,6 +73,7 @@ import io.github.spetnaz971.directec.session.HudState
 import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.SessionActions
+import io.github.spetnaz971.directec.session.SessionLaunch
 import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.ShaderProgress
@@ -90,6 +94,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -419,23 +424,73 @@ class ScreensTest {
         val box = drawn("dmc.png", 600, 900)
         core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[
             {"app":{"id":329050,"name":"Devil May Cry 4 Special Edition","folder":"/steam/dmc4","is_installed":true,
-                "bytes":27000000000,"cloud":"synchronized"},"picture":${JsonPrimitive(box.path)}},
+                "bytes":27000000000,"cloud":"synchronized","achievements":{"unlocked":2,"total":4}},"picture":${JsonPrimitive(box.path)}},
             {"app":{"id":367520,"name":"Hollow Knight","folder":"/steam/hk","is_installed":true,"bytes":7500000000,
                 "cloud":"conflict"}},
             {"app":{"id":1245620,"name":"Elden Ring","folder":"/steam/er","is_installed":false,
                 "bytes_to_download":50000000000,"bytes_downloaded":20000000000}}]}"""
         model.refreshSteam()
+        waitFor("2/4 succès")
+        scrollTo("Hollow Knight")
         waitFor("Conflit")
+        scrollTo("Elden Ring")
         waitFor("à finir dans Steam")
         waitUntil { model.library.games.value.size == 2 }
         runBlocking { model.covers.read(box) }
         picture("steam-night")
         val games = model.library.games.value
         assertEquals(setOf("steam"), games.map { it.prefix }.toSet())
+        scrollTo("Vitesse de téléchargement")
+        click("Extrême")
+        waitFor("il chauffe")
+        assertEquals(SteamSpeed.Extreme, model.preferences.options.value.steamSpeed)
+        val launches = mutableListOf<SessionLaunch>()
+        model.openSteam(false, "downloads") { launches += it }
+        waitUntil { launches.isNotEmpty() }
+        // Before Steam starts, which would write its own settings again.
+        assertEquals("extreme", core.steamSpeed)
+        assertEquals("downloads", launches.single().request.target["page"]?.jsonPrimitive?.content)
+
+        core.achievements = """{"changed":5,"achievements":[
+            {"id":"A","name":"Chasseur de démons","description":"Terminer la mission 1.","is_hidden":false,"is_unlocked":true,"unlocked_at":1735277857},
+            {"id":"B","name":"Smokin' Sexy Style","description":"Obtenir le rang SSS.","is_hidden":true,"is_unlocked":true,"unlocked_at":1735030791},
+            {"id":"C","name":"Le secret de la fin","description":"Ce qui arrive à la fin.","is_hidden":true},
+            {"id":"D","name":"Fils de Sparda","description":"Terminer le jeu en mode Fils de Sparda."}]}"""
+        val dmcOfSteam = model.library.games.value.first { it.steamApp == 329050 }
+        model.open(Screen.GamePage(dmcOfSteam.id))
+        waitFor("2 sur 4")
+        click("Voir tous les succès")
+        waitFor("Succès caché")
+        // Its subject stays a secret.
+        compose.onAllNodes(hasText("Le secret de la fin")).assertCountEquals(0)
+        picture("achievements-night")
+        click("À obtenir")
+        waitUntil { compose.onAllNodes(hasText("Chasseur de démons")).fetchSemanticsNodes().isEmpty() }
+        waitFor("Fils de Sparda")
+        model.open(Screen.Main(Tab.Steam))
         // Removed in Steam, removed here.
         core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[]}"""
         model.refreshSteam()
         waitUntil { model.library.games.value.isEmpty() }
+    }
+
+    @Test
+    fun `an achievement is announced over the game, once`() {
+        val one = Achievement("A", "Chasseur de démons", isUnlocked = true, unlockedAt = 2_000)
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                SessionOverlay(dmc.name, SessionState.Active("running"), null, false, null, SessionActions({}, {}, {}, {}, {}, {}, {}), achievement = one)
+            }
+        }
+        waitFor("Succès débloqué")
+        waitFor("Chasseur de démons")
+        picture("achievement-night")
+        val news = AchievementNews(since = 1_500)
+        val before = Achievement("B", "Avant", isUnlocked = true, unlockedAt = 1_000)
+        val later = Achievement("C", "Ensuite", isUnlocked = true, unlockedAt = 3_000)
+        val locked = Achievement("D", "Plus tard")
+        assertEquals(listOf("A", "C"), news.of(listOf(later, one, before, locked)).map { it.id })
+        assertEquals(emptyList<Achievement>(), news.of(listOf(later, one, before, locked)))
     }
 
     @Test
@@ -833,6 +888,8 @@ class ScreensTest {
         model.open(Screen.Storage)
         waitFor("libres sur 1,0 To")
         waitFor("DirectEC et ses jeux")
+        // The room is known before what DirectEC takes.
+        waitUntil { compose.onAllNodes(hasText("Mesure en cours…")).fetchSemanticsNodes().isEmpty() }
         picture("storage-night")
         scrollTo("Vider le cache")
         click("Vider le cache")

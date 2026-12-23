@@ -32,6 +32,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Finding
@@ -41,6 +42,7 @@ import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.phoneLocales
+import io.github.spetnaz971.directec.data.AchievementNews
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.ControlsStore
@@ -74,6 +76,9 @@ private const val FULL_STICK = 2.5f
 
 /** What a mouse on a table would travel. */
 private const val PIXELS_PER_RADIAN = 1200f
+
+private const val ACHIEVEMENTS_PERIOD_MS = 5_000L
+private const val ANNOUNCEMENT_MS = 6_000L
 
 /** A game that shows nothing for so long may be waiting for the player. */
 private const val LAUNCH_MS = 45_000L
@@ -112,6 +117,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var isPreparing = false
     private var wasRunning = false
     private var isLaunching by mutableStateOf(false)
+    private var achievement by mutableStateOf<Achievement?>(null)
     private var limits = emptyList<Pair<Int, String>>()
     private var limit by mutableIntStateOf(0)
     private var appliedLimit = 0
@@ -163,8 +169,9 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         gyroscope = Gyroscope(this, { display?.rotation ?: Surface.ROTATION_90 }, ::aim)
         applyControls()
         onBackPressedDispatcher.addCallback(this) { setMenu(!isMenuOpen) }
+        val core = Core(this)
         try {
-            Core(this).open()
+            core.open()
         } catch (error: CoreException) {
             finishWith(SessionState.Over(error.failure, emptyList()))
             return
@@ -172,6 +179,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (!SessionHost.isActive) SessionHost.reset()
         SessionService.start(this, launch.name)
         observe()
+        val steamApp = launch.request.target["app_id"]?.jsonPrimitive?.intOrNull
+        if (steamApp != null && launch.options.announcesAchievements) followAchievements(core, steamApp)
     }
 
     private fun prepareWindow() {
@@ -251,6 +260,43 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    /** Steam writes what the player obtains at once. */
+    private fun followAchievements(core: Core, app: Int) {
+        val news = AchievementNews((System.currentTimeMillis() - (SystemClock.elapsedRealtime() - startedAt)) / 1000)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var after: Long? = null
+                while (true) {
+                    val answer = try {
+                        core.achievements(app, Texts.language, after)
+                    } catch (_: CoreException) {
+                        null
+                    }
+                    if (answer != null) {
+                        after = answer.changed
+                        for (one in news.of(answer.achievements)) announce(one)
+                    }
+                    delay(ACHIEVEMENTS_PERIOD_MS)
+                }
+            }
+        }
+    }
+
+    private suspend fun announce(one: Achievement) {
+        achievement = one
+        updateOverlay()
+        try {
+            delay(ANNOUNCEMENT_MS)
+        } finally {
+            achievement = null
+            updateOverlay()
+        }
+    }
+
+    private fun updateOverlay() {
+        overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+    }
+
     /** Between the start of the game and what it first draws, the screen would be black. */
     private fun awaitPicture() {
         isLaunching = true
@@ -259,7 +305,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 while (SessionHost.isActive && readSmoothness().fps == 0.0) delay(PICTURE_PERIOD_MS)
             }
             isLaunching = false
-            overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+            updateOverlay()
         }
     }
 
@@ -311,7 +357,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Without anything over it, the game goes straight to the screen. */
     private fun needsOverlay(state: SessionState): Boolean =
-        isMenuOpen || isArranging || hud.isShown || isLaunching || state !is SessionState.Active || state.phase != "running" || state.isClosing
+        isMenuOpen || isArranging || hud.isShown || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
     /** A controller can press the button that starts the game at once. */
     private fun setPreparing(isPreparing: Boolean) {
@@ -331,7 +377,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         val time = SystemClock.uptimeMillis()
         NativeCore.releaseKeys(time)
         controllers.release()
-        overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+        updateOverlay()
         updateTouchPad()
         updateSenses()
         if (isOpen || isPreparing) overlay.requestFocus() else game.requestFocus()
@@ -390,7 +436,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         removeTouchPad()
         updateTouchPad()
         updateSenses()
-        overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+        updateOverlay()
         game.requestFocus()
     }
 
@@ -464,6 +510,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 ),
             ),
             arranging = if (isArranging) arranging() else null,
+            achievement = achievement,
         )
     }
 

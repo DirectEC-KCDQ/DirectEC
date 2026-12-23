@@ -178,6 +178,7 @@ private fun Content(
         is Screen.Modules -> ModulesScreen(model, screen.id)
         is Screen.Saves -> SavesScreen(model, screen.id)
         is Screen.Shaders -> ShadersScreen(model, screen.id)
+        is Screen.Achievements -> AchievementsScreen(model, screen.id)
         Screen.AddGame -> AddGameScreen(model)
         Screen.Log -> LogScreen(model)
         Screen.About -> AboutScreen(model)

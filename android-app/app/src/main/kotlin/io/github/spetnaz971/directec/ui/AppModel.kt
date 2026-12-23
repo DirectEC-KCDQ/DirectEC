@@ -11,6 +11,7 @@ import android.os.Environment
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Core
@@ -26,6 +27,7 @@ import io.github.spetnaz971.directec.core.SessionRequest
 import io.github.spetnaz971.directec.core.ShaderExport
 import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.SteamStatus
+import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.WindowsModule
@@ -43,6 +45,7 @@ import io.github.spetnaz971.directec.data.STEAM_PREFIX
 import io.github.spetnaz971.directec.data.Setup
 import io.github.spetnaz971.directec.data.ShaderLibrary
 import io.github.spetnaz971.directec.data.Shelf
+import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StoreGame
 import io.github.spetnaz971.directec.data.copyTree
@@ -111,6 +114,8 @@ sealed interface Screen {
     data class Saves(val id: String) : Screen
 
     data class Shaders(val id: String) : Screen
+
+    data class Achievements(val id: String) : Screen
 
     data object AddGame : Screen
 
@@ -393,6 +398,7 @@ class AppModel @JvmOverloads constructor(
 
     /** Calls [start] once everything is ready, or explains what is missing. */
     fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
+        if (game.isFromSteam) applySteamSpeed()
         launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
             library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
             start(it)
@@ -452,13 +458,30 @@ class AppModel @JvmOverloads constructor(
         startSteam(tr("Installation de Steam"), target, installer.path, mapOf("arguments" to JsonPrimitive("/S")), start)
     }
 
-    fun openSteam(isBigPicture: Boolean, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
+    fun chooseSteamSpeed(speed: SteamSpeed) = preferences.change { it.copy(steamSpeed = speed) }
+
+    /** The settings of Steam may be damaged: it writes new ones, and downloads all the same. */
+    private suspend fun applySteamSpeed() = try {
+        core.setSteamSpeed(preferences.options.value.steamSpeed)
+    } catch (_: CoreException) {
+    }
+
+    suspend fun achievements(game: Game): List<Achievement> =
+        game.steamApp?.takeIf { game.isFromSteam }?.let { core.achievements(it, Texts.language) }?.achievements.orEmpty()
+
+    /** [page] is one of the core, null for the first one. */
+    fun openSteam(isBigPicture: Boolean, page: String? = null, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         val program = mutableSteam.value?.program ?: return@attempt
         val target = buildJsonObject {
             put("type", "steam")
             put("big_picture", isBigPicture)
+            put("page", page)
         }
-        startSteam("Steam", target, program, emptyMap(), start)
+        applySteamSpeed()
+        val isExtreme = preferences.options.value.steamSpeed == SteamSpeed.Extreme
+        // Steam unpacks as it downloads, and may be waiting for the processor.
+        val choices = if (isExtreme) mapOf("power_mode" to JsonPrimitive("performance")) else emptyMap()
+        startSteam("Steam", target, program, choices, start)
     }
 
     private suspend fun startSteam(

@@ -205,3 +205,12 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   The translations were not read by native speakers. Not translated: names of Vulkan
   functions, `licences.txt`, the headings of the comments sent to GitHub, and the name of a
   component published after the application.
+- 2026-12-23: Steam downloads at one of three speeds. Slow writes the client's own limit
+  (`DownloadThrottleKbps`, 8000) in `config.vdf`, every other byte of which is kept.
+  Extreme removes any limit, adds two lines to `steam_dev.cfg` (separate connections) and
+  uses the performance mode; players report mixed results of these lines on computers, and
+  the screen says how to go back. Achievements are read from `appcache/stats`, without an
+  account or the network: number per game, list, and an announcement during the game. Read
+  correctly from the files of a real client on a computer; neither the speeds nor the
+  announcement were tried with Steam running on a phone. An achievement is not announced
+  for a game started from Big Picture, whose number the session does not know.

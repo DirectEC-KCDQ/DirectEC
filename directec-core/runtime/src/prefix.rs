@@ -730,6 +730,7 @@ mod tests {
         let steam = Target::Steam {
             app_id: None,
             big_picture: true,
+            page: None,
         };
         for (target, is_preferred) in [(Target::Boot, false), (steam, true)] {
             let launch = plan(&f.layout, &f.stack, &settings, path, "id", &target);

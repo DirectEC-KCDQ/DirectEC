@@ -41,6 +41,23 @@ impl Stack {
     }
 }
 
+/// What the Steam client shows first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SteamPage {
+    Downloads,
+    Store,
+}
+
+impl SteamPage {
+    fn address(self) -> &'static str {
+        match self {
+            Self::Downloads => "steam://open/downloads",
+            Self::Store => "steam://store/",
+        }
+    }
+}
+
 /// What to start inside the prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -53,6 +70,8 @@ pub enum Target {
     Steam {
         big_picture: bool,
         app_id: Option<u32>,
+        #[serde(default)]
+        page: Option<SteamPage>,
     },
     /// Asks the running Steam client to finish its work, then to end.
     SteamExit,
@@ -339,6 +358,7 @@ fn target_arguments(
         Target::Steam {
             big_picture,
             app_id,
+            page,
         } => {
             arguments.push(STEAM.into());
             if *big_picture {
@@ -348,6 +368,7 @@ fn target_arguments(
                 arguments.extend(["-applaunch".into(), id.to_string()]);
             }
             arguments.extend(split_arguments(&settings.arguments));
+            arguments.extend(page.map(|page| page.address().to_owned()));
             drive_c.join("Program Files (x86)/Steam")
         }
         Target::SteamExit => {
@@ -716,9 +737,13 @@ mod tests {
             &Target::Steam {
                 big_picture: true,
                 app_id: Some(329050),
+                page: None,
             },
         );
         assert_eq!(steam.arguments[2..], ["-gamepadui", "-applaunch", "329050"]);
+        let asked = r#"{"type":"steam","big_picture":false,"page":"downloads"}"#;
+        let downloads = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
+        assert_eq!(downloads.arguments[2..], ["steam://open/downloads"]);
         let exit = launch(&Settings::default(), &Target::SteamExit);
         assert_eq!(exit.arguments[1..], [STEAM, "-shutdown"]);
     }

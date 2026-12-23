@@ -143,6 +143,7 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
         Panel(Modifier.fillMaxWidth(), tr("Choisi pour ce téléphone")) { for (reason in it) Text("•  ${tr(reason)}") }
     }
+    if (game.isFromSteam) AchievementsPanel(model, game)
     ShadersPanel(model, game)
     Management(model, game)
 }

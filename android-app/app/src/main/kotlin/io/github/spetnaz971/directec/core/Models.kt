@@ -137,6 +137,30 @@ data class SteamApp(
     @SerialName("bytes_downloaded") val bytesDownloaded: Long = 0,
     /** State of the saves, as Steam knew it last. */
     val cloud: String = "unknown",
+    /** Null when there is none, or when Steam did not receive them yet. */
+    val achievements: AchievementProgress? = null,
+)
+
+@Serializable
+data class AchievementProgress(val unlocked: Int, val total: Int)
+
+@Serializable
+data class Achievement(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    /** Its subject is a secret until it is obtained. */
+    @SerialName("is_hidden") val isHidden: Boolean = false,
+    @SerialName("is_unlocked") val isUnlocked: Boolean = false,
+    /** Seconds since 1970, 0 if unknown. */
+    @SerialName("unlocked_at") val unlockedAt: Long = 0,
+)
+
+@Serializable
+data class Achievements(
+    /** When Steam wrote them, in milliseconds since 1970. */
+    val changed: Long = 0,
+    val achievements: List<Achievement> = emptyList(),
 )
 
 /** A copy of the saves of a game. Dates are in milliseconds since 1970. */

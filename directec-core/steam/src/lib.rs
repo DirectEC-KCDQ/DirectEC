@@ -2,15 +2,22 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! What the Steam client of a Windows environment installed.
 //!
-//! Only the state of the games is read. The names of the accounts and the
-//! tokens, which some of these files also hold, are never looked at.
+//! Only the state of the games is read, and the limit of the downloads changed.
+//! The names of the accounts and the tokens, which some of these files also hold,
+//! are never looked at.
 
 #![forbid(unsafe_code)]
 
+mod achievements;
+mod downloads;
 mod vdf;
+
+pub use achievements::{Achievement, Progress};
+pub use downloads::Speed;
 
 use serde::Serialize;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use vdf::{Table, Value};
 
@@ -62,6 +69,8 @@ pub struct App {
     /// Seconds since 1970, 0 if never.
     pub last_played: u64,
     pub cloud: Cloud,
+    /// None if the game has none, or if Steam never received them.
+    pub achievements: Option<Progress>,
 }
 
 /// The folder of the Steam client.
@@ -120,6 +129,7 @@ impl Steam {
                 }
                 let state = states.iter().find(|(id, _)| *id == app.id);
                 app.cloud = state.map_or(Cloud::Unknown, |(_, cloud)| *cloud);
+                app.achievements = achievements::progress(&self.achievements(app.id, &[]));
                 apps.push(app);
             }
         }
@@ -172,6 +182,25 @@ impl Steam {
             .collect()
     }
 
+    fn stats(&self) -> PathBuf {
+        self.root.join("appcache/stats")
+    }
+
+    /// Those of a game, the last obtained first, in the first language it has.
+    pub fn achievements(&self, id: u32, languages: &[&str]) -> Vec<Achievement> {
+        achievements::achievements(&self.stats(), id, languages)
+    }
+
+    /// When Steam last wrote what the player obtained, in milliseconds since 1970.
+    pub fn last_achievement_change(&self, id: u32) -> Option<u64> {
+        achievements::last_change(&self.stats(), id)
+    }
+
+    /// The client must not be running.
+    pub fn set_download_speed(&self, speed: Speed) -> io::Result<()> {
+        downloads::set_speed(&self.root, speed)
+    }
+
     /// The picture Steam shows for a game, upright rather than wide.
     pub fn cover(&self, id: u32, language: &str) -> Option<PathBuf> {
         cover(&self.root.join("appcache/librarycache"), id, language)
@@ -194,6 +223,7 @@ fn read_app(steamapps: &Path, manifest: &Path) -> Option<App> {
         bytes_downloaded: state.number("BytesDownloaded").unwrap_or(0),
         last_played: state.number("LastPlayed").unwrap_or(0),
         cloud: Cloud::Unknown,
+        achievements: None,
     })
 }
 
@@ -318,6 +348,13 @@ mod tests {
             root.path().join("Steam/steamapps/common/Ten")
         );
         assert_eq!(app_of(&apps[1].folder), Some(10));
+        assert_eq!(apps[1].achievements, None);
+        achievements::tests::write_stats(&steam.stats(), 10);
+        let expected = Progress {
+            unlocked: 2,
+            total: 3,
+        };
+        assert_eq!(steam.apps(&locate)[1].achievements, Some(expected));
         assert!(Steam::open(root.path()).is_none());
     }
 

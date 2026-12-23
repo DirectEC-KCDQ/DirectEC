@@ -21,7 +21,7 @@ mod shaders;
 mod windows;
 
 pub use layout::Layout;
-pub use plan::{plan, split_arguments, LaunchPlan, Stack, Target};
+pub use plan::{plan, split_arguments, LaunchPlan, Stack, SteamPage, Target};
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};
 pub use registry::{RegistryFile, Value};
 pub use select::{Missing, SYSTEM_DRIVER};

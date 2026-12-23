@@ -303,6 +303,7 @@ fn steam(root: &Path, app_id: Option<u32>) -> Launch {
     Launch {
         target: Target::Steam {
             big_picture: false,
+            page: None,
             app_id,
         },
         ..launch(root)

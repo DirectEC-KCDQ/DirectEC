@@ -63,6 +63,9 @@ data class Options(
     val playsPadSounds: Boolean = true,
     /** The end of a download. */
     val playsDownloadSound: Boolean = true,
+    val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
+    /** In the game, as soon as Steam knows. */
+    val announcesAchievements: Boolean = true,
 )
 
 /** Preferences of the player. Sessions receive a copy, their process being another one. */

@@ -22,6 +22,10 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     /** What the folder of any game holds. */
     var picture: File? = null
     var steam = """{"is_installed":false,"apps":[]}"""
+    var achievements = "null"
+
+    /** The last one asked for. */
+    var steamSpeed: String? = null
     var hasNewSaves = false
     var caches = 1_350_000_000L
     val saves = mutableListOf<JsonElement>()
@@ -86,6 +90,8 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             """{"name":null,"steam_app":null,"picture":${picture?.let { JsonPrimitive(it.path) }},"has_icon":false}""",
         )
         "steam/status" -> parse(steam)
+        "steam/speed" -> JsonNull.also { steamSpeed = body["speed"]?.jsonPrimitive?.content }
+        "steam/achievements" -> parse(achievements)
         "saves/list" -> JsonArray(saves.toList())
         "saves/keep" -> if (hasNewSaves) save(4_000, "session").also { hasNewSaves = false } else JsonNull
         "saves/restore" -> save(5_000, "before-restore").let { JsonNull }
