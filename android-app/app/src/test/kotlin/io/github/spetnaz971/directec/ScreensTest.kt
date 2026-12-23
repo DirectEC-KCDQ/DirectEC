@@ -142,8 +142,8 @@ class ScreensTest {
         store: SteamStore = offline,
     ): AppModel {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        // Unknown to Robolectric.
-        application.applicationInfo.nativeLibraryDir = "/lib"
+        // Unknown to Robolectric. It must not exist: its size is measured.
+        application.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val model = AppModel(application, backend, store) {
             // The decoder of the application is unknown to Robolectric on Windows; it has its own tests.
             BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")

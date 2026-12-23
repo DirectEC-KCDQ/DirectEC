@@ -28,7 +28,7 @@ class SetupTest {
             ),
         )
         // Unknown to Robolectric.
-        application.applicationInfo.nativeLibraryDir = "/lib"
+        application.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val core = Core(application, backend)
         val setup = Setup(application, core, Catalog.load(application))
         setup.installRuntimeLibraries()

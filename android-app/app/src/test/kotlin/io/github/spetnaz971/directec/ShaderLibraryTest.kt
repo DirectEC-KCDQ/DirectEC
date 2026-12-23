@@ -58,7 +58,7 @@ class ShaderLibraryTest {
     private fun library(): ShaderLibrary {
         val application = ApplicationProvider.getApplicationContext<Application>()
         // Unknown to Robolectric.
-        application.applicationInfo.nativeLibraryDir = "/lib"
+        application.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val source = "http://127.0.0.1:${server.address.port}/"
         return ShaderLibrary(Core(application, backend), File(folder.root, "shaders.json"), work, source) { time }
     }

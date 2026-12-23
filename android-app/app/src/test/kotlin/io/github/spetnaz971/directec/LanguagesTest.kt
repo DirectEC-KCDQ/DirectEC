@@ -160,7 +160,7 @@ class LanguagesTest {
     @Test
     fun `no screen keeps a French text`() {
         writeNews()
-        context.applicationInfo.nativeLibraryDir = "/lib"
+        context.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val model = AppModel(context, FakeCore.ready(), SteamStore { throw IOException("offline") }) { throw IOException("not a picture") }
         model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
         runBlocking { model.library.save(game) }
@@ -212,7 +212,7 @@ class LanguagesTest {
     }
 
     private fun pictures(language: Language) {
-        context.applicationInfo.nativeLibraryDir = "/lib"
+        context.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val model = AppModel(context, FakeCore.ready(), SteamStore { throw IOException("offline") }) { throw IOException("not a picture") }
         model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
         runBlocking { model.library.save(game) }
