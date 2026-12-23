@@ -64,6 +64,8 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
     fun missing(installed: List<Component>, gpu: String): List<Need> =
         catalog.value.needs(installed.map { it.kind }.toSet(), gpu)
 
+    suspend fun renewals(gpu: String): List<CatalogEntry> = catalog.value.renewals(core.components(), gpu)
+
     suspend fun installRuntimeLibraries() {
         val digest = MessageDigest.getInstance("SHA-256")
         val archive = File(context.cacheDir, "runtime-libs.zip")

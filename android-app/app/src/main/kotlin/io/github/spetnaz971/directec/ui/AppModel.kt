@@ -704,6 +704,22 @@ class AppModel @JvmOverloads constructor(
 
     fun searchUpdate() = attempt { updates.search() }
 
+    fun keepCurrent() = viewModelScope.launch {
+        if (!preferences.options.value.staysCurrent) return@launch
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        val mayDownload = !network.isActiveNetworkMetered
+        updates.keepCurrent(mayDownload)
+        setup.offer(news.catalog)
+        val phone = hardware.first { it != null }!!
+        if (!mayDownload) return@launch
+        try {
+            for (entry in setup.renewals(phone.gpu)) setup.install(entry)
+        } catch (_: CoreException) {
+        }
+    }
+
+    fun installUpdate(update: Update) = attempt { updates.install(update) }
+
     fun update(update: Update) = attempt {
         if (updates.fetch(update)) {
             sounds.play(Sound.Done)

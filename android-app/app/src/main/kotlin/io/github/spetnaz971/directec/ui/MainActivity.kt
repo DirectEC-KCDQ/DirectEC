@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 splashScreen.setSplashScreenTheme(if (options.playsOpening) R.style.DirectEC else R.style.DirectEC_Plain)
             }
             LaunchedEffect(options.rotation) { turn(options.rotation) }
+            LaunchedEffect(Unit) { model.keepCurrent() }
             DirectEcTheme(options.theme) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     App(model, isCovered = isOpening)

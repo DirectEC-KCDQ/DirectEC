@@ -158,10 +158,7 @@ fun UpdatesScreen(model: AppModel) {
                     UpdateState.Unknown -> Text(tr("Cherche une version plus récente sur la page GitHub de DirectEC."))
                     UpdateState.Searching -> Text(tr("Recherche…"))
                     UpdateState.Current -> Text(tr("Tu as la dernière version."))
-                    is UpdateState.Available -> {
-                        Text(tr("La version {0} est disponible ({1}).", current.update.version, readableSize(current.update.bytes)))
-                        ActionButton(tr("Télécharger et installer"), { model.update(current.update) }, isMain = true)
-                    }
+                    is UpdateState.Available, is UpdateState.Ready -> UpdateOffer(model, current)
                     is UpdateState.Downloading -> {
                         Text(tr("Téléchargement : {0} sur {1}", readableSize(current.bytes), readableSize(current.total)))
                         Bar(current.bytes.toFloat() / current.total.coerceAtLeast(1))
@@ -171,9 +168,31 @@ fun UpdatesScreen(model: AppModel) {
                 }
                 val isBusy = state is UpdateState.Searching || state is UpdateState.Downloading || state is UpdateState.Installing
                 if (!isBusy) ActionButton(tr("Vérifier maintenant"), model::searchUpdate)
-                Help(tr("Vérification manuelle uniquement. Jeux, sauvegardes et composants sont conservés."))
+                Help(tr("Jeux, sauvegardes et composants sont conservés."))
             }
         }
+        item {
+            val options by model.preferences.options.collectAsStateWithLifecycle()
+            Panel(Modifier.fillMaxWidth()) {
+                SwitchRow(
+                    tr("Mises à jour automatiques"), options.staysCurrent,
+                    { isOn -> model.preferences.change { it.copy(staysCurrent = isOn) } },
+                    tr("Recherche à l'ouverture, téléchargement en Wi-Fi. Tu choisis quand installer."),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateOffer(model: AppModel, state: UpdateState) {
+    if (state is UpdateState.Available) {
+        Text(tr("La version {0} est disponible ({1}).", state.update.version, readableSize(state.update.bytes)))
+        ActionButton(tr("Télécharger et installer"), { model.update(state.update) }, isMain = true)
+    }
+    if (state is UpdateState.Ready) {
+        Text(tr("La version {0} est prête.", state.update.version))
+        ActionButton(tr("Installer"), { model.installUpdate(state.update) }, isMain = true)
     }
 }
 

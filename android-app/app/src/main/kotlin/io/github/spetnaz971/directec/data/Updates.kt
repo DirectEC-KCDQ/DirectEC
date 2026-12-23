@@ -39,6 +39,8 @@ sealed interface UpdateState {
 
     data class Downloading(val bytes: Long, val total: Long) : UpdateState
 
+    data class Ready(val update: Update) : UpdateState
+
     data object Installing : UpdateState
 
     data class Failed(val problem: UpdateProblem) : UpdateState
@@ -86,6 +88,14 @@ class Updates(
             news.state.value.problem != null -> UpdateState.Failed(UpdateProblem.Unreachable)
             else -> UpdateState.Current
         }
+    }
+
+    suspend fun keepCurrent(mayDownload: Boolean) {
+        news.refresh(isAsked = false)
+        val update = news.update?.takeIf { isNewer(it.version, version) } ?: return
+        if (state.value !is UpdateState.Unknown) return
+        val isReady = mayDownload && fetch(update)
+        mutableState.value = if (isReady) UpdateState.Ready(update) else UpdateState.Available(update)
     }
 
     suspend fun fetch(update: Update): Boolean {

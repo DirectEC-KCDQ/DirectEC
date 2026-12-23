@@ -23,6 +23,7 @@ import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.gameId
 import io.github.spetnaz971.directec.data.isPlainName
 import io.github.spetnaz971.directec.data.needs
+import io.github.spetnaz971.directec.data.renewals
 import io.github.spetnaz971.directec.data.pathOfDocument
 import io.github.spetnaz971.directec.data.readableName
 import io.github.spetnaz971.directec.data.textToVariables
@@ -99,6 +100,18 @@ class CatalogTest {
         .map { it.groupValues[1] }.toList()
 
     @Test
+    fun `a newer choice of DirectEC replaces what came from the catalogue only`() {
+        val entry = CatalogEntry("dxvk-2", "dxvk", "DXVK", "https://example.com/d.wcp", "0".repeat(64), 1, "Zlib", "", true)
+        val catalog = Catalog(1, 1, listOf(entry, entry.copy(id = "dxvk-3", required = false), entry.copy(id = "driver", kind = "gpu-driver", gpu = "Mali")))
+        val old = Component("dxvk-1", "dxvk", "1")
+        val renewals = { installed: List<Component> -> catalog.renewals(installed, "Adreno (TM) 840").map { it.id } }
+        assertEquals(listOf("dxvk-2"), renewals(listOf(old)))
+        assertEquals(emptyList<String>(), renewals(listOf(old, old.copy(id = "dxvk-2"))))
+        assertEquals(emptyList<String>(), renewals(listOf(old.copy(imported = true))))
+        assertEquals(emptyList<String>(), renewals(emptyList()))
+    }
+
+    @Test
     fun `everything a game needs is offered, or asked to the player`() {
         val driver = CatalogEntry(
             "turnip", "gpu-driver", "Turnip", "https://example.com/t.zip", "0".repeat(64), 1, "MIT", "", true, "adreno",
@@ -108,7 +121,7 @@ class CatalogTest {
         assertEquals(listOf("wine", "fex", "dxvk", "vkd3d", "gpu-driver"), adreno.map { it.kind })
         assertEquals(listOf("dxvk-9", "turnip"), adreno.mapNotNull { it.entry?.id })
         assertEquals("Windows (Proton)", adreno.first().name)
-        assertTrue(adreno.all { it.isVital })
+        assertEquals(listOf("gpu-driver"), adreno.filterNot { it.isVital }.map { it.kind })
         val mono = Catalog(1, 1, listOf(driver.copy(id = "mono-9", kind = "mono", gpu = null)))
         assertFalse(mono.needs(setOf("wine", "fex", "dxvk", "vkd3d"), "Mali-G925").single().isVital)
         assertTrue(driver.copy(gpu = "Mali|Adreno (TM) 8").suits("Adreno (TM) 840"))

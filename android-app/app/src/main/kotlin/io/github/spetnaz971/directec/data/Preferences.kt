@@ -56,6 +56,7 @@ data class Options(
     val playsDownloadSound: Boolean = true,
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
     val announcesAchievements: Boolean = true,
+    val staysCurrent: Boolean = true,
 )
 
 class Preferences(context: Context) {
@@ -87,6 +88,7 @@ class Preferences(context: Context) {
             putBoolean("download-sound", options.playsDownloadSound)
             putString("steam-speed", options.steamSpeed.name)
             putBoolean("achievements", options.announcesAchievements)
+            putBoolean("automatic-updates", options.staysCurrent)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
             options.receivesShaders?.let { putBoolean("online-shaders", it) }
         }
@@ -110,6 +112,7 @@ class Preferences(context: Context) {
             playsDownloadSound = store.getBoolean("download-sound", default.playsDownloadSound),
             steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
             announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
+            staysCurrent = store.getBoolean("automatic-updates", default.staysCurrent),
         )
     }
 }

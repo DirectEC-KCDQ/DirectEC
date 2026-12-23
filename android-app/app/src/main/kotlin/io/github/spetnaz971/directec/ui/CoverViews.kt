@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
@@ -59,40 +60,35 @@ private const val TITLED_CENTER = 0.4f
 @Composable
 fun GameCover(covers: Covers, game: Game, modifier: Modifier = Modifier, isTitled: Boolean = false) {
     val picture by produceState<ImageBitmap?>(null, game.cover) { value = game.cover?.let { covers.load(it) } }
-    Cover(game.name, picture, game.isCoverIcon, modifier, isTitled)
+    Cover(game.name, picture, modifier, isTitled)
 }
 
 @Composable
 fun FileCover(covers: Covers, name: String, path: String?, modifier: Modifier = Modifier) {
     val picture by produceState<ImageBitmap?>(null, path) { value = path?.let { covers.read(File(it)) } }
-    Cover(name, picture, isIcon = false, modifier)
+    Cover(name, picture, modifier)
 }
 
 @Composable
-fun Cover(name: String, picture: ImageBitmap?, isIcon: Boolean, modifier: Modifier = Modifier, isTitled: Boolean = false) {
+fun Cover(name: String, picture: ImageBitmap?, modifier: Modifier = Modifier, isTitled: Boolean = false) {
     val shift = (name.hashCode() and 0xFF) / 255f
     val top = Color(0xFFFF8A2B).copy(green = 0.42f + 0.16f * shift)
     val brush = Brush.linearGradient(listOf(top, Color(0xFF6A2300), Color(0xFF120A06)))
     BoxWithConstraints(modifier.background(brush).drawBehind { if (picture == null) tiles(if (isTitled) TITLED_CENTER else 0.5f) }, Alignment.Center) {
+        val aboveTitle = Modifier.offset(y = if (isTitled) maxHeight * (TITLED_CENTER - 0.5f) else 0.dp)
         when {
             picture == null -> Text(
                 initials(name),
-                Modifier.offset(y = if (isTitled) maxHeight * (TITLED_CENTER - 0.5f) else 0.dp),
+                aboveTitle,
                 fontSize = with(LocalDensity.current) { (maxWidth * 0.26f).toSp() },
                 fontFamily = Outfit,
                 fontWeight = FontWeight.Black,
                 maxLines = 1,
                 color = Color.White,
             )
-            isIcon -> Image(
-                picture,
-                null,
-                Modifier.offset(y = if (isTitled) maxHeight * (TITLED_CENTER - 0.5f) else 0.dp).fillMaxSize(0.5f),
-                contentScale = ContentScale.Fit,
-            )
             picture.width > picture.height * WIDEST_CUT -> {
                 Image(picture, null, Modifier.fillMaxSize().blur(16.dp), contentScale = ContentScale.Crop, alpha = 0.6f)
-                Image(picture, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                Image(picture, null, aboveTitle.fillMaxWidth(), contentScale = ContentScale.FillWidth, filterQuality = FilterQuality.High)
             }
             else -> Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }

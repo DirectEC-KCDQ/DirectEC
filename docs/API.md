@@ -57,8 +57,8 @@ Everything is prepared here, then published by hand from a computer, once merged
   title (`# …`) and a text, in French: players read it. `<same name>.es.md`, `.pt.md` and
   `.ru.md` translate it.
 - **An update of the application**: add `DirectEC-<version>.apk`, signed with the key of the
-  project, to the release `update`, then publish. Phones are offered the highest version when the
-  player looks for updates.
+  project, to the release `update`, then publish. Phones are offered the highest version when
+  DirectEC opens, unless the player turned it off, or when the player looks for updates.
 - **Other files**: publish a GitHub release, then the API. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz`, `.tar.gz`, `.7z` and
   `.so` files can then be installed from the application, and an `.apk` is announced as
   a new version. GitHub computes the digests.

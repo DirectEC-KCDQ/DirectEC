@@ -8,7 +8,7 @@ Sua biblioteca, suas configurações, seus saves, os shaders aprendidos pelos jo
 
 # Quando o DirectEC se conecta
 Cada servidor contatado vê o seu endereço IP, como qualquer site, e aplica a própria política.
-•  GitHub: catálogo quando você abre a página de componentes, atualizações quando você pede, componentes que você instala e shaders da biblioteca DSD, se você aceitou recebê-los.
+•  GitHub: catálogo e atualizações ao abrir o DirectEC (pode ser desativado em “Sobre”) ou quando você pede, componentes que você instala e shaders da biblioteca DSD, se você aceitou recebê-los.
 •  Valve: o nome dos jogos sem capa, se você aceitou as capas online ou quando procura uma. O instalador do Steam, se você o instalar.
 •  Microsoft: os módulos do Windows que você adiciona a um jogo.
 
