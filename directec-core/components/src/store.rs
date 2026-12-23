@@ -416,6 +416,12 @@ mod tests {
         assert_eq!(install("v.zip", &vkd3d).unwrap().info.kind, Kind::Vkd3d);
         let d7vk = [("d7vk-v9/x32/ddraw.dll", "")];
         assert_eq!(install("d7.zip", &d7vk).unwrap().info.kind, Kind::D7vk);
+        let mono = [
+            ("wine-mono-9/bin/libmono-2.0-x86_64.dll", ""),
+            ("wine-mono-9/support/winemono-support.msi", ""),
+        ];
+        let mono = install("mono.zip", &mono).unwrap();
+        assert_eq!((mono.info.kind, &*mono.id), (Kind::Mono, "wine-mono-9"));
 
         for unknown in [
             [("a/x64/other.dll", ""), ("a/x64/more.dll", "")],

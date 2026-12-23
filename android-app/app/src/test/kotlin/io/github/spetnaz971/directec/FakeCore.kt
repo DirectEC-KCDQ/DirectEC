@@ -183,6 +183,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
                 component("dxvk-3.2.1", "dxvk"),
                 component("vkd3d-proton-3.2", "vkd3d"),
                 component("turnip-27.0.0-20261220", "gpu-driver"),
+                component("wine-mono-10.4.1", "mono"),
             ),
         )
     }

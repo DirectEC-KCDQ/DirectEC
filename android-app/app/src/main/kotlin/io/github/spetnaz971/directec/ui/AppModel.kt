@@ -453,7 +453,7 @@ class AppModel @JvmOverloads constructor(
 
     private suspend fun launch(launch: SessionLaunch, start: suspend (SessionLaunch) -> Unit) {
         val phone = hardware.first { it != null }!!
-        val missing = setup.missing(core.components(), phone.gpu)
+        val missing = setup.missing(core.components(), phone.gpu).filter { it.isVital }
         if (missing.isNotEmpty()) {
             val names = missing.joinToString(", ") { it.name }
             mutableNotice.value = Notice(tr("Composants manquants"), tr("Installe ou importe d'abord : {0}.", names))

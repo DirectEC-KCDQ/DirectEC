@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Archives as the authors of DXVK, VKD3D-Proton and D7VK publish them: a folder named
-//! after the version, with one folder of DLLs for each architecture and no metadata.
+//! after the version, with one folder of DLLs for each architecture and no metadata. The
+//! one of Wine Mono is a folder named after the version too.
 
 use crate::profile::{FileMapping, Target};
 use crate::{Kind, PackageInfo, Result};
@@ -21,6 +22,9 @@ const SIGNATURES: [(&str, Kind); 3] = [
     ("ddraw.dll", Kind::D7vk),
 ];
 
+/// What Wine loads from Mono, and what it installs in each environment.
+const MONO: [&str; 2] = ["bin/libmono-2.0-x86_64.dll", "support/winemono-support.msi"];
+
 /// Names in a folder, in a stable order. Those that are not Unicode are none of ours.
 fn names(folder: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
@@ -37,6 +41,18 @@ pub(crate) fn read(directory: &Path) -> Result<Option<PackageInfo>> {
     let [version] = top.as_slice() else {
         return Ok(None);
     };
+    let has = |file: &&str| directory.join(version).join(file).is_file();
+    if MONO.iter().all(has) {
+        return Ok(Some(PackageInfo {
+            kind: Kind::Mono,
+            version: version.clone(),
+            description: String::new(),
+            files: Vec::new(),
+            wine: None,
+            library: Some(format!("{version}/{}", MONO[0])),
+            min_api: None,
+        }));
+    }
     let mut files = Vec::new();
     for (folder, target) in ARCHITECTURES {
         let path = directory.join(version).join(folder);

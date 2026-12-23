@@ -48,7 +48,7 @@ pub struct PackageInfo {
     pub files: Vec<FileMapping>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wine: Option<WineLayout>,
-    /// Entry library of a GPU driver.
+    /// Entry library of a GPU driver, or of Mono.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

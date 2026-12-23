@@ -25,6 +25,8 @@ pub struct Stack {
     pub runtime_libs: Option<Component>,
     /// Only with the files of the modules that were chosen.
     pub modules: Vec<Component>,
+    /// Shared by every game: Wine is told where it is.
+    pub mono: Option<Component>,
 }
 
 impl Stack {
@@ -38,6 +40,14 @@ impl Stack {
             .flatten()
             .chain(&self.modules)
             .collect()
+    }
+
+    /// The folder of Mono, as Windows sees it.
+    pub(crate) fn mono_folder(&self) -> Option<String> {
+        let mono = self.mono.as_ref()?;
+        let library = mono.path.join(mono.info.library.as_ref()?);
+        let folder = library.parent()?.parent()?;
+        Some(format!("Z:{}", text(folder).replace('/', "\\")))
     }
 }
 
@@ -167,7 +177,7 @@ pub fn split_arguments(text: &str) -> Vec<String> {
 
 /// A plan always describes the phone, including when it is computed by the
 /// tests of a Windows host.
-fn text(path: &Path) -> String {
+pub(crate) fn text(path: &Path) -> String {
     let path = path.to_string_lossy();
     if cfg!(windows) {
         path.replace('\\', "/")
@@ -516,6 +526,7 @@ mod tests {
             )),
             wowbox64: Some(component(Kind::Wowbox64, "0.4.5", &["wowbox64.dll"])),
             modules: Vec::new(),
+            mono: None,
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
             runtime_libs: None,

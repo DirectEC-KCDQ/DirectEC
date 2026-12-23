@@ -45,6 +45,22 @@ int child_main(int count, char **arguments)
     return 96;
 }
 
+// Games made with the Unreal Engine bring a dbghelp.dll that asks this library for its reports.
+static void check_minidump(void)
+{
+    BOOL(WINAPI * write)(HANDLE, DWORD, HANDLE, int, void *, void *, void *);
+    write = (void *)GetProcAddress(LoadLibraryA("dbgcore.dll"), "MiniDumpWriteDump");
+    CHECK(write);
+    if (!write) return;
+    HANDLE file = CreateFileA("report.dmp", GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    CHECK(write(GetCurrentProcess(), GetCurrentProcessId(), file, 0, NULL, NULL, NULL));
+    char mark[4] = { 0 };
+    DWORD size;
+    SetFilePointer(file, 0, NULL, FILE_BEGIN);
+    CHECK(ReadFile(file, mark, sizeof mark, &size, NULL) && !memcmp(mark, "MDMP", 4));
+    CloseHandle(file);
+}
+
 static DWORD wait_for(HANDLE process)
 {
     DWORD code = ~0u;
@@ -131,4 +147,5 @@ void test_processes(void)
     CHECK(TerminateProcess(process, 77) && WaitForSingleObject(process, 10000) == WAIT_OBJECT_0);
     CHECK(GetExitCodeProcess(process, &code) && code == 77);
     CloseHandle(process);
+    check_minidump();
 }

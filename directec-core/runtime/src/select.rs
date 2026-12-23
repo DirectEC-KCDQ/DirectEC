@@ -136,6 +136,7 @@ impl Stack {
             gpu_driver,
             runtime_libs: default(Kind::RuntimeLibs, &|_| true),
             modules: select_modules(installed, settings),
+            mono: default(Kind::Mono, &|_| true),
         })
     }
 }

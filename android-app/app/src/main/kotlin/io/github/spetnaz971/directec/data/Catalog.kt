@@ -57,6 +57,9 @@ private val neededKinds = listOf("wine", "fex", "dxvk", "vkd3d")
 /** A component to install. Without an [entry], the player has to import one. */
 data class Need(val kind: String, val entry: CatalogEntry?) {
     val name: String get() = entry?.let { tr(it.name) } ?: componentKinds.getValue(kind)
+
+    /** Only .NET programs miss Mono: the other games start without it. */
+    val isVital: Boolean get() = kind != "mono"
 }
 
 /** What is still missing on a phone. The catalogue may add to it, for example a driver. */
@@ -76,5 +79,6 @@ val componentKinds get() = linkedMapOf(
     "d7vk" to tr("Direct3D 1 à 7 (D7VK)"),
     "gpu-driver" to tr("Pilote graphique"),
     "windows-modules" to tr("Modules Windows (Microsoft)"),
+    "mono" to tr("Programmes .NET (Mono)"),
     "runtime-libs" to tr("Bibliothèques système"),
 )

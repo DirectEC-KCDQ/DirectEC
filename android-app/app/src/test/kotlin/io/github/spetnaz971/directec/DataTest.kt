@@ -95,8 +95,9 @@ class CatalogTest {
         }
     }
 
-    private val publishers = Regex("\"(https://[^\"]+/download/)\"")
-        .findAll(File(repository, "tools/build_api.py").readText()).map { it.groupValues[1] }.toList()
+    private val publishers = Regex("\"(https://[^\"]+/)\"")
+        .findAll(File(repository, "tools/build_api.py").readText().substringAfter("PUBLISHERS = (").substringBefore("\n)"))
+        .map { it.groupValues[1] }.toList()
 
     @Test
     fun `everything a game needs is offered, or asked to the player`() {
@@ -108,6 +109,9 @@ class CatalogTest {
         assertEquals(listOf("wine", "fex", "dxvk", "vkd3d", "gpu-driver"), adreno.map { it.kind })
         assertEquals(listOf("dxvk-9", "turnip"), adreno.mapNotNull { it.entry?.id })
         assertEquals("Windows (Proton)", adreno.first().name)
+        assertTrue(adreno.all { it.isVital })
+        val mono = Catalog(1, 1, listOf(driver.copy(id = "mono-9", kind = "mono", gpu = null)))
+        assertFalse(mono.needs(setOf("wine", "fex", "dxvk", "vkd3d"), "Mali-G925").single().isVital)
         // The driver of the phone does without one.
         assertTrue(driver.copy(gpu = "Mali|Adreno (TM) 8").suits("Adreno (TM) 840"))
         assertFalse(driver.copy(gpu = "Adreno (TM) 6|Adreno (TM) 7").suits("Adreno (TM) 840"))

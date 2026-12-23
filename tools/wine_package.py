@@ -78,8 +78,10 @@ def gstreamer(cache, root, plugins):
             if path != member.name.removeprefix("./") and member.isfile() and (path in wanted or path.startswith(folders)):
                 write(root / path, archive.extractfile(member).read())
                 found.add(path)
-    if wanted - found:
-        sys.exit(f"GStreamer has no {', '.join(sorted(wanted - found))}")
+    licenses = {f"share/licenses/{name}/" for name in entry["licenses"]}
+    missing = wanted - found | {folder for folder in licenses if not any(path.startswith(folder) for path in found)}
+    if missing:
+        sys.exit(f"GStreamer has no {', '.join(sorted(missing))}")
     write(stamp, content.encode())
     archive_path.unlink()
 

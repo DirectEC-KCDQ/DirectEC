@@ -180,7 +180,7 @@ class ScreensTest {
         show(FakeCore(), Theme.Night)
         waitFor("Préparer DirectEC")
         // Everything a game needs, Wine included, without importing anything.
-        waitFor("Il manque 4 composants")
+        waitFor("Il manque 5 composants")
         compose.onAllNodes(hasText("À importer toi-même", substring = true)).assertCountEquals(0)
         waitFor("Bienvenue")
         picture("first-launch-night")

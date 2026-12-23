@@ -39,7 +39,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
 | Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application. Out of reach while the repository is private |
-| Wine | tested on the bench | Proton 11 with twelve patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
+| Wine | tested on the bench | Proton 11 with fifteen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
 | FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
 
@@ -235,3 +235,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the three of them.
 - 2026-12-23: the bench finds the names of the Internet (`bench/names.py`), and a session
   can hold timed orders: a click, a key, a picture.
+- 2026-12-23: the launcher of Epic Games stopped when it opened the page that asks for the
+  account. Three defects of the Wine package, each with its patch. The fonts that Wine
+  brings, Tahoma first, were deleted from the registry at the second start, and Chromium
+  stops without the font of the messages of Windows. `dbgcore.dll` was missing: the
+  `dbghelp.dll` that the Unreal Engine brings calls it to report an error, and called itself
+  until the stack was full. Mono was looked for under a name that nobody publishes.
+- 2026-12-23: programs made for .NET Framework and XNA run with Wine Mono, a component of
+  the catalogue that comes from WineHQ. One copy serves every game (`RuntimePath` in the
+  registry). Windows starts once more in an environment that did not know it. There is no
+  Mono for ARM64: a .NET program runs as x86 or x86-64.

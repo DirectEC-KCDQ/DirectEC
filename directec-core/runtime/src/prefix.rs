@@ -75,6 +75,9 @@ impl From<directec_components::Error> for PrefixError {
 struct Stamp {
     /// Wine build that last ran `wineboot` here.
     wine: String,
+    /// Mono at that time, which Wine then declared to Windows.
+    #[serde(default)]
+    mono: String,
     /// Destination relative to the prefix -> digest of the source archive.
     files: BTreeMap<String, String>,
 }
@@ -83,7 +86,8 @@ struct Stamp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrefixUpdate {
     pub files_copied: usize,
-    /// The prefix is new or comes from another Wine build: run `wineboot -u`.
+    /// The prefix is new, comes from another Wine build, or has to know Mono: run
+    /// `wineboot -u`.
     pub needs_boot: bool,
     /// Windows never started here.
     pub is_new: bool,
@@ -203,7 +207,9 @@ impl Prefix {
     ) -> Result<PrefixUpdate, PrefixError> {
         let stamp = self.read_stamp();
         let mut wanted: BTreeMap<String, (PathBuf, String)> = BTreeMap::new();
-        let needs_boot = stamp.wine != stack.wine.id;
+        let mono = stack.mono.as_ref().map(|mono| &mono.id);
+        let needs_boot =
+            stamp.wine != stack.wine.id || mono.is_some_and(|mono| *mono != stamp.mono);
         let is_ready =
             |component: &&Component| !needs_boot || component.info.kind != Kind::WindowsModules;
         for component in stack.overlays(settings).into_iter().filter(is_ready) {
@@ -262,10 +268,11 @@ impl Prefix {
             }
         }
 
-        self.write_registry(settings)?;
+        self.write_registry(stack, settings)?;
         let is_new = stamp.wine.is_empty();
         self.write_stamp(&Stamp {
             wine: stamp.wine,
+            mono: stamp.mono,
             files: wanted
                 .into_iter()
                 .map(|(k, (_, digest))| (k, digest))
@@ -327,12 +334,19 @@ impl Prefix {
     /// Records that `wineboot -u` succeeded with this Wine build, once the server has
     /// written the registry. The result is kept in `model` for the next games: they need
     /// no boot.
-    pub fn after_boot(&self, wine: &Component, model: Option<&Path>) -> io::Result<()> {
+    pub fn after_boot(&self, stack: &Stack, model: Option<&Path>) -> io::Result<()> {
+        let wine = &stack.wine;
         let windows = self.windows(wine);
         windows.after_boot()?;
         let mut stamp = self.read_stamp();
         stamp.wine.clone_from(&wine.id);
-        if let Some(model) = model.filter(|model| windows.is_shared && !model.exists()) {
+        if let Some(mono) = &stack.mono {
+            stamp.mono.clone_from(&mono.id);
+        }
+        // A model without this Mono would start Windows again for each game.
+        let is_current =
+            |model: &Path| model.exists() && Self::new(model).read_stamp().mono == stamp.mono;
+        if let Some(model) = model.filter(|model| windows.is_shared && !is_current(model)) {
             self.keep(wine, &stamp, model)?;
         }
         // Last: an interruption starts Windows again.
@@ -362,6 +376,7 @@ impl Prefix {
         }
         copy.write_stamp(&Stamp {
             wine: stamp.wine.clone(),
+            mono: stamp.mono.clone(),
             files: BTreeMap::new(),
         })?;
         // Those of the packages that were removed.
@@ -372,10 +387,13 @@ impl Prefix {
                 fs::remove_dir_all(entry.path())?;
             }
         }
+        if model.exists() {
+            fs::remove_dir_all(model)?;
+        }
         fs::rename(staging, model)
     }
 
-    fn write_registry(&self, settings: &Settings) -> io::Result<()> {
+    fn write_registry(&self, stack: &Stack, settings: &Settings) -> io::Result<()> {
         let path = self.path.join("user.reg");
         let mut registry = RegistryFile::load(&path)?;
         let before = registry.to_text();
@@ -393,6 +411,16 @@ impl Prefix {
             "ShowCrashDialog",
             &Value::Dword(0),
         );
+        // The icons that launchers put beside the clock: without a taskbar, Wine shows them
+        // in a window of their own, over the others.
+        registry.set("Software\\Wine\\Explorer", "ShowSystray", &Value::Dword(0));
+        if let Some(folder) = stack.mono_folder() {
+            registry.set(
+                "Software\\Wine\\Mono",
+                "RuntimePath",
+                &Value::String(folder),
+            );
+        }
         if registry.to_text() != before {
             registry.save(&path)?;
         }
@@ -566,6 +594,7 @@ mod tests {
             gpu_driver: None,
             runtime_libs: None,
             modules: Vec::new(),
+            mono: None,
         };
         Fixture {
             layout: Layout::new(root, root.join("lib")),
@@ -670,7 +699,7 @@ mod tests {
         let first = update(&f, &Settings::default());
         assert_eq!(first.files_copied, 6);
         assert!(first.needs_boot && first.is_new);
-        f.prefix.after_boot(&f.stack.wine, None).unwrap();
+        f.prefix.after_boot(&f.stack, None).unwrap();
         let second = update(&f, &Settings::default());
         assert_eq!(
             second,
@@ -722,7 +751,7 @@ mod tests {
         // Wine starts Windows without them.
         assert!(update(&f, &settings).needs_boot);
         assert!(libraries.iter().all(|library| !library.exists()));
-        f.prefix.after_boot(&f.stack.wine, None).unwrap();
+        f.prefix.after_boot(&f.stack, None).unwrap();
         update(&f, &settings);
         for library in &libraries {
             assert_eq!(fs::read(library).unwrap(), b"microsoft");
@@ -799,6 +828,7 @@ mod tests {
         );
         let text = fs::read_to_string(f.prefix.path().join("user.reg")).unwrap();
         assert!(text.contains("\"Graphics\"=\"wayland\""));
+        assert!(text.contains("\"ShowSystray\"=dword:00000000"));
         assert!(text.contains("\"Audio\"=\"directaudio\""));
     }
 
@@ -886,7 +916,7 @@ mod tests {
         let home = f.prefix.path().join("home/Documents");
         std::os::unix::fs::symlink(&home, &documents).unwrap();
         f.prefix.map_drives(Some(Path::new("/games/a"))).unwrap();
-        f.prefix.after_boot(&wine, Some(&model)).unwrap();
+        f.prefix.after_boot(&f.stack, Some(&model)).unwrap();
 
         for (path, original) in [
             ("windows/hh.exe", "lib/wine/aarch64-windows/hh.exe"),
@@ -945,6 +975,48 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn windows_starts_again_once_to_know_mono() {
+        let mut f = fixture();
+        f.stack.wine = sharing_wine(&f, "12");
+        let model = f.layout.model(&f.stack.wine.id);
+        let boot = |f: &Fixture| {
+            f.prefix.before_boot(&f.stack.wine).unwrap();
+            let system = f.prefix.path().join("system.reg");
+            write(&system, "WINE REGISTRY Version 2\n");
+            f.prefix.after_boot(&f.stack, Some(&model)).unwrap();
+        };
+        let user = |f: &Fixture| fs::read_to_string(f.prefix.path().join("user.reg")).unwrap();
+        create(&f);
+        assert!(update(&f, &Settings::default()).needs_boot);
+        boot(&f);
+        assert!(!update(&f, &Settings::default()).needs_boot);
+        assert!(!user(&f).contains("RuntimePath"));
+
+        let archive = package(
+            f.layout.prefixes().as_path(),
+            "mono.zip",
+            &[
+                ("wine-mono-10/bin/libmono-2.0-x86_64.dll", b"mono"),
+                ("wine-mono-10/support/winemono-support.msi", b"msi"),
+            ],
+        );
+        let store = Store::open(f.layout.components()).unwrap();
+        f.stack.mono = Some(install(&store, &archive));
+        let now = update(&f, &Settings::default());
+        assert!(now.needs_boot && !now.is_new);
+        // Wine looks for it while it starts.
+        assert!(user(&f).contains(r"\\mono\\wine-mono-10\\wine-mono-10"));
+        boot(&f);
+        assert!(!update(&f, &Settings::default()).needs_boot);
+
+        // The next games find it in the model.
+        f.prefix = Prefix::new(f.layout.prefixes().join("second"));
+        assert!(create(&f));
+        assert!(!update(&f, &Settings::default()).needs_boot);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_environment_follows_another_wine() {
         let mut f = fixture();
         f.stack.wine = sharing_wine(&f, "12");
@@ -956,7 +1028,7 @@ mod tests {
             "WINE REGISTRY Version 2\n",
         );
         let model = f.layout.model(&f.stack.wine.id);
-        f.prefix.after_boot(&f.stack.wine, Some(&model)).unwrap();
+        f.prefix.after_boot(&f.stack, Some(&model)).unwrap();
         let system = f.prefix.path().join("drive_c/windows/system32");
         assert!(system.join("only12.dll").exists());
 
@@ -975,11 +1047,11 @@ mod tests {
 
         // A model lives as long as its package.
         let next = f.layout.model(&f.stack.wine.id);
-        f.prefix.after_boot(&f.stack.wine, Some(&next)).unwrap();
+        f.prefix.after_boot(&f.stack, Some(&next)).unwrap();
         assert!(next.join("system.reg").exists() && model.exists());
         fs::remove_dir_all(&next).unwrap();
         fs::remove_dir_all(&old.path).unwrap();
-        f.prefix.after_boot(&f.stack.wine, Some(&next)).unwrap();
+        f.prefix.after_boot(&f.stack, Some(&next)).unwrap();
         assert!(next.join("system.reg").exists() && !model.exists());
 
         // One that would write through the links.

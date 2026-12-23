@@ -178,7 +178,7 @@ impl Launch {
                     // The server only writes the registry when it ends.
                     host.stop_all();
                     let model = update.is_new.then_some(model.as_path());
-                    prefix.after_boot(&self.stack.wine, model)?;
+                    prefix.after_boot(&self.stack, model)?;
                     prefix.update(&self.stack, &self.settings, &plan)?;
                 }
                 _ if host.is_cancelled() => return Ok(None),
