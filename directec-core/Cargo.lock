@@ -496,8 +496,11 @@ dependencies = [
 name = "directec-shader-engine"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "cc",
+ "directec-shader-delivery",
  "libc",
+ "tempfile",
 ]
 
 [[package]]

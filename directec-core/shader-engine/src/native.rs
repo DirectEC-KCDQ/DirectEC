@@ -56,6 +56,7 @@ pub struct DirectecReplay {
 extern "C" {
     pub fn directec_recorder_new(
         path: *const c_char,
+        used: *const c_char,
         known: *const *const c_char,
         known_count: usize,
         application: *const c_void,

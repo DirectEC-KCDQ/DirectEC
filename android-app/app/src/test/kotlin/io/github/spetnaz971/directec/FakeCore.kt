@@ -78,7 +78,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         }
         // As the real one without a choice: a version of the catalogue comes before an imported one.
         "session/components" -> {
-            val settings = body.getValue("session").jsonObject.getValue("settings").jsonObject
+            val settings = body.getValue("settings").jsonObject
             val chosen = parts.groupBy { it.getValue("kind").jsonPrimitive.content }.mapNotNull { (kind, all) ->
                 val id = (settings[kind.replace('-', '_')] as? JsonPrimitive)?.content.orEmpty()
                 if (id.isEmpty()) all.first() else all.find { it.getValue("id").jsonPrimitive.content == id }
@@ -189,7 +189,8 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         val (recorded, shared, compiled) = shaders
         return parse(
             """{"app":"exe-0123","stacks":[{"name":"dxvk-3.2.1","manifest":"exe-0123/0123/dxvk-3.2.1.json","summary":
-                {"recorded":$recorded,"shared":$shared,"compiled":$compiled,"refused":0,"bytes":${recorded * 2_900}},
+                {"recorded":$recorded,"shared":$shared,"compiled":$compiled,"refused":0,"bytes":${recorded * 2_900},
+                "last":{"used":1000,"ready":937}},
                 "profile":{"family":"adreno-8xx","driver":"turnip-26.3.3"}}]}""",
         )
     }

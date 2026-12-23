@@ -232,7 +232,9 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
     suspend fun probe(): Probe = ask("hardware/probe")
 
     /** What a launch would use, among what is installed. */
-    suspend fun componentsOf(session: SessionRequest): List<Component> = ask("session/components") { session(session) }
+    suspend fun componentsOf(session: SessionRequest): List<Component> = json.decodeFromJsonElement(
+        serializer(), request("session/components", json.encodeToJsonElement(SessionRequest.serializer(), session).jsonObject),
+    )
 
     suspend fun shaders(session: SessionRequest): ShaderStatus = ask("shaders/status") { session(session) }
 

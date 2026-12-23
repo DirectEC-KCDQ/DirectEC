@@ -953,5 +953,6 @@
  "Ajouter des pochettes ?": "¿Añadir carátulas?",
  "Plantage du jeu": "Cierre inesperado del juego",
  "Constaté": "Observado",
- "Arrêt inattendu du jeu": "El juego se detuvo inesperadamente"
+ "Arrêt inattendu du jeu": "El juego se detuvo inesperadamente",
+ "Dernière partie : {0} % des shaders déjà prêts.": "Última partida: {0} % de los shaders ya listos."
 }

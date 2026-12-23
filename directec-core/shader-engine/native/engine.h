@@ -26,9 +26,10 @@ enum DirectecPipelines : uint32_t {
     DIRECTEC_RAY_TRACING = 9,
 };
 
-// Writes to `<path>.<n>.foz` what `<path>.foz` and the other archives do not hold.
+// Writes to `<path>.<n>.foz` what `<path>.foz` and the other archives do not hold, and to
+// `<used>.<n>.foz` the names of all the pipelines, even known, without their description.
 // `application` may be null, `features` is the chain given to vkCreateDevice.
-DirectecRecorder *directec_recorder_new(const char *path, const char *const *known, size_t known_count,
+DirectecRecorder *directec_recorder_new(const char *path, const char *used, const char *const *known, size_t known_count,
                                         const void *application, const void *features,
                                         const void *enabled_features);
 void directec_recorder_free(DirectecRecorder *recorder);

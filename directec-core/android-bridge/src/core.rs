@@ -672,13 +672,13 @@ struct SteamGame {
 }
 
 /// A program of the session, by its number in Android.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 #[derive(Deserialize)]
 struct TaskChoice {
     id: i32,
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 #[derive(Deserialize)]
 struct TaskThread {
     id: i32,
@@ -971,6 +971,41 @@ mod tests {
         let used = f.call("session/components", session("a.exe")).unwrap();
         assert_eq!(used.as_array().unwrap().len(), 1);
         assert_eq!(used[0]["kind"], "wine");
+    }
+
+    /// `ContractTest` of the application checks that these are the ones it sends.
+    #[test]
+    fn the_requests_of_the_application_are_understood() {
+        let requests: Map<String, Value> = serde_json::from_str(include_str!(
+            "../../../android-app/app/src/test/resources/requests.json"
+        ))
+        .unwrap();
+        let f = Fixture::new();
+        for (method, request) in requests {
+            let text = request.to_string();
+            let result = match method.as_str() {
+                "session/start" => read::<SessionRequest>(&request["request"].to_string())
+                    .and_then(|_| read::<Phone>(&request["phone"].to_string()).map(drop)),
+                "tasks/threads" | "tasks/end" => {
+                    read::<TaskChoice>(&text).map(|task| assert_eq!(task.id, 1))
+                }
+                "tasks/stack" => {
+                    read::<TaskThread>(&text).map(|task| assert_eq!((task.id, task.thread), (1, 2)))
+                }
+                "tasks/priority" => {
+                    assert!(["low", "normal", "high"]
+                        .map(Value::from)
+                        .contains(&request["priority"]));
+                    read::<TaskChoice>(&text).map(drop)
+                }
+                "tasks/list" | "hardware/probe" => Ok(()),
+                _ => f.core.dispatch(&method, &text).map(drop),
+            };
+            if let Err(failure) = result {
+                let is_understood = !["bad-request", "unknown-method"].contains(&failure.code);
+                assert!(is_understood, "{method}: {failure:?}");
+            }
+        }
     }
 
     #[test]

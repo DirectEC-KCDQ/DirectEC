@@ -233,7 +233,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val isRunning = state is SessionState.Active && state.phase == "running"
                 if (isRunning && !wasRunning) awaitPicture()
                 wasRunning = isRunning
-                overlay.visibility = if (needsOverlay(state)) View.VISIBLE else View.GONE
+                updateOverlay()
                 setPreparing(state is SessionState.Active && state.phase == "shaders")
                 if (state is SessionState.Over) finishWith(state)
             }
@@ -314,6 +314,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun updateOverlay() {
         overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
+        updateTouchPad()
     }
 
     /** Between the start of the game and what it first draws, the screen would be black. */
@@ -493,7 +494,9 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun updateTouchPad() {
-        val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController)
+        // Over the first messages, there would be nothing to press for.
+        val hasPicture = (SessionHost.state.value as? SessionState.Active)?.phase == "running" && !isLaunching
+        val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController && hasPicture)
         val root = game.parent as FrameLayout
         val current = touchPad
         if (isShown && current == null) {

@@ -14,6 +14,7 @@ using namespace Fossilize;
 struct DirectecRecorder {
     // Used by the recorder until it is destroyed.
     std::unique_ptr<DatabaseInterface> database;
+    std::unique_ptr<DatabaseInterface> used;
     std::unique_ptr<StateRecorder> state;
 };
 
@@ -25,11 +26,12 @@ template <typename T> static const T &as(const void *info) {
     return *static_cast<const T *>(info);
 }
 
-DirectecRecorder *directec_recorder_new(const char *path, const char *const *known, size_t known_count,
+DirectecRecorder *directec_recorder_new(const char *path, const char *used, const char *const *known, size_t known_count,
                                         const void *application, const void *features,
                                         const void *enabled_features) {
     std::unique_ptr<DirectecRecorder> recorder(new DirectecRecorder);
     recorder->database.reset(create_concurrent_database(path, DatabaseMode::Append, known, known_count));
+    recorder->used.reset(create_concurrent_database(used, DatabaseMode::Append, nullptr, 0));
     recorder->state.reset(new StateRecorder);
     if (!recorder->database)
         return nullptr;
@@ -51,6 +53,7 @@ DirectecRecorder *directec_recorder_new(const char *path, const char *const *kno
     }
     if (features && !state.record_physical_device_features(features))
         return nullptr;
+    state.set_pipeline_use_database_interface(recorder->used.get());
     state.init_recording_thread(recorder->database.get());
     return recorder.release();
 }
@@ -90,6 +93,17 @@ bool directec_record(DirectecRecorder *recorder, DirectecObject kind, uint64_t o
     return false;
 }
 
+static VkPipelineBindPoint bind_point(DirectecPipelines kind) {
+    switch (kind) {
+    case DIRECTEC_COMPUTE:
+        return VK_PIPELINE_BIND_POINT_COMPUTE;
+    case DIRECTEC_RAY_TRACING:
+        return VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
+    default:
+        return VK_PIPELINE_BIND_POINT_GRAPHICS;
+    }
+}
+
 bool directec_record_pipelines(DirectecRecorder *recorder, DirectecPipelines kind, uint32_t count,
                                const void *infos, const uint64_t *handles, void *device,
                                void *identify) {
@@ -100,23 +114,28 @@ bool directec_record_pipelines(DirectecRecorder *recorder, DirectecPipelines kin
     auto identifier = reinterpret_cast<PFN_vkGetShaderModuleCreateInfoIdentifierEXT>(identify);
     bool is_complete = true;
     for (uint32_t i = 0; i < count; i++) {
+        bool is_recorded = false;
         switch (kind) {
         case DIRECTEC_GRAPHICS:
-            is_complete &= state.record_graphics_pipeline(
+            is_recorded = state.record_graphics_pipeline(
                 pipelines[i], static_cast<const VkGraphicsPipelineCreateInfo *>(infos)[i], pipelines, count, 0,
                 owner, identifier);
             break;
         case DIRECTEC_COMPUTE:
-            is_complete &= state.record_compute_pipeline(
+            is_recorded = state.record_compute_pipeline(
                 pipelines[i], static_cast<const VkComputePipelineCreateInfo *>(infos)[i], pipelines, count, 0,
                 owner, identifier);
             break;
         case DIRECTEC_RAY_TRACING:
-            is_complete &= state.record_raytracing_pipeline(
+            is_recorded = state.record_raytracing_pipeline(
                 pipelines[i], static_cast<const VkRayTracingPipelineCreateInfoKHR *>(infos)[i], pipelines, count, 0,
                 owner, identifier);
             break;
         }
+        // Creating it is using it: the driver compiles it, or finds it ready.
+        if (is_recorded && pipelines[i] != VK_NULL_HANDLE)
+            is_recorded = state.record_pipeline_use(pipelines[i], bind_point(kind));
+        is_complete &= is_recorded;
     }
     return is_complete;
 }

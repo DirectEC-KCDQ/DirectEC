@@ -147,6 +147,7 @@ private fun State(summary: ShaderSummary) {
     Text(describe(summary), style = MaterialTheme.typography.titleMedium)
     if (known == 0) return
     LinearProgressIndicator({ summary.compiled / known.toFloat() }, Modifier.fillMaxWidth())
+    summary.last.percent?.let { Text(tr("Dernière partie : {0} % des shaders déjà prêts.", it)) }
     val refused = if (summary.refused > 0) tr("  ·  {0} refusés par le pilote", grouped(summary.refused)) else ""
     Help(tr("Tes parties : {0}  ·  Autres joueurs : {1}{2}  ·  {3}", grouped(summary.recorded), grouped(summary.shared), refused, readableSize(summary.bytes)))
 }

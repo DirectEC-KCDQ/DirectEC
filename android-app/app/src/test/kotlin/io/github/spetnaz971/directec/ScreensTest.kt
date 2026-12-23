@@ -732,6 +732,17 @@ class ScreensTest {
 
     @Test
     @Config(qualifiers = PORTRAIT)
+    fun `the main menu turns with one press`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        for (rotation in listOf(Rotation.Console, Rotation.Vertical)) {
+            click(rotation.label)
+            waitUntil { model.preferences.options.value.rotation == rotation }
+        }
+        picture("games-rotation")
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
     fun `shaders are shown, received and deleted`() {
         val core = FakeCore.ready().apply { shaders = Triple(1_240, 0, 900) }
         val model = show(core, Theme.Night, games)
@@ -742,6 +753,7 @@ class ScreensTest {
         click("Non merci")
         waitUntil { model.preferences.options.value.receivesShaders == false }
         click("Gérer les shaders")
+        waitFor("Dernière partie : 93 % des shaders déjà prêts.")
         waitFor("Tes parties : 1\u202f240")
         waitFor("Préparer avant de jouer")
         picture("shaders-night")

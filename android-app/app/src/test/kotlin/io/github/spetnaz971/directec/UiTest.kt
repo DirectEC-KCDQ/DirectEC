@@ -5,6 +5,7 @@ package io.github.spetnaz971.directec
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import io.github.spetnaz971.directec.core.ShaderScore
 import io.github.spetnaz971.directec.core.ShaderSummary
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.session.SessionState
@@ -81,6 +82,8 @@ class UiTest {
     @Test
     fun `the state of the shaders is one sentence`() {
         assertTrue(describe(ShaderSummary()).startsWith("Aucun shader."))
+        assertNull(ShaderScore().percent)
+        assertEquals(99, ShaderScore(used = 1000, ready = 999).percent)
         assertEquals(
             "10 prêts sur 25 shaders. Le reste sera préparé au prochain lancement.",
             describe(ShaderSummary(recorded = 20, shared = 5, compiled = 10)),

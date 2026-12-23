@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.BorderStroke
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,6 +44,7 @@ import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Need
+import io.github.spetnaz971.directec.data.Rotation
 
 /** Components to install before the first game, null while unknown. */
 @Composable
@@ -58,6 +61,7 @@ fun GamesScreen(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
     val missing = missingComponents(model)
     val wantsCovers = options.looksForCovers == null && games.any { it.cover == null || it.isCoverIcon }
+    val isLying = isLyingDown()
     var search by rememberSaveable { mutableStateOf("") }
     val found = if (games.size < LONG_LIST) games else games.filter { isFound(search, it.name) }
     LazyVerticalGrid(
@@ -69,9 +73,11 @@ fun GamesScreen(model: AppModel) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             ScreenTitle("DirectEC", onBack = null, isHome = true) {
+                if (isLying) RotationToggle(model)
                 ActionButton(tr("Ajouter un jeu"), model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
             }
         }
+        if (!isLying) item(key = "rotation", span = { GridItemSpan(maxLineSpan) }) { RotationToggle(model) }
         if (!missing.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SetupPanel(model, missing) }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Welcome() }
         if (wantsCovers) item(span = { GridItemSpan(maxLineSpan) }) { CoverQuestion(model) }
@@ -80,6 +86,23 @@ fun GamesScreen(model: AppModel) {
         items(found, key = Game::id) { game -> GameCard(model.covers, game) { model.open(Screen.GamePage(game.id)) } }
     }
 }
+
+/** How the menus are held, one press away. « Automatique » stays in the settings. */
+@Composable
+private fun RotationToggle(model: AppModel) {
+    val options by model.preferences.options.collectAsStateWithLifecycle()
+    val shown = when {
+        options.rotation != Rotation.System -> options.rotation
+        isLyingDown() -> Rotation.Console
+        else -> Rotation.Vertical
+    }
+    Choice(listOf(Rotation.Vertical, Rotation.Console).map { it to it.label }, shown, { chosen ->
+        model.preferences.change { it.copy(rotation = chosen) }
+    })
+}
+
+@Composable
+private fun isLyingDown() = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
 @Composable
 private fun Welcome() = Panel(Modifier.fillMaxWidth(), tr("Bienvenue")) {

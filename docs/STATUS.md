@@ -336,7 +336,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   writes at a time: sharing during a game used to take files the game was writing. Packs of
   512 KiB, files sent to the storage before they are renamed, old versions forgotten after a
   month. Still to do: the library has to leave this repository for `DirectEC-API`, and
-  nothing counts yet how many shaders of a game were ready in time.
+  nothing counted yet how many shaders of a game were ready in time.
 - 2026-12-23: DirectEC never asks for root, not even as an option: an order of the owner
   (ADR 7). « Vitesse stable », on by default, lowers the limit of a game one step at a time
   once the heat is about to reach 90 % of what Android allows, and gives it back when it has
@@ -361,3 +361,15 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: the texts of the interface were written again, shorter and more neutral, in the
   four languages. A test keeps the screen of a game in landscape, whatever the rotation of the
   phone.
+- 2026-12-23: first run on the Redmagic 11 Pro. The application starts, installs its components
+  and opens a game in landscape. Three defects that no test on a computer could show:
+  - no game started: the application and the core did not agree on one request. The requests are
+    now written once, in `android-app/app/src/test/resources/requests.json`, and tested on both
+    sides;
+  - Android itself restarted while a game was shown under the touch controls: SurfaceFlinger
+    cannot mix images with blue first. They are not offered to games any more, and refused
+    before they reach Android;
+  - the touch controls were drawn over the messages of the launch.
+- 2026-12-23: « Vertical » and « Console » are one press away, in the main menu.
+- 2026-12-23: the loader keeps the names of the pipelines that a session used. The screen of the
+  shaders says how many were ready before the last game started; the goal is 90 %.

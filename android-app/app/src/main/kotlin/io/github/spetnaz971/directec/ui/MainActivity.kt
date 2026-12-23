@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.TextAutoSize
@@ -44,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -198,7 +201,8 @@ private fun Content(
 /** The doctor keeps its own colours. */
 @Composable
 private fun TabIcon(tab: Tab) = when (tab) {
-    Tab.Doctor -> Image(painterResource(tab.icon), null, Modifier.size(28.dp))
+    // A little larger than the others, without pushing its name down.
+    Tab.Doctor -> Box(Modifier.size(24.dp), Alignment.Center) { Image(painterResource(tab.icon), null, Modifier.requiredSize(28.dp)) }
     else -> Icon(painterResource(tab.icon), null)
 }
 
@@ -232,7 +236,7 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
                         onClick = { onSelect(tab) },
                         icon = { TabIcon(tab) },
                         // A fifth of the screen: smaller rather than on two lines.
-                        label = { Text(tab.label, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 12.sp, 0.5.sp)) },
+                        label = { Text(tab.label, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 11.sp, 0.5.sp)) },
                     )
                 }
             }

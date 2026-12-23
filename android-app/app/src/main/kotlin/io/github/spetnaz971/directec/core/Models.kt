@@ -208,6 +208,7 @@ data class ShaderStatus(val stacks: List<ShaderStack> = emptyList()) {
         get() = stacks.map { it.summary }.fold(ShaderSummary()) { a, b ->
             ShaderSummary(
                 a.recorded + b.recorded, a.shared + b.shared, a.compiled + b.compiled, a.refused + b.refused, a.bytes + b.bytes,
+                ShaderScore(a.last.used + b.last.used, a.last.ready + b.last.ready),
             )
         }
 }
@@ -235,7 +236,16 @@ data class ShaderSummary(
     val compiled: Int = 0,
     val refused: Int = 0,
     val bytes: Long = 0,
+    val last: ShaderScore = ShaderScore(),
 )
+
+/** How many shaders of the last session were ready before it started. */
+@Serializable
+data class ShaderScore(val used: Int = 0, val ready: Int = 0) {
+    /** Rounded down: 100 means all of them. Null before the first session. */
+    val percent: Int?
+        get() = if (used > 0) (ready * 100L / used).toInt() else null
+}
 
 @Serializable
 data class ShaderOffer(

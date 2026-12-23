@@ -19,9 +19,9 @@ pub const PRESENT_MODES: [vk::PresentModeKHR; 3] = [
     vk::PresentModeKHR::IMMEDIATE,
 ];
 
-const FORMATS: [vk::Format; 5] = [
-    vk::Format::B8G8R8A8_UNORM,
-    vk::Format::B8G8R8A8_SRGB,
+/// Never those with blue first, which Android cannot mix with something else: DXVK and
+/// VKD3D-Proton take the first of these instead.
+const FORMATS: [vk::Format; 3] = [
     vk::Format::R8G8B8A8_UNORM,
     vk::Format::R8G8B8A8_SRGB,
     vk::Format::A2B10G10R10_UNORM_PACK32,
@@ -128,6 +128,14 @@ pub fn formats(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn images_with_blue_first_are_never_offered() {
+        let formats = formats(|_| true, true);
+        assert_eq!(formats[0].format, vk::Format::R8G8B8A8_UNORM);
+        let stops_android = [vk::Format::B8G8R8A8_UNORM, vk::Format::B8G8R8A8_SRGB];
+        assert!(!formats.iter().any(|f| stops_android.contains(&f.format)));
+    }
 
     #[test]
     fn hdr10_is_only_offered_to_those_who_want_it() {

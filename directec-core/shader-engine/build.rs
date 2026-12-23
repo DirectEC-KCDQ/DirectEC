@@ -65,6 +65,9 @@ fn main() {
     c.files([root.join("miniz/miniz.c"), root.join("cli/volk/volk.c")])
         .include(root.join("khronos"))
         .include(root.join("cli/volk"))
+        // On x86 only, where this is allowed, miniz reads numbers wherever they are. Zig
+        // checks the tests, and would end them there.
+        .flag_if_supported("-fno-sanitize=alignment")
         .warnings(false)
         .compile("directec_shader_c");
 

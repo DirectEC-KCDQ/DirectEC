@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.Component
+import io.github.spetnaz971.directec.core.Core
+import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Hardware
+import io.github.spetnaz971.directec.core.Language
+import io.github.spetnaz971.directec.core.SessionRequest
+import io.github.spetnaz971.directec.core.Visit
+import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.SteamSpeed
+import io.github.spetnaz971.directec.data.TaskPriority
+import io.github.spetnaz971.directec.session.Phone
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * What the application sends to the core. The tests of the core read the same file: neither side
+ * can change a request alone.
+ */
+@RunWith(RobolectricTestRunner::class)
+class ContractTest {
+    /** Keeps the requests, and answers nothing. */
+    private class Recorder : Backend {
+        val requests = sortedMapOf<String, JsonElement>()
+
+        override fun init(files: String, nativeLibs: String) = """{"ok":null}"""
+
+        override fun call(method: String, request: String): String {
+            requests[method] = json.parseToJsonElement(request)
+            return """{"error":{"code":"recorded","detail":""}}"""
+        }
+    }
+
+    private val session = SessionRequest(
+        target = json.parseToJsonElement("""{"type":"program","folder":"/games/dmc4","executable":"a.exe"}""").jsonObject,
+        settings = json.parseToJsonElement("""{"translation_preset":"stable"}""").jsonObject,
+        prefix = "dmc4",
+        fingerprint = "0123abcd",
+        gpu = "Adreno (TM) 840",
+        build = "nubia/NX809J",
+    )
+    private val hardware = Hardware(
+        soc = "SM8850", gpu = "Adreno (TM) 840", ramMb = 24_000, androidApi = 36, pageSize = 4096, refreshHz = 144.0,
+        displayWidth = 2688, displayHeight = 1216, hdr = true, bcTextures = true, cpuFeatures = listOf("asimd"),
+    )
+    private val visit = Visit(session, "/games/dmc4", "a.exe", true, mapOf("dxvk" to listOf("dxvk-2.7.1-arm64ec")), "crash")
+    private val none = JsonObject(emptyMap())
+    private val game = json.parseToJsonElement(
+        """{"executable":"a.exe","fingerprint":"0123abcd","pe":{"arch":"x86","console":false,"dll":false,"dotnet":false,
+            "large_address_aware":true,"timestamp":0,"size_of_image":4096,"imports":["d3d9.dll"],"steam_drm":false},
+            "apis":["d3d9"],"engine":"unknown","anti_cheats":[],"uses_steam":false,"uses_wmv":false,"redistributables":[]}""",
+    ).jsonObject
+
+    /** Every function of [Core] that asks something. */
+    private val questions: List<suspend Core.() -> Unit> = listOf(
+        { components() },
+        { modules() },
+        { install("1", "/tmp/a.wcp", "00", "dxvk-3.2.1") },
+        { progress("1") },
+        { cancel("1") },
+        { remove(json.decodeFromString<Component>("""{"id":"dxvk-3.2.1","kind":"dxvk","version":"3.2.1"}""")) },
+        { executables("/games/dmc4") },
+        { inspect("/games/dmc4/a.exe") },
+        { resolve(game, hardware, none) },
+        { artwork("/games/dmc4", "a.exe", "/tmp/icon.png") },
+        { steam() },
+        { epic() },
+        { setSteamSpeed(SteamSpeed.entries.first()) },
+        { achievements(45_700, Language.entries.first(), 1) },
+        { tasks() },
+        { threads(1) },
+        { stack(1, 2) },
+        { endTask(1) },
+        { setPriority(1, TaskPriority.entries.first()) },
+        { saves("dmc4") },
+        { keepSaves("dmc4", "/games/dmc4") },
+        { restoreSaves("dmc4", "/games/dmc4", 1) },
+        { exportSaves("dmc4", 1, "/tmp/a.zip") },
+        { importSaves("dmc4", "/tmp/a.zip") },
+        { forgetSaves("dmc4") },
+        { usage("dmc4", "0123abcd") },
+        { clearCache("dmc4", "0123abcd") },
+        { forget("dmc4", "0123abcd") },
+        { storage() },
+        { clearCaches() },
+        { probe() },
+        { componentsOf(session) },
+        { shaders(session) },
+        { shaderOffer(session, "dxvk-3.2.1", "") },
+        { trustShaderKeys("") },
+        { receiveShaders(session, "dxvk-3.2.1", "", "/tmp") },
+        { exportShaders(session, "Devil May Cry 4", "Android 16", "/tmp/work", "/tmp/a.zip") },
+        { deleteShaders(session) },
+        { consult(visit) },
+        { treat(visit, "crash", "set-aside", none, 1) },
+        { undoTreatment(1, none) },
+        { concludeTreatment(1, true, session) },
+    )
+
+    @Test
+    fun `the core and the application speak of the same requests`() {
+        val recorder = Recorder()
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        application.applicationInfo.nativeLibraryDir = "/directec-libraries"
+        val core = Core(application, recorder)
+        for (question in questions) {
+            try {
+                runBlocking { core.question() }
+            } catch (error: CoreException) {
+                assertEquals("recorded", error.failure.code)
+            }
+        }
+        val written = Regex("\"([a-z]+/[a-z-]+)\"").findAll(File("src/main/kotlin/io/github/spetnaz971/directec/core/Core.kt").readText())
+        assertEquals(written.map { it.groupValues[1] }.toSortedSet(), recorder.requests.keys.toSortedSet())
+        recorder.requests["session/start"] = buildJsonObject {
+            put("request", json.encodeToJsonElement(session))
+            put("phone", json.encodeToJsonElement(Phone("fr", "fr-FR", listOf("192.0.2.1"))))
+        }
+        val known = json.parseToJsonElement(File("src/test/resources/requests.json").readText()).jsonObject
+        assertEquals("requests.json must say", known, JsonObject(recorder.requests))
+    }
+}
