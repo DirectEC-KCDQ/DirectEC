@@ -17,7 +17,7 @@ mod resources;
 mod settings;
 
 pub use artwork::find_cover;
-pub use game::{inspect, AntiCheat, Engine, GameReport, GraphicsApi};
+pub use game::{anti_cheats_in, inspect, AntiCheat, Engine, GameReport, GraphicsApi};
 pub use library::{find_executables, Executable};
 pub use pe::{is_arm64ec, Arch, PeError, PeInfo};
 pub use profile::{Decision, GpuFamily, Hardware, ProfileDb, ProfileError, Resolved};

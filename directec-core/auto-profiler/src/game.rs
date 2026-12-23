@@ -94,18 +94,28 @@ pub struct GameReport {
 
 const MAX_DEPTH: usize = 4;
 const MAX_ENTRIES: usize = 6_000;
+/// To be sure that something is absent, everything is read.
+const WHOLE_DEPTH: usize = 32;
+const WHOLE_ENTRIES: usize = 200_000;
 
 /// Relative, lower-case, `/`-separated listing of a folder.
 struct Listing {
     files: Vec<String>,
     directories: Vec<String>,
+    max_depth: usize,
+    max_entries: usize,
+    /// Nothing was left out, by a limit or by a folder that cannot be read.
+    is_whole: bool,
 }
 
 impl Listing {
-    fn scan(root: &Path) -> Self {
+    fn scan(root: &Path, max_depth: usize, max_entries: usize) -> Self {
         let mut listing = Self {
             files: Vec::new(),
             directories: Vec::new(),
+            max_depth,
+            max_entries,
+            is_whole: true,
         };
         listing.visit(root, "", 0);
         listing
@@ -113,11 +123,17 @@ impl Listing {
 
     fn visit(&mut self, directory: &Path, prefix: &str, depth: usize) {
         let Ok(entries) = fs::read_dir(directory) else {
+            self.is_whole = false;
             return;
         };
         let mut children = Vec::new();
-        for entry in entries.flatten() {
-            if self.files.len() + self.directories.len() >= MAX_ENTRIES {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                self.is_whole = false;
+                continue;
+            };
+            if self.files.len() + self.directories.len() >= self.max_entries {
+                self.is_whole = false;
                 return;
             }
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
@@ -132,7 +148,9 @@ impl Listing {
                 _ => {}
             }
         }
-        if depth + 1 < MAX_DEPTH {
+        if depth + 1 >= self.max_depth {
+            self.is_whole &= children.is_empty();
+        } else {
             // A folder is listed entirely before descending: entries close to the
             // root are the ones that identify an engine.
             for (path, relative) in children {
@@ -165,6 +183,14 @@ impl Listing {
     }
 }
 
+/// Anti-cheats anywhere in the folder of a game, wherever its executable is. `None` when
+/// a part of it could not be read: there may be one.
+pub fn anti_cheats_in(root: &Path) -> Option<BTreeSet<AntiCheat>> {
+    let listing = Listing::scan(root, WHOLE_DEPTH, WHOLE_ENTRIES);
+    let found = detect_anti_cheats(&listing, &BTreeSet::new());
+    (listing.is_whole || !found.is_empty()).then_some(found)
+}
+
 pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     let pe = PeInfo::read(executable)?;
     let name = executable
@@ -183,7 +209,7 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
         }
         _ => folder,
     };
-    let listing = Listing::scan(root);
+    let listing = Listing::scan(root, MAX_DEPTH, MAX_ENTRIES);
 
     let mut modules: BTreeSet<String> = pe.imports.iter().cloned().collect();
     // Engines that load their renderer at run time hide the API from the
@@ -557,6 +583,27 @@ mod tests {
         assert!(!AntiCheat::EasyAntiCheat.needs_kernel_driver());
         assert!(AntiCheat::Vanguard.needs_kernel_driver());
         assert!(report.enabled_for_linux.is_empty());
+    }
+
+    #[test]
+    fn an_anti_cheat_far_from_the_executable_is_found_or_unknown() {
+        let exe = synthetic(Arch::X64, &["kernel32.dll"], b".idata\0\0");
+        let game = folder(&[
+            ("bin/x64/Game.exe", &exe),
+            ("EasyAntiCheat/EasyAntiCheat_EOS_Setup.exe", b""),
+        ]);
+        let near = inspect(&game.path().join("bin/x64/Game.exe")).unwrap();
+        assert!(near.anti_cheats.is_empty());
+        let expected = BTreeSet::from([AntiCheat::EasyAntiCheat]);
+        assert_eq!(anti_cheats_in(game.path()), Some(expected));
+        assert_eq!(
+            anti_cheats_in(&game.path().join("bin")),
+            Some(BTreeSet::new())
+        );
+        assert_eq!(anti_cheats_in(&game.path().join("missing")), None);
+        assert!(!Listing::scan(game.path(), 2, 100).is_whole);
+        assert!(!Listing::scan(game.path(), 9, 3).is_whole);
+        assert!(Listing::scan(game.path(), 9, 100).is_whole);
     }
 
     #[test]

@@ -13,7 +13,7 @@
 
 use crate::layout::replace_link;
 use crate::plan::{Stack, Target};
-use directec_auto_profiler::{inspect, Arch, Dlss, GameReport, Settings};
+use directec_auto_profiler::{anti_cheats_in, inspect, Arch, Dlss, GameReport, Settings};
 use directec_components::Component;
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
@@ -30,15 +30,17 @@ const SETTINGS: &str = "OptiScaler.ini";
 const COMPANIONS: &str = "drive_c/directec/upscaler";
 /// What was added to the folder of a game, to be taken back.
 const RECORD: &str = "directec-upscaler.json";
-/// Unreal keeps the file of NVIDIA eight folders deep.
-const MAX_DEPTH: usize = 9;
-const MAX_ENTRIES: usize = 30_000;
+/// Not less than what `anti_cheats_in` reads, which comes first and refuses larger folders.
+const MAX_DEPTH: usize = 32;
+const MAX_ENTRIES: usize = 200_000;
 
 /// Why a game keeps its own way of drawing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     /// It would take the added library for a cheat, and the player could be banned.
     AntiCheat,
+    /// The folder is too large to know, or a part of it cannot be read.
+    Unsure,
     NotOffered,
     /// OptiScaler only exists for x86-64.
     Not64Bit,
@@ -55,6 +57,9 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::AntiCheat => "DLSS not replaced: the game has an anti-cheat",
+            Self::Unsure => {
+                "DLSS not replaced: the folder of the game cannot be searched for an anti-cheat"
+            }
             Self::NotOffered => "DLSS not replaced: the game does not offer it",
             Self::Not64Bit => "DLSS not replaced: the game is not a 64-bit one",
             Self::Occupied => "DLSS not replaced: the game already holds such a library",
@@ -120,7 +125,9 @@ impl Replacement {
         executable: &str,
         ours: &[PathBuf],
     ) -> Result<Self, Refusal> {
-        if !report.anti_cheats.is_empty() {
+        // The report only looks around the executable, and an anti-cheat is often elsewhere.
+        let elsewhere = anti_cheats_in(root).ok_or(Refusal::Unsure)?;
+        if !report.anti_cheats.is_empty() || !elsewhere.is_empty() {
             return Err(Refusal::AntiCheat);
         }
         if report.pe.arch != Arch::X64 {
@@ -176,8 +183,9 @@ impl Replacement {
             }
         }
         // Written first: the game gets its folder back even if the phone is switched off.
-        let record = serde_json::to_vec(&[&library, &settings])?;
-        fs::write(prefix.join(RECORD), record)?;
+        let mut files = recorded(prefix)?;
+        files.extend([library.clone(), settings.clone()]);
+        record(prefix, &files)?;
         let result = create(&settings)
             .and_then(|mut file| file.write_all(self.settings.as_bytes()))
             .and_then(|()| io::copy(&mut original, &mut create(&library)?));
@@ -203,18 +211,31 @@ fn recorded(prefix: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 /// Removes what the last session added to the folder of its game. To be called before
-/// `prefix` is deleted: nothing else knows of these files.
+/// `prefix` is deleted: nothing else knows of these files. Those of a card that is not
+/// there are kept in mind for another time.
 pub fn take_back(prefix: &Path) -> io::Result<()> {
+    let mut away = Vec::new();
     for file in recorded(prefix)? {
         match fs::remove_file(&file) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            Err(_) if !file.parent().is_some_and(Path::exists) => away.push(file),
             _ => {}
         }
+    }
+    if !away.is_empty() {
+        return record(prefix, &away);
     }
     match fs::remove_file(prefix.join(RECORD)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
+}
+
+/// On the storage when it returns: a phone may be switched off right after.
+fn record(prefix: &Path, files: &[PathBuf]) -> io::Result<()> {
+    let mut file = File::create(prefix.join(RECORD))?;
+    file.write_all(&serde_json::to_vec(files)?)?;
+    file.sync_all()
 }
 
 /// The library to stand for: one the game loads by itself, and that it does not bring.
@@ -401,6 +422,20 @@ mod tests {
     }
 
     #[test]
+    fn files_on_a_card_that_is_away_are_not_forgotten() {
+        let f = fixture();
+        let files = [f.at("card/dxgi.dll")];
+        record(&f.at("prefix"), &files).unwrap();
+        take_back(&f.at("prefix")).unwrap();
+        assert_eq!(recorded(&f.at("prefix")).unwrap(), files);
+
+        fs::create_dir(f.at("card")).unwrap();
+        fs::write(&files[0], b"optiscaler").unwrap();
+        take_back(&f.at("prefix")).unwrap();
+        assert!(!files[0].exists() && recorded(&f.at("prefix")).unwrap().is_empty());
+    }
+
+    #[test]
     #[cfg(unix)]
     fn a_file_of_the_player_is_never_replaced_nor_removed() {
         let f = fixture();
@@ -422,6 +457,13 @@ mod tests {
         f.report.anti_cheats.insert(AntiCheat::EasyAntiCheat);
         assert_eq!(f.replacement(), Err(Refusal::AntiCheat));
         f.report.anti_cheats.clear();
+        // At the root, far from an executable that only knows of its own folder.
+        let service = f.at("game/EasyAntiCheat");
+        fs::create_dir(&service).unwrap();
+        fs::write(service.join("EasyAntiCheat_EOS_Setup.exe"), b"").unwrap();
+        assert!(f.report.anti_cheats.is_empty());
+        assert_eq!(f.replacement(), Err(Refusal::AntiCheat));
+        fs::remove_dir_all(service).unwrap();
         f.report.pe.arch = Arch::X86;
         assert_eq!(f.replacement(), Err(Refusal::Not64Bit));
         f.report.pe.arch = Arch::X64;
