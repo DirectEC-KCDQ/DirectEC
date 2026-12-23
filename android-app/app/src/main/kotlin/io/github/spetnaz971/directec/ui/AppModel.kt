@@ -676,8 +676,7 @@ class AppModel @JvmOverloads constructor(
 
     /** `outcome` is null when the session died without a word. */
     fun ended(outcome: SessionOutcome?) = attempt {
-        // Nothing is proven by a session that died or could not start.
-        setup.ended(outcome != null && outcome.failure == null)
+        setup.ended(outcome?.hasRun == true)
         // Even after a crash: the game may have saved before.
         val played = library.games.value.let { games -> games.find { it.id == outcome?.gameId } ?: games.firstOrNull() }
         if (outcome?.gameId != STEAM_CLIENT && outcome?.gameId != EPIC_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }

@@ -685,7 +685,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun finishWith(end: SessionState.Over) {
         if (isFinishing) return
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
-        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings)))
+        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit)))
         finish()
     }
 

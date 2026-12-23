@@ -10,8 +10,8 @@ use std::time::Duration;
 
 /// What the callbacks see of a stream.
 ///
-/// The NDK does not promise that no callback runs once a stream was closed. The gate itself, about a hundred bytes per opened stream, is
-/// therefore never freed; its ring is, once no callback can reach it.
+/// The NDK does not promise that no callback runs once a stream was closed. The gate itself,
+/// about a hundred bytes per opened stream, is therefore never freed; its ring is, once no callback can reach it.
 pub struct Gate {
     open: AtomicBool,
     busy: AtomicBool,

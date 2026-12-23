@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.session
 
 import android.view.Surface
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Exit
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.NativeCore
@@ -39,7 +40,7 @@ sealed interface SessionState {
         val shaders: ShaderProgress? = null,
     ) : SessionState
 
-    data class Over(val failure: Failure?, val findings: List<Finding>) : SessionState
+    data class Over(val failure: Failure?, val findings: List<Finding>, val exit: Exit? = null) : SessionState
 }
 
 /** The session of this process. It outlives the screen that shows it. */
@@ -119,7 +120,7 @@ object SessionHost {
                 "ended", "failed" -> {
                     val log = json.decodeFromString<SessionLog>(NativeCore.log(0, 1))
                     NativeCore.closeSession()
-                    mutableState.value = SessionState.Over(event.error, log.findings)
+                    mutableState.value = SessionState.Over(event.error, log.findings, event.exit)
                     return
                 }
             }

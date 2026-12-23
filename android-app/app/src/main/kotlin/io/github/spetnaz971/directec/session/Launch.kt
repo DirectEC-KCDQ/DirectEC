@@ -5,6 +5,7 @@ package io.github.spetnaz971.directec.session
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.contract.ActivityResultContract
+import io.github.spetnaz971.directec.core.Exit
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.SessionRequest
@@ -27,7 +28,11 @@ data class SessionOutcome(
     val seconds: Long,
     val failure: Failure? = null,
     val findings: List<Finding> = emptyList(),
-)
+    val exit: Exit? = null,
+) {
+    /** The program started, and nothing it was given made it fall. */
+    val hasRun: Boolean get() = failure == null && exit?.isCrash != true && findings.none { it.severity == "fatal" }
+}
 
 /** Null when the session died without a word. */
 class PlayGame : ActivityResultContract<SessionLaunch, SessionOutcome?>() {

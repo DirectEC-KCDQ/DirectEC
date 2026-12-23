@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.core
 
+import android.system.OsConstants
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -272,7 +273,10 @@ data class SessionEvent(
 )
 
 @Serializable
-data class Exit(val code: Int? = null, val signal: Int? = null)
+data class Exit(val code: Int? = null, val signal: Int? = null) {
+    /** Those two come from DirectEC, when the player leaves, or from Android. */
+    val isCrash: Boolean get() = signal != null && signal != OsConstants.SIGTERM && signal != OsConstants.SIGKILL
+}
 
 @Serializable
 data class Smoothness(

@@ -181,7 +181,7 @@ class GameView(context: Context) : SurfaceView(context) {
 
     private fun type(text: String) {
         // Windows expects the Enter key, not a character.
-        text.split('\n').forEachIndexed { index, line ->
+        text.lines().forEachIndexed { index, line ->
             if (index > 0) press(KeyEvent.KEYCODE_ENTER)
             if (line.isNotEmpty()) NativeCore.commitText(line)
         }

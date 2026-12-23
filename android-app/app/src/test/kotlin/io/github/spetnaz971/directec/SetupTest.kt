@@ -6,10 +6,14 @@ import android.app.Application
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.core.Core
+import io.github.spetnaz971.directec.core.Exit
+import io.github.spetnaz971.directec.core.Failure
+import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Setup
 import io.github.spetnaz971.directec.data.SteamSpeed
+import io.github.spetnaz971.directec.session.SessionOutcome
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -52,6 +56,18 @@ class SetupTest {
         val kept = Preferences(application).options.value
         assertEquals(SteamSpeed.Extreme, kept.steamSpeed)
         assertFalse(kept.announcesAchievements)
+    }
+
+    @Test
+    fun `a game that falls proves nothing`() {
+        val ended = SessionOutcome("dmc", 60)
+        assertTrue(ended.hasRun)
+        assertTrue(ended.copy(exit = Exit(code = 1)).hasRun)
+        // The player left.
+        assertTrue(ended.copy(exit = Exit(signal = 15)).hasRun)
+        assertFalse(ended.copy(exit = Exit(signal = 11)).hasRun)
+        assertFalse(ended.copy(failure = Failure("missing-component")).hasRun)
+        assertFalse(ended.copy(findings = listOf(Finding("device-lost", "fatal", "", ""))).hasRun)
     }
 
     @Test

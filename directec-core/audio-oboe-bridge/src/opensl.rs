@@ -12,16 +12,19 @@ use crate::params::{Config, Format};
 use crate::pcm::{End, Engine};
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
-use std::ptr;
+use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 type SlResult = u32;
 type InterfaceId = *const c_void;
-type Object = *const *const ObjectTable;
-type EngineItf = *const *const EngineTable;
-type PlayItf = *const *const PlayTable;
-type QueueItf = *const *const QueueTable;
+/// Never null: what Android gives through a pointer is an `Option` of these, `None` when it
+/// gives nothing.
+type Handle<T> = NonNull<*const T>;
+type Object = Handle<ObjectTable>;
+type EngineItf = Handle<EngineTable>;
+type PlayItf = Handle<PlayTable>;
+type QueueItf = Handle<QueueTable>;
 /// A function that is not used.
 type Other = *const c_void;
 
@@ -42,7 +45,7 @@ struct EngineTable {
     _create_vibra_device: Other,
     create_audio_player: unsafe extern "C" fn(
         EngineItf,
-        *mut Object,
+        *mut Option<Object>,
         *const Data,
         *const Data,
         u32,
@@ -55,7 +58,7 @@ struct EngineTable {
     _create_3d_group: Other,
     create_output_mix: unsafe extern "C" fn(
         EngineItf,
-        *mut Object,
+        *mut Option<Object>,
         u32,
         *const InterfaceId,
         *const u32,
@@ -132,7 +135,7 @@ extern "C" {
     static SL_IID_ANDROIDSIMPLEBUFFERQUEUE: InterfaceId;
 
     fn slCreateEngine(
-        engine: *mut Object,
+        engine: *mut Option<Object>,
         options: u32,
         option_list: *const c_void,
         interfaces: u32,
@@ -143,28 +146,29 @@ extern "C" {
 
 /// # Safety
 /// `create` gives an object of OpenSL ES when it succeeds.
-unsafe fn realized(create: impl FnOnce(*mut Object) -> SlResult) -> Option<Object> {
-    let mut object: Object = ptr::null();
-    if create(&mut object) != SUCCESS || object.is_null() {
+unsafe fn realized(create: impl FnOnce(*mut Option<Object>) -> SlResult) -> Option<Object> {
+    let mut created = None;
+    if create(&mut created) != SUCCESS {
         return None;
     }
+    let object = created?;
     // SAFETY: the object was just created; it is not used after `destroy`.
     unsafe {
-        if ((**object).realize)(object, FALSE) == SUCCESS {
+        if ((*object.read()).realize)(object, FALSE) == SUCCESS {
             return Some(object);
         }
-        ((**object).destroy)(object);
+        ((*object.read()).destroy)(object);
     }
     None
 }
 
 /// # Safety
 /// `object` is realized and `id` is the interface that `T` stands for.
-unsafe fn interface<T>(object: Object, id: InterfaceId) -> Option<*const *const T> {
-    let mut found: *const *const T = ptr::null();
+unsafe fn interface<T>(object: Object, id: InterfaceId) -> Option<Handle<T>> {
+    let mut found: Option<Handle<T>> = None;
     // SAFETY: as promised by the caller.
-    let result = unsafe { ((**object).get_interface)(object, id, (&raw mut found).cast()) };
-    (result == SUCCESS && !found.is_null()).then_some(found)
+    let result = unsafe { ((*object.read()).get_interface)(object, id, (&raw mut found).cast()) };
+    found.filter(|_| result == SUCCESS)
 }
 
 /// Android wants one engine per process. It is kept until the end.
@@ -188,7 +192,7 @@ fn outputs() -> Option<&'static Outputs> {
             })?;
             let engine = interface::<EngineTable>(object, SL_IID_ENGINE)?;
             let mix = realized(|mix| {
-                ((**engine).create_output_mix)(engine, mix, 0, ptr::null(), ptr::null())
+                ((*engine.read()).create_output_mix)(engine, mix, 0, ptr::null(), ptr::null())
             })?;
             Some(Outputs { engine, mix })
         }
@@ -196,7 +200,8 @@ fn outputs() -> Option<&'static Outputs> {
     OUTPUTS.get_or_init(open).as_ref()
 }
 
-/// Buffers played in turn. Like the gate, never freed.
+/// Buffers played in turn. Like the gate, never freed: 80 KB at most for each stream that a
+/// program opens, and few open more than one.
 struct Feed {
     gate: &'static Gate,
     buffers: Box<[UnsafeCell<Box<[u8]>>]>,
@@ -220,7 +225,7 @@ impl Feed {
         unsafe {
             let buffer = &mut *self.buffers[index].get();
             self.gate.render(buffer.as_mut_ptr(), buffer.len())
-                && ((**queue).enqueue)(queue, buffer.as_ptr().cast(), buffer.len() as u32)
+                && ((*queue.read()).enqueue)(queue, buffer.as_ptr().cast(), buffer.len() as u32)
                     == SUCCESS
         }
     }
@@ -292,7 +297,7 @@ impl Engine for OpenSl {
         let player = unsafe {
             let ids = [SL_IID_ANDROIDSIMPLEBUFFERQUEUE];
             realized(|player| {
-                ((**outputs.engine).create_audio_player)(
+                ((*outputs.engine.read()).create_audio_player)(
                     outputs.engine,
                     player,
                     &source,
@@ -313,7 +318,7 @@ impl Engine for OpenSl {
         };
         let Some((play, queue)) = found else {
             // SAFETY: not used any more.
-            unsafe { ((**player).destroy)(player) };
+            unsafe { ((*player.read()).destroy)(player) };
             return Err(ENODEV);
         };
         let bytes = frames * config.frame_bytes();
@@ -332,7 +337,7 @@ impl Engine for OpenSl {
         };
         let user = ptr::from_ref(feed).cast_mut().cast();
         // SAFETY: the player is stopped, as the registration requires.
-        if unsafe { ((**queue).register_callback)(queue, on_played, user) } != SUCCESS {
+        if unsafe { ((*queue.read()).register_callback)(queue, on_played, user) } != SUCCESS {
             return Err(ENODEV);
         }
         Ok(new)
@@ -345,7 +350,7 @@ impl Engine for OpenSl {
         // SAFETY: nothing plays yet, hence there is no callback, and all buffers are free.
         let is_playing = unsafe {
             (0..self.feed.buffers.len()).all(|_| self.feed.push(self.queue))
-                && ((**self.play).set_play_state)(self.play, PLAYING) == SUCCESS
+                && ((*self.play.read()).set_play_state)(self.play, PLAYING) == SUCCESS
         };
         if !is_playing {
             return Err(ENODEV);
@@ -364,6 +369,6 @@ impl Drop for OpenSl {
         // Callbacks do not give buffers any more.
         self.feed.gate.close();
         // SAFETY: the player is not used after this call.
-        unsafe { ((**self.player).destroy)(self.player) };
+        unsafe { ((*self.player.read()).destroy)(self.player) };
     }
 }
