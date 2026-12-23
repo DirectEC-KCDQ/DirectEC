@@ -14,7 +14,9 @@ default.
 - There is no telemetry at all, not even an optional one, no account, no crash report
   and no advertising. This replaces the optional telemetry of `DirectEC.md`.
 - DirectEC connects only for something the player asked for: to download a component,
-  to look at the news, to install Steam. Everything else works offline.
+  to look at the news, to install Steam. Everything else works offline. One exception, that
+  « Mises à jour » can turn off: when it opens, it reads the public list of versions and
+  components, which receives nothing about the player.
 - Covers are looked for on the phone first. The public pages of the Steam store can
   complete them, but they receive the name of the game: the player is asked once, and
   nothing is sent before a yes. Only a game of exactly the same name is accepted.

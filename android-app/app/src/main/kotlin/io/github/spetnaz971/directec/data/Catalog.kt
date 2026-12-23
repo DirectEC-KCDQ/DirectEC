@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec.data
 
 import android.content.Context
+import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.tr
 import kotlinx.serialization.Serializable
@@ -49,12 +50,19 @@ private val neededKinds = listOf("wine", "fex", "dxvk", "vkd3d")
 data class Need(val kind: String, val entry: CatalogEntry?) {
     val name: String get() = entry?.let { tr(it.name) } ?: componentKinds.getValue(kind)
 
-    val isVital: Boolean get() = kind != "mono"
+    val isVital: Boolean get() = kind != "mono" && kind != "gpu-driver"
 }
 
 fun Catalog.needs(installedKinds: Set<String>, gpu: String): List<Need> {
     val offered = components.filter { it.required && it.suits(gpu) }.associateBy { it.kind }
     return (neededKinds + offered.keys).distinct().filter { it !in installedKinds }.map { Need(it, offered[it]) }
+}
+
+fun Catalog.renewals(installed: List<Component>, gpu: String): List<CatalogEntry> {
+    val kinds = installed.filterNot { it.imported }.map { it.kind }
+    return components.filter { entry ->
+        entry.required && entry.suits(gpu) && entry.kind in kinds && installed.none { it.id == entry.id }
+    }
 }
 
 val componentKinds get() = linkedMapOf(

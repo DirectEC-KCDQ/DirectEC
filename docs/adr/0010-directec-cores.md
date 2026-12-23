@@ -34,6 +34,8 @@ and the menus are three processes, and Android only lets a process speak of its 
   image in « Équilibré »; never in « Batterie » alone. Not behind the side bar, not in the
   background, and not once Android says the phone is severely hot. The kernel forgets the wish
   by itself if DirectEC dies.
+- **The variables of the graphics libraries depend on the phone**, in one table grouped by library.
+  Those of the player win.
 - **Nothing needs root** (ADR 7): after five refusals in a row, the frequency is left to the phone.
 - **The log of the session says what works**: whether Android follows the threads of the game, and
   whether the graphics processor is held.

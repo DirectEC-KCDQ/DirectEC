@@ -4,7 +4,8 @@
 use crate::process::{Exit, Program};
 use directec_auto_profiler::Settings;
 use directec_runtime::{
-    plan, take_back, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack, Target,
+    plan, take_back, trim_shaders, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack,
+    Target,
 };
 use std::io;
 use std::path::{Path, PathBuf};
@@ -143,6 +144,10 @@ impl Launch {
         for directory in ["cpu", "gpu"] {
             let cache = self.layout.cache(&self.fingerprint).join(directory);
             std::fs::create_dir_all(cache)?;
+        }
+        let shaders = self.layout.cache(&self.fingerprint).join("gpu");
+        if let Err(error) = trim_shaders(&shaders) {
+            host.note(&format!("shader cache not trimmed: {error}"));
         }
         if update.needs_boot {
             host.enter(Phase::Booting);

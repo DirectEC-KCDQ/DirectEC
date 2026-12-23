@@ -129,7 +129,6 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
             ("DXVK_SHADER_CACHE", "1"),
             ("DXVK_STATE_CACHE_PATH", cache),
             ("VKD3D_SHADER_CACHE_PATH", cache),
-            ("MESA_SHADER_CACHE_DISABLE", "false"),
             ("MESA_SHADER_CACHE_DIR", cache),
             (
                 "VKD3D_DEBUG",
@@ -151,7 +150,7 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     if images > 1 {
         env.insert("DIRECTEC_FRAMEGEN".into(), images.to_string());
     }
-    let mut dxvk = Vec::new();
+    let mut dxvk: Vec<String> = env.remove("DXVK_CONFIG").into_iter().collect();
     if settings.fps_cap > 0 {
         env.insert("DIRECTEC_FPS_CAP".into(), settings.fps_cap.to_string());
     }

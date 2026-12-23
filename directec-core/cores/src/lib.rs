@@ -14,6 +14,7 @@ pub mod speculation;
 #[cfg(unix)]
 mod thermal;
 pub mod threads;
+pub mod variables;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Power {

@@ -155,6 +155,7 @@ impl Stack {
             wowbox64: choose(Kind::Wowbox64, &settings.wowbox64)?,
             box64ec: choose(Kind::Box64ec, &settings.box64ec)?,
             gpu_driver,
+            gpu,
             runtime_libs: default(Kind::RuntimeLibs, &|_| true),
             modules: select_modules(installed, settings),
             mono: default(Kind::Mono, &|_| true),

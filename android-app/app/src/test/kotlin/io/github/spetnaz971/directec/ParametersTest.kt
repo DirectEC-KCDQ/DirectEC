@@ -84,6 +84,28 @@ class ParametersTest {
     }
 
     @Test
+    fun `an update gets ready alone, and waits for the player`() = runBlocking {
+        val updates = updates("0.2.0")
+        updates.keepCurrent(mayDownload = true)
+        val update = (updates.state.value as UpdateState.Ready).update
+        assertTrue(installed.isEmpty())
+        updates.install(update)
+        assertEquals("a new DirectEC", installed.single().readText())
+    }
+
+    @Test
+    fun `nothing is downloaded without Wi-Fi, nor said without news`() = runBlocking {
+        val updates = updates("0.2.0")
+        updates.keepCurrent(mayDownload = false)
+        assertTrue(updates.state.value is UpdateState.Available)
+        assertFalse(File(context.cacheDir, "update").listFiles().orEmpty().any())
+        server.stop(0)
+        val offline = Updates(context, News(File(folder.root, "none.json"), "$address/feed.json"), "0.1.0", { true }) { true }
+        offline.keepCurrent(mayDownload = true)
+        assertEquals(UpdateState.Unknown, offline.state.value)
+    }
+
+    @Test
     fun `nothing is offered when there is nothing newer`() = runBlocking {
         val updates = updates("0.1.0")
         updates.search()

@@ -208,7 +208,7 @@ class ScreensTest {
     fun `the first launch offers to install what is missing`() {
         show(FakeCore(), Theme.Night)
         waitFor("Préparer DirectEC")
-        waitFor("Il manque 5 composants")
+        waitFor("Il manque 6 composants")
         compose.onAllNodes(hasText("À importer toi-même", substring = true)).assertCountEquals(0)
         waitFor("Bienvenue")
         picture("first-launch-night")

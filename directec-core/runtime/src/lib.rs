@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod caches;
 mod dlss;
 mod environment;
 mod layout;
@@ -13,6 +14,7 @@ mod select;
 mod shaders;
 mod windows;
 
+pub use caches::trim_shaders;
 pub use dlss::{take_back, Refusal, Replacement};
 pub use environment::power;
 pub use layout::Layout;

@@ -3,8 +3,8 @@
 
 use crate::{doctor, shaders};
 use directec_auto_profiler::{
-    find_cover, find_executables, icon, inspect, product_name, GameReport, Hardware, PeError,
-    ProfileDb, ProfileError, Settings,
+    find_background, find_cover, find_executables, icon, inspect, product_name, GameReport,
+    Hardware, PeError, ProfileDb, ProfileError, Settings,
 };
 use directec_components::{
     Component, Error as ComponentError, InstallRequest, Kind, Progress, Store,
@@ -494,8 +494,9 @@ impl Core {
         let program = folder.join(executable);
         let app = app_of(folder);
         let steam = Steam::open(self.steam_folder());
-        let picture =
-            find_cover(folder, executable).or_else(|| steam.as_ref()?.cover(app?, STEAM_LANGUAGE));
+        let picture = find_cover(folder, executable)
+            .or_else(|| steam.as_ref()?.cover(app?, STEAM_LANGUAGE))
+            .or_else(|| find_background(folder, executable));
         let has_icon = match icon(&program) {
             Some(png) => std::fs::write(to, png).map(|()| true)?,
             None => false,

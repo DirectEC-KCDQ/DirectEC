@@ -578,7 +578,6 @@
  "Code généré à l'exécution (Mono/.NET) : réglage stable": "Código gerado durante a execução (Mono/.NET): ajuste estável",
  "Exécutable protégé par Steam : traduction stricte pour que la vérification réussisse": "Executável protegido pelo Steam: tradução estrita para a verificação dar certo",
  "Moins de saccades pendant la compilation des effets, au prix de quelques défauts d'affichage passagers.": "Menos travadas ao compilar os efeitos, em troca de alguns defeitos de imagem passageiros.",
- "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu.": "Para celulares mais antigos, ou se uma versão recente exibir mal um jogo.",
  "DXVK 3.2.1 (officiel, x86)": "DXVK 3.2.1 (oficial, x86)",
  "Fichiers des auteurs, traduits pendant le jeu : plus lents que la version ARM64EC.": "Arquivos dos autores, traduzidos durante o jogo: mais lentos que a versão ARM64EC.",
  "VKD3D-Proton 3.2 (officiel, x86)": "VKD3D-Proton 3.2 (oficial, x86)",
@@ -840,7 +839,6 @@
  "Données conservées et envoyées": "Dados mantidos e enviados",
  "Évalué avec le pilote du système, selon les critères de DXVK et de VKD3D-Proton. Le résultat peut varier avec un autre pilote.": "Avaliado com o driver do sistema, segundo os critérios do DXVK e do VKD3D-Proton. O resultado pode variar com outro driver.",
  "Confirme l'installation dans Android. DirectEC se fermera ensuite.": "Confirme a instalação no Android. O DirectEC será fechado em seguida.",
- "Vérification manuelle uniquement. Jeux, sauvegardes et composants sont conservés.": "Somente verificação manual. Jogos, saves e componentes são mantidos.",
  "Serveur de mises à jour injoignable. Vérifie le réseau, puis réessaie.": "Servidor de atualizações inacessível. Verifique a rede e tente de novo.",
  "Signature différente de la version installée. Rien n'a été installé.": "Assinatura diferente da versão instalada. Nada foi instalado.",
  "Échec de la mise à jour. Autorise DirectEC à installer des applications, puis réessaie.": "Falha na atualização. Autorize o DirectEC a instalar aplicativos e tente de novo.",
@@ -940,5 +938,15 @@
  "Désactivée pour DirectEC.": "Desativada para o DirectEC.",
  "Ajoute DirectEC à l'espace de jeu pour profiter de ses modes rapides.": "Adicione o DirectEC ao espaço de jogos para aproveitar os modos rápidos.",
  "Résolution vue par le jeu": "Resolução vista pelo jogo",
- "« Écran » offre l'image la plus nette. Une valeur plus basse allège le GPU.": "“Tela” oferece a imagem mais nítida. Um valor menor alivia a GPU."
+ "« Écran » offre l'image la plus nette. Une valeur plus basse allège le GPU.": "“Tela” oferece a imagem mais nítida. Um valor menor alivia a GPU.",
+ "Conseillé par son auteur pour les gros jeux.": "Recomendado pelo autor para os jogos pesados.",
+ "Pour les téléphones Samsung (One UI).": "Para os telefones Samsung (One UI).",
+ "Un seul pilote pour les Adreno 6xx et 7xx.": "Um único driver para os Adreno 6xx e 7xx.",
+ "Pour les jeux Capcom récents (RE Engine) sur Adreno 7xx.": "Para os jogos recentes da Capcom (RE Engine) em Adreno 7xx.",
+ "Mises à jour automatiques": "Atualizações automáticas",
+ "Recherche à l'ouverture, téléchargement en Wi-Fi. Tu choisis quand installer.": "Busca ao abrir, download por Wi-Fi. Você escolhe quando instalar.",
+ "La version {0} est prête.": "A versão {0} está pronta.",
+ "Mise à jour": "Atualização",
+ "Jeux, sauvegardes et composants sont conservés.": "Jogos, saves e componentes são mantidos.",
+ "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu.": "Para celulares mais antigos, ou se uma versão recente exibir mal um jogo."
 }

@@ -422,7 +422,7 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::{plan, Layout, Target};
-    use directec_auto_profiler::Translator;
+    use directec_auto_profiler::{GpuFamily, Translator};
     use directec_components::{FileMapping, InstallRequest, Store};
     use std::io::Write;
 
@@ -550,6 +550,7 @@ mod tests {
             wowbox64: Some(install(&store, &wowbox64)),
             box64ec: Some(install(&store, &box64ec)),
             gpu_driver: None,
+            gpu: GpuFamily::Adreno8xx,
             runtime_libs: None,
             modules: Vec::new(),
             mono: None,

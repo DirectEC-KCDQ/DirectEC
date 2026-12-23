@@ -44,6 +44,7 @@ import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Need
+import io.github.spetnaz971.directec.data.UpdateState
 import io.github.spetnaz971.directec.data.Rotation
 
 @Composable
@@ -58,6 +59,7 @@ fun missingComponents(model: AppModel): List<Need>? {
 fun GamesScreen(model: AppModel) {
     val games by model.library.games.collectAsStateWithLifecycle()
     val options by model.preferences.options.collectAsStateWithLifecycle()
+    val update by model.updates.state.collectAsStateWithLifecycle()
     val missing = missingComponents(model)
     val wantsCovers = options.looksForCovers == null && games.any { it.cover == null || it.isCoverIcon }
     val isLying = isLyingDown()
@@ -77,6 +79,11 @@ fun GamesScreen(model: AppModel) {
             }
         }
         if (!isLying) item(key = "rotation", span = { GridItemSpan(maxLineSpan) }) { Box { RotationToggle(model) } }
+        if (update is UpdateState.Available || update is UpdateState.Ready) {
+            item(key = "update", span = { GridItemSpan(maxLineSpan) }) {
+                Panel(Modifier.fillMaxWidth(), tr("Mise à jour")) { UpdateOffer(model, update) }
+            }
+        }
         if (!missing.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SetupPanel(model, missing) }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Welcome() }
         if (wantsCovers) item(span = { GridItemSpan(maxLineSpan) }) { CoverQuestion(model) }

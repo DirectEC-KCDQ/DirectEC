@@ -67,9 +67,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   vertical synchronisation then runs too fast: it needs a limit. With a limit the screen can
   show, or when Opti'FrameGen generates images, every image is paced on the real rate of the
   screen. Enlarging alone paces nothing.
-- The temperatures of the CPU and of the GPU are refused to applications by the policy of
-  the Redmagic 11 Pro, read on 2026-12-22. The HUD then shows the thermal headroom of
-  Android. The CPU figure is the share of DirectEC and its game: Android hides the rest.
+- Where the temperatures of the CPU and of the GPU are refused to applications, the HUD shows
+  the thermal headroom of Android. The Redmagic 11 Pro gives both, seen on 2026-12-23. The CPU figure is the share of DirectEC and its game: Android hides the rest.
 - HDR10 is off unless the player turns it on, and counts from the next start of the game.
   Only the format with 10 bits and ST 2084 is offered: neither scRGB nor the brightness that
   a game declares (`VK_EXT_hdr_metadata`) reach the screen. What draws over the game stays in
@@ -102,8 +101,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - Online games with an anti-cheat do not work. The official modules for Linux need a second
   engine, and the agreement of each studio, see ADR 6.
 
-- Turnip for the Adreno 8xx is an experiment of its author: DirectEC uses the driver of
-  the phone unless the player asks for it.
+- On an Adreno 8xx, DirectEC offers Turnip Gen8 V41 Patched of StevenMXZ and uses it for every
+  game. It was only tried on an Adreno 840. Without it, or when the player prefers, the driver of
+  the phone is used. That of K11MCH1 for these processors stays an experiment, never chosen alone.
 
 ## Next milestones
 
@@ -433,3 +433,21 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the images. None of it was tried on a phone yet.
 - 2026-12-23: the resolution of a game stays where it was, in « Moteur PC ». It had moved to the
   page of the game for a few hours.
+- 2026-12-24: the loss of speed of Direct3D 10 on Turnip came from an option of DXVK, its mode for
+  processors that draw tile by tile. Devil May Cry 4 Special Edition, first scene of its own
+  performance test, 1280×720, Redmagic 11 Pro, Turnip V41 Patched, average of 20 readings: 75
+  images a second with DXVK 3.2.1, 77 with 2.7.1, 101 with 2.4.1, which has no such mode, and 100
+  with 3.2.1 once it is off. DirectEC Cores turns it off for every game on Turnip. Two
+  runs of 3.2.1 each way gave the same. FEX 2612 and FEX-20260103 are equal once their code is
+  translated, 97 and 100; the first run of a scene is slower, 76. The whole test, other games and
+  other phones remain to be measured.
+- 2026-12-24: DirectEC Cores chooses the variables of the graphics libraries for the phone, in one
+  table (`cores/src/variables.rs`). Those of Zink have no effect yet, as OpenGL does not go through
+  it; `MESA_VK_ENABLE_SUBMIT_THREAD` has none with the driver of Adreno for Android, nor
+  `WINEESYNC` in our Wine, which has `fsync` and takes NTSYNC when Android gives it. DirectEC
+  itself keeps the single file of Mesa under 512 MB.
+- 2026-12-24: DirectEC looks for a new version when it opens, and downloads it on Wi-Fi with the
+  components it now prefers. The player installs it in one press, or turns this off in « Mises à
+  jour ». No version was published yet: the installation was never seen on a phone.
+- 2026-12-24: the icon of a program fills its cover, on an enlarged copy of itself. A game without
+  a cover shows the background it was shipped with, those of Unreal Engine and Unity included.
