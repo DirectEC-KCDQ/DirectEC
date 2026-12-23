@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! The Wayland side: protocol objects, double-buffered state and commits.
 
+mod clipboard;
 mod hardware;
 mod pointer;
 mod seat;
@@ -30,12 +31,13 @@ use wayland_protocols::wp::relative_pointer::zv1::server::zwp_relative_pointer_m
 use wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
 use wayland_protocols::wp::viewporter::server::{wp_viewport, wp_viewporter::WpViewporter};
 use wayland_protocols::xdg::shell::server::xdg_wm_base::XdgWmBase;
+use wayland_protocols_wlr::data_control::v1::server::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1;
 use wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use wayland_server::protocol::{
     wl_buffer::WlBuffer, wl_callback::WlCallback, wl_compositor::WlCompositor, wl_output::WlOutput,
     wl_seat::WlSeat, wl_shm::WlShm, wl_subcompositor::WlSubcompositor, wl_surface::WlSurface,
 };
-use wayland_server::{Display, ListeningSocket, Resource};
+use wayland_server::{Display, DisplayHandle, ListeningSocket, Resource};
 
 /// Pixels of a window drawn by the processor.
 #[derive(Debug, Clone, Copy)]
@@ -190,6 +192,8 @@ struct SurfaceState<H> {
 
 /// State shared by all clients, driven by [`Server`].
 pub struct Compositor<P: Presenter> {
+    handle: DisplayHandle,
+    clipboard: clipboard::Clipboard,
     scene: Scene,
     monitor: Monitor,
     presenter: P,
@@ -415,6 +419,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, ZwpRelativePointerManagerV1, ()>(1, ());
         handle.create_global::<Compositor<P>, WpCursorShapeManagerV1, ()>(2, ());
         handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
+        handle.create_global::<Compositor<P>, ZwlrDataControlManagerV1, ()>(1, ());
         handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(4, ());
         Ok(Self {
             display,
@@ -423,6 +428,8 @@ impl<P: Presenter> Server<P> {
             clients: Vec::new(),
             is_behind: false,
             state: Compositor {
+                handle,
+                clipboard: clipboard::Clipboard::default(),
                 scene: Scene::new((monitor.width, monitor.height)),
                 monitor,
                 presenter,
@@ -553,6 +560,17 @@ impl<P: Presenter> Server<P> {
     /// the next [`Self::dispatch`].
     pub fn commit_text(&mut self, text: &str) {
         self.state.commit_text(text);
+    }
+
+    /// Lets every program paste `text`, with the next [`Self::dispatch`].
+    pub fn set_clipboard(&mut self, text: &str) {
+        self.state.set_clipboard(text);
+    }
+
+    /// Where to read the text that a program just copied, in UTF-8. The program may be slow
+    /// to write it, or never end.
+    pub fn take_copied(&mut self) -> Option<OwnedFd> {
+        self.state.take_copied()
     }
 
     /// Releases every key, when the application loses the focus, with the next

@@ -68,6 +68,9 @@ object NativeCore {
     /** Text of the on-screen keyboard. */
     external fun commitText(text: String)
 
+    /** What programs paste from now on. */
+    external fun setClipboard(text: String)
+
     external fun releaseKeys(time: Long)
 
     external fun touch(action: Int, finger: Int, x: Float, y: Float, time: Long)

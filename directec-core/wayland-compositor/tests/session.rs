@@ -35,6 +35,10 @@ use wayland_protocols::wp::text_input::zv3::client::{
 };
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols_wlr::data_control::v1::client::{
+    zwlr_data_control_device_v1, zwlr_data_control_manager_v1, zwlr_data_control_offer_v1,
+    zwlr_data_control_source_v1,
+};
 
 #[derive(Default)]
 struct Recorder {
@@ -74,6 +78,7 @@ impl Presenter for Recorder {
 /// Everything the client was told, in order.
 #[derive(Default)]
 struct App {
+    offer: Option<zwlr_data_control_offer_v1::ZwlrDataControlOfferV1>,
     log: Vec<String>,
     keymap: String,
 }
@@ -146,6 +151,18 @@ record! {
         zwp_relative_pointer_v1::Event::RelativeMotion { utime_lo, dx, dy, .. } => {
             Some(format!("moved {dx},{dy} at {utime_lo}"))
         }
+        _ => None,
+    };
+    zwlr_data_control_offer_v1::ZwlrDataControlOfferV1 => |_, event| match event {
+        zwlr_data_control_offer_v1::Event::Offer { mime_type } => Some(mime_type),
+        _ => None,
+    };
+    zwlr_data_control_source_v1::ZwlrDataControlSourceV1 => |_, event| match event {
+        zwlr_data_control_source_v1::Event::Send { mime_type, fd } => {
+            File::from(fd).write_all(b"from Windows").unwrap();
+            Some(format!("send {mime_type}"))
+        }
+        zwlr_data_control_source_v1::Event::Cancelled => Some("cancelled".into()),
         _ => None,
     };
     zwp_text_input_v3::ZwpTextInputV3 => |_, event| match event {
@@ -225,6 +242,29 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
     }
 }
 
+/// The offers come from the compositor.
+impl Dispatch<zwlr_data_control_device_v1::ZwlrDataControlDeviceV1, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &zwlr_data_control_device_v1::ZwlrDataControlDeviceV1,
+        event: zwlr_data_control_device_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwlr_data_control_device_v1::Event::Selection { id } = event {
+            app.log
+                .push(if id.is_some() { "offer" } else { "nothing" }.into());
+            app.offer = id;
+        }
+    }
+
+    wayland_client::event_created_child!(App, zwlr_data_control_device_v1::ZwlrDataControlDeviceV1, [
+        zwlr_data_control_device_v1::EVT_DATA_OFFER_OPCODE => (zwlr_data_control_offer_v1::ZwlrDataControlOfferV1, ()),
+    ]);
+}
+
+delegate_noop!(App: zwlr_data_control_manager_v1::ZwlrDataControlManagerV1);
 delegate_noop!(App: wl_compositor::WlCompositor);
 delegate_noop!(App: wl_subcompositor::WlSubcompositor);
 delegate_noop!(App: wl_subsurface::WlSubsurface);
@@ -1074,4 +1114,58 @@ fn the_text_of_the_screen_keyboard_reaches_the_program() {
     assert_eq!(session.log(), ["text blur"]);
     session.server.commit_text("b");
     assert!(session.log().is_empty());
+}
+
+#[test]
+fn texts_are_copied_between_windows_and_android() {
+    const TEXT: &str = "text/plain;charset=utf-8";
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let manager: zwlr_data_control_manager_v1::ZwlrDataControlManagerV1 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    session.log();
+    let device = manager.get_data_device(&session.seat, &handle, ());
+    assert_eq!(session.log(), ["nothing"]);
+
+    // More than a pipe holds: the compositor must not wait for the program.
+    let long = "é".repeat(100_000);
+    session.server.set_clipboard(&long);
+    assert_eq!(session.log(), [TEXT, "offer"]);
+    let paste = |session: &mut Session, kind: &str| {
+        let (mut ours, theirs) = std::io::pipe().unwrap();
+        let offer = session.app.offer.clone().unwrap();
+        offer.receive(kind.into(), theirs.as_fd());
+        drop(theirs);
+        session.pump();
+        let mut text = String::new();
+        ours.read_to_string(&mut text).unwrap();
+        text
+    };
+    assert_eq!(paste(&mut session, TEXT), long);
+    assert_eq!(paste(&mut session, "image/png"), "");
+    assert!(session.server.take_copied().is_none());
+
+    let source = manager.create_data_source(&handle, ());
+    source.offer("text/rtf".into());
+    source.offer(TEXT.into());
+    device.set_selection(Some(&source));
+    let send = format!("send {TEXT}");
+    assert_eq!(session.log(), ["text/rtf", TEXT, "offer", &send]);
+    let mut text = String::new();
+    let copied = session.server.take_copied().unwrap();
+    File::from(copied).read_to_string(&mut text).unwrap();
+    assert_eq!(text, "from Windows");
+    // Another program pastes it.
+    assert_eq!(paste(&mut session, "text/rtf"), "from Windows");
+    assert_eq!(session.log(), ["send text/rtf"]);
+
+    // Pictures stay in Windows.
+    let picture = manager.create_data_source(&handle, ());
+    picture.offer("image/png".into());
+    device.set_selection(Some(&picture));
+    assert_eq!(session.log(), ["cancelled", "image/png", "offer"]);
+    assert!(session.server.take_copied().is_none());
+
+    picture.destroy();
+    assert_eq!(session.log(), ["nothing"]);
 }

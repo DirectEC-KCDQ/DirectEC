@@ -12,8 +12,12 @@ import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.readAnswer
 import kotlin.concurrent.thread
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -44,6 +48,7 @@ object SessionHost {
 
     private val mutableState = MutableStateFlow<SessionState>(SessionState.Idle)
     private val mutablePointer = MutableStateFlow(FREE_POINTER)
+    private val mutableCopies = MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val mutableRumbles = MutableStateFlow(emptyMap<Int, Rumble>())
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
@@ -51,6 +56,9 @@ object SessionHost {
 
     /** The last strength the game asked for each controller: missing the end of one would never stop it. */
     val rumbles: StateFlow<Map<Int, Rumble>> = mutableRumbles.asStateFlow()
+
+    /** Each text that a program copies. */
+    val copies: SharedFlow<String> = mutableCopies.asSharedFlow()
 
     val isActive: Boolean get() = mutableState.value is SessionState.Active
 
@@ -105,6 +113,7 @@ object SessionHost {
                     }
                 }
                 "pointer" -> mutablePointer.value = Pointer(event.isLocked, event.cursor ?: "default")
+                "copied" -> event.text?.let(mutableCopies::tryEmit)
                 // Wine limits them to a second, which Windows does not: the time is ignored.
                 "rumble" -> mutableRumbles.update { it + (event.slot to Rumble(event.low, event.high)) }
                 "ended", "failed" -> {

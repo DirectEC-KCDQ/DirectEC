@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! The thread linking Wine, the screen and the player.
 
+use crate::copies::read_copy;
 use crate::looper::Looper;
 use crate::stats::{FrameTimes, Smoothness};
 use directec_compositor::input::InputEvent;
@@ -9,6 +10,7 @@ use directec_compositor::scene::{Fit, SurfaceId};
 use directec_compositor::server::{Finishing, FrameRate, Monitor, PointerState, Server};
 use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
+use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::PathBuf;
@@ -24,6 +26,7 @@ enum Command {
     Detach(SyncSender<()>),
     Input(InputEvent, u32),
     Text(String),
+    Clipboard(String),
     ReleaseKeys(u32),
     LimitFrameRate(FrameRate),
     FinishImages(Finishing),
@@ -57,12 +60,14 @@ pub struct Display {
 
 impl Display {
     /// Returns once programs may connect. `size` is that of `window` in pixels.
-    /// `on_pointer` is told what the mouse becomes.
+    /// `on_pointer` is told what the mouse becomes, and `on_copy` the texts that programs
+    /// copy.
     pub fn start(
         config: Config,
         window: Window,
         size: (i32, i32),
         on_pointer: impl Fn(PointerState) + Send + 'static,
+        on_copy: impl Fn(String) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let monitor = (config.monitor.width, config.monitor.height);
         let (commands, received) = channel();
@@ -73,8 +78,11 @@ impl Display {
             .name("directec-display".into())
             .spawn({
                 let (wake, status) = (wake.clone(), status.clone());
-                let on_pointer = Box::new(on_pointer);
-                move || match Loop::new(config, &window, size, received, wake, status, on_pointer) {
+                let listeners = Listeners {
+                    on_pointer: Box::new(on_pointer),
+                    on_copy: Arc::new(on_copy),
+                };
+                move || match Loop::new(config, &window, size, received, wake, status, listeners) {
                     Ok(mut display) => {
                         let _ = sender.send(Ok(()));
                         if let Err(error) = display.run() {
@@ -159,6 +167,11 @@ impl Display {
         self.send(Command::Text(text));
     }
 
+    /// Lets the programs paste a text.
+    pub fn set_clipboard(&self, text: String) {
+        self.send(Command::Clipboard(text));
+    }
+
     /// Changes the frame rate of the game while it runs.
     pub fn limit_frame_rate(&self, rate: FrameRate) {
         self.send(Command::LimitFrameRate(rate));
@@ -192,6 +205,11 @@ struct Awaited {
     latch_time: u64,
 }
 
+struct Listeners {
+    on_pointer: Box<dyn Fn(PointerState) + Send>,
+    on_copy: Arc<dyn Fn(String) + Send + Sync>,
+}
+
 struct Loop {
     looper: Looper,
     server: Server<SurfacePresenter>,
@@ -200,7 +218,7 @@ struct Loop {
     status: Arc<Status>,
     awaited: Vec<Awaited>,
     pointer: PointerState,
-    on_pointer: Box<dyn Fn(PointerState)>,
+    listeners: Listeners,
 }
 
 impl Loop {
@@ -211,7 +229,7 @@ impl Loop {
         commands: Receiver<Command>,
         wake: Arc<OwnedFd>,
         status: Arc<Status>,
-        on_pointer: Box<dyn Fn(PointerState)>,
+        listeners: Listeners,
     ) -> io::Result<Self> {
         let looper = Looper::new().ok_or_else(|| io::Error::other("no looper"))?;
         let monitor = config.monitor;
@@ -229,7 +247,7 @@ impl Loop {
             status,
             awaited: Vec::new(),
             pointer: PointerState::default(),
-            on_pointer,
+            listeners,
         })
     }
 
@@ -253,7 +271,14 @@ impl Loop {
             let pointer = self.server.pointer();
             if pointer != self.pointer {
                 self.pointer = pointer;
-                (self.on_pointer)(pointer);
+                (self.listeners.on_pointer)(pointer);
+            }
+            if let Some(copied) = self.server.take_copied() {
+                let on_copy = self.listeners.on_copy.clone();
+                // The program may take its time. Without a thread, the text stays in Windows.
+                let _ = std::thread::Builder::new()
+                    .name("directec-copy".into())
+                    .spawn(move || read_copy(File::from(copied)).map(|text| on_copy(text)));
             }
             self.report()?;
             if self.server.wants_vsync() {
@@ -280,6 +305,7 @@ impl Loop {
             }
             Command::Input(event, time) => self.server.input(event, time),
             Command::Text(text) => self.server.commit_text(&text),
+            Command::Clipboard(text) => self.server.set_clipboard(&text),
             Command::ReleaseKeys(time) => self.server.release_keys(time),
             Command::LimitFrameRate(rate) => self.server.limit_frame_rate(rate),
             Command::FinishImages(finishing) => self.server.finish_images(finishing),

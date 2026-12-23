@@ -261,6 +261,8 @@ data class SessionEvent(
     @SerialName("is_locked") val isLocked: Boolean = false,
     /** Name of a CSS cursor, or none. */
     val cursor: String? = null,
+    /** What a program just copied. */
+    val text: String? = null,
     /** Shaders prepared so far. */
     val done: Int = 0,
     val total: Int = 0,

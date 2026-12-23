@@ -659,6 +659,7 @@ class ScreensTest {
         var hud by mutableStateOf(Hud())
         val actions = SessionActions(
             { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
+            paste = { done += "paste" },
         )
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
@@ -694,12 +695,13 @@ class ScreensTest {
         compose.onAllNodes(hasText("Alt + Entrée")).assertCountEquals(0)
         click("Clavier")
         click("Alt + Entrée")
+        click("Coller le texte du téléphone")
         click("Quitter")
         waitFor("sera perdu")
         picture("sidebar-closing-night")
         click("Rester")
         click("Fermer")
-        assertEquals(listOf("limit 48", "keys 2", "resume", "close"), done)
+        assertEquals(listOf("limit 48", "keys 2", "paste", "resume", "close"), done)
     }
 
     @Test

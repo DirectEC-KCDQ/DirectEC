@@ -49,8 +49,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 
 - OpenSL ES only plays: recording goes through AAudio. It does not tell when the sound
   crackled, so its latency never adapts.
-- The compositor does not exchange the clipboard with Android. Windows programs share
-  theirs.
+- Clipboard: only texts go from one side to the other, up to 256 KiB from Windows. What a
+  program copies goes to Android at once; the clipboard of the phone only enters Windows when
+  the player asks for it in the side bar, as it may hold a password. Never tried with Wine.
 - `tools/verify.sh` does not run the client tests of the compositor on Windows; the
   CI does.
 - During a game, the frame limit can only go below the one it was started with, by whole
@@ -294,3 +295,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the second in HDR10, from a game to what the screen would be given.
 - 2026-12-23: OpenSL ES as a second way out for the sound, and a switch for the videos of
   games. Five settings had no effect; all those that the application shows have one now.
+- 2026-12-23: a clipboard shared with Android, by the protocol that Wine prefers
+  (`wlr-data-control`). The compositor never waits for a program: a text longer than a pipe
+  is written by a thread. "Coller le texte du téléphone" types the text where the player
+  writes, and leaves it for Ctrl + V.
