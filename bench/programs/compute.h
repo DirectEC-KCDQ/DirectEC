@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// A shader that games would bring compiled. The compiler of Wine cannot write in structured
-// buffers yet, so this comes from the one of Windows (cs_5_0, without debug information):
-//
-// RWStructuredBuffer<uint> results : register(u0);
-// [numthreads(64, 1, 1)] void compute(uint3 id : SV_DispatchThreadID) { results[id.x] = id.x * id.x + 7; }
 static const unsigned char compute[] = {
     0x44, 0x58, 0x42, 0x43, 0x92, 0xfa, 0xe8, 0x3d, 0xd6, 0xd4, 0x62, 0xad, 0x3e, 0x82, 0xe8, 0x3a,
     0x49, 0xc6, 0x86, 0x35, 0x01, 0x00, 0x00, 0x00, 0xd0, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,

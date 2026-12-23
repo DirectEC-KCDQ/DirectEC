@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Copies windows drawn by the processor.
 
-/// Converts B, G, R, A lines to R, G, B, A. Strides are in bytes.
-///
-/// Lines missing from either side are left alone. Without `has_alpha`, the
-/// fourth byte of the source is undefined and becomes opaque.
 pub fn convert(
     source: &[u8],
     source_stride: usize,
@@ -40,7 +35,6 @@ mod tests {
 
     #[test]
     fn colours_are_reordered_and_padding_is_kept() {
-        // Two lines of one pixel, followed by padding on both sides.
         let source = [1, 2, 3, 4, 99, 99, 99, 99, 5, 6, 7, 8];
         let mut target = [0; 16];
         convert(&source, 8, true, &mut target, 8, 1);

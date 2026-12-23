@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Images enlarged by a real driver, compared with those drawn at once in the right size.
 
 mod bench;
 
@@ -18,14 +17,12 @@ const LARGE: vk::Extent2D = vk::Extent2D {
     height: 360,
 };
 
-/// What is at a place, in pixels of the large image.
 type Scene = fn(f32, f32) -> Color;
 
 fn nature(x: f32, y: f32) -> Color {
     landscape(x, y, 9)
 }
 
-/// Shapes with clean edges in all directions, as in most games.
 fn shapes(x: f32, y: f32) -> Color {
     let mut color = [0.25, 0.3, 0.4];
     for index in 0..40 {
@@ -45,7 +42,6 @@ fn shapes(x: f32, y: f32) -> Color {
     color
 }
 
-/// Each pixel is the mean of what it covers, as with antialiasing.
 fn draw(scene: Scene, size: vk::Extent2D) -> Vec<u8> {
     let scale = LARGE.width as f32 / size.width as f32;
     let mut pixels = Vec::with_capacity(bytes(size));
@@ -69,7 +65,6 @@ fn draw(scene: Scene, size: vk::Extent2D) -> Vec<u8> {
     pixels
 }
 
-/// What the display of a phone does by itself.
 fn stretch(small: &[u8]) -> Vec<u8> {
     let (width, height) = (SMALL.width as usize, SMALL.height as usize);
     let mut pixels = Vec::with_capacity(bytes(LARGE));
@@ -107,11 +102,8 @@ fn enlarge(gpu: &Gpu, small: &[u8], sharpness: f32) -> Vec<u8> {
         output_size: LARGE,
         idle: IDLE,
     };
-    // SAFETY: the images are those of the device, destroyed last, and `run` waits for the
-    // end.
     let enlarger = unsafe { Enlarger::new(&gpu.device, gpu.memory, &setup) }.unwrap();
     assert_eq!(enlarger.own().len(), 1);
-    // SAFETY: as above.
     gpu.run(|commands| unsafe { enlarger.record(commands, 0, 0, sharpness) });
     let result = exchange.download(output, LARGE);
     drop(enlarger);
@@ -140,7 +132,6 @@ fn enlarged_images_are_closer_to_large_ones_than_stretched_ones() {
             results.push(found);
         }
         assert!(results[0] > usual + 1.0, "{name}");
-        // More than the original has is a matter of taste, but edges gain from it.
         assert!(name != "shapes" || results[1] > usual + 1.0);
     }
 }

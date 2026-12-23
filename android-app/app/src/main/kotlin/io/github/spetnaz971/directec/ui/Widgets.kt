@@ -71,7 +71,6 @@ import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.tr
 import kotlin.math.roundToInt
 
-/** A surface that catches the light of the room, over a soft halo. */
 @Composable
 fun Modifier.raised(shape: Shape): Modifier {
     val light = LocalLight.current
@@ -82,7 +81,6 @@ fun Modifier.raised(shape: Shape): Modifier {
 
 private fun Light.edge() = Brush.verticalGradient(listOf(edgeTop, edgeBottom))
 
-/** Shows where the controller is. */
 @Composable
 fun Modifier.focusFrame(source: MutableInteractionSource, shape: Shape, growth: Float = 1.02f): Modifier {
     val isFocused by source.collectIsFocusedAsState()
@@ -108,7 +106,6 @@ fun ActionButton(
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
     if (isMain) {
-        // The frame would not show on a button of the same colour.
         val isFocused by source.collectIsFocusedAsState()
         val light = LocalLight.current
         val border = if (isFocused) {
@@ -136,7 +133,6 @@ fun ActionButton(
     }
 }
 
-/** Container of related things. */
 @Composable
 fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.raised(MaterialTheme.shapes.large), MaterialTheme.shapes.large, Color.Transparent, MaterialTheme.colorScheme.onSurface) {
@@ -147,7 +143,6 @@ fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Compos
     }
 }
 
-/** Bright text with a dark line around its letters: readable on anything, from black to white. */
 @Composable
 fun OutlinedText(text: String, style: TextStyle, modifier: Modifier = Modifier) = Box(modifier) {
     val width = with(LocalDensity.current) { style.fontSize.toPx() / 8 }
@@ -156,7 +151,6 @@ fun OutlinedText(text: String, style: TextStyle, modifier: Modifier = Modifier) 
     Text(text, style = style)
 }
 
-/** Text with an emoji before it. */
 @Composable
 fun EmojiRow(emoji: Emoji, content: @Composable ColumnScope.() -> Unit) = Row(
     Modifier.fillMaxWidth(),
@@ -187,7 +181,6 @@ fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: S
     }
 }
 
-/** Leads to another screen. */
 @Composable
 fun LinkRow(label: String, help: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
@@ -208,7 +201,6 @@ fun LinkRow(label: String, help: String, onClick: () -> Unit) {
     }
 }
 
-/** A name, and what is known of it. */
 @Composable
 fun FactRow(label: String, value: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
     Text(label, Modifier.weight(0.4f), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -223,7 +215,6 @@ fun Help(text: String, modifier: Modifier = Modifier) = Text(
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
-/** A share, in hundredths, in steps of [step]. */
 @Composable
 fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit, description: String = label) = Column {
     Text("$label : $value %", style = MaterialTheme.typography.titleMedium)
@@ -244,7 +235,6 @@ fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (
     )
 }
 
-/** One value among a few, all visible. */
 @Composable
 fun <T> Choice(
     options: List<Pair<T, String>>,
@@ -264,7 +254,6 @@ fun <T> Choice(
 
 private val HALF = 104.dp
 
-/** One control with two sides: a press anywhere slides it to the other one. */
 @Composable
 fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolean) -> Unit) {
     val source = remember { MutableInteractionSource() }
@@ -301,7 +290,6 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
     }
 }
 
-/** They may be shown in any language: Russian calls itself by its own name. */
 private val cyrillicLetters = '\u0400'..'\u045F'
 
 @Composable
@@ -337,7 +325,6 @@ private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew:
     }
 }
 
-/** Title of a screen, with the way back. */
 @Composable
 fun ScreenTitle(
     title: String,
@@ -354,7 +341,6 @@ fun ScreenTitle(
         if (onBack != null) IconAction(R.drawable.ic_back, tr("Retour"), onBack)
         if (isHome) Image(painterResource(R.drawable.logo_symbol), null, Modifier.height(44.dp))
         if (emoji != null) EmojiView(emoji, size = 36.dp)
-        // Smaller rather than cut, whatever the language.
         Text(
             title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(16.sp, 28.sp, 1.sp),
@@ -379,7 +365,6 @@ fun IconAction(icon: Int, label: String, onClick: () -> Unit) {
     }
 }
 
-/** Short fact about a game. */
 @Composable
 fun Badge(text: String, isWarning: Boolean = false) {
     val colors = MaterialTheme.colorScheme
@@ -392,12 +377,10 @@ fun Badge(text: String, isWarning: Boolean = false) {
     }
 }
 
-/** Follows a component from its installation to the first game that ran with it. */
 @Composable
 fun NewMark(text: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
     EmojiView(Emoji.New, size = 26.dp)
     Text(text, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
 }
 
-/** Room left around the content of a screen. */
 val screenPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)

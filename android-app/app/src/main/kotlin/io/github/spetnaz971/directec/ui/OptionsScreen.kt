@@ -39,7 +39,6 @@ import io.github.spetnaz971.directec.data.savesBattery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The end of the log says why a game stopped. */
 private const val SHOWN_LINES = 400
 
 @Composable
@@ -136,7 +135,6 @@ fun OptionsScreen(model: AppModel) {
     }
 }
 
-/** What the phone itself decides for games. */
 @Composable
 private fun PhonePanel() {
     val context = LocalContext.current
@@ -232,7 +230,6 @@ fun ComponentLicencesScreen(model: AppModel) {
     }
 }
 
-/** Made by tools/licences.py. */
 @Composable
 fun LicencesScreen(model: AppModel) {
     val assets = LocalContext.current.assets

@@ -29,13 +29,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/**
- * What the application sends to the core. The tests of the core read the same file: neither side
- * can change a request alone.
- */
 @RunWith(RobolectricTestRunner::class)
 class ContractTest {
-    /** Keeps the requests, and answers nothing. */
     private class Recorder : Backend {
         val requests = sortedMapOf<String, JsonElement>()
 
@@ -67,7 +62,6 @@ class ContractTest {
             "apis":["d3d9"],"engine":"unknown","anti_cheats":[],"uses_steam":false,"uses_wmv":false,"redistributables":[]}""",
     ).jsonObject
 
-    /** Every function of [Core] that asks something. */
     private val questions: List<suspend Core.() -> Unit> = listOf(
         { components() },
         { modules() },

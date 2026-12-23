@@ -15,9 +15,7 @@ pub struct Pipeline {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Compiled,
-    /// This driver lacks something the pipeline needs.
     Unsupported,
-    /// Refused by the driver, or damaged.
     Failed,
 }
 
@@ -31,9 +29,7 @@ impl Outcome {
     }
 }
 
-/// Follows a replay, from the threads that compile.
 pub trait Watcher: Sync {
-    /// The driver receives the pipeline: it may crash.
     fn begin(&self, thread: usize, index: usize);
     fn end(&self, thread: usize, index: usize, outcome: Outcome);
     fn is_cancelled(&self) -> bool;
@@ -41,14 +37,11 @@ pub trait Watcher: Sync {
 
 pub struct Replay {
     pub archives: Vec<PathBuf>,
-    /// Key of the description of the program that created the pipelines.
     pub application: Option<u64>,
-    /// In the order they are compiled.
     pub pipelines: Vec<Pipeline>,
     pub threads: usize,
 }
 
-/// The driver cannot be used, or the archives cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplayError;
 
@@ -60,30 +53,22 @@ impl std::fmt::Display for ReplayError {
 
 impl std::error::Error for ReplayError {}
 
-/// # Safety
-/// `user` must be the watcher given to `directec_replay`.
 unsafe fn watcher<'a, W>(user: *mut c_void) -> &'a W {
-    // SAFETY: according to the caller.
     unsafe { &*user.cast::<W>() }
 }
 
 unsafe extern "C" fn begin<W: Watcher>(user: *mut c_void, thread: u32, index: usize) {
-    // SAFETY: called by `directec_replay` with the pointer given to it.
     unsafe { watcher::<W>(user) }.begin(thread as usize, index);
 }
 
 unsafe extern "C" fn end<W: Watcher>(user: *mut c_void, thread: u32, index: usize, outcome: u32) {
-    // SAFETY: as above.
     unsafe { watcher::<W>(user) }.end(thread as usize, index, Outcome::from_native(outcome));
 }
 
 unsafe extern "C" fn is_cancelled<W: Watcher>(user: *mut c_void) -> bool {
-    // SAFETY: as above.
     unsafe { watcher::<W>(user) }.is_cancelled()
 }
 
-/// Compiles the pipelines. A process does it once, for one program: the functions of the
-/// driver are global. It must be made for this, as the driver may crash.
 pub fn replay<W: Watcher>(replay: &Replay, watcher: &W) -> Result<(), ReplayError> {
     let archives = c_paths(&replay.archives);
     let archives = pointers(&archives);
@@ -108,7 +93,6 @@ pub fn replay<W: Watcher>(replay: &Replay, watcher: &W) -> Result<(), ReplayErro
         end: end::<W>,
         is_cancelled: is_cancelled::<W>,
     };
-    // SAFETY: everything lives during the call, and the watcher may be shared.
     if unsafe { native::directec_replay(&request) } {
         Ok(())
     } else {

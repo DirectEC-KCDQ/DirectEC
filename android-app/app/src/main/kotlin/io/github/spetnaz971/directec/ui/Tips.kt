@@ -37,7 +37,6 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.tr
 
-/** Two short lessons, told as the player comes across what they are about. */
 enum class Lesson(private val french: String) {
     Launch("Lancer un jeu"),
     Discover("Découvrir DirectEC"),
@@ -46,7 +45,6 @@ enum class Lesson(private val french: String) {
     val title: String get() = tr(french)
 }
 
-/** Shown once, in this order when several are on the same screen. */
 enum class Tip(val lesson: Lesson, private val french: String) {
     Navigate(
         Lesson.Discover,
@@ -79,29 +77,24 @@ enum class Tip(val lesson: Lesson, private val french: String) {
     val text: String get() = tr(french)
 }
 
-/** Where the tips point at, on the screen shown now. */
 class TipAnchors {
     val places = mutableStateMapOf<Tip, IntRect>()
 }
 
 val LocalTipAnchors = compositionLocalOf { TipAnchors() }
 
-/** Gives [tip] something to point at. */
 @Composable
 fun Modifier.tip(tip: Tip): Modifier {
     val anchors = LocalTipAnchors.current
     DisposableEffect(tip) { onDispose { anchors.places.remove(tip) } }
     return onGloballyPositioned {
         val place = it.boundsInWindow().roundToIntRect()
-        // Scrolled away: its turn will come.
         if (place.isEmpty) anchors.places.remove(tip) else anchors.places[tip] = place
     }
 }
 
-/** The next tip among those that have something to point at. */
 fun nextTip(present: Set<Tip>, seen: Set<String>): Tip? = Tip.entries.find { it in present && it.name !in seen }
 
-/** Shows one tip at a time over the screen. */
 @Composable
 fun TipHost(model: AppModel, anchors: TipAnchors) {
     val seen by model.preferences.seenTips.collectAsStateWithLifecycle()
@@ -146,7 +139,6 @@ private fun Bubble(tip: Tip, onRead: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
-/** Under what it explains, else above, else next to it; always whole. */
 class Beside(private val place: IntRect, private val gap: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,

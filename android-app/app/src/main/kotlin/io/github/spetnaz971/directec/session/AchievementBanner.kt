@@ -29,7 +29,6 @@ import io.github.spetnaz971.directec.core.tr
 
 private const val ENTRANCE_MS = 250
 
-/** Small, and gone by itself. It takes no touch from the game. */
 @Composable
 fun AchievementBanner(achievement: Achievement, modifier: Modifier = Modifier) {
     val entrance = remember(achievement.id) { Animatable(0f) }

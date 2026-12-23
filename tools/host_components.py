@@ -62,7 +62,6 @@ def fetch(entry: dict, target: Path) -> None:
 
 
 def checkout(source: dict, folder: Path) -> None:
-    """The exact commit, with the projects it includes but not its test programs."""
     if (folder / ".complete").exists():
         return
     shutil.rmtree(folder, ignore_errors=True)
@@ -73,7 +72,6 @@ def checkout(source: dict, folder: Path) -> None:
     if (folder / ".gitmodules").exists():
         listed = run("git", "config", "-f", ".gitmodules", "--get-regexp", r"\.path$", folder=folder)
         paths = [line.split(" ", 1)[1] for line in listed.splitlines()]
-        # Relative addresses start from the one of the project.
         run("git", "remote", "add", "origin", source["repository"], folder=folder)
         wanted = [path for path in paths if not path.endswith("-bins")]
         update = ("git", "submodule", "update", "-q", "--init", "--recursive", "--depth", "1", "--")
@@ -90,7 +88,6 @@ def write_notices(source: dict, folder: Path, target: Path) -> None:
         and path.name.lower().startswith(NOTICES)
         and path.suffix.lower() in ("", ".txt", ".md", ".rst", ".mit", ".apache")
     ]
-    # Mesa keeps its licences in a folder.
     files += [path for path in sorted((folder / "licenses").rglob("*")) if path.is_file() and path not in files]
     require(bool(files), f"{source['repository']}: no licence found")
     with target.open("w", encoding="utf-8", newline="\n") as output:
@@ -104,7 +101,6 @@ def write_source(folder: Path, name: str, target: Path) -> None:
     def keep(item: tarfile.TarInfo) -> tarfile.TarInfo | None:
         if ".git" in item.name.split("/") or item.name.endswith("/.complete"):
             return None
-        # Windows forgets which files are programs.
         if item.isfile():
             with (folder.parent / item.name).open("rb") as file:
                 item.mode = 0o755 if file.read(2) == b"#!" else 0o644
@@ -117,7 +113,6 @@ def write_source(folder: Path, name: str, target: Path) -> None:
 
 
 def hosted_files() -> dict[str, str] | None:
-    """Digests by name, `None` without release."""
     releases = json.loads(run("gh", "api", f"repos/{REPOSITORY}/releases?per_page=100"))
     release = next((r for r in releases if r["tag_name"] == HOSTED_TAG), None)
     if release is None:
@@ -128,9 +123,7 @@ def hosted_files() -> dict[str, str] | None:
 
 
 def prepare(catalog: dict, hosted: dict[str, str], work: Path) -> list[Path]:
-    """Files to upload. A component goes last: nobody finds it without its notices."""
     notices, components = [], []
-    # What DirectEC builds from many projects, for this release or inside of its package.
     for name in archives():
         for extra in (work / f"{name}-notices.txt", work / f"{name}-source.tar.gz"):
             if extra.name in hosted:
@@ -178,8 +171,6 @@ def main() -> int:
         return 2
     work = Path(arguments[0]).absolute()
     work.mkdir(parents=True, exist_ok=True)
-    # Included projects only read this file. Windows needs the first setting, and must
-    # not change the ends of lines.
     settings = work / "gitconfig"
     settings.write_text("[core]\n\tlongpaths = true\n\tautocrlf = false\n", encoding="utf-8")
     os.environ["GIT_CONFIG_GLOBAL"] = str(settings)
@@ -199,7 +190,6 @@ def main() -> int:
                 "--title", "Composants", "--notes-file", str(notes))
         for file in files:
             run("gh", "release", "upload", HOSTED_TAG, str(file), "-R", REPOSITORY)
-        # What GitHub received is what was checked here.
         received = hosted_files() or {}
         for file in files:
             require(received.get(file.name) == digest(file), f"{file.name}: damaged by the upload")

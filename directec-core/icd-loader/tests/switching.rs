@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The player changes what is added to the images while a game runs.
 #![cfg(target_os = "linux")]
 
 mod game;
@@ -10,7 +9,6 @@ use directec_compositor::server::Finishing;
 use game::*;
 use std::time::Duration;
 
-/// Draws one image. Returns how many were displayed, and the size of the last one.
 fn draw(game: &Game, swapchain: vk::SwapchainKHR) -> Result<(usize, (i32, i32)), vk::Result> {
     let index = game.acquire(swapchain, u64::MAX)?;
     assert_eq!(game.present(swapchain, index, 0), vk::Result::SUCCESS);
@@ -37,7 +35,6 @@ fn draw(game: &Game, swapchain: vk::SwapchainKHR) -> Result<(usize, (i32, i32)),
 
 #[test]
 fn the_player_switches_while_the_game_runs() {
-    // Nothing is added at first. The game leaves room for images between its own.
     std::env::set_var("DIRECTEC_FPS_CAP", "36");
     std::env::set_var("DIRECTEC_PANEL", "1600x720");
     let game = Game::new();
@@ -49,7 +46,6 @@ fn the_player_switches_while_the_game_runs() {
     let mode = vk::PresentModeKHR::IMMEDIATE;
     let mut swapchain = game.swapchain(mode, vk::SwapchainKHR::null());
     let replace = |swapchain: &mut vk::SwapchainKHR| {
-        // The message crosses two threads: a few images may still leave without it.
         let end = (0..1000).find_map(|_| draw(&game, *swapchain).err());
         assert_eq!(end, Some(vk::Result::ERROR_OUT_OF_DATE_KHR));
         let old = *swapchain;
@@ -61,14 +57,12 @@ fn the_player_switches_while_the_game_runs() {
     choose(2, None);
     replace(&mut swapchain);
     let shown: Vec<_> = (0..4).map(|_| draw(&game, swapchain).unwrap().0).collect();
-    // There is nothing before the first one.
     assert_eq!(shown, [1, 2, 2, 2]);
 
     choose(1, Some(30));
     replace(&mut swapchain);
     assert_eq!(draw(&game, swapchain).unwrap(), (1, (1280, 720)));
 
-    // A game that does not replace its images keeps them, and is told only once.
     choose(1, None);
     let end = (0..1000).find_map(|_| draw(&game, swapchain).err());
     assert_eq!(end, Some(vk::Result::ERROR_OUT_OF_DATE_KHR));

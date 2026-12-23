@@ -59,7 +59,6 @@ class ShaderLibraryTest {
 
     private fun library(): ShaderLibrary {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        // Unknown to Robolectric.
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val source = "http://127.0.0.1:${server.address.port}/"
         return ShaderLibrary(Core(application, backend), File(folder.root, "shaders.json"), work, source) { time }
@@ -80,7 +79,6 @@ class ShaderLibraryTest {
         publish()
         assertEquals(Fetched(isKnown = true, added = 42), library().fetch(session, isAsked = false))
         assertEquals(mapOf("aa" to "one!", "bb" to "two!"), backend.received.toMap())
-        // The library has no list of keys here: the one of the application is used.
         assertEquals(listOf(MANIFEST, "keys.json", "packs/aa.foz", "packs/bb.foz"), requests)
         assertEquals(null, backend.keys)
         assertFalse(work.exists())

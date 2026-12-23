@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the doctor learnt on this phone. Never sent anywhere, and nothing is lost with it
-//! but time: what is needed to undo a treatment is kept apart.
 
 use crate::files::write;
 use crate::words::{likeness, Sketch};
@@ -10,34 +8,26 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The size the memory never exceeds.
 pub const LARGEST: usize = 10_000_000;
-/// Two errors are the same above it.
 const SAME: f32 = 0.85;
-/// They look alike above it.
 const ALIKE: f32 = 0.5;
 
-/// What changes how a treatment works.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Device {
     pub gpu: String,
-    /// Fingerprint of the system: its driver comes with it.
     pub system: String,
 }
 
-/// How a treatment went.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Episode {
     pub game: String,
     pub cause: String,
     pub treatment: String,
     pub has_worked: bool,
-    /// Of the errors it was given for.
     pub words: Sketch,
 }
 
-/// Causes found for errors the knowledge has no sign of.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Answer {
     words: Sketch,
@@ -48,9 +38,7 @@ struct Answer {
 #[serde(default)]
 pub struct Memory {
     device: Device,
-    /// Of the knowledge that gave the answers.
     revision: u32,
-    /// Oldest first, as the answers.
     episodes: Vec<Episode>,
     answers: Vec<Answer>,
 }
@@ -60,7 +48,6 @@ pub fn file(folder: &Path) -> PathBuf {
 }
 
 impl Memory {
-    /// A damaged memory is an empty one.
     pub fn open(folder: &Path, device: &Device, revision: u32) -> Self {
         let mut memory: Self = fs::read(file(folder))
             .ok()
@@ -68,7 +55,6 @@ impl Memory {
             .unwrap_or_default();
         if memory.device != *device {
             memory.device = device.clone();
-            // Another driver: what failed may work now.
             memory.episodes.retain(|episode| episode.has_worked);
         }
         if memory.revision != revision {
@@ -78,10 +64,8 @@ impl Memory {
         memory
     }
 
-    /// Forgets the oldest things rather than exceed `largest`.
     pub fn save(&mut self, folder: &Path, largest: usize) -> io::Result<()> {
         while serde_json::to_vec(self)?.len() > largest {
-            // Answers can be found again, episodes cannot.
             if !self.answers.is_empty() {
                 self.answers.drain(..self.answers.len().div_ceil(4));
             } else if !self.episodes.is_empty() {
@@ -93,7 +77,6 @@ impl Memory {
         write(&file(folder), self)
     }
 
-    /// The last word on a treatment replaces the one before.
     pub fn learn(&mut self, episode: Episode) {
         self.episodes.retain(|known| {
             (&known.game, &known.cause, &known.treatment)
@@ -113,7 +96,6 @@ impl Memory {
         })
     }
 
-    /// How many times it worked, for any game.
     pub fn successes(&self, cause: &str, treatment: &str) -> usize {
         self.episodes
             .iter()
@@ -122,7 +104,6 @@ impl Memory {
             .count()
     }
 
-    /// The cause of the closest errors that were cured on this phone.
     pub fn recall(&self, words: &[u32]) -> Option<&str> {
         self.episodes
             .iter()
@@ -179,7 +160,6 @@ mod tests {
         let size = fs::metadata(file(folder.path())).unwrap().len();
         assert!((1..=20_000).contains(&size), "{size}");
         let mut memory = Memory::open(folder.path(), &device("a"), 1);
-        // The last answers stay, and what was learnt.
         assert!(memory.answer(&[499]).is_some());
         assert!(memory.answer(&[0]).is_none());
         assert_eq!(memory.successes("crash", "t"), 1);

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the formats BC6 and BC7 fix once for all, from the Khronos Data Format
-//! Specification. The shader reads them as one array of words: see its constants.
 
-/// Which of two parts each pixel belongs to: a bit for each, the first one lowest.
 const TWO_PARTS: [u16; 64] = [
     0xcccc, 0x8888, 0xeeee, 0xecc8, 0xc880, 0xfeec, 0xfec8, 0xec80, 0xc800, 0xffec, 0xfe80, 0xe800,
     0xffe8, 0xff00, 0xfff0, 0xf000, 0xf710, 0x008e, 0x7100, 0x08ce, 0x008c, 0x7310, 0x3100, 0x8cce,
@@ -13,7 +10,6 @@ const TWO_PARTS: [u16; 64] = [
     0xccf0, 0x0fcc, 0x7744, 0xee22,
 ];
 
-/// The same for three parts, with two bits for each pixel.
 const THREE_PARTS: [u32; 64] = [
     0xaa685050, 0x6a5a5040, 0x5a5a4200, 0x5450a0a8, 0xa5a50000, 0xa0a05050, 0x5555a0a0, 0x5a5a5050,
     0xaa550000, 0xaa555500, 0xaaaa5500, 0x90909090, 0x94949494, 0xa4a4a4a4, 0xa9a59450, 0x2a0a4250,
@@ -25,14 +21,12 @@ const THREE_PARTS: [u32; 64] = [
     0xaaaa1414, 0xa05050a0, 0xa0a5a5a0, 0x96000000, 0x40804080, 0xa9a8a9a8, 0xaaaaaa44, 0x2a4a5254,
 ];
 
-/// The pixel whose index is shorter, in the second of two parts.
 const ANCHORS_OF_TWO: [u32; 64] = [
     15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 2, 8, 2, 2, 8, 8, 15, 2, 8,
     2, 2, 8, 8, 2, 2, 15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6, 6, 2, 6, 8, 15, 15, 2,
     2, 15, 15, 15, 15, 15, 2, 2, 15,
 ];
 
-/// The same in the second and in the last of three.
 const ANCHORS_OF_THREE: [[u32; 64]; 2] = [
     [
         3, 3, 15, 15, 8, 3, 15, 15, 8, 8, 6, 6, 6, 5, 3, 3, 3, 3, 8, 15, 3, 3, 6, 10, 5, 8, 8, 6,
@@ -46,9 +40,6 @@ const ANCHORS_OF_THREE: [[u32; 64]; 2] = [
     ],
 ];
 
-/// For each mode of BC7: parts; bits of the partition, of the rotation, of the swap of
-/// indices, of a color, of alpha; one more bit for each end, or for each part; bits of the
-/// first and of the second indices.
 const BC7_MODES: [[u32; 10]; 8] = [
     [3, 4, 0, 0, 4, 0, 1, 0, 3, 0],
     [2, 6, 0, 0, 6, 0, 0, 1, 3, 0],
@@ -60,15 +51,11 @@ const BC7_MODES: [[u32; 10]; 8] = [
     [2, 6, 0, 0, 5, 5, 1, 0, 2, 0],
 ];
 
-/// A mode of BC6: bits of the first end, then of each channel of the others.
 struct Layout {
     width: u32,
     others: [u32; 3],
     has_two_parts: bool,
-    /// The others are written as their distance to the first.
     is_moved: bool,
-    /// Where the bits go, in their order: a channel, an end (`w` to `z`), then a bit, or the
-    /// lowest one and `+` their number, or the highest one and `-` their number.
     bits: &'static str,
 }
 
@@ -121,12 +108,9 @@ const BC6_MODES: [Layout; 14] = [
     one(16, 4, "rw0+10 gw0+10 bw0+10 rx0+4 rw15-6 gx0+4 gw15-6 bx0+4 bw15-6"),
 ];
 
-/// The codes of modes that exist, or that are reserved.
 const BC6_CODES: usize = 18;
-/// Room for the bits of a mode, in runs.
 const BC6_RUNS: usize = 24;
 
-/// End, channel, lowest bit, length, and whether the highest bit comes first.
 fn run(text: &str) -> [u32; 5] {
     let mut letters = text.chars();
     let mut index = |names: &str| {
@@ -146,7 +130,6 @@ fn run(text: &str) -> [u32; 5] {
     }
 }
 
-/// All of them, as the shader reads them.
 pub fn words() -> Vec<u32> {
     let mut words: Vec<u32> = TWO_PARTS.iter().map(|&parts| parts.into()).collect();
     words.extend(THREE_PARTS);

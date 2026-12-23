@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// What Windows says about itself, its language, its clock, its registry and its folders.
 #include "check.h"
 #include <knownfolders.h>
 #include <lmcons.h>
@@ -40,7 +39,6 @@ void test_system(void)
     CHECK(memory.ullTotalPhys > 1ull << 30);
     CHECK(memory.ullAvailPhys && memory.ullAvailPhys <= memory.ullTotalPhys);
 #if defined(__i386__)
-    // The program says that it uses addresses above 2 GB.
     CHECK(memory.ullTotalVirtual > 0xf0000000ull);
 #endif
 
@@ -115,7 +113,6 @@ void test_clock(void)
     CHECK(multimedia_time + 32 > elapsed && multimedia_time < elapsed + 32);
     CHECK(system_time + 32 > elapsed && system_time < elapsed + 32);
 
-    // Games ask for this, then sleep one millisecond between their frames.
     CHECK(timeGetDevCaps(&period, sizeof period) == TIMERR_NOERROR && period.wPeriodMin == 1);
     CHECK(timeBeginPeriod(1) == TIMERR_NOERROR);
     start = milliseconds();
@@ -156,7 +153,6 @@ void test_registry(void)
     CHECK(!RegCloseKey(key));
     CHECK(!RegDeleteKeyW(HKEY_CURRENT_USER, path));
 
-    // Read by many installers and games.
     CHECK(!RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows NT\\CurrentVersion", 0,
                          KEY_READ | KEY_WOW64_64KEY, &machine));
     size = sizeof text;
@@ -190,7 +186,6 @@ void test_folders(void)
     CHECK(GetTempPathW(COUNT(temporary), temporary) && GetFileAttributesW(temporary) != INVALID_FILE_ATTRIBUTES);
     CHECK(GetSystemDirectoryW(system, COUNT(system)) && !_wcsicmp(system, L"C:\\windows\\system32"));
 
-    // A shortcut, as every installer makes.
     IShellLinkW *link;
     IPersistFile *file;
     WCHAR target[MAX_PATH] = L"", name[MAX_PATH];

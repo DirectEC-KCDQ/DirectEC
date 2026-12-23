@@ -16,12 +16,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.spetnaz971.directec.R
 
-/** Animated emojis, made by `tools/brand/emojis.py`. */
 enum class Emoji(
     @param:DrawableRes val picture: Int,
-    /** Sharp up to there. */
     val size: Dp,
-    /** Those that stay on the screen come to rest; the others last as long as what they tell. */
     val repeats: Int,
 ) {
     Loading(R.drawable.emoji_loading, 42.dp, AnimatedImageDrawable.REPEAT_INFINITE),
@@ -34,7 +31,6 @@ enum class Emoji(
     New(R.drawable.emoji_new, 36.dp, 2),
 }
 
-/** Only an ornament: the text beside it says the same to those who do not see it. */
 @Composable
 fun EmojiView(emoji: Emoji, modifier: Modifier = Modifier, size: Dp = emoji.size) = key(emoji) {
     AndroidView(
@@ -43,7 +39,6 @@ fun EmojiView(emoji: Emoji, modifier: Modifier = Modifier, size: Dp = emoji.size
                 setImageResource(emoji.picture)
                 val animation = drawable as? AnimatedImageDrawable
                 animation?.repeatCount = emoji.repeats
-                // The player may have removed the animations of the phone.
                 if (ValueAnimator.areAnimatorsEnabled()) animation?.start()
             }
         },

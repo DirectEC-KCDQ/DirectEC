@@ -1,13 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-"""Makes the banners of the front page from the official logo and the screens of the application.
-
-usage: banner.py <logo.png> <folder of the pictures of the screens> <folder of the banners>
-
-The pictures come from the tests of the application (`ScreensTest`). Writes one banner for
-wide windows, one for phones and one for links shared elsewhere. The logo is only resized.
-Needs Chrome, whose path may be given in the variable CHROME, and Pillow.
-"""
 import base64, os, pathlib, shutil, subprocess, sys, tempfile
 from PIL import Image
 
@@ -65,7 +57,6 @@ TALL = '''
 </div>
 '''
 
-# Name, content, width, height, pixels for one of them, height above the content.
 BANNERS = [
     ('banner-wide.webp', WIDE, 1600, 600, 2, 0),
     ('banner-tall.webp', TALL, 720, 880, 2, 0),
@@ -94,7 +85,6 @@ def main(logo, screens, folder):
     for name, body, width, height, scale, above in BANNERS:
         for key, value in parts.items():
             body = body.replace(f'"{key}"', f'"{value}"')
-        # Round corners on the page of the project; other sites cut the picture themselves.
         shape = '.stage { border-radius: 26px; }' if name.endswith('.webp') else ''
         with tempfile.TemporaryDirectory() as work:
             page, shot = pathlib.Path(work) / 'page.html', pathlib.Path(work) / 'shot.png'

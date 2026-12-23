@@ -7,12 +7,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 
-/// Writes the pipelines of a device to an archive, from a thread of its own.
 pub struct Recorder(NonNull<DirectecRecorder>);
 
-// SAFETY: the recorder of Fossilize has a lock for the calls that record.
 unsafe impl Send for Recorder {}
-// SAFETY: as above.
 unsafe impl Sync for Recorder {}
 
 pub(crate) fn c_paths(paths: &[PathBuf]) -> Vec<CString> {
@@ -27,14 +24,6 @@ pub(crate) fn pointers(texts: &[CString]) -> Vec<*const c_char> {
 }
 
 impl Recorder {
-    /// Writes to `<path>.<number>.foz` what neither `<path>.foz` nor the `known` archives
-    /// hold, and to `<used>.<number>.foz` the names of all the pipelines, even those already
-    /// known. The new thread has the signal mask and the priority of the caller.
-    ///
-    /// # Safety
-    /// `application` must be null or point to a `VkApplicationInfo`, `features` must be
-    /// the `pNext` chain of a `VkDeviceCreateInfo` and `enabled_features` its
-    /// `pEnabledFeatures`.
     pub unsafe fn new(
         path: &Path,
         used: &Path,
@@ -47,7 +36,6 @@ impl Recorder {
         let used = CString::new(used.as_os_str().as_bytes()).ok()?;
         let known = c_paths(known);
         let known = pointers(&known);
-        // SAFETY: the texts live during the call, the rest is up to the caller.
         let recorder = unsafe {
             native::directec_recorder_new(
                 path.as_ptr(),
@@ -62,21 +50,10 @@ impl Recorder {
         NonNull::new(recorder).map(Self)
     }
 
-    /// Whether the object could be recorded. The pipelines made of one that could not are
-    /// not recorded either.
-    ///
-    /// # Safety
-    /// `info` must point to the structure `object` was created from.
     pub unsafe fn record(&self, kind: Object, object: u64, info: *const c_void) -> bool {
-        // SAFETY: the recorder is alive, the rest is up to the caller.
         unsafe { native::directec_record(self.0.as_ptr(), kind, object, info) }
     }
 
-    /// `identify` is `vkGetShaderModuleCreateInfoIdentifierEXT`, null for a program that
-    /// does not use the identifiers of shaders.
-    ///
-    /// # Safety
-    /// `infos` must point to the structures `pipelines` were created from, on `device`.
     pub unsafe fn record_pipelines(
         &self,
         kind: Pipelines,
@@ -90,7 +67,6 @@ impl Recorder {
         } else {
             device
         };
-        // SAFETY: the recorder is alive, the rest is up to the caller.
         unsafe {
             native::directec_record_pipelines(
                 self.0.as_ptr(),
@@ -106,9 +82,7 @@ impl Recorder {
 }
 
 impl Drop for Recorder {
-    /// Waits until everything is written.
     fn drop(&mut self) {
-        // SAFETY: created by `directec_recorder_new`, and not used anymore.
         unsafe { native::directec_recorder_free(self.0.as_ptr()) };
     }
 }

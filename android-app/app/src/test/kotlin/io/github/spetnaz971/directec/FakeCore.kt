@@ -15,30 +15,24 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** Answers like the core of a Redmagic 11 Pro would. */
 class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
 
-    /** What the folder of any game holds. */
     var picture: File? = null
     var steam = """{"is_installed":false,"apps":[]}"""
     var epic = """{"is_installed":false,"apps":[]}"""
     var achievements = "null"
 
-    /** The last one asked for. */
     var steamSpeed: String? = null
     var hasNewSaves = false
     var caches = 1_350_000_000L
     val saves = mutableListOf<JsonElement>()
 
-    /** Recorded by the player, only met by others, compiled. */
     var shaders = Triple(0, 0, 0)
 
-    /** Shaders of the packs of the shared library, by their SHA-256. */
     val packs = mutableMapOf<String, Int>()
     val received = mutableMapOf<String, String>()
 
-    /** Minutes after a fixed day. */
     fun save(minutes: Long, reason: String): JsonElement {
         val time = 1_890_000_000_000 + minutes * 60_000
         val copy = parse("""{"id":$time,"reason":"$reason","files":3,"bytes":2400000,"modified":$time}""")
@@ -48,15 +42,12 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
     override fun init(files: String, nativeLibs: String): String = """{"ok":null}"""
 
-    /** The list of keys it was given. */
     var keys: String? = null
 
-    /** What the doctor says of the last session, what it did, and what the player answered. */
     var isHealthy = false
     val treated = mutableListOf<JsonElement>()
     val verdicts = mutableListOf<String>()
 
-    /** A profile the library has shaders for, when it has none for this phone. */
     var others: String? = null
     var fit = "same"
 
@@ -76,7 +67,6 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
             component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
         }
-        // As the real one without a choice: a version of the catalogue comes before an imported one.
         "session/components" -> {
             val settings = body.getValue("settings").jsonObject
             val chosen = parts.groupBy { it.getValue("kind").jsonPrimitive.content }.mapNotNull { (kind, all) ->
@@ -173,7 +163,6 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         else -> null
     }
 
-    /** Of a game that fell in a library added by a mod. */
     private fun consultation(symptom: JsonPrimitive?): JsonElement {
         val crash = """{"id":"crash","origin":"dxvk","severity":"fatal","certainty":"sure","title":"Plantage du jeu",
             "advice":"Cause exacte non identifiée. Applique les solutions une par une, dans l'ordre proposé.",
@@ -233,7 +222,6 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             put("unpacked_bytes", 12_900_000)
         }
 
-        /** Everything needed to play. */
         fun ready() = FakeCore(
             mutableListOf(
                 component("runtime-libs-1", "runtime-libs"),

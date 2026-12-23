@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The Vulkan functions given to applications instead of the driver's.
 
 use crate::driver::{self, Driver};
 use crate::pipelines::{Keeper, Store, QUIET};
@@ -26,7 +25,6 @@ pub struct Instance {
     pub raw: ash::Instance,
     driver: &'static Driver,
     program: Option<Program>,
-    /// The player wants HDR10, and the program knows that there are several colour spaces.
     has_hdr10: bool,
 }
 
@@ -39,30 +37,23 @@ pub struct Device {
     physical: vk::PhysicalDevice,
     pipelines: Option<Pipelines>,
     recording: Option<Recording>,
-    /// Families of the queues that draw, by queue. Only known if images are finished.
     drawing_queues: HashMap<u64, u32>,
-    /// Only if the driver lacks formats of the games.
     pub textures: Option<textures::Textures>,
-    /// The driver refuses shaders that it should accept, see `repairs.rs`.
     needs_repairs: bool,
-    /// Names a shader without creating it, if the driver can.
     identify_code: Option<vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT>,
 }
 
-/// Compiled shaders, kept for a driver that does not do it.
 struct Pipelines {
     cache: vk::PipelineCache,
     keeper: Keeper,
 }
 
-/// Drivers that keep their compiled shaders themselves.
 const KEEPS_SHADERS: [vk::DriverId; 3] = [
     vk::DriverId::MESA_TURNIP,
     vk::DriverId::MESA_PANVK,
     vk::DriverId::MESA_RADV,
 ];
 
-/// Finds our data from the handles of the driver.
 pub struct Handles<T>(LazyLock<RwLock<HashMap<u64, Arc<T>>>>);
 
 impl<T> Handles<T> {
@@ -109,7 +100,6 @@ static INSTANCES: Handles<Instance> = Handles::new();
 pub static PHYSICAL_DEVICES: Handles<Instance> = Handles::new();
 pub static DEVICES: Handles<Device> = Handles::new();
 
-/// Features implemented here, which the driver must not hear of.
 const FEATURES: [vk::StructureType; 3] = [
     vk::StructureType::PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT,
     vk::StructureType::PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR,
@@ -117,25 +107,16 @@ const FEATURES: [vk::StructureType; 3] = [
 ];
 
 impl Instance {
-    /// Looks a function up in the driver, under any of its names.
-    ///
-    /// # Safety
-    /// `T` must be the type of the function.
     pub unsafe fn function<T: Copy>(&self, names: &[&CStr]) -> Option<T> {
         const { assert!(size_of::<T>() == size_of::<Function>()) };
-        names.iter().find_map(|name| {
-            // SAFETY: the instance is alive, and the type right according to the
-            // caller.
-            unsafe {
-                (self.driver.get_instance_proc_addr)(self.raw.handle(), name.as_ptr())
-                    .map(|function| std::mem::transmute_copy::<Function, T>(&function))
-            }
+        names.iter().find_map(|name| unsafe {
+            (self.driver.get_instance_proc_addr)(self.raw.handle(), name.as_ptr())
+                .map(|function| std::mem::transmute_copy::<Function, T>(&function))
         })
     }
 }
 
 impl Pipelines {
-    /// `None` if the driver does this, or if there is nowhere to do it.
     fn new(
         instance: &Instance,
         physical: vk::PhysicalDevice,
@@ -147,16 +128,13 @@ impl Pipelines {
         {
             return None;
         }
-        // SAFETY: the physical device belongs to the instance.
         let properties = unsafe { instance.raw.get_physical_device_properties(physical) };
-        // Wine names its processes after the program they run.
         let program = std::fs::read_to_string("/proc/self/comm").unwrap_or_default();
         let mut store = Store::new(Path::new(&directory), &program, &properties)
             .inspect_err(|error| eprintln!("directec-vulkan: shaders not kept: {error}"))
             .ok()?;
         let create = |content: &[u8]| {
             let info = vk::PipelineCacheCreateInfo::default().initial_data(content);
-            // SAFETY: the device is alive, and the driver checks the content.
             unsafe { device.create_pipeline_cache(&info, None) }
         };
         let cache = create(&store.read()).or_else(|_| create(&[])).ok()?;
@@ -167,13 +145,11 @@ impl Pipelines {
         };
         let content = {
             let device = device.clone();
-            // SAFETY: `destroy_device` ends the thread before the cache.
             move || unsafe { device.get_pipeline_cache_data(cache) }.ok()
         };
         match Keeper::new(store, QUIET, prepare, content) {
             Ok(keeper) => Some(Self { cache, keeper }),
             Err(_) => {
-                // SAFETY: just created, and not used.
                 unsafe { device.destroy_pipeline_cache(cache, None) };
                 None
             }
@@ -181,14 +157,12 @@ impl Pipelines {
     }
 }
 
-/// Empty if the driver does not tell.
 fn driver_properties(
     instance: &Instance,
     physical: vk::PhysicalDevice,
 ) -> vk::PhysicalDeviceDriverProperties<'static> {
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
-    // SAFETY: the type is that of both names, and the structures are valid.
     unsafe {
         if let Some(query) = instance.function::<vk::PFN_vkGetPhysicalDeviceProperties2>(&[
             c"vkGetPhysicalDeviceProperties2",
@@ -201,7 +175,6 @@ fn driver_properties(
 }
 
 impl Device {
-    /// Compiles with the cache of the application, or with ours if it has none.
     fn compile(
         &self,
         cache: vk::PipelineCache,
@@ -220,10 +193,6 @@ impl Device {
         result
     }
 
-    /// Keeps the recipes of the pipelines that were created.
-    ///
-    /// # Safety
-    /// The arguments must be those of the function that returned `result`.
     unsafe fn keep_pipelines<T>(
         &self,
         kind: PipelineKind,
@@ -233,7 +202,6 @@ impl Device {
         result: vk::Result,
     ) {
         if let (vk::Result::SUCCESS, Some(recording)) = (result, &self.recording) {
-            // SAFETY: according to the caller.
             unsafe {
                 let pipelines = slice(output, count);
                 recording.keep_pipelines(kind, self.raw.handle(), infos, pipelines);
@@ -241,27 +209,21 @@ impl Device {
         }
     }
 
-    /// The family of a queue, if it draws.
     pub fn drawing_family(&self, queue: vk::Queue) -> Option<u32> {
         self.drawing_queues.get(&queue.as_raw()).copied()
     }
 
     pub fn memory_properties(&self) -> vk::PhysicalDeviceMemoryProperties {
-        // SAFETY: the physical device belongs to the instance.
         unsafe { (self.instance.raw).get_physical_device_memory_properties(self.physical) }
     }
 
-    /// Whether the driver shares images of this kind.
     pub fn can_share(&self, create: &vk::ImageCreateInfo<'_>) -> bool {
         let (format, usage) = (create.format, create.usage);
-        // SAFETY: the physical device belongs to the instance.
         unsafe { shared_image_usage(&self.instance, self.physical, format, usage, create.flags) }
             .is_some()
     }
 
-    /// Flags the driver wants on the buffers behind such an image.
     pub fn buffer_usage(&self, create: &vk::ImageCreateInfo<'_>) -> u64 {
-        // SAFETY: the physical device belongs to the instance.
         unsafe {
             shared_image_usage(
                 &self.instance,
@@ -275,10 +237,6 @@ impl Device {
     }
 }
 
-/// `None` if the driver cannot share images of this kind.
-///
-/// # Safety
-/// `physical` must belong to `instance`.
 unsafe fn shared_image_usage(
     instance: &Instance,
     physical: vk::PhysicalDevice,
@@ -286,7 +244,6 @@ unsafe fn shared_image_usage(
     usage: vk::ImageUsageFlags,
     flags: vk::ImageCreateFlags,
 ) -> Option<u64> {
-    // SAFETY: the type is that of both names.
     let query: vk::PFN_vkGetPhysicalDeviceImageFormatProperties2 = unsafe {
         instance.function(&[
             c"vkGetPhysicalDeviceImageFormatProperties2",
@@ -304,42 +261,31 @@ unsafe fn shared_image_usage(
         .push_next(&mut external);
     let mut buffer = vk::AndroidHardwareBufferUsageANDROID::default();
     let mut properties = vk::ImageFormatProperties2::default().push_next(&mut buffer);
-    // SAFETY: the structures are valid for the call.
     let result = unsafe { query(physical, &info, &mut properties) };
     (result == vk::Result::SUCCESS).then_some(buffer.android_hardware_buffer_usage)
 }
 
-/// # Safety
-/// `names` must point to `count` strings, valid as long as the result.
 unsafe fn names<'a>(names: *const *const c_char, count: u32) -> Vec<&'a CStr> {
     if names.is_null() {
         return Vec::new();
     }
-    // SAFETY: valid according to the caller.
     unsafe { std::slice::from_raw_parts(names, count as usize) }
         .iter()
-        // SAFETY: as above.
         .map(|&name| unsafe { CStr::from_ptr(name) })
         .collect()
 }
 
-/// # Safety
-/// `items` must be null or point to `count` items, valid as long as the result.
 pub unsafe fn slice<'a, T>(items: *const T, count: u32) -> &'a [T] {
     if items.is_null() {
         return &[];
     }
-    // SAFETY: valid according to the caller.
     unsafe { std::slice::from_raw_parts(items, count as usize) }
 }
 
-/// Lets the kernel write eight bytes over themselves: it reports an error where
-/// the processor would crash.
 pub fn is_writable(address: *const c_void) -> bool {
     let Ok((output, input)) = rustix::pipe::pipe() else {
         return false;
     };
-    // SAFETY: the kernel checks the address, and the content does not change.
     unsafe {
         use std::os::fd::AsRawFd;
         libc::write(input.as_raw_fd(), address, 8) == 8
@@ -347,7 +293,6 @@ pub fn is_writable(address: *const c_void) -> bool {
     }
 }
 
-/// Reads all the items of a `vkEnumerate*` function.
 fn read_all<T: Copy + Default>(
     mut call: impl FnMut(*mut u32, *mut T) -> vk::Result,
 ) -> Result<Vec<T>, vk::Result> {
@@ -366,26 +311,18 @@ fn read_all<T: Copy + Default>(
     }
 }
 
-// Instances
-
 unsafe extern "system" fn enumerate_instance_version(version: *mut u32) -> vk::Result {
-    let function = driver::current().and_then(|driver| {
-        // SAFETY: this function may be queried without an instance.
-        unsafe {
-            (driver.get_instance_proc_addr)(
-                vk::Instance::null(),
-                c"vkEnumerateInstanceVersion".as_ptr(),
-            )
-        }
+    let function = driver::current().and_then(|driver| unsafe {
+        (driver.get_instance_proc_addr)(
+            vk::Instance::null(),
+            c"vkEnumerateInstanceVersion".as_ptr(),
+        )
     });
     match function {
-        // SAFETY: the name designates a function of this type, called with the
-        // arguments of the application.
         Some(function) => unsafe {
             std::mem::transmute::<Function, vk::PFN_vkEnumerateInstanceVersion>(function)(version)
         },
         None => {
-            // SAFETY: valid according to the application.
             unsafe { *version = vk::API_VERSION_1_0 };
             vk::Result::SUCCESS
         }
@@ -396,7 +333,6 @@ unsafe extern "system" fn enumerate_instance_layers(
     count: *mut u32,
     output: *mut vk::LayerProperties,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe { extensions::enumerate(&[], count, output) }
 }
 
@@ -411,14 +347,12 @@ unsafe extern "system" fn enumerate_instance_extensions(
     let Some(driver) = driver::current() else {
         return vk::Result::ERROR_INCOMPATIBLE_DRIVER;
     };
-    let list = read_all(|count, items| {
-        // SAFETY: called as specified.
-        unsafe { (driver.enumerate_instance_extension_properties)(ptr::null(), count, items) }
+    let list = read_all(|count, items| unsafe {
+        (driver.enumerate_instance_extension_properties)(ptr::null(), count, items)
     });
     match list {
         Ok(list) => {
             let list = extensions::advertise(&list, &extensions::INSTANCE);
-            // SAFETY: valid according to the application.
             unsafe { extensions::enumerate(&list, count, output) }
         }
         Err(error) => error,
@@ -433,9 +367,7 @@ unsafe extern "system" fn create_instance(
     let Some(driver) = driver::current() else {
         return vk::Result::ERROR_INCOMPATIBLE_DRIVER;
     };
-    // SAFETY: valid according to the application.
     let mut info = unsafe { *info };
-    // SAFETY: as above.
     let requested = unsafe {
         names(
             info.pp_enabled_extension_names,
@@ -448,11 +380,8 @@ unsafe extern "system" fn create_instance(
         .collect();
     info.enabled_extension_count = forwarded.len() as u32;
     info.pp_enabled_extension_names = forwarded.as_ptr();
-    // SAFETY: the structure is valid for the call.
     let result = unsafe { (driver.create_instance)(&info, allocator, output) };
     if result == vk::Result::SUCCESS {
-        // SAFETY: the driver wrote the handle, and gives functions of the types
-        // expected for their names.
         let (handle, raw) = unsafe {
             let handle = *output;
             let raw = ash::Instance::load_with(
@@ -464,7 +393,6 @@ unsafe extern "system" fn create_instance(
             );
             (handle, raw)
         };
-        // SAFETY: valid according to the application.
         let program = unsafe { Program::new(info.p_application_info) };
         let instance = Instance {
             raw,
@@ -489,7 +417,6 @@ unsafe extern "system" fn destroy_instance(
     textures::forget(|physical| gone.contains(&physical));
     PHYSICAL_DEVICES.retain(|_, owner| owner.raw.handle() != handle);
     INSTANCES.retain(|key, _| key != handle.as_raw());
-    // SAFETY: valid according to the application.
     unsafe { (instance.raw.fp_v1_0().destroy_instance)(handle, allocator) }
 }
 
@@ -501,7 +428,6 @@ unsafe extern "system" fn enumerate_physical_devices(
     let Some(instance) = INSTANCES.get(handle) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         let result = (instance.raw.fp_v1_0().enumerate_physical_devices)(handle, count, output);
         if result.as_raw() >= 0 && !output.is_null() {
@@ -521,8 +447,6 @@ unsafe extern "system" fn enumerate_physical_device_groups(
     let Some(instance) = INSTANCES.get(handle) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: the type is that of both names; the arguments are valid according to
-    // the application.
     unsafe {
         let Some(function) = instance.function::<vk::PFN_vkEnumeratePhysicalDeviceGroups>(&[
             c"vkEnumeratePhysicalDeviceGroups",
@@ -543,17 +467,12 @@ unsafe extern "system" fn enumerate_physical_device_groups(
     }
 }
 
-// Physical devices
-
 fn driver_extensions(
     instance: &Instance,
     physical: vk::PhysicalDevice,
 ) -> Result<Vec<vk::ExtensionProperties>, vk::Result> {
     let function = instance.raw.fp_v1_0().enumerate_device_extension_properties;
-    read_all(|count, items| {
-        // SAFETY: the physical device belongs to the instance; called as specified.
-        unsafe { function(physical, ptr::null(), count, items) }
-    })
+    read_all(|count, items| unsafe { function(physical, ptr::null(), count, items) })
 }
 
 unsafe extern "system" fn enumerate_device_extensions(
@@ -587,7 +506,6 @@ unsafe extern "system" fn enumerate_device_extensions(
                 &[]
             };
             let list = extensions::advertise(&list, ours);
-            // SAFETY: valid according to the application.
             unsafe { extensions::enumerate(&list, count, output) }
         }
         Err(error) => error,
@@ -601,8 +519,6 @@ unsafe extern "system" fn get_features2(
     let Some(instance) = PHYSICAL_DEVICES.get(physical) else {
         return;
     };
-    // SAFETY: the type is that of both names; the chain is valid and writable
-    // according to the application.
     unsafe {
         if let Some(function) = instance.function::<vk::PFN_vkGetPhysicalDeviceFeatures2>(&[
             c"vkGetPhysicalDeviceFeatures2",
@@ -616,7 +532,6 @@ unsafe extern "system" fn get_features2(
             }
         }
         for kind in FEATURES {
-            // Each of these structures holds a single flag.
             if let Some(found) = chain::find_mut((*features).p_next, kind) {
                 (*found.cast::<vk::PhysicalDevicePresentIdFeaturesKHR>()).present_id = vk::TRUE;
             }
@@ -631,8 +546,6 @@ unsafe extern "system" fn get_properties2(
     let Some(instance) = PHYSICAL_DEVICES.get(physical) else {
         return;
     };
-    // SAFETY: the type is that of both names; the chain is valid and writable
-    // according to the application.
     unsafe {
         if let Some(function) = instance.function::<vk::PFN_vkGetPhysicalDeviceProperties2>(&[
             c"vkGetPhysicalDeviceProperties2",
@@ -656,7 +569,6 @@ fn memory_limit() -> Option<u64> {
     *LIMIT
 }
 
-/// Applies the choices of the player to what the driver announces.
 fn adjust_memory(properties: &mut vk::PhysicalDeviceMemoryProperties) {
     memory::clamp_heaps(properties, memory_limit());
     if std::env::var_os("DIRECTEC_HOST_CACHED").is_none_or(|value| value != "0") {
@@ -669,7 +581,6 @@ unsafe extern "system" fn get_memory_properties(
     output: *mut vk::PhysicalDeviceMemoryProperties,
 ) {
     if let Some(instance) = PHYSICAL_DEVICES.get(physical) {
-        // SAFETY: valid according to the application.
         unsafe {
             (instance.raw.fp_v1_0().get_physical_device_memory_properties)(physical, output);
             adjust_memory(&mut *output);
@@ -684,8 +595,6 @@ unsafe extern "system" fn get_memory_properties2(
     let Some(instance) = PHYSICAL_DEVICES.get(physical) else {
         return;
     };
-    // SAFETY: the type is that of both names; the chain is valid and writable
-    // according to the application.
     unsafe {
         if let Some(function) =
             instance.function::<vk::PFN_vkGetPhysicalDeviceMemoryProperties2>(&[
@@ -707,12 +616,7 @@ unsafe extern "system" fn get_memory_properties2(
     }
 }
 
-// Surfaces
-
-/// # Safety
-/// `handle` must be null or a live surface created here.
 unsafe fn surface<'a>(handle: vk::SurfaceKHR) -> Option<&'a Surface> {
-    // SAFETY: valid according to the caller.
     unsafe { (handle.as_raw() as *const Surface).as_ref() }
 }
 
@@ -722,7 +626,6 @@ unsafe extern "system" fn create_wayland_surface(
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::SurfaceKHR,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe {
         let surface = Box::new(Surface::new((*info).display.cast(), (*info).surface.cast()));
         *output = vk::SurfaceKHR::from_raw(Box::into_raw(surface) as u64);
@@ -737,7 +640,6 @@ unsafe extern "system" fn create_headless_surface(
     output: *mut vk::SurfaceKHR,
 ) -> vk::Result {
     let surface = Box::into_raw(Box::new(Surface::hidden()));
-    // SAFETY: valid according to the application.
     unsafe { *output = vk::SurfaceKHR::from_raw(surface as u64) };
     vk::Result::SUCCESS
 }
@@ -748,7 +650,6 @@ unsafe extern "system" fn destroy_surface(
     _: *const vk::AllocationCallbacks<'_>,
 ) {
     if handle != vk::SurfaceKHR::null() {
-        // SAFETY: created by one of the functions above, destroyed once.
         drop(unsafe { Box::from_raw(handle.as_raw() as *mut Surface) });
     }
 }
@@ -759,12 +660,10 @@ unsafe extern "system" fn get_surface_support(
     _: vk::SurfaceKHR,
     output: *mut vk::Bool32,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe { *output = get_wayland_support(physical, family, ptr::null_mut()) };
     vk::Result::SUCCESS
 }
 
-/// Presenting only takes a submission, which every queue accepts.
 unsafe extern "system" fn get_wayland_support(
     _: vk::PhysicalDevice,
     _: u32,
@@ -778,7 +677,6 @@ unsafe extern "system" fn get_surface_capabilities(
     _: vk::SurfaceKHR,
     output: *mut vk::SurfaceCapabilitiesKHR,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe { *output = surface::capabilities() };
     vk::Result::SUCCESS
 }
@@ -788,7 +686,6 @@ unsafe extern "system" fn get_surface_capabilities2(
     _: *const vk::PhysicalDeviceSurfaceInfo2KHR<'_>,
     output: *mut vk::SurfaceCapabilities2KHR<'_>,
 ) -> vk::Result {
-    // SAFETY: the chain is valid and writable according to the application.
     unsafe {
         (*output).surface_capabilities = surface::capabilities();
         let modes = chain::find_mut(
@@ -796,7 +693,6 @@ unsafe extern "system" fn get_surface_capabilities2(
             vk::StructureType::SURFACE_PRESENT_MODE_COMPATIBILITY_EXT,
         );
         if let Some(modes) = modes {
-            // They only differ by the pacing: a swapchain may use any of them.
             let modes = &mut *modes.cast::<vk::SurfacePresentModeCompatibilityEXT>();
             let _ = extensions::enumerate(
                 &PRESENT_MODES,
@@ -826,7 +722,6 @@ fn formats(physical: vk::PhysicalDevice) -> Vec<vk::SurfaceFormatKHR> {
         return Vec::new();
     };
     let is_importable = |format| {
-        // SAFETY: the physical device belongs to this instance.
         unsafe {
             shared_image_usage(
                 &instance,
@@ -847,7 +742,6 @@ unsafe extern "system" fn get_surface_formats(
     count: *mut u32,
     output: *mut vk::SurfaceFormatKHR,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe { extensions::enumerate(&formats(physical), count, output) }
 }
 
@@ -858,8 +752,6 @@ unsafe extern "system" fn get_surface_formats2(
     output: *mut vk::SurfaceFormat2KHR<'_>,
 ) -> vk::Result {
     let formats = formats(physical);
-    // SAFETY: valid according to the application. The items may start chains, which
-    // are not to be overwritten.
     unsafe {
         if output.is_null() {
             *count = formats.len() as u32;
@@ -884,11 +776,8 @@ unsafe extern "system" fn get_surface_present_modes(
     count: *mut u32,
     output: *mut vk::PresentModeKHR,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe { extensions::enumerate(&PRESENT_MODES, count, output) }
 }
-
-// Devices
 
 unsafe extern "system" fn create_device(
     physical: vk::PhysicalDevice,
@@ -899,9 +788,7 @@ unsafe extern "system" fn create_device(
     let Some(instance) = PHYSICAL_DEVICES.get(physical) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: valid according to the application.
     let mut info = unsafe { *info };
-    // SAFETY: as above.
     let requested = unsafe {
         names(
             info.pp_enabled_extension_names,
@@ -930,22 +817,19 @@ unsafe extern "system" fn create_device(
     info.enabled_extension_count = forwarded.len() as u32;
     info.pp_enabled_extension_names = forwarded.as_ptr();
     let application = info;
-    // SAFETY: the application must not touch the chain during the call.
     let Some(without) = (unsafe { chain::Without::new(info.p_next, &replaced, is_writable) })
     else {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     };
     info.p_next = without.head();
-    // SAFETY: the chain is that of the application, and this lives until the end.
     let _enabled = emulation
         .as_deref()
         .and_then(Option::as_ref)
         .map(|emulation| unsafe {
             textures::Enabled::new(emulation, application.p_next, &mut info)
         });
-    let create = |info: &vk::DeviceCreateInfo<'_>| {
-        // SAFETY: the structure is valid for the call.
-        unsafe { (instance.raw.fp_v1_0().create_device)(physical, info, allocator, output) }
+    let create = |info: &vk::DeviceCreateInfo<'_>| unsafe {
+        (instance.raw.fp_v1_0().create_device)(physical, info, allocator, output)
     };
     let turbo = can_turbo(&instance, physical, &requested) && {
         let features = turbo::Features::before(info.p_next);
@@ -959,61 +843,47 @@ unsafe extern "system" fn create_device(
     let result = if turbo {
         vk::Result::SUCCESS
     } else {
-        // `push` may have moved the names.
         info.pp_enabled_extension_names = forwarded.as_ptr();
         create(&info)
     };
     drop(without);
     if result == vk::Result::SUCCESS {
-        // SAFETY: the driver wrote the handle.
         let handle = unsafe { *output };
-        // SAFETY: the device is alive.
         let raw = unsafe { ash::Device::load(instance.raw.fp_v1_0(), handle) };
         if turbo {
-            // SAFETY: the device is new, and was created with this.
             unsafe { start_turbo(&instance, physical, &raw, &info) };
         }
-        // An application that asks for this extension keeps its shaders itself, but the
-        // replay of recipes asks for everything there is.
         let keeps_shaders = requested.contains(&c"VK_KHR_pipeline_binary")
             && std::env::var_os("DIRECTEC_SHADER_REPLAY").is_none();
         let pipelines = (!keeps_shaders)
             .then(|| Pipelines::new(&instance, physical, &raw))
             .flatten();
-        // SAFETY: the structure is valid, with the chain of the application.
         let recording = unsafe {
             info.p_next = application.p_next;
             info.p_enabled_features = application.p_enabled_features;
             record(&instance, physical, &raw, &info)
         };
-        let textures = emulation.map(|emulation| {
-            // SAFETY: the device is new, and was created with what this needs.
-            unsafe {
-                let memory = (instance.raw).get_physical_device_memory_properties(physical);
-                textures::Textures::new(&instance, &raw, memory, emulation)
-            }
+        let textures = emulation.map(|emulation| unsafe {
+            let memory = (instance.raw).get_physical_device_memory_properties(physical);
+            textures::Textures::new(&instance, &raw, memory, emulation)
         });
         let textures = match textures.transpose() {
             Ok(textures) => textures,
             Err(error) => {
                 if let Some(pipelines) = &pipelines {
                     pipelines.keeper.finish();
-                    // SAFETY: the thread that read it is over.
                     unsafe { raw.destroy_pipeline_cache(pipelines.cache, None) };
                 }
-                // SAFETY: the device is new, and nothing is left of it.
                 unsafe { (raw.fp_v1_0().destroy_device)(handle, allocator) };
                 return error;
             }
         };
         let drawing_queues = if requested.contains(&ash::khr::swapchain::NAME) {
-            // SAFETY: the device is new, and was created from this structure.
             unsafe { drawing_queues(&instance, physical, &raw, &info) }
         } else {
             HashMap::new()
         };
         let driver = driver_properties(&instance, physical).driver_id;
-        // SAFETY: the device is alive, and the type is that of the name.
         let identify_code = unsafe {
             let load = instance.raw.fp_v1_0().get_device_proc_addr;
             std::mem::transmute::<
@@ -1046,20 +916,16 @@ unsafe extern "system" fn create_device(
     result
 }
 
-/// # Safety
-/// `device` must have been created from `info`.
 unsafe fn drawing_queues(
     instance: &Instance,
     physical: vk::PhysicalDevice,
     device: &ash::Device,
     info: &vk::DeviceCreateInfo<'_>,
 ) -> HashMap<u64, u32> {
-    // SAFETY: according to the caller, and the physical device belongs to the instance.
     unsafe {
         let families = (instance.raw).get_physical_device_queue_family_properties(physical);
         slice(info.p_queue_create_infos, info.queue_create_info_count)
             .iter()
-            // The others are only found by another function, with their flags.
             .filter(|create| create.flags.is_empty())
             .filter(|create| {
                 (families.get(create.queue_family_index as usize))
@@ -1075,7 +941,6 @@ unsafe fn drawing_queues(
 }
 
 fn can_turbo(instance: &Instance, physical: vk::PhysicalDevice, requested: &[&CStr]) -> bool {
-    // An application that uses the extension decides by itself.
     turbo::is_wanted()
         && !requested.contains(&turbo::EXTENSION)
         && has_extension(instance, physical, turbo::EXTENSION)
@@ -1088,16 +953,12 @@ fn has_extension(instance: &Instance, physical: vk::PhysicalDevice, name: &CStr)
     })
 }
 
-/// # Safety
-/// `device` must have just been created from `info` with the extension of [`turbo`].
 unsafe fn start_turbo(
     instance: &Instance,
     physical: vk::PhysicalDevice,
     device: &ash::Device,
     info: &vk::DeviceCreateInfo<'_>,
 ) {
-    // SAFETY: the physical device belongs to the instance, the type is that of both names,
-    // and the rest is according to the caller.
     let started = unsafe {
         let Some(query) = instance.function::<vk::PFN_vkGetPhysicalDeviceProperties2>(&[
             c"vkGetPhysicalDeviceProperties2",
@@ -1119,10 +980,6 @@ unsafe fn start_turbo(
     eprintln!("directec-vulkan: GPU Turbo on {started} queues");
 }
 
-/// Starts keeping the recipes of the pipelines of a new device.
-///
-/// # Safety
-/// `info` must be the structure of the application.
 unsafe fn record(
     instance: &Instance,
     physical: vk::PhysicalDevice,
@@ -1132,8 +989,6 @@ unsafe fn record(
     if !recording::is_wanted() {
         return None;
     }
-    // SAFETY: the structure and its chain are valid, and the types are those of the
-    // names.
     unsafe {
         let load = instance.raw.fp_v1_0().get_device_proc_addr;
         let find = |names: &[&CStr]| {
@@ -1174,7 +1029,6 @@ unsafe fn record(
                 Option<Function>,
                 Option<vk::PFN_vkGetShaderModuleIdentifierEXT>,
             >(identify(c"vkGetShaderModuleIdentifierEXT")),
-            // Ours: recipes hold the shaders of the game, named like those it created.
             identify_code: identify(c"vkGetShaderModuleCreateInfoIdentifierEXT")
                 .map(|_| identify_code as vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT),
         };
@@ -1197,15 +1051,11 @@ unsafe extern "system" fn destroy_device(
     DEVICES.retain(|key, _| key != handle.as_raw());
     if let Some(pipelines) = &device.pipelines {
         pipelines.keeper.finish();
-        // SAFETY: the thread that read it is over, and the application must have
-        // stopped using the device.
         unsafe { device.raw.destroy_pipeline_cache(pipelines.cache, None) };
     }
     if let Some(textures) = &device.textures {
-        // SAFETY: the application must have stopped using the device.
         unsafe { textures.destroy(handle) };
     }
-    // SAFETY: valid according to the application.
     unsafe { (device.raw.fp_v1_0().destroy_device)(handle, allocator) }
 }
 
@@ -1221,15 +1071,12 @@ unsafe extern "system" fn create_graphics_pipelines(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let create = device.raw.fp_v1_0().create_graphics_pipelines;
-    // SAFETY: valid according to the application, which must not touch them during the call.
     let repaired = (device.needs_repairs)
         .then(|| unsafe { Stages::repair(graphics_stages(infos, count), is_writable) });
-    // SAFETY: valid according to the application.
     let result = device.compile(cache, |cache| unsafe {
         create(handle, cache, count, infos, allocator, output)
     });
     drop(repaired);
-    // SAFETY: as above.
     unsafe { device.keep_pipelines(PipelineKind::Graphics, infos, count, output, result) };
     result
 }
@@ -1246,17 +1093,14 @@ unsafe extern "system" fn create_compute_pipelines(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let create = device.raw.fp_v1_0().create_compute_pipelines;
-    // SAFETY: valid according to the application, which must not touch them during the call.
     let repaired = device.needs_repairs.then(|| unsafe {
         let stages = slice(infos, count).iter().map(|info| &info.stage);
         Stages::repair(stages, is_writable)
     });
-    // SAFETY: valid according to the application.
     let result = device.compile(cache, |cache| unsafe {
         create(handle, cache, count, infos, allocator, output)
     });
     drop(repaired);
-    // SAFETY: as above.
     unsafe { device.keep_pipelines(PipelineKind::Compute, infos, count, output, result) };
     result
 }
@@ -1277,16 +1121,13 @@ unsafe extern "system" fn create_ray_tracing_pipelines(
     }) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: valid according to the application.
     let result = device.compile(cache, |cache| unsafe {
         create(handle, deferred, cache, count, infos, allocator, output)
     });
-    // SAFETY: as above.
     unsafe { device.keep_pipelines(PipelineKind::RayTracing, infos, count, output, result) };
     result
 }
 
-/// Defines a function of the driver whose results are recorded.
 macro_rules! recorded {
     ($name:ident($info:ty) -> $handle:ty, $object:expr, $create:expr) => {
         unsafe extern "system" fn $name(
@@ -1300,10 +1141,8 @@ macro_rules! recorded {
             let (Some(device), Some(create)) = (device, create) else {
                 return vk::Result::ERROR_INITIALIZATION_FAILED;
             };
-            // SAFETY: valid according to the application.
             let result = unsafe { create(handle, info, allocator, output) };
             if let (vk::Result::SUCCESS, Some(recording)) = (result, &device.recording) {
-                // SAFETY: the driver wrote the handle, for this structure.
                 unsafe { recording.keep($object, *output, info) };
             }
             result
@@ -1352,7 +1191,6 @@ unsafe extern "system" fn create_shader_module(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let create = device.raw.fp_v1_0().create_shader_module;
-    // SAFETY: valid according to the application.
     let result = unsafe {
         if device.needs_repairs {
             repairs::with_module(&*info, |info| create(handle, info, allocator, output))
@@ -1361,13 +1199,11 @@ unsafe extern "system" fn create_shader_module(
         }
     };
     if let (vk::Result::SUCCESS, Some(recording)) = (result, &device.recording) {
-        // SAFETY: the driver wrote the handle, for this structure.
         unsafe { recording.keep_module(handle, *output, &*info) };
     }
     result
 }
 
-/// The name has to be that of the shader the driver was given.
 unsafe extern "system" fn identify_code(
     handle: vk::Device,
     info: *const vk::ShaderModuleCreateInfo<'_>,
@@ -1379,7 +1215,6 @@ unsafe extern "system" fn identify_code(
     let Some(identify) = device.identify_code else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         if device.needs_repairs {
             repairs::with_module(&*info, |info| identify(handle, info, output));
@@ -1389,12 +1224,7 @@ unsafe extern "system" fn identify_code(
     }
 }
 
-// Swapchains
-
-/// # Safety
-/// `handle` must be null or a live swapchain created here.
 unsafe fn swapchain<'a>(handle: vk::SwapchainKHR) -> Option<&'a Swapchain> {
-    // SAFETY: valid according to the caller.
     unsafe { (handle.as_raw() as *const Swapchain).as_ref() }
 }
 
@@ -1404,7 +1234,6 @@ unsafe extern "system" fn create_swapchain(
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::SwapchainKHR,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     let (info, surface, old) = unsafe {
         let info = &*info;
         (info, surface(info.surface), swapchain(info.old_swapchain))
@@ -1422,11 +1251,9 @@ unsafe extern "system" fn create_swapchain(
             return vk::Result::ERROR_SURFACE_LOST_KHR;
         }
     };
-    // SAFETY: valid according to the application.
     match unsafe { Swapchain::new(device, link, info) } {
         Ok(swapchain) => {
             let handle = Box::into_raw(Box::new(swapchain)) as u64;
-            // SAFETY: valid according to the application.
             unsafe { *output = vk::SwapchainKHR::from_raw(handle) };
             vk::Result::SUCCESS
         }
@@ -1440,7 +1267,6 @@ unsafe extern "system" fn destroy_swapchain(
     _: *const vk::AllocationCallbacks<'_>,
 ) {
     if handle != vk::SwapchainKHR::null() {
-        // SAFETY: created by `create_swapchain`, destroyed once.
         drop(unsafe { Box::from_raw(handle.as_raw() as *mut Swapchain) });
     }
 }
@@ -1451,7 +1277,6 @@ unsafe extern "system" fn get_swapchain_images(
     count: *mut u32,
     output: *mut vk::Image,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe {
         match swapchain(handle) {
             Some(swapchain) => extensions::enumerate(&swapchain.images(), count, output),
@@ -1468,13 +1293,11 @@ unsafe extern "system" fn acquire_next_image(
     fence: vk::Fence,
     output: *mut u32,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     let Some(swapchain) = (unsafe { swapchain(handle) }) else {
         return vk::Result::ERROR_OUT_OF_DATE_KHR;
     };
     match swapchain.acquire(timeout, semaphore, fence) {
         Ok(index) => {
-            // SAFETY: as above.
             unsafe { *output = index };
             vk::Result::SUCCESS
         }
@@ -1487,7 +1310,6 @@ unsafe extern "system" fn acquire_next_image2(
     info: *const vk::AcquireNextImageInfoKHR<'_>,
     output: *mut u32,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe {
         let info = &*info;
         acquire_next_image(
@@ -1505,8 +1327,6 @@ unsafe extern "system" fn queue_present(
     queue: vk::Queue,
     info: *const vk::PresentInfoKHR<'_>,
 ) -> vk::Result {
-    // SAFETY: the structure, its chain and its arrays are valid according to the
-    // application.
     let (info, swapchains, indices, mut waits, fences, ids, modes) = unsafe {
         let info = &*info;
         let count = info.swapchain_count;
@@ -1529,14 +1349,11 @@ unsafe extern "system" fn queue_present(
     };
     let mut worst = vk::Result::SUCCESS;
     for (position, (&handle, &index)) in swapchains.iter().zip(indices).enumerate() {
-        // SAFETY: valid according to the application.
         let result = match unsafe { swapchain(handle) } {
             Some(swapchain) => {
                 if let Some(&mode) = modes.get(position) {
                     swapchain.set_mode(mode);
                 }
-                // The first submission waits for all, and the next ones come after.
-                // SAFETY: valid according to the application.
                 let result = unsafe {
                     swapchain.present(
                         queue,
@@ -1551,7 +1368,6 @@ unsafe extern "system" fn queue_present(
             None => vk::Result::ERROR_OUT_OF_DATE_KHR,
         };
         if !info.p_results.is_null() {
-            // SAFETY: valid for each swapchain according to the application.
             unsafe { *info.p_results.add(position) = result };
         }
         if result != vk::Result::SUCCESS {
@@ -1565,7 +1381,6 @@ unsafe extern "system" fn release_swapchain_images(
     _: vk::Device,
     info: *const vk::ReleaseSwapchainImagesInfoEXT<'_>,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe {
         let info = &*info;
         if let Some(swapchain) = swapchain(info.swapchain) {
@@ -1583,7 +1398,6 @@ unsafe extern "system" fn wait_for_present(
     present_id: u64,
     timeout: u64,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe { swapchain(handle) }.map_or(vk::Result::ERROR_OUT_OF_DATE_KHR, |swapchain| {
         swapchain.wait_for_present(present_id, timeout)
     })
@@ -1593,7 +1407,6 @@ unsafe extern "system" fn get_group_present_capabilities(
     _: vk::Device,
     output: *mut vk::DeviceGroupPresentCapabilitiesKHR<'_>,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe {
         (*output).present_mask = [0; vk::MAX_DEVICE_GROUP_SIZE];
         (*output).present_mask[0] = 1;
@@ -1607,26 +1420,18 @@ unsafe extern "system" fn get_group_surface_present_modes(
     _: vk::SurfaceKHR,
     output: *mut vk::DeviceGroupPresentModeFlagsKHR,
 ) -> vk::Result {
-    // SAFETY: valid according to the application.
     unsafe { *output = vk::DeviceGroupPresentModeFlagsKHR::LOCAL };
     vk::Result::SUCCESS
 }
 
-// Dispatch
-
 enum Interception {
-    /// Exists whatever the driver.
     Ours(Function),
-    /// Only exists if the driver has it.
     Wrapped(Function),
 }
 
-/// Checks the signature of a function, then erases it.
 macro_rules! erase {
     ($function:expr, $type:ty) => {{
         let function: $type = $function;
-        // SAFETY: function pointers of the same convention; the application casts
-        // it back according to its name.
         unsafe { std::mem::transmute::<$type, Function>(function) }
     }};
 }
@@ -1680,7 +1485,6 @@ fn intercept_device(name: &[u8]) -> Option<Interception> {
     })
 }
 
-/// Functions only followed while recipes are kept.
 fn intercept_recorded(name: &[u8]) -> Option<Interception> {
     if !recording::is_wanted() {
         return None;
@@ -1794,16 +1598,12 @@ fn choose(ours: Option<Interception>, driver: Option<Function>) -> Option<Functi
     }
 }
 
-/// # Safety
-/// As specified by Vulkan.
 #[no_mangle]
 pub unsafe extern "system" fn vkGetInstanceProcAddr(
     instance: vk::Instance,
     name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
-    // SAFETY: valid according to the application.
     let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
-    // These exist without an instance.
     match bytes {
         b"vkGetInstanceProcAddr" => {
             return Some(erase!(vkGetInstanceProcAddr, vk::PFN_vkGetInstanceProcAddr))
@@ -1830,22 +1630,18 @@ pub unsafe extern "system" fn vkGetInstanceProcAddr(
         _ => {}
     }
     let data = INSTANCES.get(instance)?;
-    // SAFETY: the instance is alive and the name valid.
     let driver = unsafe { (data.driver.get_instance_proc_addr)(instance, name) };
     let decoded = textures::intercept_device(bytes).filter(|_| textures::is_wanted(&data));
     let ours = decoded.map(Interception::Wrapped);
     choose(ours.or_else(|| intercept_instance(bytes)), driver)
 }
 
-/// # Safety
-/// As specified by Vulkan.
 #[no_mangle]
 pub unsafe extern "system" fn vkGetDeviceProcAddr(
     device: vk::Device,
     name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
     let data = DEVICES.get(device)?;
-    // SAFETY: the device is alive and the name valid.
     let (bytes, driver) = unsafe {
         (
             CStr::from_ptr(name).to_bytes(),

@@ -1,0 +1,586 @@
+Wake up few threads, and only when it takes that
+
+Some engines split each image into tens of rounds of very small jobs, and hand them to one thread
+for each processor. To sleep and to be woken up takes a thread of a phone tens of microseconds,
+often more than its jobs: the more processors, the slower the game.
+
+- An event, a semaphore or a mutex wakes up as many threads as can take it, not all of them.
+- The system is only called for the threads that do sleep. Those that are used to short waits
+  first watch the memory for as long as DIRECTEC_PATIENCE, 50 microseconds by default.
+- The programs see as many processors as DIRECTEC_PROCESSORS. Android still runs their threads on
+  any processor of the phone, whatever they ask.
+- The priorities of the threads are relative to the one that Windows was started with.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
+--- a/include/wine/fsync_android.h
++++ b/include/wine/fsync_android.h
+@@ -7,6 +7,11 @@
+  * Android kills the applications that call futex_waitv(), and a plain futex only sleeps on one
+  * address. A thread that waits on several objects thus sleeps on its bell, after it told each
+  * object to ring it. The bells are at the start of the memory shared by the processes.
++ *
++ * To put a thread to sleep and to wake it up takes a phone tens of microseconds. Games that hand
++ * small jobs to their threads, thousands of times per second, would spend more time on that than
++ * on the jobs. So a thread that is used to short waits first watches the memory for a while, and
++ * whoever changes an object only calls the system for the threads that do sleep.
+  */
+ 
+ #ifndef __WINE_FSYNC_ANDROID_H
+@@ -15,15 +20,21 @@
+ #include <errno.h>
+ #include <limits.h>
+ #include <stdint.h>
++#include <stdlib.h>
+ #include <time.h>
+ #include <unistd.h>
+ #include <linux/futex.h>
++#include <sys/auxv.h>
+ #include <sys/syscall.h>
+ 
+ #define FSYNC_BELLS         64
+ #define FSYNC_BELL_SIZE     64  /* one line of the processor cache */
+ #define FSYNC_FIRST_OBJECT  (FSYNC_BELLS * FSYNC_BELL_SIZE / sizeof(struct fsync_object))
+ 
++/* As long as it takes to sleep and to be woken up: a wait costs twice that at worst. In
++ * microseconds, unless DIRECTEC_PATIENCE tells otherwise. */
++#define FSYNC_PATIENCE      50
++
+ struct fsync_object
+ {
+     int      value;     /* state, count or owner, depending on the type */
+@@ -31,7 +42,14 @@ struct fsync_object
+     int      ref;
+     int      last_pid;
+     uint64_t bells;     /* one bit for each bell to ring */
+-    uint64_t unused;
++    int      sleepers;  /* threads asleep on the value */
++    int      unused;
++};
++
++struct fsync_bell
++{
++    int      rings;
++    int      sleepers;  /* threads asleep on the rings */
+ };
+ 
+ struct fsync_wait
+@@ -40,44 +58,169 @@ struct fsync_wait
+     int                  value;  /* sleep as long as the object has it */
+ };
+ 
+-static inline int *fsync_get_bell( void *shm, unsigned int bell )
++static inline struct fsync_bell *fsync_get_bell( void *shm, unsigned int bell )
++{
++    return (struct fsync_bell *)((char *)shm + bell * FSYNC_BELL_SIZE);
++}
++
++#ifdef __aarch64__
++
++#include <asm/hwcap.h>
++
++static inline uint64_t fsync_ticks(void)
++{
++    uint64_t ticks;
++    __asm__ __volatile__( "isb\n\tmrs %0, cntvct_el0" : "=r" (ticks) );
++    return ticks;
++}
++
++static inline uint64_t fsync_ticks_per_second(void)
+ {
+-    return (int *)((char *)shm + bell * FSYNC_BELL_SIZE);
++    uint64_t ticks;
++    __asm__( "mrs %0, cntfrq_el0" : "=r" (ticks) );
++    return ticks;
++}
++
++/* Waits until the memory changes, and returns 1, or until the given time, and returns 0. The
++ * processor rests meanwhile. */
++static inline int fsync_watch( const int *memory, int value, uint64_t end )
++{
++    enum { UNKNOWN, TO_THE_END, FOR_A_WHILE, NOT_AT_ALL };
++    static int rest;
++    int seen;
++
++    if (rest == UNKNOWN)
++    {
++        if (getauxval( AT_HWCAP2 ) & HWCAP2_WFXT) rest = TO_THE_END;
++        /* Linux wakes the processor up every 100 microseconds. */
++        else if (getauxval( AT_HWCAP ) & HWCAP_EVTSTRM) rest = FOR_A_WHILE;
++        else rest = NOT_AT_ALL;
++    }
++    for (;;)
++    {
++        /* Any write to the memory ends the rest that follows. */
++        __asm__ __volatile__( "ldaxr %w0, %1" : "=r" (seen) : "Q" (*memory) : "memory" );
++        if (seen != value || fsync_ticks() >= end) break;
++        if (rest == TO_THE_END) __asm__ __volatile__( "msr s0_3_c1_c0_0, %0" : : "r" (end) : "memory" ); /* wfet */
++        else if (rest == FOR_A_WHILE) __asm__ __volatile__( "wfe" : : : "memory" );
++        else __asm__ __volatile__( "yield" );
++    }
++    __asm__ __volatile__( "clrex" );
++    return seen != value;
++}
++
++#else
++
++static inline uint64_t fsync_ticks(void)
++{
++    struct timespec now;
++    clock_gettime( CLOCK_MONOTONIC, &now );
++    return now.tv_sec * (uint64_t)1000000000 + now.tv_nsec;
++}
++
++static inline uint64_t fsync_ticks_per_second(void)
++{
++    return 1000000000;
++}
++
++static inline int fsync_watch( const int *memory, int value, uint64_t end )
++{
++    do
++    {
++        if (__atomic_load_n( memory, __ATOMIC_SEQ_CST ) != value) return 1;
++    } while (fsync_ticks() < end);
++    return 0;
++}
++
++#endif
++
++/* In ticks. */
++static inline unsigned int fsync_patience(void)
++{
++    static int microseconds = -1;
++
++    if (microseconds == -1)
++    {
++        const char *text = getenv( "DIRECTEC_PATIENCE" );
++        int value = text ? atoi( text ) : FSYNC_PATIENCE;
++        microseconds = value < 0 ? 0 : value > 1000 ? 1000 : value;
++    }
++    return fsync_ticks_per_second() * microseconds / 1000000;
++}
++
++/* The patience belongs to the thread, starts at 0, and depends on how long its last waits were. It
++ * first watches the memory for so long, and does not have to sleep if this returns 1. */
++static inline int fsync_look( const int *memory, int value, uint64_t start, unsigned int *patience )
++{
++    if (!*patience || !fsync_watch( memory, value, start + *patience )) return 0;
++    *patience = fsync_patience();
++    return 1;
++}
++
++/* After a sleep: some patience would have been enough, or was of no use. */
++static inline void fsync_learn( uint64_t start, unsigned int *patience )
++{
++    const unsigned int most = fsync_patience();
++
++    if (fsync_ticks() - start < 2 * most) *patience = most;
++    else *patience = *patience > most / 8 ? *patience / 2 : 0;
++}
++
++/* Sleeps as long as the memory has the value, like FUTEX_WAIT_BITSET. */
++static inline int fsync_park( int *memory, int value, int *sleepers, int op, const void *end,
++                              unsigned int *patience )
++{
++    const uint64_t start = fsync_ticks();
++    int ret;
++
++    if (fsync_look( memory, value, start, patience )) return 0;
++    /* The order matters. Whoever changes the memory afterwards sees the sleeper, and the system
++     * does not let it sleep if the memory was changed before. */
++    __atomic_add_fetch( sleepers, 1, __ATOMIC_SEQ_CST );
++    ret = syscall( __NR_futex, memory, op, value, end, NULL, FUTEX_BITSET_MATCH_ANY );
++    __atomic_sub_fetch( sleepers, 1, __ATOMIC_SEQ_CST );
++    fsync_learn( start, patience );
++    return ret;
+ }
+ 
+-/* Wakes those who wait on an object whose value was just changed. */
+-static inline void fsync_ring( void *shm, struct fsync_object *object )
++/* Wakes those who wait on an object whose value was just changed: so many of those who would take
++ * it, and all of those who wait on several objects. */
++static inline void fsync_ring( void *shm, struct fsync_object *object, int takers )
+ {
+     uint64_t bells;
+ 
+-    syscall( __NR_futex, &object->value, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
++    if (__atomic_load_n( &object->sleepers, __ATOMIC_SEQ_CST ))
++        syscall( __NR_futex, &object->value, FUTEX_WAKE, takers, NULL, NULL, 0 );
+ 
+     if (!__atomic_load_n( &object->bells, __ATOMIC_SEQ_CST )) return;
+     for (bells = __atomic_exchange_n( &object->bells, 0, __ATOMIC_SEQ_CST ); bells; bells &= bells - 1)
+     {
+-        int *bell = fsync_get_bell( shm, __builtin_ctzll( bells ));
++        struct fsync_bell *bell = fsync_get_bell( shm, __builtin_ctzll( bells ));
+ 
+-        __atomic_add_fetch( bell, 1, __ATOMIC_SEQ_CST );
+-        syscall( __NR_futex, bell, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
++        __atomic_add_fetch( &bell->rings, 1, __ATOMIC_SEQ_CST );
++        if (__atomic_load_n( &bell->sleepers, __ATOMIC_SEQ_CST ))
++            syscall( __NR_futex, &bell->rings, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
+     }
+ }
+ 
+ /* Sleeps until one of the objects may have changed, or until the given time. Returns -1 and sets
+- * errno like futex_waitv(). The caller looks at the objects again in all cases. */
++ * errno like futex_waitv(). The caller looks at the objects again in all cases. A taker waits on
++ * one object, and takes it whenever it can: it may then be woken up instead of the others. */
+ static inline int fsync_sleep( void *shm, unsigned int thread, const struct fsync_wait *waits, int count,
+-                               const void *end, clockid_t clock_id )
++                               int is_taker, const void *end, clockid_t clock_id, unsigned int *patience )
+ {
+     int op = FUTEX_WAIT_BITSET | (clock_id == CLOCK_REALTIME ? FUTEX_CLOCK_REALTIME : 0);
+     uint64_t bit = (uint64_t)1 << (thread % FSYNC_BELLS);
+-    int i, rung, *bell;
++    struct fsync_bell *bell;
++    int i, rung;
+ 
+-    if (count == 1)
+-        return syscall( __NR_futex, &waits->object->value, op, waits->value, end, NULL, FUTEX_BITSET_MATCH_ANY );
++    if (is_taker)
++        return fsync_park( &waits->object->value, waits->value, &waits->object->sleepers, op, end, patience );
+ 
+     /* The order matters. Whoever changes an object afterwards sees our bit, and rings after we
+      * have read the bell. Whoever changed it before is noticed here. */
+     bell = fsync_get_bell( shm, thread % FSYNC_BELLS );
+-    rung = __atomic_load_n( bell, __ATOMIC_SEQ_CST );
++    rung = __atomic_load_n( &bell->rings, __ATOMIC_SEQ_CST );
+     for (i = 0; i < count; i++)
+     {
+         if (!(__atomic_load_n( &waits[i].object->bells, __ATOMIC_SEQ_CST ) & bit))
+@@ -89,7 +232,7 @@ static inline int fsync_sleep( void *shm, unsigned int thread, const struct fsyn
+         errno = EAGAIN;
+         return -1;
+     }
+-    if (syscall( __NR_futex, bell, op, rung, end, NULL, FUTEX_BITSET_MATCH_ANY ) == -1) return -1;
++    if (fsync_park( &bell->rings, rung, &bell->sleepers, op, end, patience ) == -1) return -1;
+     return 1;
+ }
+ 
+diff --git a/dlls/ntdll/unix/fsync.c b/dlls/ntdll/unix/fsync.c
+--- a/dlls/ntdll/unix/fsync.c
++++ b/dlls/ntdll/unix/fsync.c
+@@ -151,7 +151,7 @@ static void simulate_sched_quantum(void)
+ #ifdef __ANDROID__
+ 
+ static inline int futex_wait_multiple( const struct futex_waitv *futexes,
+-        int count, const struct timespec64 *end, clockid_t clock_id )
++        int count, BOOL is_taker, const struct timespec64 *end, clockid_t clock_id )
+ {
+     struct fsync_wait waits[MAXIMUM_WAIT_OBJECTS + 1];
+     int i, used = 0;
+@@ -163,18 +163,19 @@ static inline int futex_wait_multiple( const struct futex_waitv *futexes,
+         waits[used++].value = futexes[i].val;
+     }
+     /* Thread ids are multiples of 4. */
+-    return fsync_sleep( get_shm( 0 ), GetCurrentThreadId() / 4, waits, used, end, clock_id );
++    return fsync_sleep( get_shm( 0 ), GetCurrentThreadId() / 4, waits, used, is_taker, end, clock_id,
++                        &ntdll_get_thread_data()->patience[0] );
+ }
+ 
+ static inline void futex_wake( int *addr, int val )
+ {
+-    fsync_ring( get_shm( 0 ), (struct fsync_object *)addr );
++    fsync_ring( get_shm( 0 ), (struct fsync_object *)addr, val );
+ }
+ 
+ #else
+ 
+ static inline int futex_wait_multiple( const struct futex_waitv *futexes,
+-        int count, const struct timespec64 *end, clockid_t clock_id )
++        int count, BOOL is_taker, const struct timespec64 *end, clockid_t clock_id )
+ {
+    if (end)
+         return syscall( __NR_futex_waitv, futexes, count, 0, end, clock_id );
+@@ -222,6 +223,13 @@ struct mutex
+ };
+ C_ASSERT(sizeof(struct mutex) == 16);
+ 
++/* How many threads to wake up when an object can only be taken so many times. */
++#ifdef __ANDROID__
++#define TAKERS(count) (count)
++#else
++#define TAKERS(count) INT_MAX
++#endif
++
+ static int shm_fd;
+ static volatile void *shm_addrs[8192];
+ 
+@@ -561,7 +569,7 @@ NTSTATUS fsync_release_semaphore( HANDLE handle, ULONG count, ULONG *prev )
+ 
+     if (prev) *prev = current;
+ 
+-    futex_wake( &semaphore->count, INT_MAX );
++    futex_wake( &semaphore->count, TAKERS( min( count, INT_MAX )));
+ 
+     put_object( &obj );
+     return STATUS_SUCCESS;
+@@ -601,7 +609,7 @@ NTSTATUS fsync_set_event( HANDLE handle, LONG *prev )
+     }
+ 
+     if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
+-        futex_wake( &event->signaled, INT_MAX );
++        futex_wake( &event->signaled, obj.type == FSYNC_AUTO_EVENT ? TAKERS( 1 ) : INT_MAX );
+ 
+     if (prev) *prev = current;
+ 
+@@ -711,7 +719,7 @@ NTSTATUS fsync_release_mutex( HANDLE handle, LONG *prev )
+     if (!--mutex->count)
+     {
+         __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
+-        futex_wake( &mutex->tid, INT_MAX );
++        futex_wake( &mutex->tid, TAKERS( 1 ));
+     }
+ 
+     put_object( &obj );
+@@ -771,14 +779,14 @@ static NTSTATUS do_single_wait( int *addr, int val, const struct timespec64 *end
+ 
+         futex_vector_set( &futexes[1], apc_futex, 0 );
+ 
+-        ret = futex_wait_multiple( futexes, 2, end, clock_id );
++        ret = futex_wait_multiple( futexes, 2, FALSE, end, clock_id );
+ 
+         if (__atomic_load_n( apc_futex, __ATOMIC_SEQ_CST ))
+             return STATUS_USER_APC;
+     }
+     else
+     {
+-        ret = futex_wait_multiple( futexes, 1, end, clock_id );
++        ret = futex_wait_multiple( futexes, 1, FALSE, end, clock_id );
+     }
+ 
+     if (!ret)
+@@ -1022,7 +1030,8 @@ NTSTATUS fsync_wait_objects( DWORD count, const HANDLE *handles,
+                 return STATUS_TIMEOUT;
+             }
+ 
+-            ret = futex_wait_multiple( futexes, waitcount, timeout ? &end : NULL, clock_id );
++            ret = futex_wait_multiple( futexes, waitcount, count == 1 && !alertable,
++                                       timeout ? &end : NULL, clock_id );
+ 
+             /* FUTEX_WAIT_MULTIPLE can succeed or return -EINTR, -EAGAIN,
+              * -EFAULT/-EACCES, -ETIMEDOUT. In the first three cases we need to
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -136,6 +136,40 @@ static inline int futex_wake_one( const LONG *addr )
+     return syscall( __NR_futex, addr, FUTEX_WAKE_PRIVATE, 1, NULL, 0, 0 );
+ }
+ 
++#ifdef __ANDROID__
++
++#include "wine/fsync_android.h"
++
++/* What the entry of a thread that waits for an alert contains, other than 0 and 1. */
++#define ALERT_ASLEEP (-1)
++
++/* Waits for an alert, but not for long if the last ones did not come soon. */
++static int wait_for_alert( LONG *futex, struct timespec *timeout )
++{
++    unsigned int *patience = &ntdll_get_thread_data()->patience[1];
++    const uint64_t start = fsync_ticks();
++    int ret;
++
++    if ((!timeout || timeout->tv_sec || timeout->tv_nsec) &&
++        fsync_look( (int *)futex, 0, start, patience )) return 0;
++    /* From here on, whoever alerts this thread also wakes it up. */
++    if (InterlockedCompareExchange( futex, ALERT_ASLEEP, 0 )) return 0;
++    ret = futex_wait( futex, ALERT_ASLEEP, timeout );
++    fsync_learn( start, patience );
++    return ret;
++}
++
++#else
++
++#define ALERT_ASLEEP 0
++
++static inline int wait_for_alert( LONG *futex, struct timespec *timeout )
++{
++    return futex_wait( futex, 0, timeout );
++}
++
++#endif
++
+ #elif defined(__APPLE__)
+ 
+ #define USE_FUTEX
+@@ -147,6 +181,8 @@ static inline int futex_wake_one( const LONG *addr )
+ #endif
+ 
+ #define UL_COMPARE_AND_WAIT 1
++#define ALERT_ASLEEP 0
++#define wait_for_alert( futex, timeout ) futex_wait( futex, 0, timeout )
+ 
+ extern int __ulock_wait( uint32_t operation, void *addr, uint64_t value, uint32_t timeout );
+ 
+@@ -3580,7 +3616,7 @@ NTSTATUS WINAPI NtAlertThreadByThreadId( HANDLE tid )
+ #ifdef USE_FUTEX
+     {
+         LONG *futex = &entry->futex;
+-        if (!InterlockedExchange( futex, 1 ))
++        if (InterlockedExchange( futex, 1 ) == ALERT_ASLEEP)
+             futex_wake_one( futex );
+         return STATUS_SUCCESS;
+     }
+@@ -3654,7 +3690,7 @@ NTSTATUS WINAPI NtWaitForAlertByThreadId( const void *address, const LARGE_INTEG
+                 end = get_absolute_timeout( timeout );
+         }
+ 
+-        while (!InterlockedExchange( futex, 0 ))
++        while (InterlockedExchange( futex, 0 ) != 1)
+         {
+             if (timeout)
+             {
+@@ -3663,10 +3699,10 @@ NTSTATUS WINAPI NtWaitForAlertByThreadId( const void *address, const LARGE_INTEG
+ 
+                 timespec.tv_sec = timeleft / (ULONGLONG)TICKSPERSEC;
+                 timespec.tv_nsec = (timeleft % TICKSPERSEC) * 100;
+-                ret = futex_wait( futex, 0, &timespec );
++                ret = wait_for_alert( futex, &timespec );
+             }
+             else
+-                ret = futex_wait( futex, 0, NULL );
++                ret = wait_for_alert( futex, NULL );
+ 
+             if (!timeout || timeout->QuadPart)
+                 waited = TRUE;
+diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
+--- a/dlls/ntdll/unix/system.c
++++ b/dlls/ntdll/unix/system.c
+@@ -854,6 +854,28 @@ static ULONG popcount( ULONG val )
+ #endif
+ }
+ 
++#ifdef __ANDROID__
++
++/* Engines make one thread for each processor, and split their work between all of them. On a phone,
++ * waking so many threads up takes longer than the work. The programs then see fewer processors,
++ * and Android still runs their threads on any of its own: see set_thread_affinity() in the server. */
++static BOOL limit_processors(void)
++{
++    const char *limit = getenv( "DIRECTEC_PROCESSORS" );
++    long i, count = limit ? atol( limit ) : 0, host_count = sysconf( _SC_NPROCESSORS_ONLN );
++
++    if (count < 1 || count >= min( host_count, MAXIMUM_PROCESSORS )) return FALSE;
++    for (i = 0; i < count; i++)
++    {
++        cpu_override.mapping.host_cpu_id[i] = i;
++        cpu_override.siblings_mask[i] = (ULONG_PTR)1 << i;
++    }
++    cpu_override.mapping.cpu_count = count;
++    return TRUE;
++}
++
++#endif
++
+ void fill_cpu_override(void)
+ {
+     const char *env_override = getenv("WINE_CPU_TOPOLOGY");
+@@ -862,6 +884,9 @@ void fill_cpu_override(void)
+     unsigned int i;
+     char *s;
+ 
++#ifdef __ANDROID__
++    if (limit_processors()) return;
++#endif
+     if (!env_override)
+         return;
+ 
+diff --git a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -2721,6 +2721,10 @@ ULONG WINAPI NtGetCurrentProcessorNumber(void)
+             if (override->host_cpu_id[i] == res)
+                 return i;
+ 
++#ifdef __ANDROID__
++        /* Programs use it as an index. */
++        return res % override->cpu_count;
++#endif
+         WARN("Thread is running on processor which is not in the defined override.\n");
+     }
+     if (res >= 0) return res;
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -117,6 +117,7 @@ struct ntdll_thread_data
+     void                     *param;         /* thread entry point parameter */
+     void                     *jmp_buf;       /* setjmp buffer for exception handling */
+     int                      *fsync_apc_futex;
++    unsigned int              patience[2];   /* on objects and alerts, see wine/fsync_android.h */
+ };
+ 
+ C_ASSERT( sizeof(struct ntdll_thread_data) <= sizeof(((TEB *)0)->GdiTebBatch) );
+diff --git a/server/fsync.c b/server/fsync.c
+--- a/server/fsync.c
++++ b/server/fsync.c
+@@ -276,6 +276,7 @@ unsigned int fsync_alloc_shm( int low, int high )
+     shm[3] = 0; /* Last reference process id. */
+ #ifdef __ANDROID__
+     ((struct fsync_object *)shm)->bells = 0;
++    ((struct fsync_object *)shm)->sleepers = 0;
+ #endif
+ 
+     return shm_idx;
+@@ -351,7 +352,7 @@ int fsync_grab_shm_idx( unsigned int shm_idx )
+ #ifdef __ANDROID__
+ static inline void futex_wake( int *addr, int val )
+ {
+-    fsync_ring( get_shm( 0 ), (struct fsync_object *)addr );
++    fsync_ring( get_shm( 0 ), (struct fsync_object *)addr, val );
+ }
+ #else
+ static inline int futex_wake( int *addr, int val )
+diff --git a/server/thread.c b/server/thread.c
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -237,14 +237,19 @@ static struct list thread_list = LIST_INIT(thread_list);
+ 
+ #if defined(__linux__) && defined(RLIMIT_NICE)
+ static int nice_limit;
++static int nice_start;  /* that of a thread with the usual priority */
+ 
+ void init_threading(void)
+ {
+     struct rlimit rlimit;
+ 
++#ifdef __ANDROID__
++    /* DirectEC starts Windows with the priority that the player wants for the game. */
++    nice_start = getpriority( PRIO_PROCESS, 0 );
++#endif
+     /* if wineserver has cap_sys_nice we are unlimited, but leave -20 to the user */
+     if (!setpriority( PRIO_PROCESS, getpid(), -20 )) nice_limit = -19;
+-    setpriority( PRIO_PROCESS, getpid(), 0 );
++    setpriority( PRIO_PROCESS, getpid(), nice_start );
+ 
+     if (!nice_limit && !getrlimit( RLIMIT_NICE, &rlimit ))
+     {
+@@ -267,7 +272,9 @@ static void apply_thread_priority( struct thread *thread )
+     /* FIXME: handle realtime priorities using SCHED_RR if possible */
+     if (effective_priority >= LOW_REALTIME_PRIORITY) effective_priority = LOW_REALTIME_PRIORITY - 1;
+     /* map an NT application band [1,15] priority to [-nice_limit, nice_limit] */
+-    niceness = (min + (effective_priority - 1) * range / 14);
++    niceness = nice_start + (min + (effective_priority - 1) * range / 14);
++    if (niceness < max) niceness = max;
++    if (niceness > min) niceness = min;
+     setpriority( PRIO_PROCESS, thread->unix_tid, niceness );
+ }
+ 
+@@ -794,6 +801,14 @@ struct thread *get_thread_from_pid( int pid )
+ int set_thread_affinity( struct thread *thread, affinity_t affinity )
+ {
+     int ret = 0;
++#ifdef __ANDROID__
++    if (getenv( "DIRECTEC_PROCESSORS" ))
++    {
++        /* The processors that the programs see are not those of the phone. */
++        thread->affinity = affinity;
++        return 0;
++    }
++#endif
+ #ifdef HAVE_SCHED_SETAFFINITY
+     if (thread->unix_tid != -1)
+     {

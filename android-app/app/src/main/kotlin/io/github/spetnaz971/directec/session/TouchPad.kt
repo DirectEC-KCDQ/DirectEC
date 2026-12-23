@@ -17,39 +17,27 @@ import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.StickUse
 import kotlin.math.hypot
 
-/** Something to touch. Positions and sizes are in pixels. */
 data class Control(
-    /** Shared by the arrows, which move together. */
     val id: String,
     val label: String,
     val x: Float,
     val y: Float,
     val radius: Float,
-    /** A bit of [Pad]: what it sends unless the player chose something else. */
     val button: Int,
-    /** First axis of the stick. */
     val axis: Int? = null,
-    /** Unlike the [id], of this control only. */
     val name: String = id,
 ) {
     val isStick: Boolean get() = axis != null
 }
 
-/**
- * Where the controls are, for thumbs holding a phone of this size. Both halves mirror each
- * other: a stick faces the four letters, the arrows face the other stick.
- */
 fun touchControls(width: Float, height: Float, density: Float): List<Control> {
-    // Small phones get smaller controls instead of overlapping ones.
     val unit = minOf(density, height / 400f, width / 760f)
     val button = 26 * unit
     val arrow = 24 * unit
     val stick = 62 * unit
     val small = 21 * unit
-    // Between the middle of a group and its buttons.
     val letters = 54 * unit
     val arrows = 48 * unit
-    // Where thumbs rest, then where they reach.
     val outerX = 116 * unit
     val outerY = height - 156 * unit
     val innerX = outerX + 156 * unit
@@ -78,7 +66,6 @@ fun touchControls(width: Float, height: Float, density: Float): List<Control> {
     )
 }
 
-/** Follows the fingers put on the controls. */
 class TouchPadState(
     private val controls: List<Control>,
     private val commands: Map<String, Command> = emptyMap(),
@@ -91,13 +78,10 @@ class TouchPadState(
     private val holds = mutableMapOf<Int, Hold>()
     private var clicked = emptySet<Control>()
 
-    /** Where the sticks are, whatever they send. */
     private val tilts = ShortArray(Pad.AXES)
 
-    /** What the player asks for now. */
     private val held: List<Command> get() =
         (holds.values.map { it.control }.filter { !it.isStick } + clicked).mapNotNull {
-            // A stick that presses keys must not plug a controller in.
             commands[it.name] ?: Command(Command.Kind.Pad, it.button).takeIf { _ -> useOf(it) == StickUse.Stick }
         }
 
@@ -114,7 +98,6 @@ class TouchPadState(
         if (bits and Pad.RIGHT_TRIGGER_BIT != 0) axes[Pad.RIGHT_TRIGGER] = Short.MAX_VALUE
     }
 
-    /** Keys of the keyboard and buttons of the mouse. */
     val presses: Set<Command> get() = held.filterTo(mutableSetOf()) { it.kind != Command.Kind.Pad }.apply {
         for (stick in controls) {
             val keys = when (useOf(stick)) {
@@ -124,7 +107,6 @@ class TouchPadState(
             }
             val (x, y) = tiltOf(stick)
             val isFar = hypot(x, y) > PUSHED
-            // Eight directions of the same size.
             val limit = hypot(x, y) * DIAGONAL
             val isPushed = listOf(-y > limit, y > limit, -x > limit, x > limit)
             keys.zip(isPushed).forEach { (key, isOn) -> if (isFar && isOn) add(Command(Command.Kind.Key, key)) }
@@ -133,7 +115,6 @@ class TouchPadState(
 
     private fun useOf(control: Control): StickUse = if (control.isStick) sticks[control.name] ?: StickUse.Stick else StickUse.Stick
 
-    /** From -1 to 1, on both axes. */
     fun tiltOf(stick: Control): Pair<Float, Float> {
         val axis = stick.axis ?: return 0f to 0f
         return tilts[axis] / Short.MAX_VALUE.toFloat() to tilts[axis + 1] / Short.MAX_VALUE.toFloat()
@@ -141,10 +122,8 @@ class TouchPadState(
 
     fun isHeld(control: Control): Boolean = holds.values.any { it.control === control }
 
-    /** Returns false if there is nothing there: the game gets the finger. */
     fun down(finger: Int, x: Float, y: Float, time: Long): Boolean {
         clicked = emptySet()
-        // Thumbs are not precise: a control is larger than it looks.
         val control = controls
             .filter { hypot(x - it.x, y - it.y) <= it.radius * REACH }
             .minByOrNull { hypot(x - it.x, y - it.y) / it.radius }
@@ -162,7 +141,6 @@ class TouchPadState(
         steer(hold.control, x, y)
     }
 
-    /** Returns true if a stick was clicked by a short tap: call [endClick] a little later. */
     fun up(finger: Int, time: Long): Boolean {
         val hold = holds.remove(finger) ?: return false
         val axis = hold.control.axis
@@ -186,7 +164,6 @@ class TouchPadState(
         val axis = control.axis ?: return
         val dx = (x - control.x) / control.radius
         val dy = (y - control.y) / control.radius
-        // The edge of the circle is the end of the course, in every direction.
         val length = hypot(dx, dy).coerceAtLeast(1f)
         tilts[axis] = PadState.toShort(dx / length)
         tilts[axis + 1] = PadState.toShort(dy / length)
@@ -197,24 +174,19 @@ class TouchPadState(
         const val STILL = 0.2f
         const val CLICK_MS = 200L
 
-        /** Part of the course of a stick that presses a key. */
         const val PUSHED = 0.3f
 
-        /** Sine of an eighth of a half turn. */
         const val DIAGONAL = 0.3827f
     }
 }
 
-/** Controller drawn over the game. */
 @SuppressLint("ViewConstructor")
 class TouchPadView(
     context: Context,
     private val settings: Controls,
     private val layout: KeyboardLayout,
     private val onChange: (buttons: Int, axes: ShortArray) -> Unit,
-    /** For what is not of a controller. */
     private val onPress: (command: Command, isPressed: Boolean) -> Unit,
-    /** The control to place first, by name. */
     private val first: String? = null,
 ) : View(context) {
     private var controls = emptyList<Control>()
@@ -232,15 +204,12 @@ class TouchPadView(
         alpha = settings.padOpacity / 100f
     }
 
-    /** Set while the player moves the controls instead of playing. */
     var arrangement: PadArrangement? = null
         private set
 
-    /** Called with the control being moved, by its name. */
     var onArrange: ((chosen: String?) -> Unit)? = null
         set(value) {
             field = value
-            // Faint controls cannot be placed.
             if (value != null) alpha = 1f
         }
 
@@ -252,7 +221,6 @@ class TouchPadView(
         onArrange?.invoke(arrangement?.chosen)
     }
 
-    // A controller has no "click" of its own.
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         arrangement?.let {
@@ -264,7 +232,6 @@ class TouchPadView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val isTaken = state.down(finger, event.getX(index), event.getY(index), event.eventTime)
-                // The first finger decides who gets the gesture.
                 if (!isTaken) return event.actionMasked != MotionEvent.ACTION_DOWN
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
@@ -283,7 +250,6 @@ class TouchPadView(
         return true
     }
 
-    /** With one finger: the others are ignored. */
     private fun move(arrangement: PadArrangement, event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> arrangement.grab(event.x, event.y)
@@ -299,7 +265,6 @@ class TouchPadView(
     private var lastX = 0f
     private var lastY = 0f
 
-    /** To be called after a change of the [arrangement]. */
     fun redraw() {
         controls = arrangement?.controls ?: controls
         onArrange?.invoke(arrangement?.chosen)
@@ -342,13 +307,11 @@ class TouchPadView(
         }
     }
 
-    /** Long names stay inside, on two lines if need be. */
     private fun write(canvas: Canvas, lines: List<String>, control: Control, color: Int) {
         text.textSize = control.radius * if (lines.size > 1) 0.6f else 0.8f
         text.textSize *= minOf(1f, control.radius * (if (lines.size > 1) 1.5f else 1.7f) / lines.maxOf(text::measureText))
         for ((i, line) in lines.withIndex()) {
             val y = control.y + text.textSize * (0.35f + i - (lines.size - 1) / 2f)
-            // Readable over any game, from black to white.
             text.style = Paint.Style.STROKE
             text.strokeWidth = text.textSize / 8
             text.color = Color.BLACK

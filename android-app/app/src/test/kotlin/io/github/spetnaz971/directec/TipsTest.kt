@@ -51,7 +51,6 @@ class TipsTest {
             assertTrue("$name: $shown", shown.left >= 0 && shown.top >= 0 && shown.right <= 1000 && shown.bottom <= 500)
             assertTrue("$name: $shown", !shown.overlaps(place))
         }
-        // Nowhere to go: over a corner, still whole.
         assertEquals(IntOffset(690, 290), position(IntRect(0, 0, 1000, 500)))
     }
 }

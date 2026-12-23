@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Text and pictures of menus, launchers and older games, checked in memory.
 #include "check.h"
 #include <dwrite.h>
 #include <gdiplus.h>
 #include <wincodec.h>
 
-// The compiler has this one in no library.
 static const GUID factory_id = { 0xb859ee5a, 0xd838, 0x4b5b, { 0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48 } };
 
 struct canvas {
@@ -33,7 +31,6 @@ static void drop(struct canvas *canvas)
     DeleteObject(canvas->bitmap);
 }
 
-// Draws white on black, and returns a number which stands for the picture. 0: nothing is drawn.
 static uint32_t draw(struct canvas *canvas, const WCHAR *font, const WCHAR *text, WCHAR *face, int *missing)
 {
     HFONT handle = CreateFontW(-32, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
@@ -73,7 +70,6 @@ static void check_direct_write(void)
     CHECK(SUCCEEDED(IDWriteFactory_GetSystemFontCollection(factory, &fonts, FALSE)));
     say("  DirectWrite knows %u families", IDWriteFontCollection_GetFontFamilyCount(fonts));
     CHECK(SUCCEEDED(IDWriteFontCollection_FindFamilyName(fonts, L"Arial", &index, &is_there)) && is_there);
-    // The font of the messages of Windows. Chromium stops without it.
     CHECK(SUCCEEDED(IDWriteFontCollection_FindFamilyName(fonts, L"Tahoma", &index, &is_there)) && is_there);
     CHECK(SUCCEEDED(IDWriteFactory_CreateTextFormat(factory, L"Segoe UI", NULL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                                     DWRITE_FONT_STRETCH_NORMAL, 20, L"fr-FR", &format)));
@@ -109,7 +105,6 @@ void test_fonts(void)
         say("  %-20ls %ls%s", latin[i], face, missing ? ", without every letter" : "");
         CHECK(picture && !missing);
     }
-    // The same square for every letter means that the font has none of them.
     for (size_t i = 0; i < COUNT(others); i++) {
         WCHAR first[2] = { others[i].text[0] }, second[2] = { others[i].text[1] };
         uint32_t one = draw(&area, others[i].font, first, face, &missing);
@@ -119,7 +114,6 @@ void test_fonts(void)
     }
     drop(&area);
 
-    // Games bring their own fonts.
     static unsigned char data[8 << 20];
     WCHAR path[MAX_PATH];
     DWORD size = 0, count = 0;
@@ -135,7 +129,6 @@ void test_fonts(void)
 
 enum { WIDTH = 64, HEIGHT = 48 };
 
-// Encodes a picture and reads it again. Returns the biggest difference of a color, or -1.
 static int through(IWICImagingFactory *factory, const GUID *container, const uint32_t *pixels, IStream **kept)
 {
     IStream *stream = NULL;

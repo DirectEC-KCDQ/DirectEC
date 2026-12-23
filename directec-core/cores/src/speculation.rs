@@ -1,21 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Speculative store bypass, SSBS on ARM: always allowed to games.
-//!
-//! A processor may read memory before the writes that precede are finished, and start
-//! again if it was wrong. A kernel can forbid it, which protects programs that run code
-//! they do not trust, and makes all the others slower.
 
 use libc::{c_int, c_ulong};
 
-// linux/prctl.h
 const PR_SET_SPECULATION_CTRL: c_int = 53;
 const PR_SPEC_STORE_BYPASS: c_ulong = 0;
 const PR_SPEC_ENABLE: c_ulong = 1 << 1;
 const PR_SPEC_DISABLE: c_ulong = 1 << 2;
 
-/// Threads and processes started later inherit the choice. Nothing changes where the
-/// kernel does not leave it to programs.
 pub fn allow(is_allowed: bool) {
     let wanted = if is_allowed {
         PR_SPEC_ENABLE
@@ -23,7 +15,6 @@ pub fn allow(is_allowed: bool) {
         PR_SPEC_DISABLE
     };
     let zero: c_ulong = 0;
-    // SAFETY: this call only takes numbers.
     unsafe {
         libc::prctl(
             PR_SET_SPECULATION_CTRL,
@@ -44,7 +35,6 @@ mod tests {
 
     fn state() -> c_int {
         let zero: c_ulong = 0;
-        // SAFETY: this call only takes numbers.
         unsafe {
             libc::prctl(
                 PR_GET_SPECULATION_CTRL,

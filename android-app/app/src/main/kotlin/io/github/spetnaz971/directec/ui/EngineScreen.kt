@@ -46,7 +46,6 @@ import kotlinx.serialization.json.contentOrNull
 
 private const val COMPONENTS = "Composants"
 
-/** Everything that can be changed. What the player leaves alone follows the profiles. */
 @Composable
 fun EngineScreen(model: AppModel, id: String) {
     val games by model.library.games.collectAsStateWithLifecycle()
@@ -128,11 +127,9 @@ private fun SettingRow(
     }
 }
 
-/** Names of the values, where there are some: "FSR" leads to its setting. */
 private fun choices(setting: Setting): Array<String> =
     (setting as? Setting.Choice)?.options.orEmpty().map { it.second }.toTypedArray()
 
-/** The new ones first. */
 private fun versions(kind: String, installed: List<Component>, fresh: Set<String>): List<Pair<String, String>> = buildList {
     add("" to tr("Automatique"))
     if (kind == "gpu-driver") add("system" to tr("Pilote du téléphone"))
@@ -142,7 +139,6 @@ private fun versions(kind: String, installed: List<Component>, fresh: Set<String
 @Composable
 private fun VolumeChoice(model: AppModel, selected: String, onSelect: (String) -> Unit) {
     val context = LocalContext.current
-    // Disks come and go, and the permission is given elsewhere.
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val volumes by produceState<List<Volume>?>(null, state) { value = model.volumes() }
     val found = volumes ?: return

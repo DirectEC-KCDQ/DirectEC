@@ -1,30 +1,21 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Copies that decode on their way.
 
 use crate::{shaders, tables, Kind};
 use ash::vk;
 use std::sync::{Mutex, PoisonError};
 
-/// Where the jobs begin, in words: the shader has the same number.
 pub(crate) const JOBS: usize = 1024;
 const JOB: usize = 8;
-/// As many as the groups that every driver accepts in a direction.
 const MOST_JOBS: u32 = 65535;
-/// Pixels in a group of the shader, in blocks.
 const GROUP: u32 = 8;
-/// Room of a command buffer for blocks and pixels on their way. It is used again and again.
 const CHUNK: vk::DeviceSize = 32 << 20;
-/// What is kept for the next command buffers.
 const KEPT: usize = 4;
-/// Enough for every offset of a copy.
 const ALIGNMENT: vk::DeviceSize = 64;
 
-/// Where the blocks come from, and where they go.
 #[derive(Clone, Copy)]
 pub enum Origin<'a> {
     Buffer(vk::Buffer, &'a [vk::BufferImageCopy]),
-    /// An image whose pixels are as large as a block.
     Image(vk::Image, vk::ImageLayout, &'a [vk::ImageCopy]),
 }
 
@@ -35,11 +26,9 @@ struct Memory {
     size: vk::DeviceSize,
 }
 
-/// What a command buffer borrows until it is over.
 #[derive(Default)]
 pub struct Used {
     chunks: Vec<Memory>,
-    /// Of the last chunk.
     filled: vk::DeviceSize,
     jobs: Vec<u32>,
 }
@@ -49,7 +38,6 @@ impl Used {
         self.chunks.is_empty() && self.jobs.is_empty()
     }
 
-    /// In bytes, on the card.
     pub fn memory(&self) -> vk::DeviceSize {
         self.chunks.iter().map(|chunk| chunk.size).sum()
     }
@@ -58,7 +46,6 @@ impl Used {
 struct Free {
     chunks: Vec<Memory>,
     jobs: Vec<u32>,
-    /// The first that was never used.
     next_job: u32,
 }
 
@@ -73,31 +60,24 @@ pub struct Decoder {
     free: Mutex<Free>,
 }
 
-// SAFETY: the words of a job are only written by who borrows it.
 unsafe impl Send for Decoder {}
-// SAFETY: as above, and the rest is behind a lock.
 unsafe impl Sync for Decoder {}
 
-/// How the blocks of a region reach the chunk.
 enum Fill {
     Lines(Vec<vk::BufferCopy>),
     Pixels(vk::BufferImageCopy),
 }
 
-/// A region, and its places in the current chunk.
 struct Piece {
     subresource: vk::ImageSubresourceLayers,
     offset: vk::Offset3D,
     extent: vk::Extent3D,
     fill: Fill,
-    /// In blocks, all the layers being one above the other.
     size: [u32; 2],
     layers: u32,
     stride: u32,
-    /// Where the blocks begin, and their size.
     blocks: vk::DeviceSize,
     length: vk::DeviceSize,
-    /// Where the pixels begin, and their size.
     texels: vk::DeviceSize,
     area: vk::DeviceSize,
 }
@@ -110,7 +90,6 @@ impl Piece {
         let or = |given: u32, own| if given == 0 { own } else { given.div_ceil(4) };
         let stride = or(region.buffer_row_length, width);
         let lines = or(region.buffer_image_height, height);
-        // Everything up to the last block.
         let up_to = |lines: u32| {
             (u64::from(stride) * u64::from(lines - 1) + u64::from(width)) * kind.block()
         };
@@ -181,22 +160,17 @@ impl Piece {
         self.length.next_multiple_of(ALIGNMENT) + self.area.next_multiple_of(ALIGNMENT)
     }
 
-    /// Gives it a place in the chunk.
     fn put(&mut self, offset: vk::DeviceSize) {
         self.blocks = offset;
         self.texels = offset + self.length.next_multiple_of(ALIGNMENT);
     }
 }
 
-/// Size of the pixels of so many blocks.
 fn area(kind: Kind, width: u32, height: u32) -> vk::DeviceSize {
     u64::from(width) * u64::from(height) * 16 * kind.texel()
 }
 
 impl Decoder {
-    /// # Safety
-    /// The device must be alive, with buffer addresses enabled, and `address` must be its
-    /// function.
     pub unsafe fn new(
         device: &ash::Device,
         kinds: vk::PhysicalDeviceMemoryProperties,
@@ -221,7 +195,6 @@ impl Decoder {
                 next_job: 0,
             }),
         };
-        // SAFETY: according to the caller; what was made is destroyed after a failure.
         unsafe {
             let result = decoder.prepare();
             if result.is_err() {
@@ -231,14 +204,11 @@ impl Decoder {
         }
     }
 
-    /// # Safety
-    /// As [`Self::new`].
     unsafe fn prepare(&mut self) -> Result<(), vk::Result> {
         let content = tables::words();
         let size = (JOBS + JOB * MOST_JOBS as usize) * 4;
         let visible =
             vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
-        // SAFETY: valid structures, and the tables fit before the jobs.
         unsafe {
             self.tables = self.allocate(size as u64, visible)?;
             let flags = vk::MemoryMapFlags::empty();
@@ -277,11 +247,8 @@ impl Decoder {
         Ok(())
     }
 
-    /// # Safety
-    /// The device must be alive, and nothing of this may be in use.
     pub unsafe fn destroy(&self) {
         let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
-        // SAFETY: according to the caller; what does not exist is null.
         unsafe {
             for chunk in free.chunks.drain(..) {
                 self.give_back(&chunk);
@@ -292,18 +259,13 @@ impl Decoder {
         }
     }
 
-    /// # Safety
-    /// Nothing may use this memory any more.
     unsafe fn give_back(&self, memory: &Memory) {
-        // SAFETY: according to the caller.
         unsafe {
             self.device.destroy_buffer(memory.buffer, None);
             self.device.free_memory(memory.memory, None);
         }
     }
 
-    /// # Safety
-    /// The device must be alive.
     unsafe fn allocate(
         &self,
         size: vk::DeviceSize,
@@ -314,7 +276,6 @@ impl Decoder {
             | vk::BufferUsageFlags::STORAGE_BUFFER
             | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS;
         let info = vk::BufferCreateInfo::default().size(size).usage(usage);
-        // SAFETY: valid structures, and nothing is left after a failure.
         unsafe {
             let buffer = self.device.create_buffer(&info, None)?;
             let needs = self.device.get_buffer_memory_requirements(buffer);
@@ -349,10 +310,6 @@ impl Decoder {
         }
     }
 
-    /// Lends a chunk of at least this size.
-    ///
-    /// # Safety
-    /// The device must be alive.
     unsafe fn borrow_chunk(&self, size: vk::DeviceSize) -> Result<Memory, vk::Result> {
         {
             let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
@@ -361,7 +318,6 @@ impl Decoder {
                 return Ok(free.chunks.swap_remove(index));
             }
         }
-        // SAFETY: according to the caller.
         unsafe { self.allocate(size.max(CHUNK), vk::MemoryPropertyFlags::DEVICE_LOCAL) }
     }
 
@@ -377,30 +333,18 @@ impl Decoder {
         Ok(free.next_job - 1)
     }
 
-    /// Takes back what a command buffer borrowed.
-    ///
-    /// # Safety
-    /// The command buffer must be over, and recorded again before it is submitted.
     pub unsafe fn release(&self, used: Used) {
         let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
         free.jobs.extend(used.jobs);
         for chunk in used.chunks {
-            // The larger ones only serve huge textures.
             if chunk.size == CHUNK && free.chunks.len() < KEPT {
                 free.chunks.push(chunk);
             } else {
-                // SAFETY: according to the caller.
                 unsafe { self.give_back(&chunk) };
             }
         }
     }
 
-    /// Does the work of a copy to an image of the format [`Kind::decoded`]. The compute
-    /// pipeline must be bound again afterwards.
-    ///
-    /// # Safety
-    /// As the copy to a compressed image that this replaces, on a queue that computes.
-    /// `used` must belong to the command buffer.
     pub unsafe fn copy(
         &self,
         commands: vk::CommandBuffer,
@@ -424,7 +368,6 @@ impl Decoder {
         let mut pieces = Vec::with_capacity(wanted.len());
         for mut piece in wanted.into_iter().filter(|piece| !piece.is_empty()) {
             let room = piece.room();
-            // SAFETY: according to the caller.
             unsafe {
                 if !fits(used, room) {
                     self.flush(commands, kind, origin, image, &mut pieces, used)?;
@@ -440,23 +383,15 @@ impl Decoder {
             used.filled += room;
             pieces.push(piece);
         }
-        // SAFETY: according to the caller.
         unsafe { self.flush(commands, kind, origin, image, &mut pieces, used) }
     }
 
-    /// Waits before writing again over what was read.
-    ///
-    /// # Safety
-    /// The command buffer must be recording.
     unsafe fn start_again(&self, commands: vk::CommandBuffer) {
         let stages = vk::PipelineStageFlags::TRANSFER | vk::PipelineStageFlags::COMPUTE_SHADER;
         let writes = vk::AccessFlags::TRANSFER_WRITE | vk::AccessFlags::SHADER_WRITE;
-        // SAFETY: according to the caller.
         unsafe { self.wait(commands, (stages, writes), (stages, writes)) };
     }
 
-    /// # Safety
-    /// The command buffer must be recording.
     unsafe fn wait(
         &self,
         commands: vk::CommandBuffer,
@@ -467,7 +402,6 @@ impl Decoder {
             .src_access_mask(before.1)
             .dst_access_mask(after.1);
         let flags = vk::DependencyFlags::empty();
-        // SAFETY: according to the caller.
         unsafe {
             (self.device).cmd_pipeline_barrier(
                 commands,
@@ -481,8 +415,6 @@ impl Decoder {
         }
     }
 
-    /// # Safety
-    /// As [`Self::copy`]; the pieces must be in the last chunk.
     unsafe fn flush(
         &self,
         commands: vk::CommandBuffer,
@@ -500,8 +432,6 @@ impl Decoder {
         for _ in 0..pieces.len() {
             used.jobs.push(self.borrow_job()?);
         }
-        // SAFETY: according to the caller; every piece has its place in the chunk, and its
-        // own job.
         unsafe {
             for piece in &*pieces {
                 match (&piece.fill, origin) {
@@ -564,7 +494,6 @@ fn fits(used: &Used, room: vk::DeviceSize) -> bool {
     (used.chunks.last()).is_some_and(|chunk| used.filled + room <= chunk.size)
 }
 
-/// The copy of the pixels of a piece to its image.
 fn pixels_of(piece: &Piece) -> vk::BufferImageCopy {
     vk::BufferImageCopy::default()
         .buffer_offset(piece.texels)

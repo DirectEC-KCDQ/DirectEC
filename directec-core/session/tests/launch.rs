@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Whole sessions, where a shell plays the part of Wine.
 #![cfg(target_os = "linux")]
 
 use directec_auto_profiler::{Dlss, Settings};
@@ -19,15 +18,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 struct FakeHost {
-    /// Scripts played by the first start of Windows and by the program.
     boot: &'static str,
     program: &'static str,
     log: RefCell<Vec<String>>,
-    /// Number of times a window is still seen.
     windows: Cell<u32>,
-    /// Number of questions before the player leaves.
     cancelled_after: Cell<u32>,
-    /// Number of times the game, then Steam, are still seen.
     game: Cell<u32>,
     steam: Cell<u32>,
     is_impatient: bool,
@@ -168,10 +163,8 @@ fn launch(root: &Path) -> Launch {
     }
 }
 
-/// What `wineboot` leaves behind.
 const BOOT: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"";
 
-/// The plan only leaves the folders of Wine and Android in `PATH`.
 const WAIT: &str = "exec /bin/sleep 60";
 
 #[test]
@@ -187,7 +180,6 @@ fn windows_is_started_once_then_the_game_every_time() {
             "stop",
             "Booting",
             "wineboot.exe -u",
-            // Its server writes the registry.
             "stop",
             "created",
             "Running",
@@ -202,11 +194,9 @@ fn windows_is_started_once_then_the_game_every_time() {
     );
 }
 
-/// OptiScaler, a game with DLSS, and a DXVK and a VKD3D-Proton that go with them.
 fn with_dlss(root: &Path) -> Launch {
     let mut launch = launch(root);
     let game = root.join("game");
-    // x86-64, without imports nor sections.
     let mut image = vec![0u8; 64 + 24 + 240];
     image[..2].copy_from_slice(b"MZ");
     image[0x3C] = 64;
@@ -263,7 +253,6 @@ fn what_answers_for_dlss_is_only_there_while_the_game_runs() {
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(7)));
     assert!(files.iter().all(|file| !file.exists()));
 
-    // A session that was killed, then an environment made again and another choice.
     let dlss = launch.dlss.take().unwrap();
     dlss.place(&launch.prefix).unwrap();
     std::fs::remove_dir_all(launch.prefix.join("drive_c")).unwrap();
@@ -271,14 +260,11 @@ fn what_answers_for_dlss_is_only_there_while_the_game_runs() {
     assert!(files.iter().all(|file| !file.exists()));
     launch.dlss = Some(dlss);
 
-    // The game starts all the same when its folder holds a file of that name.
     std::fs::write(&files[0], "a mod").unwrap();
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(1)));
     assert_eq!(std::fs::read(&files[0]).unwrap(), b"a mod");
 }
 
-/// A game with two known shaders, once Windows was started. `script` stands for the
-/// program that compiles them.
 fn with_shaders(root: &Path, script: &str) -> Launch {
     let launch = launch(root);
     launch.run(&FakeHost::new(BOOT, "exit 0")).unwrap();
@@ -309,7 +295,6 @@ fn the_known_shaders_are_compiled_before_the_game_starts() {
     let end = ["Running", "G:\\game.exe", "stop"];
     let shaders = ["Shaders", "0/2", "1/2", "2/2"];
     assert_eq!(host.log(), [&start[..], &shaders, &end].concat());
-    // There is nothing left to do.
     launch.run(&host).unwrap();
     assert_eq!(host.log(), [&start[..], &end].concat());
 }
@@ -352,7 +337,6 @@ fn a_launcher_may_hand_over_to_the_game() {
     let host = FakeHost::new(BOOT, "exit 0");
     host.windows.set(5);
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(0)));
-    // The session lasted as long as there was a window.
     assert_eq!(host.windows.get(), 0);
 }
 
@@ -375,7 +359,6 @@ fn the_player_can_leave_at_any_time() {
 
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
 
-/// Programs start in their folder: Steam has to be installed.
 const BOOT_WITH_STEAM: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"; \
      /bin/mkdir -p \"$WINEPREFIX/drive_c/Program Files (x86)/Steam\"";
 
@@ -390,7 +373,6 @@ fn steam(root: &Path, app_id: Option<u32>) -> Launch {
     }
 }
 
-/// What happened once Windows was started.
 fn after_running(host: &FakeHost) -> Vec<String> {
     let log = host.log();
     let start = log.iter().position(|line| line == "Running").unwrap();
@@ -400,12 +382,9 @@ fn after_running(host: &FakeHost) -> Vec<String> {
 #[test]
 fn steam_sends_the_saves_once_the_game_ended() {
     let root = tempfile::tempdir().unwrap();
-    // The first process of Steam ends at once, to be updated.
     let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
     host.game.set(3);
-    // Still there after the game, and for a while after being asked to end.
     host.steam.set(3);
-    // Those of Steam, which must not keep the session.
     host.windows.set(u32::MAX);
     steam(root.path(), Some(329050)).run(&host).unwrap();
     let exit = format!("{STEAM} -shutdown");
@@ -414,7 +393,6 @@ fn steam_sends_the_saves_once_the_game_ended() {
     assert_eq!((host.game.get(), host.steam.get()), (0, 0));
 }
 
-/// The installer leaves the launcher where it is started from.
 const BOOT_WITH_EPIC: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"
 /bin/mkdir -p \"$WINEPREFIX/drive_c/Program Files/Epic Games/Launcher/Portal/Binaries/Win64\"";
 
@@ -429,7 +407,6 @@ fn epic_keeps_time_to_send_the_saves() {
         target: Target::Epic { game },
         ..launch(root.path())
     };
-    // The first process hands over to another one. Its window outlives the game.
     let host = FakeHost::new(BOOT_WITH_EPIC, "exit 0");
     host.game.set(3);
     host.steam.set(3);
@@ -440,7 +417,6 @@ fn epic_keeps_time_to_send_the_saves() {
     assert_eq!(log[1..], ["Closing", "stop"]);
     assert_eq!((host.game.get(), host.steam.get()), (0, 0));
 
-    // The player leaves: the launcher cannot send anything while the game runs.
     let host = FakeHost::new(BOOT_WITH_EPIC, WAIT);
     host.cancelled_after.set(30);
     host.steam.set(u32::MAX);
@@ -453,13 +429,11 @@ fn steam_ends_properly_when_the_player_leaves() {
     let root = tempfile::tempdir().unwrap();
     let host = FakeHost::new(BOOT_WITH_STEAM, WAIT);
     host.cancelled_after.set(30);
-    // It never ends: the session does not wait for ever.
     host.steam.set(u32::MAX);
     assert_eq!(steam(root.path(), None).run(&host).unwrap(), None);
     let exit = format!("{STEAM} -shutdown");
     assert_eq!(after_running(&host), [STEAM, "Closing", &exit, "stop"]);
 
-    // The player ended it: there is nothing to close.
     let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
     host.steam.set(2);
     let exit = steam(root.path(), None).run(&host).unwrap();

@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Files of Valve: nested tables of names and values, as text or in binary form.
-//!
-//! Files may be half written, or damaged: whatever could be read is kept.
 
 const DEEPEST: usize = 64;
 
@@ -12,7 +9,6 @@ pub enum Value {
     Table(Table),
 }
 
-/// Names are compared without their case, as Steam does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Table(Vec<(String, Value)>);
 
@@ -28,7 +24,6 @@ impl Table {
         self.0.iter().map(|(name, value)| (name.as_str(), value))
     }
 
-    /// The tables inside this one.
     pub fn tables(&self) -> impl Iterator<Item = (&str, &Table)> {
         self.entries().filter_map(|(name, value)| match value {
             Value::Table(table) => Some((name, table)),
@@ -36,7 +31,6 @@ impl Table {
         })
     }
 
-    /// `None` if the file is damaged. Numbers are given as text.
     pub fn parse_binary(bytes: &[u8]) -> Option<Self> {
         binary_table(&mut &bytes[..], 0)
     }
@@ -58,7 +52,6 @@ impl Table {
         self.text(name)?.parse().ok()
     }
 
-    /// The table found by following names.
     pub fn at(&self, path: &[&str]) -> Option<&Table> {
         path.iter()
             .try_fold(self, |table, name| match table.get(name)? {
@@ -84,7 +77,6 @@ fn binary_text(bytes: &mut &[u8]) -> Option<String> {
 fn binary_table(bytes: &mut &[u8], depth: usize) -> Option<Table> {
     let mut table = Table::default();
     loop {
-        // The outer table may end with the file.
         let Some(kind) = split(bytes, 1) else {
             return (depth == 0).then_some(table);
         };
@@ -95,7 +87,6 @@ fn binary_table(bytes: &mut &[u8], depth: usize) -> Option<Table> {
         let value = match kind[0] {
             0 if depth < DEEPEST => Value::Table(binary_table(bytes, depth + 1)?),
             1 => Value::Text(binary_text(bytes)?),
-            // Pointers and colours have the size of a number.
             2 | 4 | 6 => {
                 let number = i32::from_le_bytes(split(bytes, 4)?.try_into().ok()?);
                 Value::Text(number.to_string())
@@ -118,8 +109,6 @@ fn binary_table(bytes: &mut &[u8], depth: usize) -> Option<Table> {
     }
 }
 
-/// The same file with one text changed, added, or removed, and every other byte
-/// kept. `None` if the tables that lead to it are missing, or not closed.
 pub fn with_text(text: &str, path: &[&str], value: Option<&str>) -> Option<String> {
     let (name, tables) = path.split_last()?;
     let mut parser = Parser { rest: text };
@@ -168,7 +157,6 @@ pub fn with_text(text: &str, path: &[&str], value: Option<&str>) -> Option<Strin
     let place = place.filter(|_| open == 0)?;
     let is_new = place.is_empty();
     let mut changed = text.to_owned();
-    // A line of its own, as the client writes them.
     let line_start = text[..place.start].rfind('\n').map_or(0, |at| at + 1);
     let indent = &text[line_start..place.start];
     let is_alone = indent.trim().is_empty();
@@ -220,7 +208,6 @@ impl Parser<'_> {
         loop {
             self.rest = self.rest.trim_start();
             let first = self.rest.chars().next()?;
-            // Comments, and conditions such as `[$WIN32]`.
             if self.rest.starts_with("//") {
                 self.skip_past('\n');
             } else if first == '[' {
@@ -351,7 +338,6 @@ mod tests {
         ] {
             Table::parse(text);
         }
-        // No stack overflow either.
         Table::parse(&"\"a\"{".repeat(100_000));
     }
 }

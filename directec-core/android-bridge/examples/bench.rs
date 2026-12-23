@@ -1,12 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Runs Windows programs as the application does, without a phone: see `bench/README.md`.
-//!
-//! `bench <files of the application> <native libraries> install <archive>...`
-//! `bench <files of the application> <native libraries> run <session.json> <folder for the pictures>`
-//!
-//! The picture stays in memory. A program gives orders to the bench by printing lines that
-//! begin with `@` and a number of its own, as `@12 key 30 1`: see `Bench::obey`.
 
 #[cfg(not(target_os = "android"))]
 fn main() {}
@@ -52,18 +45,14 @@ mod android {
     use std::time::{Duration, Instant};
 
     const PANEL: (i32, i32) = (1280, 720);
-    /// Code of a session that had to be stopped.
     const TOO_LONG: u8 = 124;
 
     #[derive(Deserialize)]
     struct Session {
         request: SessionRequest,
-        /// The session is stopped after this time.
         seconds: u64,
-        /// How long it is kept without program nor window.
         #[serde(default)]
         patience: u64,
-        /// For the programs that give none: seconds since the start, then the order. In order.
         #[serde(default)]
         orders: VecDeque<(u64, String)>,
     }
@@ -141,7 +130,6 @@ mod android {
             orders: RefCell::new(session.orders),
         };
         let result = launch.run(&bench);
-        // What the last processes wrote may still be on its way.
         std::thread::sleep(Duration::from_millis(200));
         bench.follow();
         for finding in bench.capture.findings() {
@@ -171,13 +159,11 @@ mod android {
         start: Instant,
         limit: Duration,
         patience: Duration,
-        /// Last event printed.
         read: Cell<u64>,
         orders: RefCell<VecDeque<(u64, String)>>,
     }
 
     impl Bench {
-        /// Prints what the programs wrote, and does what they ask for.
         fn follow(&self) {
             let mut output = io::stdout().lock();
             for event in self.capture.events_after(self.read.get(), usize::MAX) {
@@ -193,7 +179,6 @@ mod android {
                     count => writeln!(output, " (x{count})"),
                 };
                 if let Some(order) = event.text.strip_prefix('@') {
-                    // Its number only makes each line different.
                     let order = order.split_once(' ').map_or("", |(_, order)| order);
                     if self.obey(order).is_none() {
                         let _ = writeln!(output, "bench: order not understood");
@@ -231,12 +216,10 @@ mod android {
                     button: button as u32,
                     pressed: pressed != 0,
                 }),
-                // In notches, upwards, as Android counts them: see `GameView.scroll`.
                 ("scroll", &[notches]) => self.input(InputEvent::PointerScroll {
                     dx: 0.0,
                     dy: f64::from(notches) * -15.0,
                 }),
-                // Images for each one of the game, then the sharpness or -1.
                 ("finish", &[images, sharpness]) => {
                     let sharpness = u32::try_from(sharpness).ok();
                     let images = images as u32;
@@ -287,7 +270,6 @@ mod android {
             is_running(is_guest, part)
         }
 
-        /// Asked ten times a second while a program runs.
         fn is_cancelled(&self) -> bool {
             self.follow();
             let now = self.start.elapsed().as_secs();
@@ -324,12 +306,9 @@ mod android {
         Input(InputEvent, u32),
         Finish(Finishing),
         Picture(String),
-        /// Copies a text, as the player would. From then on, adds a word to each text that a
-        /// program copies.
         Phone,
     }
 
-    /// The compositor of the application, with a picture in memory instead of a panel.
     struct Screen {
         commands: Sender<Command>,
         wake: Arc<OwnedFd>,
@@ -380,7 +359,6 @@ mod android {
         pictures: &Path,
     ) -> io::Result<()> {
         let start = Instant::now();
-        // The same instant, as games know it.
         let clock = clock_gettime(ClockId::Monotonic);
         let clock = clock.tv_sec as u64 * 1_000_000_000 + clock.tv_nsec as u64;
         let period = Duration::from_nanos(16_666_667);
@@ -433,7 +411,6 @@ mod android {
             }
             server.dispatch()?;
             if let Some(copied) = server.take_copied().filter(|_| answers) {
-                // Its program was just asked for it.
                 let mut text = String::new();
                 std::fs::File::from(copied).read_to_string(&mut text)?;
                 server.set_clipboard(&(text + ", lu"));
@@ -446,12 +423,10 @@ mod android {
         width: i32,
         height: i32,
         has_alpha: bool,
-        /// B, G, R, A.
         bytes: Vec<u8>,
     }
 
     impl Pixels {
-        /// What a game drew, `width` and `height` being the size of the image.
         fn read(image: &HardwareBuffer, (width, height): (i32, i32)) -> Option<Self> {
             let mut bytes = Vec::new();
             let read = image.read(|pixels, stride, format| {
@@ -475,7 +450,6 @@ mod android {
         }
     }
 
-    /// B, G, R and a fourth byte.
     fn color_of(pixel: &[u8], format: u32) -> [u8; 4] {
         match (format, pixel) {
             (graphics::FORMAT_R8G8B8A8, &[red, green, blue, _]) => [blue, green, red, 255],
@@ -485,7 +459,6 @@ mod android {
                 [part(20), part(10), part(0), 255]
             }
             (graphics::FORMAT_R16G16B16A16_FLOAT, half) => {
-                // Linear, one being the white of ordinary images.
                 let part = |at: usize| {
                     let half = u16::from_le_bytes([half[at], half[at + 1]]);
                     let (exponent, fraction) = (i32::from(half >> 10 & 31), f32::from(half & 1023));
@@ -510,7 +483,6 @@ mod android {
 
     enum Content {
         Copied(Pixels),
-        /// Drawn by the graphics processor, with the size it was announced with.
         Rendered(Arc<Rendered>),
     }
 
@@ -519,7 +491,6 @@ mod android {
         size: (i32, i32),
     }
 
-    /// A picture to come, as SurfaceFlinger gets it.
     struct Change {
         layers: Vec<Layer>,
         frames: Vec<Frame<Rendered>>,
@@ -527,7 +498,6 @@ mod android {
         gone: Vec<SurfaceId>,
     }
 
-    /// What one turn of the screen did.
     #[derive(Default)]
     struct Turn {
         retired: Vec<SurfaceId>,
@@ -538,13 +508,9 @@ mod android {
         size: (i32, i32),
         surfaces: HashMap<SurfaceId, Content>,
         layers: Vec<Layer>,
-        /// In order.
         waiting: VecDeque<Change>,
-        /// For the next change.
         uploads: Vec<(SurfaceId, Pixels)>,
         gone: Vec<SurfaceId>,
-        /// Images drawn by programs and shown since the last picture, and the size of the
-        /// last one.
         shown: (usize, (i32, i32)),
     }
 
@@ -561,7 +527,6 @@ mod android {
             }
         }
 
-        /// Shows everything whose time has come. `now` is in nanoseconds.
         fn turn(&mut self, now: u64) -> Turn {
             let mut turn = Turn::default();
             let is_early = |change: &Change| {

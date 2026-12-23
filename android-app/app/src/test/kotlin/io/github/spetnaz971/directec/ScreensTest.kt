@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
@@ -50,13 +52,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -136,10 +141,8 @@ import org.robolectric.shadows.StorageVolumeBuilder
 private const val LANDSCAPE = "w896dp-h405dp-land-xxhdpi"
 private const val PORTRAIT = "w405dp-h896dp-port-xxhdpi"
 
-/** Nothing listens there: tests never leave the computer. */
 private const val NOWHERE = "http://127.0.0.1:1/feed.json"
 
-/** Uses the screens like a player, and keeps pictures of them in `build/pictures`. */
 @OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -160,7 +163,6 @@ class ScreensTest {
         dmc.copy(id = "delta", name = "Delta Force", impossibleAntiCheats = listOf("tencent-ace"), lastPlayed = 0),
     )
 
-    /** The store is out of reach: tests never leave the computer. */
     private val offline = SteamStore { throw IOException("offline") }
 
     private fun show(
@@ -172,10 +174,8 @@ class ScreensTest {
         feed: String = NOWHERE,
     ): AppModel {
         val application = ApplicationProvider.getApplicationContext<Application>()
-        // Unknown to Robolectric. It must not exist: its size is measured.
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val model = AppModel(application, backend, store, feedSource = feed) {
-            // The decoder of the application is unknown to Robolectric on Windows; it has its own tests.
             BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")
         }
         if (!showsTips) model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
@@ -195,7 +195,6 @@ class ScreensTest {
 
     private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 5_000)
 
-    /** Lets the main thread work, which [ComposeTestRule.waitUntil] alone does not. */
     private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(5_000) {
         compose.waitForIdle()
         condition()
@@ -209,7 +208,6 @@ class ScreensTest {
     fun `the first launch offers to install what is missing`() {
         show(FakeCore(), Theme.Night)
         waitFor("Préparer DirectEC")
-        // Everything a game needs, Wine included, without importing anything.
         waitFor("Il manque 5 composants")
         compose.onAllNodes(hasText("À importer toi-même", substring = true)).assertCountEquals(0)
         waitFor("Bienvenue")
@@ -286,7 +284,6 @@ class ScreensTest {
         }
         options()
         waitFor("Empêche Android de ralentir les jeux.")
-        // Most phones have no game space.
         compose.onAllNodes(hasText("espace de jeu", substring = true)).assertCountEquals(0)
         click("Économie d'énergie")
         val asked = started()
@@ -335,7 +332,6 @@ class ScreensTest {
     fun `the engine of a game can be changed and given back`() {
         val model = show(FakeCore.ready(), Theme.Day, games)
         model.open(Screen.Engine(dmc.id))
-        // First of all, and before the game starts.
         waitFor("Direct Shaders Delivery")
         picture("engine-day")
         val list = compose.onNode(hasScrollToNodeAction())
@@ -362,7 +358,6 @@ class ScreensTest {
         val model = show(backend, Theme.Night, listOf(game))
         model.open(Screen.GamePage(game.id))
         waitFor("ce jeu ne démarre pas sans")
-        // Only the half of a 32-bit game.
         waitFor("Installer · 9,0 Mo")
         picture("game-module-night")
         model.open(Screen.Modules(game.id))
@@ -436,10 +431,8 @@ class ScreensTest {
         val file = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "dxvk-test.so").apply { writeText("MZ") }
         model.open(Screen.Main(Tab.Components))
         waitFor("Windows (Proton)")
-        // The files of this test have no provider to give their name.
         assertTrue(runBlocking { model.setup.import(Uri.fromFile(file), file.name) })
         waitFor("Nouveau : ")
-        // Its kind comes before all the others: the first of them has left the screen.
         waitFor("Direct3D 8 à 11 (DXVK)")
         compose.onAllNodes(hasText("Windows (Proton)")).assertCountEquals(0)
         picture("components-new-night")
@@ -467,12 +460,10 @@ class ScreensTest {
         fun kept() = model.library.games.value.first { it.id == dmc.id }.player["fps_cap"]
         model.open(Screen.GamePage(dmc.id))
         waitFor("Énergie")
-        // It belongs to the side bar, where its effect is seen. The engine stays here.
         compose.onAllNodes(hasText("Images par seconde")).assertCountEquals(0)
         compose.onAllNodes(hasText("Moteur PC")).assertCountEquals(1)
         model.ended(SessionOutcome(dmc.id, 60, frameLimit = 40))
         waitUntil { kept() == JsonPrimitive(40) }
-        // Not touched during the next one.
         val played = model.library.games.value.first { it.id == dmc.id }.playedSeconds
         model.ended(SessionOutcome(dmc.id, 60))
         waitUntil { model.library.games.value.first { it.id == dmc.id }.playedSeconds == played + 60 }
@@ -489,7 +480,6 @@ class ScreensTest {
         fun volume(name: String, isPrimary: Boolean) = StorageVolumeBuilder(
             name, File(application.cacheDir, name).apply { mkdirs() }, name, Process.myUserHandle(), Environment.MEDIA_MOUNTED,
         ).setIsPrimary(isPrimary).build()
-        // A phone always has its own.
         val storage = shadowOf(application.getSystemService(StorageManager::class.java))
         storage.addStorageVolume(volume("Interne", isPrimary = true))
         val model = show(FakeCore.ready(), Theme.Night, games)
@@ -502,7 +492,6 @@ class ScreensTest {
         val allow = { mode: Int ->
             permissions.setMode("android:manage_external_storage", application.applicationInfo.uid, application.packageName, mode)
         }
-        // The search is still there when the player comes back.
         val comeBack = {
             model.open(Screen.Main(Tab.Games))
             waitFor("Hollow Knight")
@@ -571,7 +560,6 @@ class ScreensTest {
         val model = show(core, Theme.Night, games)
         model.open(Screen.Main(Tab.Doctor))
         waitFor("Jeu à analyser")
-        // Nothing happens until the player asks.
         assertTrue(core.calls.none { it.startsWith("doctor/") })
         picture("doctor-idle-night")
         click("Analyser")
@@ -583,7 +571,6 @@ class ScreensTest {
         waitFor("Corrections appliquées")
         val player = { model.library.games.value.first { it.id == dmc.id }.player }
         assertEquals("compatible", player().getValue("translation_preset").jsonPrimitive.content)
-        // Nothing to install, and no file touched: no copy of the saves.
         val treating = core.calls.drop(core.calls.indexOf("doctor/consult"))
         assertTrue(treating.none { it == "components/install" || it == "saves/keep" })
         show("Non résolu")
@@ -631,7 +618,6 @@ class ScreensTest {
         assertNull(model.doctor.state.value.consultation)
     }
 
-    /** Something that is clearly a picture, in the shape of a box or of a banner. */
     private fun drawn(name: String, width: Int, height: Int): File {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val sky = LinearGradient(0f, 0f, 0f, height.toFloat(), 0xFF1B2A6B.toInt(), 0xFFE86A33.toInt(), Shader.TileMode.CLAMP)
@@ -649,10 +635,8 @@ class ScreensTest {
         val model = show(core, Theme.Night, games)
         waitUntil { model.library.games.value.all { it.cover != null } }
         waitFor("Hollow Knight")
-        // Nothing left to look for: no question.
         compose.onAllNodes(hasText("Chercher automatiquement")).assertCountEquals(0)
         picture("covers-night")
-        // The colours of the game are all around its page.
         model.open(Screen.GamePage(dmc.id))
         waitFor("Mémoire abondante")
         picture("game-cover-night")
@@ -679,7 +663,6 @@ class ScreensTest {
         picture("cover-question-day")
         click("Chercher automatiquement")
         waitUntil { model.library.games.value.all { it.isCoverSearched } }
-        // Only the game of that very name: a wrong cover is worse than none.
         assertEquals(listOf("hollow"), model.library.games.value.filter { it.cover != null }.map { it.id })
         assertTrue(asked.any { it.endsWith("steam/apps/367520/header.jpg?t=1") })
         assertEquals("nothing is asked twice", asked.distinct(), asked.toList())
@@ -735,7 +718,6 @@ class ScreensTest {
         val launches = mutableListOf<SessionLaunch>()
         model.openSteam(false, "downloads") { launches += it }
         waitUntil { launches.isNotEmpty() }
-        // Before Steam starts, which would write its own settings again.
         assertEquals("extreme", core.steamSpeed)
         assertEquals("downloads", launches.single().request.target["page"]?.jsonPrimitive?.content)
 
@@ -749,14 +731,12 @@ class ScreensTest {
         waitFor("2 sur 4")
         click("Voir tous les succès")
         waitFor("Succès caché")
-        // Its subject stays a secret.
         compose.onAllNodes(hasText("Le secret de la fin")).assertCountEquals(0)
         picture("achievements-night")
         click("À obtenir")
         waitUntil { compose.onAllNodes(hasText("Chasseur de démons")).fetchSemanticsNodes().isEmpty() }
         waitFor("Fils de Sparda")
         model.open(Screen.Main(Tab.Stores))
-        // Removed in Steam, removed here.
         core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[]}"""
         model.refreshSteam()
         waitUntil { model.library.games.value.isEmpty() }
@@ -779,7 +759,6 @@ class ScreensTest {
         model.refreshEpic()
         waitFor("Alan Wake 2")
         waitFor("À finir d'installer dans Epic Games")
-        // Only what can be played joins the games.
         waitUntil { model.library.games.value.size == 1 }
         val game = model.library.games.value.single()
         assertEquals("epic", game.prefix)
@@ -793,7 +772,6 @@ class ScreensTest {
         assertEquals("epic", target["type"]?.jsonPrimitive?.content)
         assertEquals("a:b:Kestrel", target.getValue("game").jsonObject["id"]?.jsonPrimitive?.content)
         assertEquals("C:\\Program Files\\Epic Games\\aw2", target.getValue("game").jsonObject["folder"]?.jsonPrimitive?.content)
-        // Its launcher removes it.
         model.open(Screen.GamePage(game.id))
         waitFor("Direct Debug")
         compose.onAllNodes(hasText("Retirer")).assertCountEquals(0)
@@ -846,7 +824,6 @@ class ScreensTest {
     fun `the main menu turns with one press`() {
         val model = show(FakeCore.ready(), Theme.Night, games)
         picture("games-vertical")
-        // A single control: the same place each time.
         for (rotation in listOf(Rotation.Console, Rotation.Vertical, Rotation.Console)) {
             compose.onNode(isToggleable()).performClick()
             waitUntil { model.preferences.options.value.rotation == rotation }
@@ -861,7 +838,6 @@ class ScreensTest {
         val model = show(core, Theme.Night, games)
         model.open(Screen.GamePage(dmc.id))
         waitFor("900 prêts sur 1\u202f240 shaders")
-        // The library is only asked after a yes.
         assertTrue("shaders/offer" !in core.calls)
         click("Non merci")
         waitUntil { model.preferences.options.value.receivesShaders == false }
@@ -924,7 +900,6 @@ class ScreensTest {
         picture("session-launching")
         game = Color.White
         picture("session-launching-white")
-        // The game drew something: nothing is left over it.
         isLaunching = false
         waitUntil { compose.onAllNodes(hasText("Lancement imminent", substring = true)).fetchSemanticsNodes().isEmpty() }
     }
@@ -978,16 +953,13 @@ class ScreensTest {
         drag(Offset(400f, 300f))
         waitUntil { isMoved == 1 }
         compose.waitForIdle()
-        // The first pixels only tell a drag from a touch.
         assertEquals(400f, bounds().left - before.left, 60f)
         assertEquals(300f, bounds().top - before.top, 60f)
-        // It cannot be lost out of the screen.
         drag(Offset(9000f, 9000f))
         waitUntil { hud.place == HudPlace(1f, 1f) }
         picture("hud-moved")
         val screen = compose.onNodeWithTag("game").fetchSemanticsNode().boundsInRoot
         assertTrue(bounds().right < screen.right && bounds().bottom < screen.bottom)
-        // Too short to be a drag.
         compose.onNodeWithTag("game").performTouchInput {
             down(bounds().center)
             up()
@@ -1004,7 +976,6 @@ class ScreensTest {
             { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
             paste = { done += "paste" }, openBatterySettings = { done += "battery" },
         )
-        // Hot and being filled.
         val readings = readings.copy(battery = 41.2, isPlugged = true)
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
@@ -1027,7 +998,6 @@ class ScreensTest {
         show("Batterie à 41 °C pendant la charge")
         picture("sidebar-steady-night")
         click("Réglages de la batterie")
-        // Values in a row only scroll sideways by themselves.
         show("Images par seconde")
         waitFor("Écran limité à 60 Hz par le téléphone.")
         picture("sidebar-limit-night")
@@ -1035,12 +1005,10 @@ class ScreensTest {
         waitFor("Mémoire presque pleine")
         click("Réglages")
         click("Afficher sur le jeu")
-        // Values in a row only scroll sideways by themselves.
         show("Choisir les mesures")
         click("Complet")
         waitUntil { hud == Hud(isShown = true, measures = Measure.entries.toSet()) }
         click("Choisir les mesures")
-        // Refused by the phone, which is said instead of a wrong figure.
         waitFor("Chauffe : 64 %")
         click("RAM")
         show("Direct Shaders Delivery")
@@ -1049,7 +1017,6 @@ class ScreensTest {
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
         show("Reprendre")
         click("Commandes")
-        // Folded until it is asked for.
         compose.onAllNodes(hasText("Alt + Entrée")).assertCountEquals(0)
         click("Clavier")
         click("Alt + Entrée")
@@ -1060,6 +1027,39 @@ class ScreensTest {
         click("Rester")
         click("Fermer")
         assertEquals(listOf("battery", "limit 40", "keys 2", "paste", "resume", "close"), done)
+    }
+
+    @Test
+    fun `a controller reaches the whole side bar after a touch`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        var resumed = 0
+        val sidebar = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
+            limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+            peripherals = listOf(Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1)),
+        )
+        compose.setContent {
+            val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, {})
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) }
+        }
+        fun isOn(text: String) = compose.onAllNodes(hasText(text) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        fun press(key: Key) = compose.onAllNodes(isFocused())[0].performKeyInput { pressKey(key) }
+        waitUntil { isOn("Reprendre") }
+        press(Key.DirectionDown)
+        waitUntil { isOn("Performances") }
+        press(Key.DirectionLeft)
+        waitUntil { isOn("Commandes") }
+        press(Key.DirectionRight)
+        waitUntil { isOn("Performances") }
+        picture("sidebar-controller-night")
+        press(Key.DirectionCenter)
+        waitFor("Vitesse stable")
+        repeat(4) { press(Key.DirectionUp) }
+        waitUntil { isOn("Reprendre") }
+        press(Key.DirectionLeft)
+        waitUntil { isOn("Reprendre") }
+        press(Key.DirectionCenter)
+        waitUntil { resumed == 1 }
     }
 
     @Test
@@ -1078,7 +1078,6 @@ class ScreensTest {
         waitFor("Reprendre")
         click("Performances")
         click("Opti'FrameGen et agrandissement")
-        // Values in a row only scroll sideways by themselves.
         show("Agrandissement net")
         click("× 3")
         waitUntil { finishing.images == 3 }
@@ -1092,7 +1091,6 @@ class ScreensTest {
         show("Agrandissement net")
         click("Désactivé")
         waitUntil { finishing.images == 1 }
-        // Only what changed is kept for the game.
         val changes = mapOf("frame_gen" to JsonPrimitive("off"), "upscaler" to JsonPrimitive("spatial"), "sharpness" to JsonPrimitive(30))
         assertEquals(changes, finishing.changesFrom(Finishing.of(settings)).toMap())
         assertEquals(finishing, Finishing.of(finishing.changesFrom(Finishing.of(settings))))
@@ -1137,14 +1135,12 @@ class ScreensTest {
         click("Espace")
         waitFor("A → Espace")
         waitUntil { controls.touch.size == 2 }
-        // Its row only scrolls sideways.
         show("Le stick droit envoie")
         click("Touches ZQSD")
         picture("sidebar-commands-night")
         val space = Command(Command.Kind.Key, 57)
         assertEquals(mapOf("RT" to Command(Command.Kind.Mouse, BUTTON_LEFT), "A" to space), controls.touch)
         waitUntil { controls.sticks == mapOf("left-stick" to StickUse.Letters) }
-        // Its own command again leaves no trace.
         click("A → Espace")
         click("Manette")
         click("A")
@@ -1195,7 +1191,6 @@ class ScreensTest {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) }
         }
         click("Performances")
-        // Nothing is read while nobody looks.
         assertEquals(0, tasks.reads)
         click("Gestionnaire de processus")
         waitFor("programmes")
@@ -1204,7 +1199,6 @@ class ScreensTest {
         waitFor("services.exe")
         click("DevilMayCry4SpecialEdition.exe")
         waitFor("compressés ou déplacés")
-        // Its row only scrolls sideways.
         show("Voir les threads")
         picture("tasks-night")
         click("Haute")
@@ -1223,7 +1217,6 @@ class ScreensTest {
         click("Arrêter")
         click("Arrêter")
         waitUntil { compose.onAllNodes(hasText("DevilMayCry4SpecialEdition.exe")).fetchSemanticsNodes().isEmpty() }
-        // The one everything depends on can only be looked at.
         click("wineserver")
         waitFor("Voir les threads")
         compose.onAllNodes(hasText("Arrêter")).assertCountEquals(0)
@@ -1300,10 +1293,8 @@ class ScreensTest {
         compose.onAllNodes(hasText("Compris")).assertCountEquals(0)
     }
 
-    /** For what never scrolls. */
     private fun press(text: String) = compose.onAllNodes(hasText(text))[0].performClick()
 
-    /** With the windows over the screen. */
     private fun whole(name: String) {
         compose.waitForIdle()
         captureScreenRoboImage(File(System.getProperty("directec.pictures"), "$name.png").path)
@@ -1388,7 +1379,6 @@ class ScreensTest {
         model.open(Screen.Storage)
         waitFor("libres sur 1,0 To")
         waitFor("DirectEC et ses jeux")
-        // The room is known before what DirectEC takes.
         waitUntil { compose.onAllNodes(hasText("Mesure en cours…")).fetchSemanticsNodes().isEmpty() }
         picture("storage-night")
         scrollTo("Vider le cache")

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Text of the on-screen keyboard, which has no keys for it.
 
 use super::pointer::global;
 use super::{Compositor, Presenter};
@@ -13,19 +12,15 @@ use wayland_server::{
     backend::ClientId, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
-/// A Wayland message holds four thousand bytes at most.
 const PIECE: usize = 1024;
 
 pub(super) struct TextInput {
     resource: ZwpTextInputV3,
-    /// Asked for, until the client commits it.
     is_wanted: bool,
     is_enabled: bool,
-    /// Requests committed, which `done` has to repeat.
     commits: u32,
 }
 
-/// Cuts between characters, and leaves out what Wayland cannot carry.
 fn pieces(text: &str) -> Vec<String> {
     let mut pieces = vec![String::new()];
     for character in text.chars().filter(|&character| character != '\0') {
@@ -132,7 +127,6 @@ impl<P: Presenter> Dispatch<ZwpTextInputV3, ()> for Compositor<P> {
                 input.commits = input.commits.wrapping_add(1);
                 input.is_enabled = input.is_wanted;
             }
-            // Android places its keyboard without knowing where the text goes.
             _ => {}
         }
     }
@@ -151,7 +145,6 @@ mod tests {
     fn long_texts_are_cut_between_characters() {
         assert!(pieces("\0").is_empty());
         assert_eq!(pieces("é\0à"), ["éà"]);
-        // Three bytes each, which do not divide the size of a piece.
         let text = "€".repeat(1000);
         let pieces = pieces(&text);
         assert!(pieces.iter().all(|piece| piece.len() <= PIECE));

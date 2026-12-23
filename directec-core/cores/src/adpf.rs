@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The performance hints of Android, after `android/performance_hint.h` of the NDK.
-//!
-//! Every function is looked up when the game runs. They came one after the other: sessions
-//! whose threads can change with Android 14, telling the processor from the graphics processor
-//! with 15, and warning before the work changes with 16. Nothing is done before Android 14.
 
 #[cfg(not(target_os = "android"))]
 pub use nothing::open;
@@ -60,7 +55,6 @@ mod android {
     type SetWork = unsafe extern "C" fn(*mut c_void, i64);
     type ReportWork = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
 
-    /// Android 15.
     struct Detailed {
         work: NonNull<c_void>,
         free: Close,
@@ -71,7 +65,6 @@ mod android {
         report: ReportWork,
     }
 
-    /// Android 16.
     struct Warnings {
         increase: Warn,
         spike: Warn,
@@ -93,14 +86,10 @@ mod android {
     }
 
     pub fn open(power: Power) -> Option<Android> {
-        // SAFETY: a library of the system, never closed.
         let library = unsafe { libc::dlopen(c"libandroid.so".as_ptr(), libc::RTLD_NOW) };
         let library = NonNull::new(library)?;
-        let find = |name: &CStr| {
-            // SAFETY: the library stays open.
-            NonNull::new(unsafe { libc::dlsym(library.as_ptr(), name.as_ptr()) })
-        };
-        // SAFETY: each function has the type that the NDK declares.
+        let find =
+            |name: &CStr| NonNull::new(unsafe { libc::dlsym(library.as_ptr(), name.as_ptr()) });
         unsafe {
             let manager = find(c"APerformanceHint_getManager")?;
             let manager = transmute::<Function, GetManager>(manager);
@@ -130,7 +119,6 @@ mod android {
 
     impl Detailed {
         fn find(find: Find<'_>) -> Option<Self> {
-            // SAFETY: each function has the type that the NDK declares.
             unsafe {
                 let set = |name| Some(transmute::<Function, SetWork>(find(name)?));
                 let create = find(c"AWorkDuration_create")?;
@@ -151,14 +139,12 @@ mod android {
 
     impl Drop for Detailed {
         fn drop(&mut self) {
-            // SAFETY: created by `find`, and not used after this call.
             unsafe { (self.free)(self.work.as_ptr()) };
         }
     }
 
     impl Warnings {
         fn find(find: Find<'_>) -> Option<Self> {
-            // SAFETY: each function has the type that the NDK declares.
             let warn = |name| Some(unsafe { transmute::<Function, Warn>(find(name)?) });
             Some(Self {
                 increase: warn(c"APerformanceHint_notifyWorkloadIncrease")?,
@@ -171,7 +157,6 @@ mod android {
     impl System for Android {
         fn follow(&mut self, threads: &[i32], target: Nanos) -> bool {
             let (first, count) = (threads.as_ptr(), threads.len());
-            // SAFETY: the session is open and the threads are `count` numbers.
             unsafe {
                 if let Some(session) = self.session {
                     if (self.follow)(session.as_ptr(), first, count) != 0 {
@@ -194,7 +179,6 @@ mod android {
 
         fn aim(&mut self, target: Nanos) {
             if let Some(session) = self.session {
-                // SAFETY: the session is open.
                 unsafe { (self.aim)(session.as_ptr(), target) };
             }
         }
@@ -203,7 +187,6 @@ mod android {
             let Some(session) = self.session else {
                 return;
             };
-            // SAFETY: the session is open, and the structure lives as long as `detailed`.
             unsafe {
                 let Some(detailed) = &self.detailed else {
                     (self.report)(session.as_ptr(), work.cpu);
@@ -213,7 +196,6 @@ mod android {
                 (detailed.start)(structure, work.start);
                 (detailed.total)(structure, work.total);
                 (detailed.cpu)(structure, work.cpu);
-                // By specification, 0 is a duration that was not measured.
                 (detailed.gpu)(structure, work.gpu.unwrap_or(0));
                 (detailed.report)(session.as_ptr(), structure);
             }
@@ -225,11 +207,9 @@ mod android {
             };
             let (warn, gpu, name) = match change {
                 Change::More => (warnings.increase, true, c"directec-more"),
-                // Shaders are compiled by the processor alone.
                 Change::Once => (warnings.spike, false, c"directec-shaders"),
                 Change::Other => (warnings.reset, true, c"directec-scene"),
             };
-            // SAFETY: the session is open and the name ends with a zero.
             unsafe { warn(session.as_ptr(), true, gpu, name.as_ptr()) };
         }
     }
@@ -237,7 +217,6 @@ mod android {
     impl Drop for Android {
         fn drop(&mut self) {
             if let Some(session) = self.session.take() {
-                // SAFETY: the session is open, and not used after this call.
                 unsafe { (self.close)(session.as_ptr()) };
             }
         }

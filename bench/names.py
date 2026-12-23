@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-"""Finds the addresses of the Internet for the programs of the sandbox.
-
-On a phone, a service of the system does it: the C library of Android asks it through a
-socket. Only `getaddrinfo` is answered, with IPv4 addresses.
-usage: names.py <folder of Android>
-"""
 import os
 import socket
 import struct
@@ -27,9 +21,7 @@ def answer(question: str) -> bytes:
         found = socket.getaddrinfo(host, service, socket.AF_INET, socket.SOCK_STREAM)
     except OSError as error:
         return FAILED + struct.pack(">I", (error.errno or 0) & 0xFFFFFFFF)
-    # Whatever the kind: `ping` asks for one that the C library of the machine refuses.
     kinds = [(kind, protocol)] if kind else [(socket.SOCK_STREAM, 6), (socket.SOCK_DGRAM, 17)]
-    # Wine expects it as soon as it asks for it.
     canonical = (host or "localhost").encode() + b"\0" if flags & socket.AI_CANONNAME else b""
     reply = FOUND
     for address, port in dict.fromkeys(one[4] for one in found):

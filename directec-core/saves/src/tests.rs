@@ -98,7 +98,6 @@ fn saves_are_found_and_the_rest_is_left() {
             "user/Saved Games/a.sav",
         ]
     );
-    // Every name leads back to its file.
     for name in names {
         assert!(f.path(&name).is_file(), "{name}");
     }
@@ -112,7 +111,6 @@ fn the_player_has_the_name_this_wine_gave() {
     write(&users.join("u0_a123/Saved Games/a.sav"), "mine");
     assert_eq!(f.read("user/Saved Games/a.sav").unwrap(), "mine");
     assert_eq!(f.keep().unwrap().files, 2);
-    // Proton came later: this is where the game now reads.
     fs::create_dir(users.join("steamuser")).unwrap();
     assert_eq!(f.read("user/Saved Games/a.sav"), None);
 }
@@ -125,7 +123,6 @@ fn nothing_is_copied_twice() {
     let first = f.keep().unwrap();
     assert_eq!((first.files, first.bytes), (1, 3));
     assert_eq!(f.keep(), None);
-    // Written again with the same content.
     f.write(PROFILE, "one");
     let later = SystemTime::now() + Duration::from_secs(60);
     let file = File::options().write(true).open(f.path(PROFILE)).unwrap();
@@ -177,7 +174,6 @@ fn a_damaged_copy_changes_nothing() {
 fn a_change_right_after_a_copy_is_seen() {
     let f = Fixture::new();
     let now = std::time::SystemTime::now();
-    // Same size, and the same time for a file system that counts in ticks.
     for state in ["state 1", "state 2"] {
         f.write(PROFILE, state);
         let file = File::options().write(true).open(f.path(PROFILE));
@@ -201,7 +197,6 @@ fn only_the_last_copies_are_kept() {
     f.vault.restore(&f.place, copies[KEPT - 1].id).unwrap();
     assert_eq!(f.read(PROFILE).unwrap(), "state 5");
 
-    // Contents survive as long as a copy cannot be read.
     let before = f.contents();
     write(&f.vault.root.join("7.json"), "{");
     f.write(PROFILE, "another");
@@ -318,7 +313,6 @@ fn links_are_followed_only_inside_of_the_game() {
     write(&photos.join("me.jpg"), "photo");
     write(&f.place.prefix.join("home/Documents/a.sav"), "save");
     fs::create_dir_all(user.join("AppData")).unwrap();
-    // As Windows does for the first one.
     symlink("../../../home/Documents", user.join("Documents")).unwrap();
     symlink(&photos, user.join("Saved Games")).unwrap();
     symlink(&photos, f.place.prefix.join("home/Documents/photos")).unwrap();
@@ -327,7 +321,6 @@ fn links_are_followed_only_inside_of_the_game() {
     f.write("user/Documents/a.sav", "later");
     f.vault.restore(&f.place, copy.id).unwrap();
     assert_eq!(f.read("user/Documents/a.sav").unwrap(), "save");
-    // Not even when an archive asks for it.
     for name in ["user/Saved Games/x", "user/Documents/photos/x"] {
         let imported = f.vault.import(archive(&[(name, "x")], |_| ())).unwrap();
         assert!(f.vault.restore(&f.place, imported.id).is_err(), "{name}");

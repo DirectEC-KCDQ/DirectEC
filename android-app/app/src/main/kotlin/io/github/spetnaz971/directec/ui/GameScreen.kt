@@ -47,7 +47,6 @@ import io.github.spetnaz971.directec.data.powerModes
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** Settings chosen for a game, null while they are being computed. */
 @Composable
 fun resolvedSettings(model: AppModel, game: Game): Resolved? {
     val resolved by produceState<Resolved?>(null, game.player, game.inspection) {
@@ -60,11 +59,9 @@ fun resolvedSettings(model: AppModel, game: Game): Resolved? {
     return resolved
 }
 
-/** One button to play; the rest can be ignored. */
 @Composable
 fun GameScreen(model: AppModel, id: String, isWide: Boolean, play: (Game) -> Unit) {
     val games by model.library.games.collectAsStateWithLifecycle()
-    // Null for an instant when the game was just removed.
     val game = games.find { it.id == id } ?: return
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding)) {
         ScreenTitle(game.name, model::back)

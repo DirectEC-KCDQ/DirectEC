@@ -17,7 +17,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Gives the games their cover, and brings in those of the stores. */
 class Shelf(
     context: Context,
     private val core: Core,
@@ -28,18 +27,14 @@ class Shelf(
 ) {
     private val icon = File(context.cacheDir, "icon.png")
 
-    /** One game at a time: they share the file of the icon. */
     private val mutex = Mutex()
 
-    /** The name written in the program by its publisher. */
     suspend fun nameOf(folder: String, executable: String): String? =
         mutex.withLock { core.artwork(folder, executable, icon.path).name }
 
-    /** For the games that could have a better one than now. */
     suspend fun dressAll() {
         for ((id) in library.games.value) {
             mutex.withLock {
-                // As it is now: another call may just have found its cover.
                 library.games.value.find { it.id == id }?.takeIf(::couldBeBetter)?.let { find(it) }
             }
         }
@@ -48,16 +43,10 @@ class Shelf(
     private fun couldBeBetter(game: Game): Boolean =
         game.cover == null || (game.isCoverIcon && mayAskSteam() && !game.isCoverSearched)
 
-    /**
-     * The picture next to the game, else the one of the Steam client, else the one of the
-     * store if the player agreed, else the icon of the program. [isAsked] when the player
-     * wants it instead of the picture they chose.
-     */
     suspend fun dress(game: Game, isAsked: Boolean = false) = mutex.withLock {
         if (!game.isCoverChosen || isAsked) find(game, isAsked)
     }
 
-    /** The store is asked once for each game, unless the player [insists]. */
     private suspend fun find(game: Game, insists: Boolean = false) {
         val artwork = core.artwork(game.folder, game.executable, icon.path)
         val app = game.steamApp ?: artwork.steamApp
@@ -70,7 +59,6 @@ class Shelf(
                     isSearched = true
                     bytes?.let { tryStore(game) { it } }
                 } catch (_: IOException) {
-                    // Offline: there will be another day.
                     null
                 }
             } else {
@@ -93,7 +81,6 @@ class Shelf(
         replace(game) { it.copy(cover = name, isCoverIcon = false, isCoverChosen = true) }
     }
 
-    /** False if Steam has no picture. */
     suspend fun choose(game: Game, from: StoreGame): Boolean {
         val bytes = store.cover(from.id) ?: return false
         choose(game, bytes)
@@ -110,7 +97,6 @@ class Shelf(
         old?.takeIf { it != new }?.let { covers.remove(it) }
     }
 
-    /** Null if it is not a picture: anyone can name a file "cover.jpg". */
     private suspend fun tryStore(game: Game, picture: suspend () -> ByteArray): String? = try {
         covers.store(game.id, picture())
     } catch (_: IOException) {
@@ -120,7 +106,6 @@ class Shelf(
     private suspend fun read(file: File): ByteArray =
         withContext(Dispatchers.IO) { file.inputStream().use(::readPicture) }
 
-    /** The games of the library follow those of the Steam client. */
     suspend fun syncSteam(): SteamStatus {
         val status = core.steam()
         val apps = status.apps.map { it.app }
@@ -135,7 +120,6 @@ class Shelf(
 
     private fun steamId(app: SteamApp) = "steam-${app.id}"
 
-    /** The same for the Epic Games launcher, which says which program to start. */
     suspend fun syncEpic(): EpicStatus {
         val status = core.epic()
         follow(library.games.value.filter { it.epic != null }, status.apps.map { epicId(it) }, status.apps.filter { it.isInstalled }.map { app ->
@@ -146,7 +130,6 @@ class Shelf(
 
     private fun epicId(app: EpicApp) = "epic-${app.id.replace(Regex("[^A-Za-z0-9]"), "-")}"
 
-    /** Removes the games that are gone, and adds the new ones. */
     private suspend fun follow(known: List<Game>, present: List<String>, installed: List<Pair<String, suspend () -> Game?>>) {
         for (game in known.filter { it.id !in present }) {
             library.remove(game.id)
@@ -157,7 +140,6 @@ class Shelf(
             val game = try {
                 describe()
             } catch (_: CoreException) {
-                // Moved or damaged: the others are still shown.
                 null
             } ?: continue
             library.save(game)

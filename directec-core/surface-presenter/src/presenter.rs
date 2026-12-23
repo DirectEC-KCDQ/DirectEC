@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Turns pictures into transactions, and their results into events.
 
 use crate::ndk::{Control, Stats, Transaction, Window};
 use crate::pixels::convert;
@@ -19,27 +18,20 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
-/// To be reported to the compositor.
 #[derive(Debug)]
 pub enum Event {
-    /// See `Server::retired`.
     Retired {
         surface: SurfaceId,
         fence: Option<OwnedFd>,
     },
-    /// See `Server::presented`.
     Presented {
         surface: SurfaceId,
         commit: u32,
-        /// Signalled when the image appears; [`crate::signal_time`] then tells
-        /// when.
         fence: Option<OwnedFd>,
-        /// Approximation for devices without such fences.
         latch_time: u64,
     },
 }
 
-/// Image a surface displays, as last requested.
 #[derive(Debug, Clone, Copy)]
 enum Held {
     Nothing,
@@ -47,7 +39,6 @@ enum Held {
     Rendered,
 }
 
-/// Pixels waiting for the next picture.
 #[derive(Debug, Clone, Copy)]
 struct Upload {
     slot: SlotId,
@@ -59,7 +50,6 @@ struct Shown {
     held: Held,
 }
 
-/// What a completed transaction did.
 struct Completed {
     replaced: Vec<(SurfaceId, Held, Option<OwnedFd>)>,
     shown: Vec<(SurfaceId, u32)>,
@@ -68,15 +58,12 @@ struct Completed {
 }
 
 pub struct SurfacePresenter {
-    /// Belongs to the current window: black borders around the monitor.
     background: Option<Control>,
-    /// Parent of every surface, clipped to the monitor. Survives the window.
     stage: Control,
     monitor: (i32, i32),
     placements: Placements,
     shown: HashMap<SurfaceId, Shown>,
     uploads: HashMap<SurfaceId, Upload>,
-    /// Surfaces to remove with the next picture.
     dying: Vec<(SurfaceId, Shown)>,
     pool: Pool<HardwareBuffer, OwnedFd>,
     sender: Sender<Completed>,
@@ -85,7 +72,6 @@ pub struct SurfacePresenter {
 }
 
 impl SurfacePresenter {
-    /// `display` is the size of the window in pixels.
     pub fn new(window: &Window, display: (i32, i32), monitor: (i32, i32)) -> io::Result<Self> {
         let refused = || io::Error::other("SurfaceFlinger refused to create a surface");
         let background = Control::in_window(window, c"DirectEC").ok_or_else(refused)?;
@@ -122,12 +108,10 @@ impl SurfacePresenter {
         transaction.apply(None::<fn(&Stats)>);
     }
 
-    /// The window has a new size. The compositor has to present again.
     pub fn resize(&mut self, display: (i32, i32)) {
         self.place_stage(display);
     }
 
-    /// Moves to a new window. The compositor has to present again.
     pub fn attach(&mut self, window: &Window, display: (i32, i32)) -> io::Result<()> {
         let background = Control::in_window(window, c"DirectEC")
             .ok_or_else(|| io::Error::other("SurfaceFlinger refused to create a surface"))?;
@@ -137,11 +121,9 @@ impl SurfacePresenter {
         Ok(())
     }
 
-    /// The window is about to disappear. The compositor has to be paused.
     pub fn detach(&mut self) {
         let mut transaction = Transaction::new();
         transaction.reparent(&self.stage, None);
-        // Releasing a control does not take it off the screen.
         if let Some(background) = &self.background {
             transaction.reparent(background, None);
         }
@@ -149,14 +131,11 @@ impl SurfacePresenter {
         self.background = None;
     }
 
-    /// Readable when [`Self::events`] has something to return.
     pub fn events_fd(&self) -> BorrowedFd<'_> {
         self.wake.as_ref().as_fd()
     }
 
-    /// What happened since the last call, in order.
     pub fn events(&mut self) -> Vec<Event> {
-        // Read first: a completion arriving later wakes the caller again.
         let _ = rustix::io::read(&self.wake, &mut [0; 8]);
         let mut events = Vec::new();
         while let Ok(completed) = self.completed.try_recv() {
@@ -188,7 +167,6 @@ impl SurfacePresenter {
         }
     }
 
-    /// Finds or creates the control of a surface, under the stage.
     fn control(&mut self, surface: SurfaceId) -> Option<&mut Shown> {
         use std::collections::hash_map::Entry;
         match self.shown.entry(surface) {
@@ -211,7 +189,6 @@ impl Drop for SurfacePresenter {
 }
 
 fn complete(sender: &Sender<Completed>, wake: &OwnedFd, completed: Completed) {
-    // Both only fail once the presenter is gone.
     let _ = sender.send(completed);
     let _ = rustix::io::write(wake, &1u64.to_ne_bytes());
 }
@@ -285,10 +262,8 @@ impl Presenter for SurfacePresenter {
             replaced.push((surface, shown.held, shown.control));
         }
         for frame in frames {
-            // Pixels committed before this image are obsolete.
             self.drop_upload(frame.surface);
             let Some(shown) = self.control(frame.surface) else {
-                // Never displayed, but the game waits for its image.
                 complete(
                     &self.sender,
                     &self.wake,

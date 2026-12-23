@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What `VkSurfaceKHR` stands for, and what can be done with it.
 
 use crate::link::Link;
 use crate::platform::Buffer;
@@ -8,45 +7,32 @@ use ash::vk;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// One image on screen, one waiting for its turn and one being drawn.
 pub const MIN_IMAGES: u32 = 3;
 const MAX_IMAGES: u32 = 8;
 
-/// The compositor never tears: `IMMEDIATE` only means not waiting.
 pub const PRESENT_MODES: [vk::PresentModeKHR; 3] = [
     vk::PresentModeKHR::FIFO,
     vk::PresentModeKHR::MAILBOX,
     vk::PresentModeKHR::IMMEDIATE,
 ];
 
-/// Never those with blue first, which Android cannot mix with something else: DXVK and
-/// VKD3D-Proton take the first of these instead.
 const FORMATS: [vk::Format; 3] = [
     vk::Format::R8G8B8A8_UNORM,
     vk::Format::R8G8B8A8_SRGB,
     vk::Format::A2B10G10R10_UNORM_PACK32,
 ];
 
-/// The only one with enough shades for HDR10 that every display reads.
 const HDR10: vk::Format = vk::Format::A2B10G10R10_UNORM_PACK32;
 
 pub struct Surface {
-    /// The `wl_display` and the `wl_surface`. Programs without a desktop, as the services
-    /// of Windows, have none: Wine asks for a surface that nobody sees.
     window: Option<(*mut c_void, *mut c_void)>,
-    /// Created with the first swapchain, and shared by its successors.
     link: Mutex<Option<Arc<Link>>>,
 }
 
-// SAFETY: libwayland allows using its objects from any thread.
 unsafe impl Send for Surface {}
-// SAFETY: as above.
 unsafe impl Sync for Surface {}
 
 impl Surface {
-    /// # Safety
-    /// `display` and `window` must be a `wl_display` and one of its
-    /// `wl_surface`, and outlive the result and its swapchains.
     pub unsafe fn new(display: *mut c_void, window: *mut c_void) -> Self {
         Self {
             window: Some((display, window)),
@@ -61,7 +47,6 @@ impl Surface {
         }
     }
 
-    /// `None` if nobody sees the surface.
     pub fn link(&self) -> Result<Option<Arc<Link>>, String> {
         let Some((display, window)) = self.window else {
             return Ok(None);
@@ -70,7 +55,6 @@ impl Surface {
         if let Some(link) = link.as_ref() {
             return Ok(Some(link.clone()));
         }
-        // SAFETY: valid according to the caller of `new`.
         let new = Arc::new(unsafe { Link::new(display, window) }?);
         Ok(Some(link.insert(new).clone()))
     }
@@ -80,7 +64,6 @@ pub fn capabilities() -> vk::SurfaceCapabilitiesKHR {
     vk::SurfaceCapabilitiesKHR {
         min_image_count: MIN_IMAGES,
         max_image_count: MAX_IMAGES,
-        // The size of the window is that of its images.
         current_extent: vk::Extent2D {
             width: u32::MAX,
             height: u32::MAX,
@@ -106,8 +89,6 @@ pub fn capabilities() -> vk::SurfaceCapabilitiesKHR {
     }
 }
 
-/// Formats both Android and the driver can share, according to `is_importable`. Those of
-/// HDR10 come last: programs that do not look at the colours take the first ones.
 pub fn formats(
     is_importable: impl Fn(vk::Format) -> bool,
     has_hdr10: bool,

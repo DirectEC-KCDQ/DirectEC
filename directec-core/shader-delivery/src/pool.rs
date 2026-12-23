@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The shared library, as the workflow of the repository keeps it.
-//!
-//! A pipeline is only published for a profile once enough different players sent the same
-//! one, to the last byte, from phones of this profile. Until then, nothing of it is kept
-//! but its name and who sent it: the repository never hosts what a single person sent.
-//!
-//! For each game: `<version>/<stack>.json`, the signed manifest, `packs/<sha256>.foz`, and
-//! `votes/<version>/<stack>.json`.
 
 use crate::contribution::Contribution;
 use crate::foz::Key;
@@ -24,38 +16,28 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Different players needed.
 pub const QUORUM: usize = 3;
-/// The last pack is completed until it has this size.
 const FULL: u64 = packs::SIZE / 2;
-/// Of the packs of a profile.
 const LARGEST_OFFER: u64 = 256 << 20;
-/// Different contents under the same name: only damage or malice makes several.
 const MOST_VARIANTS: usize = 8;
 
-/// Who sent each content of each pipeline.
 type Votes = BTreeMap<Key, BTreeMap<String, BTreeSet<String>>>;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Ballot {
-    /// By `<family>/<driver>`.
     profiles: BTreeMap<String, Votes>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
-    /// Pipelines this player sent or confirmed, not published yet for their profile.
     pub counted: usize,
-    /// Those that had been published before.
     pub known: usize,
-    /// Those this contribution made available.
     pub published: usize,
 }
 
 pub struct Pool {
     root: PathBuf,
     key: SigningKey,
-    /// Those it reads.
     trusted: Vec<VerifyingKey>,
 }
 
@@ -87,7 +69,6 @@ impl Pool {
         }
     }
 
-    /// Nobody can tell who voted, nor that the same person voted for two games.
     fn voter(&self, app: &str, contributor: &str) -> String {
         let mut hasher = Sha256::new();
         hasher.update(self.key.to_bytes());
@@ -110,7 +91,6 @@ impl Pool {
         Collection::open(packs.iter().map(|pack| self.root.join(pack.path(subject))))
     }
 
-    /// Counts the votes of `contributor`, and publishes what has enough of them.
     pub fn add(
         &self,
         contribution: &mut Contribution,
@@ -172,7 +152,6 @@ impl Pool {
             let mut published =
                 self.publish(&subject, &mut manifest, origin, recipes, &ready, folder)?;
 
-            // Phones of a profile may confirm what those of another one sent.
             let everything = manifest.offers.iter().flat_map(|offer| offer.packs.clone());
             let mut everything = self.recipes(&subject, &everything.collect::<Vec<_>>())?;
             let known: HashSet<Key> = everything.pipelines().iter().copied().collect();
@@ -216,8 +195,6 @@ impl Pool {
         write(&self.root.join(manifest.subject.path()), signed.as_bytes())
     }
 
-    /// Signs again what `old` signed, after a change of key. Votes start again: the names
-    /// of the voters came from the old key. Returns the number of manifests.
     pub fn renew(&mut self, old: VerifyingKey) -> Result<usize> {
         self.trusted = vec![old];
         let mut manifests = Vec::new();
@@ -235,7 +212,6 @@ impl Pool {
         Ok(manifests.len())
     }
 
-    /// Adds `pipelines` to the offer of `profile`. Returns those that are now in it.
     fn publish(
         &self,
         subject: &Subject,
@@ -253,7 +229,6 @@ impl Pool {
             .iter()
             .position(|offer| offer.profile == *profile);
         let mut kept = position.map_or_else(Vec::new, |index| manifest.offers[index].packs.clone());
-        // Rather than one more small file, the last one grows.
         let is_small = kept.last().is_some_and(|pack| pack.bytes < FULL);
         let completed: Vec<Pack> = if is_small { kept.pop() } else { None }
             .into_iter()
@@ -263,7 +238,6 @@ impl Pool {
         fs::create_dir_all(&folder)?;
 
         let mut known: HashSet<Key> = self.recipes(subject, &kept)?.keys().collect();
-        // One after the other: each source has its own content for a name.
         let mut previous = self.recipes(subject, &completed)?;
         let joined = folder.join("joined.foz");
         let mut writer = crate::foz::Writer::create(&joined)?;
@@ -282,14 +256,12 @@ impl Pool {
             }
         }
         writer.finish()?;
-        // What the kept packs have is needed to follow the pipelines.
         let mut paths: Vec<PathBuf> = kept
             .iter()
             .map(|pack| self.root.join(pack.path(subject)))
             .collect();
         paths.push(joined);
         let mut joined = Collection::open(paths)?;
-        // A name may already stand for another content, sent by someone else.
         let mut expected = HashMap::new();
         for &pipeline in pipelines {
             expected.insert(pipeline, source.digest(pipeline)?);
@@ -343,7 +315,6 @@ impl Pool {
         Ok(published)
     }
 
-    /// Every manifest of a game, checked.
     fn manifests(&self, app: &str) -> Result<Vec<Manifest>> {
         let mut manifests = Vec::new();
         for version in entries(&self.root.join(app))? {
@@ -373,7 +344,6 @@ impl Pool {
         Ok(manifests)
     }
 
-    /// Deletes the packs that were replaced.
     fn clean(&self, app: &str) -> Result<()> {
         let mut used = HashSet::new();
         for manifest in self.manifests(app)? {
@@ -397,7 +367,6 @@ impl Pool {
         Ok(names.collect())
     }
 
-    /// Checks everything that is published. Returns the number of manifests and of packs.
     pub fn verify(&self) -> Result<(usize, usize)> {
         let (mut count, mut packs) = (0, 0);
         for app in self.apps()? {
@@ -489,7 +458,6 @@ mod tests {
     fn a_pipeline_is_published_once_three_players_sent_it() {
         let bench = Bench::new();
         assert_eq!(bench.add(bench.read(&[1, 2], DEVICE), "ann"), (2, 0, 0));
-        // The same person again, or someone with another phone.
         assert_eq!(bench.add(bench.read(&[1, 2], DEVICE), "ann"), (2, 0, 0));
         assert_eq!(bench.add(bench.read(&[1, 2], OTHER), "bob"), (2, 0, 0));
         assert_eq!(bench.add(bench.read(&[1], DEVICE), "bob"), (1, 0, 0));
@@ -500,7 +468,6 @@ mod tests {
         assert_eq!(bench.add(bench.read(&[1, 2], DEVICE), "dan"), (1, 1, 1));
         let manifest = bench.manifest();
         assert_eq!(manifest.offers.len(), 1);
-        // The small pack was completed, and the first one is gone.
         let offer = &manifest.offers[0];
         assert_eq!(offer.packs.len(), 1);
         assert_eq!(offer.packs[0].pipelines, 2);
@@ -532,7 +499,6 @@ mod tests {
         assert_eq!(confirm("wrong", "ann"), (1, 0, 0));
         assert_eq!(confirm(&digest, "ann"), (2, 0, 0));
         assert_eq!(confirm(&digest, "bob"), (2, 0, 0));
-        // With the pipeline 9, sent by the three of them.
         assert_eq!(confirm(&digest, "cat"), (2, 0, 2));
         assert_eq!(bench.manifest().offers.len(), 2);
         assert_eq!(bench.manifest().offers[1].packs[0].pipelines, 2);
@@ -557,7 +523,6 @@ mod tests {
         assert_eq!(after.offers, before.offers);
         assert!(after.revision > before.revision);
         assert!(!root.join("steam-329050/votes").exists());
-        // The old key no longer opens anything.
         assert!(matches!(bench.pool.verify(), Err(Error::BadSignature)));
     }
 

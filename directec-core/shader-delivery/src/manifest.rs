@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the shared library offers for one version of a game, signed.
-//!
-//! A manifest is a text file: the signature on the first line, then the JSON it covers.
-//! It names every pack by its SHA-256, so the signature covers them too.
 
 use crate::profile::Profile;
 use crate::{hex, is_plain, Error, Result};
@@ -14,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const SCHEMA: u32 = 1;
-/// A manifest is read whole in memory.
 pub const LARGEST: usize = 4 << 20;
 const PREFIX: &str = "ed25519 ";
 
@@ -22,7 +17,6 @@ const PREFIX: &str = "ed25519 ";
 pub struct Pack {
     pub sha256: String,
     pub bytes: u64,
-    /// How many can be compiled with this pack and those before it.
     pub pipelines: u32,
 }
 
@@ -30,40 +24,29 @@ pub struct Pack {
 pub struct Offer {
     #[serde(flatten)]
     pub profile: Profile,
-    /// Versions of Android they were met on. Only told to the player: what counts is the
-    /// driver, which changes with the system.
     #[serde(default)]
     pub systems: BTreeSet<u32>,
-    /// In the order of use in the game: each one only needs those before it.
     pub packs: Vec<Pack>,
 }
 
-/// How close to this phone the ones an offer comes from are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fit {
-    /// Another chip and another driver: most would be refused, or never used.
     Other,
-    /// The same generation of chips, or the same driver.
     Close,
     Same,
 }
 
-/// Which recipes these are.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Subject {
-    /// `steam-<number>`, or `exe-<fingerprint>` for the other games.
     pub app: String,
-    /// Fingerprint of the program: an update changes the shaders.
     pub version: String,
-    /// What translated Direct3D, as `dxvk-3.2.1`.
     pub stack: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     pub schema: u32,
-    /// Only grows: an older manifest is not taken after a newer one.
     #[serde(default)]
     pub revision: u64,
     #[serde(flatten)]
@@ -81,20 +64,17 @@ impl Subject {
         }
     }
 
-    /// Where the manifest is, from the root of the library.
     pub fn path(&self) -> String {
         format!("{}/{}/{}.json", self.app, self.version, self.stack)
     }
 }
 
 impl Pack {
-    /// Where the pack of `subject` is, from the root of the library.
     pub fn path(&self, subject: &Subject) -> String {
         format!("{}/packs/{}.foz", subject.app, self.sha256)
     }
 }
 
-/// `content` as text, after its signature.
 pub(crate) fn seal(content: &impl Serialize, key: &SigningKey) -> Result<String> {
     let json = serde_json::to_string_pretty(content)
         .map_err(|error| Error::BadManifest(error.to_string()))?;
@@ -102,7 +82,6 @@ pub(crate) fn seal(content: &impl Serialize, key: &SigningKey) -> Result<String>
     Ok(format!("{PREFIX}{}\n{json}", hex(&signature.to_bytes())))
 }
 
-/// Reads what [`seal`] wrote, if one of `keys` signed it.
 pub(crate) fn unseal<T: DeserializeOwned>(text: &str, keys: &[VerifyingKey]) -> Result<T> {
     let (signature, json) = text.split_once('\n').ok_or(Error::BadSignature)?;
     let signature = signature
@@ -132,14 +111,12 @@ impl Manifest {
         seal(self, key)
     }
 
-    /// Reads the manifest of `subject`, if it was signed with one of `keys`.
     pub fn open(text: &str, keys: &[VerifyingKey], subject: &Subject) -> Result<Self> {
         let bad = |reason: &str| Error::BadManifest(reason.into());
         let manifest: Self = unseal(text, keys)?;
         if manifest.schema != SCHEMA {
             return Err(bad("made for another version of DirectEC"));
         }
-        // Otherwise the manifest of a game could be given for another one.
         if manifest.subject != *subject {
             return Err(bad("for another game"));
         }
@@ -150,9 +127,6 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// The best offer for this phone: same driver, or same generation of chips. The recipes
-    /// are compiled here in any case; what others validated only makes it less likely that
-    /// the driver refuses them.
     pub fn best(&self, profile: &Profile) -> Option<&Offer> {
         let count = |offer: &Offer| offer.packs.last().map_or(0, |pack| pack.pipelines);
         self.offers
@@ -169,7 +143,6 @@ impl Manifest {
     }
 }
 
-/// Of a driver, without its version.
 fn name(driver: &str) -> &str {
     driver.split('-').next().unwrap_or_default()
 }
@@ -188,7 +161,6 @@ impl Offer {
     }
 }
 
-/// Exactly `N` bytes.
 pub fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     if text.len() != N * 2 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
@@ -286,7 +258,6 @@ mod tests {
         for (index, offer) in closer.iter().enumerate() {
             manifest.offers.insert(0, offer.clone());
             let best = manifest.best(&mine);
-            // Neither what is empty, nor what comes from another chip and another driver.
             assert_eq!(best, (index > 1).then_some(offer));
         }
         let fits: Vec<Fit> = closer.iter().map(|offer| offer.fit(&mine)).collect();

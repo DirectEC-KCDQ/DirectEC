@@ -15,10 +15,6 @@ import kotlinx.coroutines.withContext
 private const val TIMEOUT_MS = 30_000
 private const val BUFFER = 256 * 1024
 
-/**
- * Downloads [url] to [target], going on where an interrupted download stopped.
- * [target] only exists once complete; its content is verified by the core.
- */
 suspend fun download(url: String, target: File, onProgress: (Long) -> Unit) = withContext(Dispatchers.IO) {
     if (target.exists()) return@withContext
     val partial = File(target.path + ".part")
@@ -28,14 +24,12 @@ suspend fun download(url: String, target: File, onProgress: (Long) -> Unit) = wi
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
         connection.setRequestProperty("User-Agent", "DirectEC")
-        // Sizes must be those of the file, not of a compressed answer.
         connection.setRequestProperty("Accept-Encoding", "identity")
         val present = partial.length()
         if (present > 0) connection.setRequestProperty("Range", "bytes=$present-")
         val start = when (connection.responseCode) {
             HttpURLConnection.HTTP_OK -> 0L
             HttpURLConnection.HTTP_PARTIAL -> present
-            // Everything is already there, or the file changed: start over next time.
             HTTP_RANGE_NOT_SATISFIABLE -> {
                 partial.delete()
                 throw IOException("the server refused to resume")
@@ -66,7 +60,6 @@ suspend fun download(url: String, target: File, onProgress: (Long) -> Unit) = wi
     }
 }
 
-/** Tries each address of the same file until one of them works. */
 suspend fun download(urls: List<String>, target: File, onProgress: (Long) -> Unit) {
     for ((index, url) in urls.withIndex()) {
         try {

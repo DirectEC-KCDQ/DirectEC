@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! `xdg_shell`: windows and menus.
-//!
-//! Minimising is ignored on purpose: a phone has no task bar to bring the
-//! window back from, and the protocol lets the compositor decide.
 
 use super::{Compositor, Presenter};
 use crate::scene::{Rect, SurfaceId};
@@ -20,11 +16,9 @@ use wayland_server::{
     WEnum,
 };
 
-/// Shell objects of a surface.
 pub(super) struct Window {
     surface: XdgSurface,
     kind: Kind,
-    /// The first configuration is sent after the first commit.
     configured: bool,
     maximised: bool,
     fullscreen: bool,
@@ -36,7 +30,6 @@ enum Kind {
     Popup(XdgPopup, Rect),
 }
 
-/// Placement rules of a menu.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Placement {
     size: (i32, i32),
@@ -59,9 +52,7 @@ impl Default for Placement {
 }
 
 impl Placement {
-    /// Position relative to the window of the parent.
     fn rect(&self) -> Rect {
-        /// -1, 0 or 1 for the left, middle or right, then the same vertically.
         fn sides(left: bool, right: bool, top: bool, bottom: bool) -> (i32, i32) {
             (
                 i32::from(right) - i32::from(left),
@@ -137,7 +128,6 @@ impl<P: Presenter> Compositor<P> {
         self.surfaces.get_mut(&id)?.shell.as_mut()
     }
 
-    /// Answers the first commit of a window, after which it may draw.
     pub(super) fn configure_if_new(&mut self, id: SurfaceId) {
         if self.window(id).is_some_and(|window| !window.configured) {
             self.configure(id);
@@ -163,7 +153,6 @@ impl<P: Presenter> Compositor<P> {
                 let (width, height) = if window.maximised || window.fullscreen {
                     (monitor.width, monitor.height)
                 } else {
-                    // The program chooses.
                     (0, 0)
                 };
                 let states = states

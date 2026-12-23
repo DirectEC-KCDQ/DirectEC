@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What two sessions of a game leave behind them. No driver is needed.
 #![cfg(target_os = "linux")]
 
 use ash::vk::{self, Handle};
@@ -14,10 +13,8 @@ fn address<T>(value: &T) -> *const c_void {
     ptr::from_ref(value).cast()
 }
 
-/// Creates one pipeline per shader, twice each as games do.
 fn session(folder: &Path, known: &[PathBuf], shaders: &[u32]) {
     let features = vk::PhysicalDeviceFeatures2::default();
-    // SAFETY: the structures are those of Vulkan, and live during each call.
     unsafe {
         let recorder = Recorder::new(
             &folder.join("recorded"),
@@ -58,7 +55,6 @@ fn session(folder: &Path, known: &[PathBuf], shaders: &[u32]) {
     }
 }
 
-/// The pipelines in the archives of this kind, in no particular order.
 fn pipelines(folder: &Path, kind: &str) -> Vec<Key> {
     let mut keys = Vec::new();
     for entry in std::fs::read_dir(folder).unwrap() {

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// The older ways to download, which installers and launchers still use.
 #include "check.h"
 #include <urlmon.h>
 #include <wininet.h>

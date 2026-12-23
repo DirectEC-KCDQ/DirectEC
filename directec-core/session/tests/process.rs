@@ -28,7 +28,6 @@ fn shell(script: &str) -> LaunchPlan {
     plan(Path::new("/bin/sh"), &["-c", script])
 }
 
-/// The output is read by other threads.
 fn wait_for(capture: &Capture, text: &str) {
     let deadline = Instant::now() + LONG;
     while Instant::now() < deadline {
@@ -47,7 +46,6 @@ fn output_and_exit_code_are_reported() {
     let script = "echo \"out $ONLY $HOME.\"; echo problem >&2; exit 3";
     let program = Program::start(&shell(script), &capture).unwrap();
     assert_eq!(program.wait(LONG), Some(Exit::Code(3)));
-    // The variables of the application are not passed on.
     wait_for(&capture, "out this .");
     wait_for(&capture, "problem");
 }
@@ -62,7 +60,6 @@ fn the_power_mode_reaches_the_program() {
     };
     assert_eq!(nice(PowerMode::Balanced), Some(Exit::Code(0)));
     assert_eq!(nice(PowerMode::Battery), Some(Exit::Code(0)));
-    // Only allowed on Android, or to the administrator: the program starts anyway.
     let faster = nice(PowerMode::Performance);
     assert!(matches!(faster, Some(Exit::Code(0 | 8))), "{faster:?}");
 }
@@ -82,11 +79,8 @@ fn a_killed_program_tells_the_signal() {
 
 #[test]
 fn detached_processes_are_stopped_too() {
-    // A copy, so that only the processes of this test are found.
     let directory = tempfile::tempdir().unwrap();
     let guest = directory.path().join("guest");
-    // Not copied by this process: the programs started meanwhile by the other
-    // tests would inherit the open file, and it could not be executed.
     let copy = std::process::Command::new("cp")
         .args([Path::new("/bin/sh"), &guest])
         .status();
@@ -100,7 +94,6 @@ fn detached_processes_are_stopped_too() {
         program
     };
 
-    // The first one leaves a child behind, like Wine does with its server.
     let loop_forever = "while :; do sleep 0.05; done";
     let parent = start(&format!("({loop_forever}) & echo ready"));
     assert_eq!(parent.wait(LONG), Some(Exit::Code(0)));
@@ -108,13 +101,11 @@ fn detached_processes_are_stopped_too() {
     assert_eq!(running.wait(Duration::from_millis(20)), None);
     assert!(is_running(is_ours, "READY; While"));
     assert!(!is_running(is_ours, "steam.exe"));
-    // As a launcher that writes slashes.
     assert!(is_running(is_ours, "\\bin\\true\\"));
     assert!(stop_all(is_ours, LONG));
     assert!(!is_running(is_ours, "ready"));
     assert_eq!(running.wait(LONG), Some(Exit::Signal(15)));
 
-    // This one refuses to end.
     let stubborn = start(&format!("trap '' TERM; echo ready; {loop_forever}"));
     assert!(stop_all(is_ours, Duration::from_millis(100)));
     assert_eq!(stubborn.wait(LONG), Some(Exit::Signal(9)));

@@ -1,17 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Direct Debug.
-//!
-//! Wine writes its diagnostics to standard error. A game can emit tens of
-//! thousands of lines per second, and a reader that falls behind blocks the
-//! game on a full pipe. This crate drains the pipe with bounded memory:
-//! repeated lines are folded into a counter, old events are overwritten, and
-//! only what fits in the size budget reaches the log file.
-//!
-//! Tokens, cookies and passwords are removed before a line is kept, in memory
-//! or in the file.
-//!
-//! [`diagnosis`] turns the events that matter into advice for the player.
 
 #![forbid(unsafe_code)]
 
@@ -29,14 +17,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-/// How much Wine should say. Values are passed verbatim in `WINEDEBUG`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verbosity {
-    /// Nothing but crashes. No measurable cost.
     Silent,
-    /// Errors and missing modules: enough for every diagnosis in this crate.
     Essential,
-    /// Adds exceptions and module loads.
     Detailed,
 }
 
@@ -52,16 +36,13 @@ impl Verbosity {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Event {
-    /// Position in the stream; gaps mean that events were overwritten.
     pub seq: u64,
-    /// Milliseconds since capture started.
     pub at_ms: u64,
     pub level: Level,
     pub source: Source,
     pub thread: Option<u32>,
     pub channel: String,
     pub text: String,
-    /// Consecutive or nearby occurrences folded into this event.
     pub repeats: u32,
 }
 
@@ -92,7 +73,6 @@ impl BoundedLog {
         let len = line.len() as u64;
         if self.remaining < len {
             if self.remaining > 0 {
-                // Losing the notice is harmless, the log is best effort.
                 let _ = self.file.write_all(b"[DirectEC] log size limit reached\n");
                 self.remaining = 0;
             }
@@ -106,7 +86,6 @@ impl BoundedLog {
     }
 }
 
-/// Shared, thread-safe capture buffer.
 #[derive(Clone)]
 pub struct Capture {
     state: Arc<Mutex<State>>,
@@ -115,8 +94,6 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// Number of recent events compared when folding repetitions. Interleaved
-    /// threads often alternate between two or three identical messages.
     const FOLD_WINDOW: usize = 8;
     const MAX_LINE: usize = 4096;
 
@@ -134,7 +111,6 @@ impl Capture {
         }
     }
 
-    /// Also writes the lines to `file`, up to `max_bytes`.
     pub fn with_log(self, file: impl Write + Send + 'static, max_bytes: u64) -> Self {
         self.lock().log = Some(BoundedLog {
             file: Box::new(file),
@@ -144,19 +120,14 @@ impl Capture {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        // A panic while holding the lock cannot leave broken invariants here.
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Drains `input` until end of file. Run it on its own thread.
     pub fn pump(&self, input: impl Read) -> std::io::Result<()> {
         let mut reader = BufReader::with_capacity(64 * 1024, input);
         let mut raw = Vec::with_capacity(512);
         loop {
             raw.clear();
-            // `take` bounds memory if a program writes without line breaks.
-            // The rest of such a line is dropped: a secret cut in two would
-            // not be recognised.
             let n = (&mut reader)
                 .take(Self::MAX_LINE as u64)
                 .read_until(b'\n', &mut raw)?;
@@ -185,7 +156,6 @@ impl Capture {
 
     pub fn push(&self, raw: &[u8]) {
         let at_ms = self.started.elapsed().as_millis() as u64;
-        // Some programs write in UTF-16: without its zeros, it can be read.
         let visible: Vec<u8> = raw.iter().copied().filter(|&b| b != 0).collect();
         let text = String::from_utf8_lossy(&visible);
         let text = redact(text.trim_end_matches(['\r', '\n']));
@@ -238,7 +208,6 @@ impl Capture {
         });
     }
 
-    /// Events newer than `after`, at most `limit`, oldest first.
     pub fn events_after(&self, after: u64, limit: usize) -> Vec<Event> {
         let state = self.lock();
         let start = state.events.partition_point(|e| e.seq <= after);
@@ -251,7 +220,6 @@ impl Capture {
             .collect()
     }
 
-    /// Findings, most severe first.
     pub fn findings(&self) -> Vec<Finding> {
         let mut findings = self.lock().findings.clone();
         findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
@@ -326,7 +294,6 @@ mod tests {
         const SECRET: &str = "A1b2C3d4E5f6G7h8";
         let named = format!("0024:err:steam:login refreshToken={SECRET}\n");
         let wide: Vec<u8> = named.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        // The limit of a line falls in the middle of the secret, then of its name.
         let cut_value = format!("{}token={SECRET}\n", " ".repeat(Capture::MAX_LINE - 15));
         let cut_name = format!("{}token={SECRET}\n", " ".repeat(Capture::MAX_LINE - 3));
         for input in [
@@ -343,7 +310,6 @@ mod tests {
             let events = format!("{:?}", capture.events_after(0, 10));
             for kept in [&file, &events] {
                 assert!(kept.contains("next"));
-                // Not even the part before the cut.
                 assert!(!kept.contains(&SECRET[..8]), "{kept}");
                 assert!(!kept.contains(&SECRET[8..]), "{kept}");
             }

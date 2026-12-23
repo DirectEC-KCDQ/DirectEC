@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the Steam client of a Windows environment installed.
-//!
-//! Only the state of the games is read, and the limit of the downloads changed.
-//! The names of the accounts and the tokens, which some of these files also hold,
-//! are never looked at.
 
 #![forbid(unsafe_code)]
 
@@ -21,23 +16,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use vdf::{Table, Value};
 
-/// Shared by all games, and not one of them.
 const REDISTRIBUTABLES: u32 = 228_980;
 const FULLY_INSTALLED: u32 = 1 << 2;
-/// Files of Steam stay far below.
 const LARGEST_FILE: u64 = 64 << 20;
 
-/// State of the saves of a game, as Steam knew it last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Cloud {
-    /// Steam never said anything: the game may have no saves in the cloud.
     Unknown,
     Synchronized,
     InProgress,
     ChangesInCloud,
     ChangesLocally,
-    /// The player will have to choose one of the two.
     Conflict,
     Disabled,
 }
@@ -61,19 +51,15 @@ pub struct App {
     pub id: u32,
     pub name: String,
     pub folder: PathBuf,
-    /// Otherwise Steam still has something to download.
     pub is_installed: bool,
     pub bytes: u64,
     pub bytes_to_download: u64,
     pub bytes_downloaded: u64,
-    /// Seconds since 1970, 0 if never.
     pub last_played: u64,
     pub cloud: Cloud,
-    /// None if the game has none, or if Steam never received them.
     pub achievements: Option<Progress>,
 }
 
-/// The folder of the Steam client.
 pub struct Steam {
     root: PathBuf,
 }
@@ -91,7 +77,6 @@ fn children(folder: &Path) -> impl Iterator<Item = PathBuf> {
     entries.map(|entry| entry.path())
 }
 
-/// Identifier in the name of `appmanifest_<id>.acf`.
 fn manifest_id(path: &Path) -> Option<u32> {
     let name = path.file_name()?.to_str()?;
     let id = name.strip_prefix("appmanifest_")?.strip_suffix(".acf")?;
@@ -103,18 +88,15 @@ fn is_plain_name(name: &str) -> bool {
 }
 
 impl Steam {
-    /// None if the client is not installed there.
     pub fn open(root: impl Into<PathBuf>) -> Option<Self> {
         let root = root.into();
         root.join("steam.exe").is_file().then_some(Self { root })
     }
 
-    /// The client itself.
     pub fn program(&self) -> PathBuf {
         self.root.join("steam.exe")
     }
 
-    /// The games, last played first. `locate` finds a folder of Windows.
     pub fn apps(&self, locate: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<App> {
         let states = self.cloud_states();
         let mut apps: Vec<App> = Vec::new();
@@ -158,7 +140,6 @@ impl Steam {
         found
     }
 
-    /// Of the account used last.
     fn cloud_states(&self) -> Vec<(u32, Cloud)> {
         let changed = |path: &PathBuf| fs::metadata(path).and_then(|file| file.modified()).ok();
         let config = children(&self.root.join("userdata"))
@@ -186,22 +167,18 @@ impl Steam {
         self.root.join("appcache/stats")
     }
 
-    /// Those of a game, the last obtained first, in the first language it has.
     pub fn achievements(&self, id: u32, languages: &[&str]) -> Vec<Achievement> {
         achievements::achievements(&self.stats(), id, languages)
     }
 
-    /// When Steam last wrote what the player obtained, in milliseconds since 1970.
     pub fn last_achievement_change(&self, id: u32) -> Option<u64> {
         achievements::last_change(&self.stats(), id)
     }
 
-    /// The client must not be running.
     pub fn set_download_speed(&self, speed: Speed) -> io::Result<()> {
         downloads::set_speed(&self.root, speed)
     }
 
-    /// The picture Steam shows for a game, upright rather than wide.
     pub fn cover(&self, id: u32, language: &str) -> Option<PathBuf> {
         cover(&self.root.join("appcache/librarycache"), id, language)
     }
@@ -227,7 +204,6 @@ fn read_app(steamapps: &Path, manifest: &Path) -> Option<App> {
     })
 }
 
-/// Files are in `<id>/`, `<id>/<hash>/`, or in older versions `<id>_<name>`.
 fn cover(cache: &Path, id: u32, language: &str) -> Option<PathBuf> {
     let folder = cache.join(id.to_string());
     let mut folders = vec![folder.clone()];
@@ -249,7 +225,6 @@ fn cover(cache: &Path, id: u32, language: &str) -> Option<PathBuf> {
     })
 }
 
-/// The number Steam gave to a game, from the files next to it.
 pub fn app_of(game: &Path) -> Option<u32> {
     let number = |folder: &Path| -> Option<u32> {
         let path = folder.join("steam_appid.txt");
@@ -261,7 +236,6 @@ pub fn app_of(game: &Path) -> Option<u32> {
     if let Some(id) = number(game) {
         return Some(id);
     }
-    // `<library>/steamapps/common/<game>`
     let common = game.parent()?;
     let steamapps = common.parent()?;
     let name = game.file_name()?.to_str()?;
@@ -293,7 +267,6 @@ mod tests {
         )
     }
 
-    /// A client with a second library on another drive.
     fn installed(root: &Path) -> Steam {
         let steam = root.join("Steam");
         write(steam.join("steam.exe"), "");

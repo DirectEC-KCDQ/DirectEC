@@ -84,19 +84,15 @@ private const val PRESS_MS = 60L
 private const val PICTURE_PERIOD_MS = 100L
 private const val RUMBLE_PERIOD_MS = 1000L
 
-/** Radians per second that push the stick to its edge. */
 private const val FULL_STICK = 2.5f
 
-/** What a mouse on a table would travel. */
 private const val PIXELS_PER_RADIAN = 1200f
 
 private const val ACHIEVEMENTS_PERIOD_MS = 5_000L
 private const val ANNOUNCEMENT_MS = 6_000L
 
-/** A game that shows nothing for so long may be waiting for the player. */
 private const val LAUNCH_MS = 45_000L
 
-/** The screen of a running game, in a process of its own. */
 class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var launch: SessionLaunch
     private lateinit var game: GameView
@@ -120,10 +116,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var gyroscope: Gyroscope
     private var phoneMotor: Motor? = null
 
-    /** The button of the game waiting for one of the controller. */
     private var awaited by mutableStateOf<Int?>(null)
 
-    /** The key that answered, until it is released. */
     private var answer = KeyEvent.KEYCODE_UNKNOWN
     private var isArranging by mutableStateOf(false)
     private var chosen by mutableStateOf<String?>(null)
@@ -143,7 +137,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var mode: Display.Mode? = null
     private var coolMode: Display.Mode? = null
 
-    /** What the screen does, in images per second: the phone has the last word. */
     private var realRate by mutableFloatStateOf(0f)
     private val screenListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = Unit
@@ -182,7 +175,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         val root = FrameLayout(this)
         root.addView(game)
-        // Under the buttons of the screen, which the figures must not keep from being pressed.
         root.addView(figures)
         root.addView(overlay)
         setContentView(root)
@@ -220,7 +212,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (steamApp != null && launch.options.announcesAchievements) followAchievements(core, steamApp)
     }
 
-    /** The limit this game was started with. */
     private fun chosenLimit(): Int = launch.request.settings["fps_cap"]?.jsonPrimitive?.intOrNull ?: 0
 
     private fun prepareWindow(limit: Int) {
@@ -239,7 +230,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         hideBars()
     }
 
-    /** Finds the mode of the screen that suits [limit], and what a hot phone falls back to from there. */
     private fun choose(limit: Int): Display.Mode? {
         val display = display ?: return null
         val savesPower = launch.request.settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
@@ -317,7 +307,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    /** Steam writes what the player obtains at once. */
     private fun followAchievements(core: Core, app: Int) {
         val news = AchievementNews((System.currentTimeMillis() - (SystemClock.elapsedRealtime() - startedAt)) / 1000)
         lifecycleScope.launch {
@@ -357,7 +346,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateTouchPad()
     }
 
-    /** Between the start of the game and what it first draws, the screen would be black. */
     private fun awaitPicture() {
         isLaunching = true
         lifecycleScope.launch {
@@ -371,7 +359,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun readSmoothness(): Smoothness = json.decodeFromString(NativeCore.smoothness())
 
-    /** What the side bar says besides the game. */
     private fun look() {
         phone = phoneState(this)
         isPhoneHot = isHot(this)
@@ -385,7 +372,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun finishImages(finishing: Finishing) {
-        // What was given up counted on the images of before.
         steady?.release()
         step = null
         this.finishing = finishing
@@ -395,7 +381,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyImages() {
         val images = step?.images ?: finishing.images
         NativeCore.finishImages(images, if (finishing.isEnlarged) finishing.sharpness else -1)
-        // The heat guard leaves the game itself the same share.
         val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode ?: return, images)
         this.coolMode = coolMode
         guard?.floor = coolLimit
@@ -404,13 +389,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyLimit(rate: Int) {
         if (rate == appliedLimit) return
         appliedLimit = rate
-        // At 144 Hz, 30 images per second would be 28.8: the hot phone gets a slower screen.
         val shown = (if (rate != limit && rate == guard?.floor) coolMode else mode) ?: return
         window.attributes = window.attributes.apply { preferredDisplayModeId = shown.modeId }
         followScreen()
     }
 
-    /** Images are paced after what the screen really does, not after what was asked for. */
     private fun followScreen() {
         realRate = display?.refreshRate ?: return
         NativeCore.limitFrameRate(appliedLimit, (realRate * 1000).roundToInt())
@@ -443,7 +426,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 
-    /** Long enough for games that only look at the keys once per frame. */
     private fun press(keys: List<Int>) {
         setMenu(false)
         val codes = keys.mapNotNull(::codeOf)
@@ -454,15 +436,18 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    /** Without anything over it, the game goes straight to the screen. */
     private fun needsOverlay(state: SessionState): Boolean =
         isMenuOpen || isArranging || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
-    /** A controller can press the button that starts the game at once. */
     private fun setPreparing(isPreparing: Boolean) {
         if (isPreparing == this.isPreparing) return
         this.isPreparing = isPreparing
-        if (isPreparing || isMenuOpen) overlay.requestFocus() else game.requestFocus()
+        updateFocus()
+    }
+
+    private fun updateFocus() {
+        game.isPlayed = !isMenuOpen && !isArranging && !isPreparing
+        if (!game.isPlayed) overlay.requestFocus()
     }
 
     private fun setMenu(isOpen: Boolean) {
@@ -480,7 +465,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateOverlay()
         updateTouchPad()
         updateSenses()
-        if (isOpen || isPreparing) overlay.requestFocus() else game.requestFocus()
+        updateFocus()
     }
 
     private val showsPad: Boolean get() = controls.showsPad ?: launch.options.showsTouchPad
@@ -499,7 +484,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateSenses()
     }
 
-    /** The phone neither shakes nor aims while the player does something else. */
     private fun updateSenses() {
         val isPlaying = isAttached && !isMenuOpen && !isArranging && hasWindowFocus()
         gyroscope.isOn = isPlaying && controls.aimsByGyro
@@ -507,7 +491,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         vibrations.update(SystemClock.elapsedRealtime())
     }
 
-    /** As the stick for who plays with a controller, as the mouse otherwise. */
     private fun aim(turn: Turn, seconds: Float) {
         val yaw = turn.yaw * controls.gyroSpeedX / 100
         val pitch = turn.pitch * controls.gyroSpeedY / 100
@@ -532,16 +515,14 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         firstToPlace = null
         isSplit = null
         if (places != null) change(controls.copy(places = places))
-        // The view in place is made for arranging: the next one is for playing.
         removeTouchPad()
         updateTouchPad()
         updateSenses()
         updateOverlay()
-        game.requestFocus()
+        updateFocus()
     }
 
     private fun updateTouchPad() {
-        // Over the first messages, there would be nothing to press for.
         val hasPicture = (SessionHost.state.value as? SessionState.Active)?.phase == "running" && !isLaunching
         val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController && hasPicture)
         val root = game.parent as FrameLayout
@@ -673,7 +654,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        // The phone may still be turning: the game is given a landscape screen.
         if (width < height) return
         when {
             isAttached -> NativeCore.resizeWindow(width, height)
@@ -701,13 +681,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        // The surface dies with this call: the core lets go of it before returning.
         if (isAttached) NativeCore.detachWindow()
         isAttached = false
         updateSenses()
     }
 
-    // The game is asked first; the menu and Android get the rest.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (answers(event)) return true
@@ -715,7 +693,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)
     }
 
-    /** Whether the key says which button of the controller to use. */
     private fun answers(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP && event.keyCode == answer) {
             answer = KeyEvent.KEYCODE_UNKNOWN
@@ -736,7 +713,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        // Most triggers only move an axis.
         if (awaited != null && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
             PadState.triggerOf(event::getAxisValue)?.let(::answerWith)
             return true

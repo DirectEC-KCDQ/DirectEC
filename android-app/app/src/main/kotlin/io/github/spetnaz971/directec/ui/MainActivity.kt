@@ -72,18 +72,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // At once, then each time the player changes it.
         lifecycleScope.launch {
             model.preferences.options.map { it.language }.distinctUntilChanged().collect { Texts.speak(assets, it, phoneLocales()) }
         }
-        // Before anything is drawn: the screen would turn during the opening.
         turn(model.preferences.options.value.rotation)
-        // Not when the screen was only turned, nor for those who switched the animations of Android off.
         val opens = savedInstanceState == null && ValueAnimator.areAnimatorsEnabled() && model.preferences.options.value.playsOpening
         setContent {
             val options by model.preferences.options.collectAsStateWithLifecycle()
             var isOpening by remember { mutableStateOf(opens) }
-            // Android remembers it for the next start: the wall of the animation, or the colours of the application.
             LaunchedEffect(options.playsOpening) {
                 splashScreen.setSplashScreenTheme(if (options.playsOpening) R.style.DirectEC else R.style.DirectEC_Plain)
             }
@@ -105,12 +101,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Public in Android, wrongly reported in the class of AndroidX.
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         model.sounds.soundOf(event)?.let {
             model.sounds.play(it)
-            // Felt as much as heard.
             if (it == Sound.Press && model.preferences.options.value.playsPadSounds) {
                 window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
@@ -156,7 +150,6 @@ fun App(model: AppModel, isCovered: Boolean = false) {
                 }
             }
         }
-        // One thing at a time.
         if (notice == null && !isCovered) TipHost(model, anchors)
     }
     if (!isCovered) notice?.let { NoticeDialog(it, model) }
@@ -197,15 +190,12 @@ private fun Content(
     }
 }
 
-/** The doctor keeps its own colours. */
 @Composable
 private fun TabIcon(tab: Tab) = when (tab) {
-    // A little larger than the others, without pushing its name down.
     Tab.Doctor -> Box(Modifier.size(24.dp), Alignment.Center) { Image(painterResource(tab.icon), null, Modifier.requiredSize(28.dp)) }
     else -> Icon(painterResource(tab.icon), null)
 }
 
-/** At the thumb in portrait, on the side in landscape. */
 @Composable
 private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
     if (isWide) {
@@ -234,7 +224,6 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
                         selected = tab == current,
                         onClick = { onSelect(tab) },
                         icon = { TabIcon(tab) },
-                        // A fifth of the screen: smaller rather than on two lines.
                         label = { Text(tab.label, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 11.sp, 0.5.sp)) },
                     )
                 }

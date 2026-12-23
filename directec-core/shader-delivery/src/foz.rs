@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The archives of Fossilize: a header, then recipes one after the other.
-//!
-//! The end of an archive may be missing, if the game was killed while it was written.
 
 use crate::{Error, Result};
 use flate2::read::ZlibDecoder;
@@ -14,16 +11,13 @@ use std::path::Path;
 
 const MAGIC: [u8; 12] = *b"\x81FOSSILIZEDB";
 const MAGIC_LENGTH: u64 = 16;
-/// Versions with the same content.
 const VERSIONS: std::ops::RangeInclusive<u8> = 5..=6;
 const VERSION: u8 = 6;
-/// Name of a recipe, then four 32-bit numbers.
 const HEADER: usize = 40 + 16;
 
 const STORED: u32 = 1;
 const DEFLATED: u32 = 2;
 
-/// Far above the largest known shader, to never fill the memory.
 pub const LARGEST_RECIPE: u32 = 16 << 20;
 const MOST_RECIPES: usize = 1_000_000;
 
@@ -38,7 +32,6 @@ pub enum Kind {
     RenderPass = 5,
     Graphics = 6,
     Compute = 7,
-    /// Tells which application a recipe belongs to.
     Link = 8,
     RayTracing = 9,
 }
@@ -65,7 +58,6 @@ impl Kind {
     }
 }
 
-/// Written as `6.89a0995b2ae049e0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Key {
     pub kind: Kind,
@@ -106,7 +98,6 @@ impl<'de> serde::Deserialize<'de> for Key {
     }
 }
 
-/// Sixteen hexadecimal digits.
 pub(crate) fn read_hash(text: &str) -> Option<u64> {
     let is_hash = text.len() == 16 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
     is_hash
@@ -125,17 +116,14 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// Bytes it takes in an archive.
     pub fn length(&self) -> u64 {
         HEADER as u64 + u64::from(self.stored)
     }
 }
 
-/// An archive being read.
 pub struct Archive {
     file: File,
     entries: Vec<Entry>,
-    /// Where the last whole recipe ends.
     end: u64,
 }
 
@@ -175,7 +163,6 @@ impl Archive {
             }
             end = offset + u64::from(stored);
             reader.seek_relative(i64::from(stored))?;
-            // Fossilize ignores what it does not know, as here.
             let Some(key) = read_name(name) else {
                 continue;
             };
@@ -212,7 +199,6 @@ impl Archive {
         Ok(data)
     }
 
-    /// The recipe itself, once it was checked.
     pub fn content(&mut self, entry: &Entry) -> Result<Vec<u8>> {
         let damaged = || Error::Damaged(entry.key.to_string());
         let data = self.stored(entry)?;
@@ -227,7 +213,6 @@ impl Archive {
             STORED => data,
             DEFLATED => {
                 let mut content = Vec::with_capacity(entry.size as usize);
-                // One byte more shows that there is too much.
                 ZlibDecoder::new(&data[..])
                     .take(u64::from(entry.size) + 1)
                     .read_to_end(&mut content)
@@ -253,7 +238,6 @@ fn read_name(name: &[u8]) -> Option<Key> {
     })
 }
 
-/// An archive being written. A recipe is only written once.
 pub struct Writer {
     file: BufWriter<File>,
     keys: HashSet<Key>,
@@ -272,7 +256,6 @@ impl Writer {
         })
     }
 
-    /// Continues an archive, which is created if it does not exist.
     pub fn append(path: &Path) -> Result<Self> {
         let file = match OpenOptions::new().read(true).write(true).open(path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Self::create(path),
@@ -280,7 +263,6 @@ impl Writer {
         };
         let archive = Archive::read(file)?;
         let mut file = archive.file;
-        // A recipe cut in the middle would hide those that follow.
         file.set_len(archive.end)?;
         file.seek(SeekFrom::Start(archive.end))?;
         Ok(Self {
@@ -298,7 +280,6 @@ impl Writer {
         self.keys.contains(&key)
     }
 
-    /// Copies a recipe as it is. `false` if it already is there.
     pub fn copy(&mut self, archive: &mut Archive, entry: &Entry) -> Result<bool> {
         if !self.keys.insert(entry.key) {
             return Ok(false);
@@ -308,7 +289,6 @@ impl Writer {
         Ok(true)
     }
 
-    /// Adds a recipe that comes from elsewhere. `false` if it already is there.
     pub fn add(&mut self, key: Key, content: &[u8]) -> Result<bool> {
         if !self.keys.insert(key) {
             return Ok(false);
@@ -330,7 +310,6 @@ impl Writer {
         Ok(())
     }
 
-    /// Makes sure that everything is on the storage.
     pub fn finish(self) -> Result<u64> {
         let length = self.length;
         let file = self
@@ -419,17 +398,11 @@ mod tests {
             archive.content(&entry)
         };
         assert_eq!(read(&good).unwrap(), b"water");
-        for (position, value) in [
-            // A letter, the format, the size once unpacked.
-            (good.len() - 1, b'!'),
-            (16 + 44, 7),
-            (16 + 52, 9),
-        ] {
+        for (position, value) in [(good.len() - 1, b'!'), (16 + 44, 7), (16 + 52, 9)] {
             let mut bad = good.clone();
             bad[position] = value;
             assert!(matches!(read(&bad), Err(Error::Damaged(_))), "{position}");
         }
-        // Sizes are only believed up to a limit.
         let mut bad = good.clone();
         bad[16 + 55] = 0xff;
         assert!(matches!(read(&bad), Err(Error::TooLarge(_))));

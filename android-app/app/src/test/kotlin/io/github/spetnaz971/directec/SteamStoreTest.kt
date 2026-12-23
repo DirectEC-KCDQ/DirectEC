@@ -15,7 +15,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Answers have the shape of real ones, seen in December 2026. */
 class SteamStoreTest {
     private val asked = mutableListOf<String>()
     private var assets = """"asset_url_format":"steam/apps/329050/${'$'}{FILENAME}?t=17","library_capsule":"library_600x900.jpg",

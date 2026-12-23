@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Windows, their stacking and their geometry.
-//!
-//! Coordinates are those of the virtual monitor announced to Wine. [`Fit`]
-//! converts them to the pixels of the phone.
-//!
-//! A game always fills the monitor, even the one that opens in a window: see [`Zoom`].
 
 use std::collections::HashMap;
 
@@ -44,7 +38,6 @@ impl Rect {
     }
 }
 
-/// Part of a buffer, in its own pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Crop {
     pub x: f64,
@@ -53,18 +46,14 @@ pub struct Crop {
     pub height: f64,
 }
 
-/// Visible content of a surface.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Content {
-    /// Size on the monitor.
     pub width: i32,
     pub height: i32,
     pub crop: Crop,
 }
 
 impl Content {
-    /// Applies the rules of `wl_surface.set_buffer_scale` and `wp_viewport`.
-    /// `None` when they are inconsistent, a protocol error for the client.
     pub fn new(
         buffer: (i32, i32),
         scale: i32,
@@ -130,19 +119,13 @@ enum Role {
 pub struct Surface {
     role: Role,
     pub content: Option<Content>,
-    /// Whether the graphics processor draws it, as the view of a game.
     pub is_view: bool,
-    /// Part of the surface that is the window, without shadows.
     pub window: Option<Rect>,
-    /// `None` accepts input everywhere.
     pub input: Option<Vec<Rect>>,
-    /// Subsurfaces from bottom to top. The surface's own content is drawn
-    /// between those `below` and the others.
     children: Vec<SurfaceId>,
     below: usize,
 }
 
-/// One image to display.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layer {
     pub surface: SurfaceId,
@@ -150,10 +133,8 @@ pub struct Layer {
     pub target: Rect,
 }
 
-/// Where a surface is on the monitor, and its own size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {
-    /// The part that the pointer can reach.
     pub visible: Rect,
     target: Rect,
     size: (i32, i32),
@@ -168,7 +149,6 @@ impl Area {
         )
     }
 
-    /// Converts a point of the monitor, even outside of the surface.
     pub fn to_surface(&self, x: f64, y: f64) -> (f64, f64) {
         let scale = self.scale();
         (
@@ -185,7 +165,6 @@ impl Area {
         )
     }
 
-    /// A part of the surface, on the monitor.
     pub fn part(&self, part: &Rect) -> Rect {
         let (left, top) = self.to_monitor(f64::from(part.x), f64::from(part.y));
         let (right, bottom) = self.to_monitor(
@@ -196,7 +175,6 @@ impl Area {
     }
 }
 
-/// Edges are rounded, not sizes: what touches keeps touching.
 fn between(left: f64, top: f64, right: f64, bottom: f64) -> Rect {
     let [left, top, right, bottom] = [left, top, right, bottom].map(|edge| edge.round() as i32);
     Rect::new(
@@ -207,18 +185,12 @@ fn between(left: f64, top: f64, right: f64, bottom: f64) -> Rect {
     )
 }
 
-/// A layer that may only be there for the pointer.
 struct Placed {
     layer: Layer,
-    /// For the frame of a game, what takes its place on the monitor.
     hidden_by: Option<Rect>,
 }
 
-/// Makes the view of a game as big as the monitor, without distorting it. The frame of its
-/// window is not displayed, nor are the windows behind it. It still receives the pointer: Wine
-/// lets what happens on the view reach it.
 struct Zoom {
-    /// Place of the window in the stack.
     index: usize,
     window: SurfaceId,
     view: Rect,
@@ -240,10 +212,8 @@ impl Zoom {
 pub struct Scene {
     monitor: (i32, i32),
     surfaces: HashMap<SurfaceId, Surface>,
-    /// Toplevels and popups from bottom to top.
     stack: Vec<SurfaceId>,
     pointer: (f64, f64),
-    /// Image of the pointer, with the point of it that designates.
     cursor: Option<(SurfaceId, (i32, i32))>,
 }
 
@@ -288,7 +258,6 @@ impl Scene {
         self.cursor.is_some()
     }
 
-    /// Takes a surface off the screen. Its children stay attached to it.
     pub fn clear_role(&mut self, id: SurfaceId) {
         self.stack.retain(|&other| other != id);
         let Some(surface) = self.surfaces.get_mut(&id) else {
@@ -320,7 +289,6 @@ impl Scene {
         self.set_window_role(id, Role::Toplevel);
     }
 
-    /// `x` and `y` are relative to the window of `parent`.
     pub fn set_popup(&mut self, id: SurfaceId, parent: SurfaceId, x: i32, y: i32) {
         self.set_window_role(id, Role::Popup { parent, x, y });
     }
@@ -342,7 +310,6 @@ impl Scene {
         }
     }
 
-    /// Returns `false` if this would make a surface its own ancestor.
     pub fn set_subsurface(&mut self, id: SurfaceId, parent: SurfaceId) -> bool {
         let mut ancestor = Some(parent);
         while let Some(current) = ancestor {
@@ -377,8 +344,6 @@ impl Scene {
         }
     }
 
-    /// Places a subsurface just above or below `reference`, a sibling or the
-    /// parent. Returns `false` if it is neither.
     pub fn restack(&mut self, id: SurfaceId, reference: SurfaceId, above: bool) -> bool {
         let Some(Role::Subsurface { parent, .. }) = self.surfaces.get(&id).map(|s| s.role) else {
             return false;
@@ -411,7 +376,6 @@ impl Scene {
         true
     }
 
-    /// Brings a window to the front, with the popups it owns.
     pub fn raise(&mut self, id: SurfaceId) {
         let owned: Vec<_> = self
             .stack
@@ -427,7 +391,6 @@ impl Scene {
 
     fn is_owned_by(&self, id: SurfaceId, owner: SurfaceId) -> bool {
         let mut current = id;
-        // The depth is bounded in case a client builds a cycle of popups.
         for _ in 0..32 {
             match self.surfaces.get(&current).map(|surface| surface.role) {
                 Some(Role::Popup { parent, .. }) if parent == owner => return true,
@@ -438,7 +401,6 @@ impl Scene {
         false
     }
 
-    /// Topmost visible toplevel: the one receiving the keyboard.
     pub fn active(&self) -> Option<SurfaceId> {
         self.stack.iter().rev().copied().find(|id| {
             self.surfaces
@@ -447,7 +409,6 @@ impl Scene {
         })
     }
 
-    /// Position of the surface origin on the monitor.
     fn origin(&self, id: SurfaceId, depth: u32) -> Option<(i32, i32)> {
         let surface = self.surfaces.get(&id)?;
         if depth > 32 {
@@ -458,9 +419,6 @@ impl Scene {
             .window
             .unwrap_or(Rect::new(0, 0, content.width, content.height));
         match surface.role {
-            // Windows are centred: Wayland does not tell where Wine wants them.
-            // So are the fullscreen ones, smaller than the monitor when the game
-            // asks for a screen of another shape.
             Role::Toplevel => Some((
                 ((self.monitor.0 - window.width) / 2).max(0) - window.x,
                 ((self.monitor.1 - window.height) / 2).max(0) - window.y,
@@ -477,7 +435,6 @@ impl Scene {
         }
     }
 
-    /// Everything visible, from bottom to top.
     pub fn layers(&self) -> Vec<Layer> {
         let windows = self.windows().into_iter();
         let mut layers: Vec<_> = (windows.filter(|placed| placed.hidden_by.is_none()))
@@ -504,8 +461,6 @@ impl Scene {
         })
     }
 
-    /// The front window that is a game: its view takes most of it, unlike the preview of a
-    /// launcher, and is no smaller than the first screens of computers, unlike a tooltip.
     fn zoom(&self) -> Option<Zoom> {
         let area = |rect: Rect| i64::from(rect.width) * i64::from(rect.height);
         let windows = self.stack.iter().copied().enumerate().rev();
@@ -534,7 +489,6 @@ impl Scene {
         })
     }
 
-    /// The surfaces of the windows, from bottom to top.
     fn windows(&self) -> Vec<Placed> {
         let zoom = self.zoom();
         let mut placed = Vec::new();
@@ -565,7 +519,6 @@ impl Scene {
         placed
     }
 
-    /// A subsurface without content hides its own subsurfaces.
     fn collect(&self, id: SurfaceId, (x, y): (i32, i32), layers: &mut Vec<Layer>) {
         let Some(surface) = self.surfaces.get(&id) else {
             return;
@@ -602,13 +555,11 @@ impl Scene {
         })
     }
 
-    /// Where a window or a part of it is on the monitor.
     pub fn area(&self, id: SurfaceId) -> Option<Area> {
         let windows = self.windows();
         self.area_of(windows.iter().find(|placed| placed.layer.surface == id)?)
     }
 
-    /// Surface under a point of the monitor.
     pub fn surface_at(&self, x: f64, y: f64) -> Option<(SurfaceId, Area)> {
         self.windows().iter().rev().find_map(|placed| {
             let area = self.area_of(placed)?;
@@ -625,7 +576,6 @@ impl Scene {
     }
 }
 
-/// Placement of the virtual monitor on the phone, centred and undistorted.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
     scale: f64,
@@ -656,7 +606,6 @@ impl Fit {
         )
     }
 
-    /// Converts a touch, `None` outside of the monitor.
     pub fn to_monitor(&self, x: f64, y: f64, monitor: (i32, i32)) -> Option<(f64, f64)> {
         let point = ((x - self.left) / self.scale, (y - self.top) / self.scale);
         Rect::new(0, 0, monitor.0, monitor.1)
@@ -690,13 +639,11 @@ mod tests {
         layers.iter().map(|l| (l.surface, l.target)).collect()
     }
 
-    /// Surface under a point, with the point in its coordinates.
     fn under(scene: &Scene, x: f64, y: f64) -> Option<(SurfaceId, (f64, f64))> {
         let (id, area) = scene.surface_at(x, y)?;
         Some((id, area.to_surface(x, y)))
     }
 
-    /// A game of 960 by 540 in a window with a title bar, as Wine displays it.
     fn scene_with_framed_game() -> Scene {
         let mut scene = scene_with_game(966, 572);
         scene.add(VIEW);
@@ -713,7 +660,6 @@ mod tests {
     fn a_game_in_a_window_fills_the_monitor_without_its_frame() {
         let mut scene = scene_with_framed_game();
         assert_eq!(targets(&scene), [(VIEW, Rect::new(0, 0, 1920, 1080))]);
-        // A game of another shape is not distorted.
         scene.get_mut(VIEW).unwrap().content = content(720, 540);
         scene.get_mut(GAME).unwrap().content = content(726, 572);
         assert_eq!(targets(&scene), [(VIEW, Rect::new(240, 0, 1440, 1080))]);
@@ -766,14 +712,12 @@ mod tests {
     #[test]
     fn a_point_of_the_enlarged_game_is_the_one_the_player_sees() {
         let mut scene = scene_with_framed_game();
-        // The hidden window receives it, in its own coordinates.
         assert_eq!(under(&scene, 1000.0, 501.0), Some((GAME, (503.0, 279.5))));
         let area = scene.area(GAME).unwrap();
         assert_eq!(area.visible, Rect::new(0, 0, 1920, 1080));
         assert_eq!(area.to_monitor(503.0, 279.5), (1000.0, 501.0));
         let view = Rect::new(3, 29, 960, 540);
         assert_eq!(area.part(&view), area.visible);
-        // Its frame is out of reach, even beside a narrower game.
         scene.get_mut(VIEW).unwrap().content = content(720, 540);
         scene.get_mut(GAME).unwrap().content = content(726, 572);
         assert_eq!(under(&scene, 238.0, 500.0), None);
@@ -802,7 +746,6 @@ mod tests {
     fn a_window_is_centred_and_a_bigger_one_starts_at_the_corner() {
         let mut scene = scene_with_game(800, 600);
         assert_eq!(targets(&scene), [(GAME, Rect::new(560, 240, 800, 600))]);
-        // Shadows around the window do not shift it.
         scene.get_mut(GAME).unwrap().window = Some(Rect::new(10, 10, 780, 580));
         assert_eq!(scene.layers()[0].target.x, 560);
         let game = scene.get_mut(GAME).unwrap();
@@ -886,7 +829,6 @@ mod tests {
         scene.move_subsurface(VIEW, 100, 100);
         scene.get_mut(VIEW).unwrap().content = content(200, 200);
         assert_eq!(under(&scene, 150.0, 160.5), Some((VIEW, (50.0, 60.5))));
-        // Wine lets the input of its rendering surfaces reach the window.
         scene.get_mut(VIEW).unwrap().input = Some(Vec::new());
         assert_eq!(under(&scene, 150.0, 160.5), Some((GAME, (150.0, 160.5))));
         assert_eq!(scene.surface_at(1920.0, 0.0), None);

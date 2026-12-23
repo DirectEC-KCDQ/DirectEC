@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Static inspection of a game folder.
 
 use crate::pe::{Arch, PeError, PeInfo};
 use serde::{Deserialize, Serialize};
@@ -56,8 +55,6 @@ pub enum AntiCheat {
 }
 
 impl AntiCheat {
-    /// Relies on a Windows kernel driver, which cannot exist on Android. The
-    /// UI warns before download; DirectEC never tries to defeat such a system.
     pub fn needs_kernel_driver(self) -> bool {
         matches!(
             self,
@@ -68,43 +65,31 @@ impl AntiCheat {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameReport {
-    /// File name of the executable, lower case.
     pub executable: String,
-    /// Short stable identifier, used for caches and shared profiles.
     pub fingerprint: String,
     pub pe: PeInfo,
     pub apis: BTreeSet<GraphicsApi>,
     pub engine: Engine,
     pub anti_cheats: BTreeSet<AntiCheat>,
-    /// Those the studio enabled for Linux, by adding their official module to the game.
-    /// Newer versions of Easy Anti-Cheat download it: nothing in the files tells.
     #[serde(default)]
     pub enabled_for_linux: BTreeSet<AntiCheat>,
-    /// Folder contains Steam's runtime library.
     pub uses_steam: bool,
-    /// Windows Media videos: needs the Media Foundation / DirectShow codecs.
     pub uses_wmv: bool,
-    /// Redistributables found through the import tables, for example `vcrun2010`.
     pub redistributables: BTreeSet<String>,
-    /// Those with a library that Wine does not have and the game does not bring: it
-    /// cannot start without them.
     #[serde(default)]
     pub needed_modules: BTreeSet<String>,
 }
 
 const MAX_DEPTH: usize = 4;
 const MAX_ENTRIES: usize = 6_000;
-/// To be sure that something is absent, everything is read.
 const WHOLE_DEPTH: usize = 32;
 const WHOLE_ENTRIES: usize = 200_000;
 
-/// Relative, lower-case, `/`-separated listing of a folder.
 struct Listing {
     files: Vec<String>,
     directories: Vec<String>,
     max_depth: usize,
     max_entries: usize,
-    /// Nothing was left out, by a limit or by a folder that cannot be read.
     is_whole: bool,
 }
 
@@ -138,7 +123,6 @@ impl Listing {
             }
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
             let relative = format!("{prefix}{name}");
-            // `file_type` does not follow links, which rules out cycles.
             match entry.file_type() {
                 Ok(t) if t.is_dir() => {
                     self.directories.push(relative.clone());
@@ -151,8 +135,6 @@ impl Listing {
         if depth + 1 >= self.max_depth {
             self.is_whole &= children.is_empty();
         } else {
-            // A folder is listed entirely before descending: entries close to the
-            // root are the ones that identify an engine.
             for (path, relative) in children {
                 self.visit(&path, &format!("{relative}/"), depth + 1);
             }
@@ -183,8 +165,6 @@ impl Listing {
     }
 }
 
-/// Anti-cheats anywhere in the folder of a game, wherever its executable is. `None` when
-/// a part of it could not be read: there may be one.
 pub fn anti_cheats_in(root: &Path) -> Option<BTreeSet<AntiCheat>> {
     let listing = Listing::scan(root, WHOLE_DEPTH, WHOLE_ENTRIES);
     let found = detect_anti_cheats(&listing, &BTreeSet::new());
@@ -198,7 +178,6 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     let folder = executable.parent().unwrap_or(Path::new("."));
-    // Unreal keeps its launcher three levels above the real executable.
     let root = match folder.to_string_lossy().to_ascii_lowercase() {
         f if f.ends_with("binaries/win64")
             || f.ends_with("binaries\\win64")
@@ -212,8 +191,6 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     let listing = Listing::scan(root, MAX_DEPTH, MAX_ENTRIES);
 
     let mut modules: BTreeSet<String> = pe.imports.iter().cloned().collect();
-    // Engines that load their renderer at run time hide the API from the
-    // executable: read the imports of the DLLs that sit next to it.
     if let Ok(entries) = fs::read_dir(folder) {
         for entry in entries.flatten().take(400) {
             let path = entry.path();
@@ -247,8 +224,6 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     })
 }
 
-/// Digest of the first 64 KiB plus the identifying header fields: unique per
-/// build, and instantaneous even for very large executables.
 fn fingerprint(path: &Path, pe: &PeInfo) -> Result<String, PeError> {
     let mut head = Vec::with_capacity(65_536);
     let file = File::open(path)?;
@@ -328,7 +303,6 @@ fn detect_apis(modules: &BTreeSet<String>, engine: Engine) -> BTreeSet<GraphicsA
         })
         .collect();
     if apis.is_empty() {
-        // Engines known to load their renderer dynamically.
         match engine {
             Engine::Unity | Engine::Unreal | Engine::ReEngine => {
                 apis.insert(GraphicsApi::D3d11);
@@ -388,7 +362,6 @@ fn detect_anti_cheats(listing: &Listing, modules: &BTreeSet<String>) -> BTreeSet
     found
 }
 
-/// The names Valve asks studios to use, see "Steam Hardware and Proton" of Steamworks.
 fn detect_linux_modules(listing: &Listing) -> BTreeSet<AntiCheat> {
     let names = ["easyanticheat_x64.so", "easyanticheat_x86.so"];
     let is_enabled = names.into_iter().any(|name| listing.file(name));
@@ -398,7 +371,6 @@ fn detect_linux_modules(listing: &Listing) -> BTreeSet<AntiCheat> {
         .collect()
 }
 
-/// MFC, for texts of one or two bytes: `mfc100` and `mfc100u`.
 fn mfc_version(name: &str) -> Option<&str> {
     let version = name.strip_prefix("mfc")?.trim_end_matches('u');
     let is_number = !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit());
@@ -426,7 +398,6 @@ fn detect_needed_modules(listing: &Listing, modules: &BTreeSet<String>) -> BTree
             if name.starts_with("d3dcsx_") {
                 return Some("d3dx11");
             }
-            // Microsoft never gave those of 2002 and 2003 apart from its tools.
             mfc_version(name)
                 .filter(|version| !version.starts_with('7'))
                 .map(visual_cpp)
@@ -476,12 +447,10 @@ fn detect_redistributables(modules: &BTreeSet<String>) -> BTreeSet<String> {
 }
 
 impl GameReport {
-    /// 32-bit programs go through WoW64 and the 32-bit translator.
     pub fn is_32bit(&self) -> bool {
         self.pe.arch == Arch::X86
     }
 
-    /// The API the game most likely renders with.
     pub fn main_api(&self) -> Option<GraphicsApi> {
         self.apis.iter().next_back().copied()
     }

@@ -78,7 +78,6 @@ class NewsTest {
         news.look()
         news.look()
         assertEquals(1, requests.size)
-        // The same content is not downloaded again.
         news.look(isAsked = true)
         time = time.plusSeconds(3_600)
         assertEquals(2, news.look().articles.size)
@@ -107,7 +106,6 @@ class NewsTest {
 
     @Test
     fun `answers that make no sense change nothing`() {
-        // What a private repository answers.
         status = 404
         assertEquals(NewsProblem.Unavailable, news().look().problem)
         status = 429

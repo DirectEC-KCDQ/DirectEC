@@ -39,8 +39,6 @@ private fun reasonOf(copy: SaveCopy): String = when (copy.reason) {
 
 private fun date(milliseconds: Long) = readableDate(Instant.ofEpochMilli(milliseconds))
 
-/** The copies made after each session, and how to go back to one. */
-/** Games of a store share their environment, and so their copies. */
 private fun sharedName(game: Game): String? = when {
     game.isFromSteam -> tr("Jeux de Steam")
     game.epic != null -> tr("Jeux d'Epic Games")

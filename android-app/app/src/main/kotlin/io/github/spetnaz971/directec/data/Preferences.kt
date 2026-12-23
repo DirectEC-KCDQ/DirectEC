@@ -31,7 +31,6 @@ enum class KeyboardLayout(val code: String, private val french: String) {
     val label: String get() = tr(french)
 }
 
-/** How the menus are held. Games are always played in landscape. */
 enum class Rotation(private val french: String) {
     System("Automatique"),
     Vertical("Vertical"),
@@ -46,36 +45,25 @@ data class Options(
     val language: Language = Language.French,
     val theme: Theme = Theme.System,
     val keyboard: KeyboardLayout = KeyboardLayout.French,
-    /** Buttons drawn on the screen when no controller is connected. */
     val showsTouchPad: Boolean = true,
-    /** Games show the buttons of an Xbox controller, which all of them know. */
     val actsAsXbox: Boolean = true,
-    /** Whether Steam may be asked for covers, null as long as the player did not say. */
     val looksForCovers: Boolean? = null,
-    /** Whether the shared library may be asked for shaders, null as long as the player did not say. */
     val receivesShaders: Boolean? = null,
-    /** The animation of the logo, when the application starts. */
     val playsOpening: Boolean = true,
     val rotation: Rotation = Rotation.System,
-    /** Moves in the menus, and alerts. */
     val playsSounds: Boolean = true,
-    /** Buttons of the controller, in the menus. */
     val playsPadSounds: Boolean = true,
-    /** The end of a download. */
     val playsDownloadSound: Boolean = true,
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
-    /** In the game, as soon as Steam knows. */
     val announcesAchievements: Boolean = true,
 )
 
-/** Preferences of the player. Sessions receive a copy, their process being another one. */
 class Preferences(context: Context) {
     private val store = context.getSharedPreferences("options", Context.MODE_PRIVATE)
     private val mutableOptions = MutableStateFlow(read())
     private val mutableSeenTips = MutableStateFlow(store.getStringSet("tips", null).orEmpty().toSet())
     val options: StateFlow<Options> = mutableOptions.asStateFlow()
 
-    /** Names of the tips the player has read. */
     val seenTips: StateFlow<Set<String>> = mutableSeenTips.asStateFlow()
 
     fun changeSeenTips(names: Set<String>) {

@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The keys that may sign what is published.
-//!
-//! The one of the workflow is on a server, so it may leak. Another one, the root, never
-//! leaves the keeper of the library: it signs the list of the keys to trust. A new list
-//! withdraws a key without a new version of the application.
 
 use crate::manifest::{seal, unhex, unseal};
 use crate::{Error, Result};
@@ -12,18 +7,15 @@ use ed25519_dalek::{SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// Where the list is, from the root of the library.
 pub const PATH: &str = "keys.json";
 const SCHEMA: u32 = 1;
 const MOST_KEYS: usize = 8;
 const ROOT: &str = "3ad645dff077be850d4df2621f0ce3706a64cc71f8443369352eb0d3d0bbe519";
-/// Trusted until a list says otherwise. Its other half is a secret of the repository.
 const FIRST: &str = "50a968a4ea0760dcdd78ca915ebd42228c0b4867554dd3e9605275fa5ff6ce8d";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Keyring {
     schema: u32,
-    /// Only grows: an older list may trust a key that was withdrawn since.
     pub revision: u64,
     keys: Vec<String>,
 }
@@ -33,10 +25,6 @@ fn key(text: &str) -> Option<VerifyingKey> {
     (!key.is_weak()).then_some(key)
 }
 
-/// Who signs the lists.
-///
-/// # Panics
-/// Never: a test reads it.
 pub fn root() -> VerifyingKey {
     key(ROOT).expect("the key above is valid")
 }
@@ -78,14 +66,12 @@ impl Keyring {
         Self::new(list.revision, list.keys)
     }
 
-    /// The list kept in `path`, or the one of the application.
     pub fn kept(path: &Path, root: &VerifyingKey) -> Self {
         let text = std::fs::read_to_string(path).ok();
         text.and_then(|text| Self::open(&text, root).ok())
             .unwrap_or_default()
     }
 
-    /// Keeps the list `text` in `path`, unless a newer one is there. Returns the newest.
     pub fn receive(path: &Path, text: &str, root: &VerifyingKey) -> Result<Self> {
         let list = Self::open(text, root)?;
         let kept = Self::kept(path, root);
@@ -125,7 +111,6 @@ mod tests {
         let receive = |text: &str| Keyring::receive(&path, text, &boss_key);
         let first = list(1, &old, &boss);
         assert_eq!(receive(&first).unwrap().trusted(), [old.verifying_key()]);
-        // A key that leaked cannot name its successor.
         assert!(matches!(
             receive(&list(2, &old, &old)),
             Err(Error::BadSignature)
@@ -134,7 +119,6 @@ mod tests {
         assert_eq!(receive(&second).unwrap().revision, 2);
         assert_eq!(receive(&first).unwrap().trusted(), [new.verifying_key()]);
         assert_eq!(Keyring::kept(&path, &boss_key).revision, 2);
-        // A damaged file is as no file.
         std::fs::write(&path, "damaged").unwrap();
         assert_eq!(Keyring::kept(&path, &boss_key), Keyring::default());
     }

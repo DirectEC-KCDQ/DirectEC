@@ -1,15 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the driver of Qualcomm refuses or keeps to itself, though the graphics processor
-//! can do it. All of this was measured on an Adreno 840, with the driver 0.842.44:
-//!
-//! - a shader that copies a specialization constant with `OpCopyObject` does not compile
-//!   (`VK_ERROR_UNKNOWN`). The fixed functions of Direct3D 8 and 9 do it since DXVK 3;
-//! - neither does one that loads, outside of its main function, a pointer to memory from a
-//!   structure in a global variable. The decompressor of DirectStorage does it, and
-//!   VKD3D-Proton compiles it before anything else. The same address in an integer works;
-//! - texel buffers work at any multiple of a texel, in every format, but it announces
-//!   multiples of 64 bytes only: VKD3D-Proton then gives up on Direct3D 12.
 
 use crate::chain;
 use crate::entry::slice;
@@ -44,8 +34,6 @@ const OP_BITCAST: u32 = 124;
 const PRIVATE: u32 = 6;
 const PHYSICAL_STORAGE_BUFFER: u32 = 5349;
 
-/// The operation of each instruction, with all of its words. `None` if the shader is cut or
-/// is not one.
 fn instructions(code: &[u32]) -> Option<Vec<(u32, &[u32])>> {
     if code.first() != Some(&MAGIC) {
         return None;
@@ -54,17 +42,12 @@ fn instructions(code: &[u32]) -> Option<Vec<(u32, &[u32])>> {
     let mut found = Vec::new();
     while let Some(&first) = rest.first() {
         let words = rest.get(..(first >> 16) as usize)?;
-        // An empty instruction would never end.
         rest = &rest[words.len().max(1)..];
         found.push((first & 0xffff, (!words.is_empty()).then_some(words)?));
     }
     Some(found)
 }
 
-/// The same shader, without the copies this driver refuses. `None` if it has none.
-///
-/// For a number, converting bits to the type they already have is a copy too, in an
-/// instruction of the same length.
 fn without_copies(code: &[u32]) -> Option<Vec<u32>> {
     let mut numbers = HashSet::new();
     let mut constants = HashSet::new();
@@ -100,22 +83,15 @@ fn without_copies(code: &[u32]) -> Option<Vec<u32>> {
     Some(repaired)
 }
 
-/// The types of a shader that keeps pointers to memory in global structures.
 struct Held {
-    /// The 64-bit integer that replaces the pointers.
     integer: u32,
-    /// The pointers these structures hold.
     pointers: HashSet<u32>,
     structures: HashSet<u32>,
-    /// Pointers to these structures.
     bases: HashSet<u32>,
-    /// Pointers to a pointer they hold, with the type of the latter.
     members: HashMap<u32, u32>,
 }
 
 impl Held {
-    /// `None` if there is nothing to repair, or if a structure is used in another way than
-    /// member by member in a global variable.
     fn find(instructions: &[(u32, &[u32])]) -> Option<Self> {
         let mut integer = None;
         let mut physical = HashSet::new();
@@ -179,19 +155,15 @@ impl Held {
     }
 }
 
-/// The same shader, where global structures hold addresses as integers instead of pointers.
-/// `None` if it has none, or if it uses them in a way that is not known here.
 fn without_held_pointers(code: &[u32]) -> Option<Vec<u32>> {
     let instructions = instructions(code)?;
     let held = Held::find(&instructions)?;
     let mut repaired = code[..HEADER].to_vec();
     let mut next = code[3];
-    // Values that point to a structure, and to a pointer it holds.
     let mut bases = HashSet::new();
     let mut members = HashMap::new();
     let mut is_integer_declared = false;
     for (operation, words) in instructions {
-        // Values follow the types: this is no literal of a declaration.
         let kind = words.get(1).copied().unwrap_or_default();
         match (operation, words) {
             (OP_TYPE_INT, &[_, id, ..]) if id == held.integer => {
@@ -248,7 +220,6 @@ fn without_held_pointers(code: &[u32]) -> Option<Vec<u32>> {
                 }
                 members.insert(id, held.members[&kind]);
             }
-            // The whole structure at once, or a pointer in a variable of its own.
             _ if is_integer_declared
                 && (held.structures.contains(&kind) || held.members.contains_key(&kind)) =>
             {
@@ -265,31 +236,22 @@ fn without_held_pointers(code: &[u32]) -> Option<Vec<u32>> {
     Some(repaired)
 }
 
-/// The shader this driver accepts, if it is not the one given.
 fn accepted(code: &[u32]) -> Option<Vec<u32>> {
     let copied = without_copies(code);
     without_held_pointers(copied.as_deref().unwrap_or(code)).or(copied)
 }
 
-/// # Safety
-/// `info` must be valid.
 unsafe fn repair(info: &vk::ShaderModuleCreateInfo<'_>) -> Option<Vec<u32>> {
     if info.p_code.is_null() {
         return None;
     }
-    // SAFETY: according to the caller.
     accepted(unsafe { std::slice::from_raw_parts(info.p_code, info.code_size / 4) })
 }
 
-/// Calls `call` with a shader the driver accepts.
-///
-/// # Safety
-/// `info` must be valid.
 pub unsafe fn with_module<T>(
     info: &vk::ShaderModuleCreateInfo<'_>,
     call: impl FnOnce(&vk::ShaderModuleCreateInfo<'_>) -> T,
 ) -> T {
-    // SAFETY: according to the caller.
     let repaired = unsafe { repair(info) };
     let mut info = *info;
     if let Some(code) = &repaired {
@@ -301,41 +263,30 @@ pub unsafe fn with_module<T>(
 
 struct Replaced {
     info: NonNull<vk::ShaderModuleCreateInfo<'static>>,
-    /// Size and address of the shader of the application.
     original: (usize, *const u32),
-    /// Read by the driver.
     _code: Vec<u32>,
 }
 
-/// Shaders given along with their pipeline. The structures belong to the application: they
-/// point to the repaired shaders until this is dropped.
 pub struct Stages {
     replaced: Vec<Replaced>,
 }
 
 impl Stages {
-    /// Leaves alone the structures that cannot be modified according to `is_writable`.
-    ///
-    /// # Safety
-    /// The stages must be valid, and nobody else may use them until the result is dropped.
     pub unsafe fn repair<'a>(
         stages: impl Iterator<Item = &'a vk::PipelineShaderStageCreateInfo<'a>>,
         is_writable: impl Fn(*const c_void) -> bool,
     ) -> Self {
         let mut replaced = Vec::new();
         for stage in stages {
-            // SAFETY: the chain is valid according to the caller.
             let found =
                 unsafe { chain::find(stage.p_next, vk::StructureType::SHADER_MODULE_CREATE_INFO) };
             let info = found.map(|info| info.cast::<vk::ShaderModuleCreateInfo<'static>>());
             let Some(info) = info.and_then(|info| NonNull::new(info.cast_mut())) else {
                 continue;
             };
-            // SAFETY: the type is that of the structure.
             let Some(code) = (unsafe { repair(info.as_ref()) }) else {
                 continue;
             };
-            // SAFETY: fields of a valid structure.
             let (size, address) = unsafe {
                 let info = info.as_ptr();
                 (&raw mut (*info).code_size, &raw mut (*info).p_code)
@@ -346,7 +297,6 @@ impl Stages {
             if !is_usable(size.cast()) || !is_usable(address.cast()) {
                 continue;
             }
-            // SAFETY: just checked, and nobody else uses them.
             let original = unsafe {
                 (
                     size.replace(size_of_val(&code[..])),
@@ -365,42 +315,30 @@ impl Stages {
 
 impl Drop for Stages {
     fn drop(&mut self) {
-        // Two stages may share a structure.
         for shader in self.replaced.iter().rev() {
             let info = shader.info.as_ptr();
-            // SAFETY: modified by `repair`, whose caller keeps the structure alive.
             unsafe { ((*info).code_size, (*info).p_code) = shader.original };
         }
     }
 }
 
-/// Every stage of these pipelines.
-///
-/// # Safety
-/// `infos` must point to `count` valid structures.
 pub unsafe fn graphics_stages<'a>(
     infos: *const vk::GraphicsPipelineCreateInfo<'a>,
     count: u32,
 ) -> impl Iterator<Item = &'a vk::PipelineShaderStageCreateInfo<'a>> {
-    // SAFETY: according to the caller.
     let infos: &'a [vk::GraphicsPipelineCreateInfo<'a>] = unsafe { slice(infos, count) };
-    // SAFETY: as above.
     let stages = |info: &'a vk::GraphicsPipelineCreateInfo<'a>| unsafe {
         slice(info.p_stages, info.stage_count)
     };
     infos.iter().flat_map(stages)
 }
 
-/// Whether texel buffers can start at any texel, whatever the driver says of it.
 pub fn reads_any_texel(driver: vk::DriverId, name: &CStr) -> bool {
     driver == vk::DriverId::QUALCOMM_PROPRIETARY && name.to_bytes().starts_with(b"Adreno (TM) 8")
 }
 
-/// # Safety
-/// `head` must be null or start a valid chain of writable structures.
 pub unsafe fn announce_any_texel(head: *mut c_void) {
     use vk::StructureType as Type;
-    // SAFETY: the types are those of the names, in a chain valid according to the caller.
     unsafe {
         if let Some(found) = chain::find_mut(head, Type::PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES) {
             let found = &mut *found.cast::<vk::PhysicalDeviceVulkan13Properties<'_>>();
@@ -420,7 +358,6 @@ pub unsafe fn announce_any_texel(head: *mut c_void) {
 mod tests {
     use super::*;
 
-    /// Header, then `(operation, operands)`.
     fn shader(instructions: &[(u32, &[u32])]) -> Vec<u32> {
         let mut code = vec![MAGIC, 0x0001_0600, 0, 100, 0];
         for (operation, operands) in instructions {
@@ -444,7 +381,6 @@ mod tests {
             (OP_SPEC_CONSTANT_TRUE, &[2, 5]),
             (OP_COPY_OBJECT, &[1, 6, 3]),
         ];
-        // An ordinary constant, and a boolean, which is not a number.
         let kept = shader(&[&common[..], &[(OP_COPY_OBJECT, &[2, 7, 5])]].concat());
         assert_eq!(without_copies(&kept), None);
         let refused = shader(&[&common[..], &[(OP_COPY_OBJECT, &[1, 8, 4])]].concat());
@@ -455,8 +391,6 @@ mod tests {
     const OP_FUNCTION: u32 = 54;
     const OP_VARIABLE: u32 = 59;
 
-    /// A global structure with two pointers to memory and a size. The first pointer is
-    /// stored, then loaded.
     fn holding() -> Vec<(u32, &'static [u32])> {
         vec![
             (OP_TYPE_INT, &[1, 32, 0]),
@@ -485,7 +419,6 @@ mod tests {
         let mut expected = shader(&[
             (OP_TYPE_INT, &[1, 32, 0]),
             (OP_TYPE_FORWARD_POINTER, &[10, PHYSICAL_STORAGE_BUFFER]),
-            // Moved before its first use. 11 is no pointer.
             (OP_TYPE_INT, &[2, 64, 0]),
             (OP_TYPE_STRUCT, &[20, 2, 11, 1]),
             (OP_TYPE_STRUCT, &[21, 1]),
@@ -505,7 +438,6 @@ mod tests {
             (OP_LOAD, &[2, 101, 61, 2, 8]),
             (OP_CONVERT_U_TO_PTR, &[10, 64, 101]),
         ]);
-        // Two more values.
         expected[3] = 102;
         assert_eq!(accepted(&shader(&holding())), Some(expected));
     }
@@ -513,16 +445,12 @@ mod tests {
     #[test]
     fn pointers_used_in_other_ways_are_left_alone() {
         let ways: [(usize, (u32, &[u32])); 8] = [
-            // No 64-bit integer to replace them.
             (9, (OP_TYPE_INT, &[2, 64, 1])),
-            // The structure is also in a buffer, an array or a function.
             (4, (OP_TYPE_POINTER, &[33, PHYSICAL_STORAGE_BUFFER, 20])),
             (4, (OP_TYPE_ARRAY, &[33, 20, 3])),
             (4, (OP_TYPE_FUNCTION, &[33, 1, 20])),
-            // It is loaded as a whole, or its pointer is copied without being loaded.
             (17, (OP_LOAD, &[20, 64, 40])),
             (17, (OP_COPY_MEMORY, &[65, 61])),
-            // The pointer has a variable of its own, or is in something else.
             (10, (OP_VARIABLE, &[31, 41, PRIVATE])),
             (17, (OP_ACCESS_CHAIN, &[31, 66, 42, 3])),
         ];
@@ -531,7 +459,6 @@ mod tests {
             instructions[position] = way;
             assert_eq!(accepted(&shader(&instructions)), None, "{way:?}");
         }
-        // Nothing is global here.
         let mut local = holding();
         local[5] = (OP_TYPE_POINTER, &[30, 7, 20]);
         assert_eq!(accepted(&shader(&local)), None);
@@ -558,7 +485,6 @@ mod tests {
         for code in [&[][..], &[MAGIC], &[1, 2, 3, 4, 5, 6], &cut] {
             assert_eq!(accepted(code), None);
         }
-        // An empty instruction would never end.
         let endless = [&shader(&[])[..], &[0]].concat();
         assert_eq!(accepted(&endless), None);
     }
@@ -576,9 +502,7 @@ mod tests {
             p_next: module.cast(),
             ..Default::default()
         };
-        // Both stages have the same shader.
         let stages = [stage, stage];
-        // SAFETY: the structures live until the end.
         unsafe {
             let repaired = Stages::repair(stages.iter(), |_| true);
             assert_ne!((*module).p_code, code.as_ptr());
@@ -586,7 +510,6 @@ mod tests {
             assert_eq!(*(*module).p_code.add(code.len() - 4), 4 << 16 | OP_BITCAST);
             drop(repaired);
             assert_eq!((*module).p_code, code.as_ptr());
-            // This one gets longer.
             let held = shader(&holding());
             (*module) = vk::ShaderModuleCreateInfo::default().code(&held);
             let repaired = Stages::repair(stages.iter(), |_| true);
@@ -595,7 +518,6 @@ mod tests {
             assert_eq!((*module).p_code, held.as_ptr());
             assert_eq!((*module).code_size, held.len() * 4);
             (*module) = vk::ShaderModuleCreateInfo::default().code(&code);
-            // In memory that cannot be written, nothing is tried.
             drop(Stages::repair(stages.iter(), |_| false));
             assert_eq!((*module).p_code, code.as_ptr());
         }
@@ -615,7 +537,6 @@ mod tests {
             p_next: (&raw mut alignment).cast(),
             ..Default::default()
         };
-        // SAFETY: both structures are alive.
         unsafe { announce_any_texel((&raw mut properties).cast()) };
         assert_eq!(
             [

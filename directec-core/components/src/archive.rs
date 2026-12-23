@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Safe extraction of tar.zst, tar.xz, tar.gz, tar, ZIP and 7z archives.
-//!
-//! Checks applied to every entry:
-//! - the path is relative and stays inside the destination;
-//! - symbolic links resolve inside the destination, and nothing is ever written
-//!   *through* a link;
-//! - devices, FIFOs and hard links to outside files are refused;
-//! - entry count and total unpacked size are bounded.
 
 use crate::{Error, Result};
 use sha2::{Digest, Sha256};
@@ -90,10 +82,6 @@ pub fn sha256_file(path: &Path) -> Result<String> {
         .collect())
 }
 
-/// Unpacks `archive` into `destination`, which must exist and be empty.
-///
-/// `on_bytes` receives the running total of unpacked bytes and returns `false`
-/// to cancel.
 pub fn extract(
     archive: &Path,
     destination: &Path,
@@ -109,10 +97,6 @@ pub fn extract(
     )
 }
 
-/// Same as [`extract`], with entries renamed or skipped by `map`.
-///
-/// `map` receives an already normalised relative path. Its result is checked
-/// again, so a careless mapping cannot weaken the guarantees of this module.
 pub fn extract_mapped(
     archive: &Path,
     destination: &Path,
@@ -151,15 +135,12 @@ struct Writer<'a> {
     limits: Limits,
     entries: usize,
     unpacked: u64,
-    /// Links created so far, relative to the root.
     links: BTreeSet<PathBuf>,
     map: &'a dyn Fn(&Path) -> Option<PathBuf>,
     on_bytes: &'a mut dyn FnMut(u64) -> bool,
     buffer: Vec<u8>,
 }
 
-/// Checks a name exactly as stored in an archive, where a backslash is never a
-/// legitimate separator.
 fn entry_path(raw: &Path) -> Result<Option<PathBuf>> {
     if raw.to_string_lossy().contains(['\\', '\0']) {
         return Err(Error::UnsafePath(raw.display().to_string()));
@@ -167,7 +148,6 @@ fn entry_path(raw: &Path) -> Result<Option<PathBuf>> {
     relative_path(raw)
 }
 
-/// Lexically normalises a path. `None` means the archive root itself.
 fn relative_path(raw: &Path) -> Result<Option<PathBuf>> {
     let unsafe_path = || Error::UnsafePath(raw.display().to_string());
     let mut clean = PathBuf::new();
@@ -183,7 +163,6 @@ fn relative_path(raw: &Path) -> Result<Option<PathBuf>> {
     Ok((!clean.as_os_str().is_empty()).then_some(clean))
 }
 
-/// Resolves a link target lexically, relative to the link's own directory.
 fn link_stays_inside(link: &Path, target: &Path) -> bool {
     let mut depth = link.components().count() as i64 - 1;
     for part in target.components() {
@@ -203,10 +182,8 @@ fn link_stays_inside(link: &Path, target: &Path) -> bool {
 }
 
 impl Writer<'_> {
-    /// Destination chosen by the caller, `None` to skip the entry.
     fn mapped(&self, raw: &Path) -> Result<Option<PathBuf>> {
         match entry_path(raw)?.and_then(|clean| (self.map)(&clean)) {
-            // Host separators are expected here: the raw name was checked above.
             Some(path) => relative_path(&path),
             None => Ok(None),
         }
@@ -220,7 +197,6 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Absolute destination, after checking that no parent is a link.
     fn resolve(&self, relative: &Path) -> Result<PathBuf> {
         if relative
             .ancestors()
@@ -308,7 +284,6 @@ impl Writer<'_> {
                 continue;
             };
             if entry.is_symlink() {
-                // No driver or component package needs links inside a ZIP.
                 return Err(Error::UnsafePath(entry.name().to_owned()));
             }
             if entry.is_dir() {
@@ -325,12 +300,10 @@ impl Writer<'_> {
         let to_io = |e: sevenz_rust2::Error| Error::Io(std::io::Error::other(e.to_string()));
         let password = sevenz_rust2::Password::empty();
         let mut archive = sevenz_rust2::ArchiveReader::new(reader, password).map_err(to_io)?;
-        // Our own errors go through a library that only knows its own.
         let mut failure = None;
         let result = archive.for_each_entries(|entry, content| {
             self.seven_zip_entry(entry, content).map_err(|error| {
                 failure = Some(error);
-                // Only an error ends the reading: `false` goes on with the next block.
                 sevenz_rust2::Error::Io(std::io::ErrorKind::Interrupted.into(), "".into())
             })?;
             Ok(true)
@@ -347,12 +320,10 @@ impl Writer<'_> {
         content: &mut dyn Read,
     ) -> Result<()> {
         self.count_entry()?;
-        // Attributes of Unix are in the upper half: a link holds its target as content.
         const LINK: u32 = 0o120_000;
         if (entry.windows_attributes >> 16) & 0o170_000 == LINK {
             return Err(Error::UnsafePath(entry.name.clone()));
         }
-        // The files of an archive share their stream: one that is skipped is read as well.
         let Some(relative) = self.mapped(Path::new(&entry.name))? else {
             std::io::copy(content, &mut std::io::sink())?;
             return Ok(());
@@ -390,8 +361,6 @@ fn create_symlink(target: &Path, link: &Path) -> Result<()> {
     Ok(std::os::unix::fs::symlink(target, link)?)
 }
 
-/// Links are only meaningful on the device; the development host records them
-/// as small text files so that tests can inspect the result.
 #[cfg(not(unix))]
 fn create_symlink(target: &Path, link: &Path) -> Result<()> {
     Ok(fs::write(link, target.to_string_lossy().as_bytes())?)
@@ -417,7 +386,6 @@ mod tests {
         let mut builder = tar::Builder::new(Vec::new());
         for (name, kind, link, data) in entries {
             let mut header = tar::Header::new_ustar();
-            // Written raw: `Builder` refuses the hostile names we need.
             header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
             header.as_old_mut().linkname[..link.len()].copy_from_slice(link.as_bytes());
             header.set_entry_type(*kind);
@@ -494,7 +462,6 @@ mod tests {
         assert!(matches!(result, Err(Error::UnsafePath(_))));
     }
 
-    /// Written with `sevenz_rust2`, whose reader is the only part DirectEC contains.
     fn seven_zip_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut writer =
             sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
@@ -521,7 +488,6 @@ mod tests {
         );
         assert_eq!(read("empty"), b"");
 
-        // The first of the two blocks fails: the second one must not hide it.
         let bad = seven_zip_with(&[("../evil", b"x"), ("fine", b"y")]);
         let (dir, result) = unpack(&bad, Limits::default());
         assert!(matches!(result, Err(Error::UnsafePath(_))));

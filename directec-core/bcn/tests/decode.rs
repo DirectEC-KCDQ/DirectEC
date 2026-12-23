@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Textures decoded here and by a real driver, compared pixel by pixel.
 
 use ash::vk::{self, Format};
 use directec_bcn::{Decoder, Kind, Origin, Used};
 use std::sync::{Mutex, PoisonError};
 
-/// Drivers do not all like several devices at once in a process.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const WHOLE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
@@ -24,12 +22,9 @@ struct Gpu {
     instance: ash::Instance,
     device: ash::Device,
     kinds: vk::PhysicalDeviceMemoryProperties,
-    /// How far from the exact formula of BC1 to BC5 it may be: cards mix with simpler
-    /// shares, such as 5/8 for 3/5, but not a driver without a card.
     rounding: f32,
     queue: vk::Queue,
     pool: vk::CommandPool,
-    /// To read the images.
     set_layout: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
@@ -43,10 +38,8 @@ struct Buffer {
 }
 
 impl Gpu {
-    /// `None` on a machine that cannot do this test, unless `DIRECTEC_NEEDS_GPU` is set.
     fn new() -> Option<Self> {
         let is_needed = std::env::var_os("DIRECTEC_NEEDS_GPU").is_some();
-        // SAFETY: the library of the system.
         let entry = match unsafe { ash::Entry::load() } {
             Ok(entry) => entry,
             Err(error) => {
@@ -55,7 +48,6 @@ impl Gpu {
                 return None;
             }
         };
-        // SAFETY: called as specified, with valid structures.
         unsafe {
             let program = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_2);
             let create = vk::InstanceCreateInfo::default().application_info(&program);
@@ -150,7 +142,6 @@ impl Gpu {
 
     fn decoder(&self) -> Decoder {
         let address = self.device.fp_v1_2().get_buffer_device_address;
-        // SAFETY: the device is alive, with this feature.
         unsafe { Decoder::new(&self.device, self.kinds, address) }.unwrap()
     }
 
@@ -168,7 +159,6 @@ impl Gpu {
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(needs.size)
             .memory_type_index(index as u32);
-        // SAFETY: valid structures.
         unsafe { self.device.allocate_memory(&info, None).unwrap() }
     }
 
@@ -178,7 +168,6 @@ impl Gpu {
             .usage(vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::STORAGE_BUFFER);
         let visible =
             vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
-        // SAFETY: valid structures.
         unsafe {
             let buffer = self.device.create_buffer(&info, None).unwrap();
             let memory = self.allocate(self.device.get_buffer_memory_requirements(buffer), visible);
@@ -195,13 +184,11 @@ impl Gpu {
 
     fn filled(&self, content: &[u8]) -> Buffer {
         let buffer = self.buffer(content.len());
-        // SAFETY: the memory is mapped, and as large.
         unsafe { (buffer.mapped).copy_from_nonoverlapping(content.as_ptr(), content.len()) };
         buffer
     }
 
     fn drop_buffer(&self, buffer: &Buffer) {
-        // SAFETY: nothing uses it any more.
         unsafe {
             self.device.destroy_buffer(buffer.buffer, None);
             self.device.free_memory(buffer.memory, None);
@@ -221,7 +208,6 @@ impl Gpu {
                     | vk::ImageUsageFlags::TRANSFER_DST
                     | vk::ImageUsageFlags::TRANSFER_SRC,
             );
-        // SAFETY: valid structures.
         unsafe {
             let image = self.device.create_image(&info, None).unwrap();
             let needs = self.device.get_image_memory_requirements(image);
@@ -242,7 +228,6 @@ impl Gpu {
         let allocate = vk::CommandBufferAllocateInfo::default()
             .command_pool(self.pool)
             .command_buffer_count(1);
-        // SAFETY: valid structures, and everything is over before returning.
         unsafe {
             let buffers = device.allocate_command_buffers(&allocate).unwrap();
             let begin = vk::CommandBufferBeginInfo::default();
@@ -273,7 +258,6 @@ impl Gpu {
             .subresource_range(WHOLE);
         let stage = vk::PipelineStageFlags::ALL_COMMANDS;
         let flags = vk::DependencyFlags::empty();
-        // SAFETY: valid structures.
         unsafe {
             (self.device).cmd_pipeline_barrier(commands, stage, stage, flags, &[], &[], &[barrier]);
         }
@@ -282,7 +266,6 @@ impl Gpu {
 
 impl Drop for Gpu {
     fn drop(&mut self) {
-        // SAFETY: nothing is left.
         unsafe {
             self.device.destroy_descriptor_pool(self.sets, None);
             self.device.destroy_pipeline(self.pipeline, None);
@@ -304,7 +287,6 @@ struct Image<'a> {
 }
 
 impl Image<'_> {
-    /// Fills it by the copy of `record`, which finds it ready for this.
     fn fill(&self, record: impl FnOnce(vk::CommandBuffer)) {
         self.gpu.run(|commands| {
             let from = vk::ImageLayout::UNDEFINED;
@@ -327,7 +309,6 @@ impl Image<'_> {
                 layer_count: 1,
                 ..WHOLE
             });
-        // SAFETY: valid structures, and `run` waits for the end.
         unsafe {
             let view = gpu.device.create_image_view(&info, None).unwrap();
             let layouts = [gpu.set_layout];
@@ -375,7 +356,6 @@ impl Image<'_> {
 
 impl Drop for Image<'_> {
     fn drop(&mut self) {
-        // SAFETY: nothing uses it any more.
         unsafe {
             self.gpu.device.destroy_image(self.image, None);
             self.gpu.device.free_memory(self.memory, None);
@@ -393,7 +373,6 @@ fn compile(source: &str) -> Vec<u32> {
     naga::back::spv::write_vec(&module, &info, &options, None).unwrap()
 }
 
-/// Always the same bytes, without any order.
 fn noise(count: usize) -> Vec<u8> {
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     let mut next = || {
@@ -405,7 +384,6 @@ fn noise(count: usize) -> Vec<u8> {
     (0..count).map(|_| next()).collect()
 }
 
-/// Blocks of every mode of the format, in equal numbers.
 fn blocks(kind: Kind, count: usize) -> Vec<u8> {
     let size = kind.block() as usize;
     let mut bytes = noise(count * size);
@@ -413,7 +391,6 @@ fn blocks(kind: Kind, count: usize) -> Vec<u8> {
         match kind {
             Kind::Bc7 => {
                 let mode = index % 9;
-                // The last one does not exist.
                 block[0] = if mode == 8 {
                     0
                 } else {
@@ -429,13 +406,11 @@ fn blocks(kind: Kind, count: usize) -> Vec<u8> {
             }
             Kind::Bc4Signed | Kind::Bc5Signed => {
                 for half in block.chunks_mut(8) {
-                    // Drivers do not agree on the order of -127 and -128.
                     half[..2]
                         .iter_mut()
                         .for_each(|end| *end = (*end).max(1) ^ 0x80);
                 }
             }
-            // Both orders of the ends matter, and their equality.
             _ if index % 16 == 0 => block.copy_within(size - 8..size - 6, size - 6),
             _ => {}
         }
@@ -452,12 +427,10 @@ fn layers(count: u32) -> vk::ImageSubresourceLayers {
     }
 }
 
-/// The largest difference in each channel, and where.
 fn difference(ours: &[[f32; 4]], theirs: &[[f32; 4]]) -> [(f32, usize); 4] {
     let mut worst = [(0.0, 0); 4];
     for (index, (one, other)) in ours.iter().zip(theirs).enumerate() {
         for channel in 0..4 {
-            // The largest blocks of BC6 are infinite.
             if one[channel] == other[channel] {
                 continue;
             }
@@ -470,7 +443,6 @@ fn difference(ours: &[[f32; 4]], theirs: &[[f32; 4]]) -> [(f32, usize); 4] {
     worst
 }
 
-/// The same copy, to an image the driver decodes and to one that we fill.
 fn both(
     gpu: &Gpu,
     format: Format,
@@ -482,7 +454,6 @@ fn both(
     let decoder = gpu.decoder();
     let source = gpu.filled(content);
     let theirs = gpu.image(format, extent, count);
-    // SAFETY: valid copies.
     theirs.fill(|commands| unsafe {
         let image = theirs.image;
         (gpu.device).cmd_copy_buffer_to_image(commands, source.buffer, image, TARGET, regions);
@@ -490,7 +461,6 @@ fn both(
     let ours = gpu.image(Kind::decoded(format), extent, count);
     let mut used = Used::default();
     let kind = Kind::of(format).unwrap();
-    // SAFETY: as above.
     ours.fill(|commands| unsafe {
         let origin = Origin::Buffer(source.buffer, regions);
         let image = (ours.image, TARGET);
@@ -498,7 +468,6 @@ fn both(
     });
     let pixels =
         [&ours, &theirs].map(|image| (0..count).map(|layer| image.pixels(layer)).collect());
-    // SAFETY: `fill` waits for the end.
     unsafe {
         decoder.release(used);
         decoder.destroy();
@@ -527,11 +496,9 @@ fn every_format_is_as_the_driver_reads_it() {
             .image_extent(extent.into());
         let [ours, theirs] = both(&gpu, format, extent, 1, &content, &[region]);
         let worst = difference(&ours[0], &theirs[0]);
-        // BC6 and BC7 are exact by definition.
         let limit = match kind {
             Kind::Bc6 | Kind::Bc6Signed => 0.0,
             Kind::Bc7 if Kind::decoded(format) == Format::R8G8B8A8_UNORM => 0.0,
-            // From -1 to 1, and not from 0.
             Kind::Bc4Signed | Kind::Bc5Signed => 2.0 * gpu.rounding,
             _ => gpu.rounding,
         };
@@ -556,7 +523,6 @@ fn every_format_is_as_the_driver_reads_it() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Exact in every format, so that any misplaced block is seen.
 const EXACT: Format = Format::BC7_UNORM_BLOCK;
 
 #[test]
@@ -580,17 +546,14 @@ fn blocks_go_where_the_game_wants() {
             })
     };
     let regions = [
-        // All the layers at first, with room between the lines and between the layers.
         region(16, [0, 0], [90, 58])
             .image_subresource(layers(3))
             .buffer_row_length(128)
             .buffer_image_height(80),
-        // Layers that follow each other, over a part of them.
         region(4096, [8, 4], [40, 20]).image_subresource(vk::ImageSubresourceLayers {
             base_array_layer: 1,
             ..layers(2)
         }),
-        // The last blocks are cut.
         region(48, [88, 56], [2, 2]).image_subresource(layers(1)),
         region(160, [64, 0], [26, 8])
             .image_subresource(vk::ImageSubresourceLayers {
@@ -600,7 +563,6 @@ fn blocks_go_where_the_game_wants() {
             .buffer_row_length(64),
     ];
     let content = blocks(Kind::Bc7, 32 * 20 * 3 + 64);
-    // One after the other, as they cover each other.
     for count in 1..=regions.len() {
         let regions = &regions[count - 1..count];
         let first = regions[0].image_subresource;
@@ -615,7 +577,6 @@ fn blocks_go_where_the_game_wants() {
         };
         for (layer, (ours, theirs)) in ours.iter().zip(&theirs).enumerate() {
             for (index, pair) in ours.iter().zip(theirs).enumerate() {
-                // The rest of a new image is anything.
                 assert!(
                     !written(layer, index) || pair.0 == pair.1,
                     "copy {count}, layer {layer}, pixel {index}: {pair:?}"
@@ -647,7 +608,6 @@ fn a_game_may_compress_its_own_textures() {
     let region = vk::BufferImageCopy::default()
         .image_subresource(layers(2))
         .image_extent(small.into());
-    // SAFETY: a valid copy.
     from.fill(|commands| unsafe {
         let image = from.image;
         (gpu.device).cmd_copy_buffer_to_image(commands, source.buffer, image, TARGET, &[region]);
@@ -687,7 +647,6 @@ fn a_game_may_compress_its_own_textures() {
                 };
                 gpu.turn(commands, image.image, before, TARGET);
             }
-            // SAFETY: valid copies.
             unsafe {
                 (gpu.device).cmd_copy_image(
                     commands,
@@ -709,7 +668,6 @@ fn a_game_may_compress_its_own_textures() {
     for layer in 0..2 {
         assert!(ours.pixels(layer) == theirs.pixels(layer), "layer {layer}");
     }
-    // SAFETY: `run` waits for the end.
     unsafe {
         decoder.release(used);
         decoder.destroy();
@@ -724,7 +682,6 @@ fn large_textures_share_little_memory() {
         return;
     };
     let decoder = gpu.decoder();
-    // 5 MB each once decoded, blocks included: more than fits at once.
     let extent = vk::Extent2D {
         width: 1024,
         height: 1024,
@@ -742,7 +699,6 @@ fn large_textures_share_little_memory() {
             .image_extent(extent.into())
     };
     let mut used = Used::default();
-    // Twice, as command buffers are used again.
     for _ in 0..2 {
         gpu.run(|commands| {
             for (index, image) in images.iter().enumerate() {
@@ -751,7 +707,6 @@ fn large_textures_share_little_memory() {
                 let regions = [region(index)];
                 let origin = Origin::Buffer(source.buffer, &regions);
                 let to = (image.image, TARGET);
-                // SAFETY: a valid copy.
                 unsafe {
                     (decoder.copy(commands, Kind::Bc7, origin, to, &mut used)).unwrap();
                 }
@@ -759,12 +714,10 @@ fn large_textures_share_little_memory() {
             }
         });
         assert_eq!(used.memory(), 32 << 20);
-        // SAFETY: `run` waits for the end.
         unsafe { decoder.release(std::mem::take(&mut used)) };
     }
     let theirs = gpu.image(EXACT, extent, 1);
     for (index, image) in images.iter().enumerate() {
-        // SAFETY: a valid copy.
         theirs.fill(|commands| unsafe {
             (gpu.device).cmd_copy_buffer_to_image(
                 commands,
@@ -776,7 +729,6 @@ fn large_textures_share_little_memory() {
         });
         assert!(image.pixels(0) == theirs.pixels(0), "image {index}");
     }
-    // SAFETY: as above.
     unsafe { decoder.destroy() };
     gpu.drop_buffer(&source);
 }

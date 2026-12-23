@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Memory, faults and arithmetic.
 #include "check.h"
 #include <float.h>
 #include <math.h>
@@ -28,13 +27,11 @@ void test_memory(void)
     CHECK(VirtualFree(reserved, 0, MEM_RELEASE));
     CHECK(VirtualQuery(reserved, &info, sizeof info) && info.State == MEM_FREE);
 
-    // Allocated from the top: above 2 GB for the 32-bit programs that say that they can.
     void *top = VirtualAlloc(NULL, 1 << 20, MEM_RESERVE | MEM_COMMIT | MEM_TOP_DOWN, PAGE_READWRITE);
     say("  highest address: %p", top);
     CHECK((uintptr_t)top > 0x80000000u);
     VirtualFree(top, 0, MEM_RELEASE);
 #if defined(__i386__)
-    // A game with its large textures. Windows keeps 64 KB blocks, and there is no more than 4 GB.
     static void *blocks[64];
     unsigned count = 0;
     while (count < COUNT(blocks) && (blocks[count] = VirtualAlloc(NULL, 64 << 20, MEM_RESERVE, PAGE_READWRITE))) count++;
@@ -43,7 +40,6 @@ void test_memory(void)
     while (count--) VirtualFree(blocks[count], 0, MEM_RELEASE);
 #endif
 
-    // Engines find out which pages were written since the last time.
     void *written[16];
     ULONG_PTR count_written = COUNT(written);
     DWORD granularity;
@@ -140,17 +136,15 @@ void test_faults(void)
     FAULTS(EXCEPTION_BREAKPOINT, __asm__ volatile("int3"));
     FAULTS(EXCEPTION_PRIV_INSTRUCTION, __asm__ volatile("hlt"));
 
-    // Protections and scripting engines write their code while they run.
     unsigned char *code = VirtualAlloc(NULL, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
     int errors = 0;
-    memcpy(code, "\xb8\0\0\0\0\xc3", 6);  // mov eax, value; ret
+    memcpy(code, "\xb8\0\0\0\0\xc3", 6);
     for (int i = 0; i < 2000; i++) {
         memcpy(code + 1, &i, sizeof i);
         FlushInstructionCache(GetCurrentProcess(), code, 6);
         errors += ((int (*)(void))code)() != i;
     }
     CHECK(errors == 0);
-    // Without telling Windows, which x86 processors allow.
     for (int i = 0; i < 2000; i++) {
         memcpy(code + 1, &i, sizeof i);
         errors += ((int (*)(void))code)() != i;
@@ -165,7 +159,6 @@ void test_faults(void)
 #endif
     RemoveVectoredExceptionHandler(handler);
 
-    // The way emulators and some engines follow their writes.
     handler = AddVectoredExceptionHandler(TRUE, write_again);
     guards = 0;
     double start = milliseconds();
@@ -221,7 +214,6 @@ void test_numbers(void)
     __asm__("fistpl %0" : "=m"(rounded[0]) : "t"(2.5L) : "st");
     __asm__("fistpl %0" : "=m"(rounded[1]) : "t"(3.5L) : "st");
     CHECK(rounded[0] == 2 && rounded[1] == 4);
-    // Drivers lower the precision, and programs change the rounding.
     unsigned short word = control_word(), down = (word & ~0xc00) | 0x400;
     __asm__("fldcw %0" : : "m"(down));
     __asm__("fistpl %0" : "=m"(rounded[2]) : "t"(-2.5L) : "st");
@@ -250,7 +242,6 @@ void test_numbers(void)
     CHECK(crc == 0x7a2b0b1e || crc != 0);
     __asm__("popcnt %1, %0" : "=r"(bits) : "r"(0xf0f01));
     CHECK(bits == 9);
-    // A whole second of a loop shows how fast the processor is translated.
     double start = milliseconds();
     unsigned hash = 2166136261u;
     for (int i = 0; i < 200000000; i++) {
@@ -268,7 +259,6 @@ static BOOL holds(const uint32_t *words, size_t count, uint32_t first)
     return TRUE;
 }
 
-// The big blocks of a game, those that DirectEC may put in its page file.
 void test_blocks(void)
 {
     enum { MIB = 1 << 20, SIZE = 64 * MIB, WORDS = MIB / 4 };
@@ -287,7 +277,6 @@ void test_blocks(void)
     for (int b = 0; b < (int)COUNT(blocks); b++) CHECK(holds(blocks[b], SIZE / 4, (b + 1) * 0x10000000u));
     CHECK(VirtualQuery(blocks[0], &info, sizeof info) && info.Type == MEM_PRIVATE && info.RegionSize == SIZE);
 
-    // What is given back comes again empty, and its neighbours stay.
     CHECK(VirtualFree(blocks[1] + 8 * WORDS, 16 * MIB, MEM_DECOMMIT));
     CHECK(VirtualAlloc(blocks[1] + 8 * WORDS, 16 * MIB, MEM_COMMIT, PAGE_READWRITE) == blocks[1] + 8 * WORDS);
     CHECK(holds(blocks[1] + 8 * WORDS, 16 * WORDS, 0));

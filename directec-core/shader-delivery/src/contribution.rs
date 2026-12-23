@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The `.zip` a player shares.
-//!
-//! `dsd.json` describes the game, the driver and the packs, which are next to it. It holds
-//! nothing about the player nor about the phone, besides its graphics processor.
 
 use crate::foz::Key;
 use crate::library::Library;
@@ -22,17 +18,14 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 pub const SCHEMA: u32 = 1;
 const DESCRIPTION: &str = "dsd.json";
-/// GitHub takes files of 25 MB at most.
 const LARGEST: u64 = 24 << 20;
 const LARGEST_DESCRIPTION: u64 = 8 << 20;
 const MOST_STACKS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Game {
-    /// `steam-<number>`, or `exe-<fingerprint>` for the other games.
     pub app: String,
     pub name: String,
-    /// Fingerprint of the program.
     pub version: String,
 }
 
@@ -42,7 +35,6 @@ pub struct PackFile {
     pub sha256: String,
 }
 
-/// A pipeline of the shared library that this phone compiled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Confirmed {
     pub pipeline: Key,
@@ -63,7 +55,6 @@ pub struct Share {
 pub struct Description {
     pub schema: u32,
     pub game: Game,
-    /// As `Android 16`.
     pub system: String,
     pub shares: Vec<Share>,
 }
@@ -84,7 +75,6 @@ impl Description {
         }
     }
 
-    /// The text was written by a stranger: only a number is taken from it.
     pub fn version_of_android(&self) -> Option<u32> {
         let number = self.system.strip_prefix("Android ")?.parse().ok()?;
         (12..100).contains(&number).then_some(number)
@@ -117,8 +107,6 @@ impl Description {
     }
 }
 
-/// Writes what this player can share to `output`. `folder` is used for the packs, and
-/// deleted.
 pub fn export(
     library: &Library,
     driver: &str,
@@ -136,7 +124,6 @@ pub fn export(
     let mut files = Vec::new();
     let mut exported = Exported::default();
     let mut room = LARGEST - 1024;
-    // The files of a game that runs are its own: only what it added before is shared.
     let editor = match library.editor() {
         Err(Error::Busy) => None,
         editor => Some(editor?),
@@ -150,7 +137,6 @@ pub fn export(
         }
         let state = stack.state(driver);
         let mut recorded = stack.recorded_recipes()?;
-        // The driver compiled them all when the game asked for it, unless told otherwise.
         let is_good = |key: &&Key| !state.refused.contains(key) && !state.blocked.contains(key);
         let pipelines: Vec<Key> = recorded
             .pipelines()
@@ -160,7 +146,6 @@ pub fn export(
             .collect();
         let place = folder.join(&stack.name);
         fs::create_dir_all(&place)?;
-        // What was recorded while the shared packs were there may count on them.
         for archive in stack.archives()?.into_iter().skip(1) {
             recorded.add(crate::foz::Archive::open(&archive)?);
         }
@@ -208,7 +193,6 @@ pub fn export(
     archive.start_file(DESCRIPTION, packed)?;
     let json = serde_json::to_vec_pretty(&description).map_err(std::io::Error::from)?;
     archive.write_all(&json)?;
-    // Already compressed.
     let stored = packed.compression_method(CompressionMethod::Stored);
     for (name, path) in files {
         archive.start_file(name, stored)?;
@@ -221,15 +205,12 @@ pub fn export(
     Ok(exported)
 }
 
-/// A contribution whose every byte was checked.
 pub struct Contribution {
     pub description: Description,
-    /// The recipes of each share.
     pub recipes: Vec<Collection>,
 }
 
 impl Contribution {
-    /// Reads what anyone may have sent. `folder` receives the packs.
     pub fn open(path: &Path, folder: &Path) -> Result<Self> {
         if fs::metadata(path)?.len() > LARGEST + (1 << 20) {
             return Err(Error::TooLarge("size of a contribution"));
@@ -257,7 +238,6 @@ impl Contribution {
                 if sha256(&content) != pack.sha256 {
                     return Err(Error::BadArchive(format!("{} is damaged", pack.file)));
                 }
-                // The names of the archive are never used as paths.
                 let path = place.join(format!("{number:03}.foz"));
                 fs::write(&path, content)?;
                 paths.push(path);
@@ -273,7 +253,6 @@ impl Contribution {
 
 fn read(archive: &mut ZipArchive<File>, name: &str, largest: u64) -> Result<Vec<u8>> {
     let mut content = Vec::new();
-    // What the archive says about its sizes is not believed.
     archive
         .by_name(name)?
         .take(largest + 1)
@@ -301,10 +280,8 @@ pub(crate) mod tests {
     pub(crate) const DEVICE: &str = "gpu=Adreno (TM) 840\nvendor=20803\ndriver_id=8\n\
                                      driver_version=2150932480\n";
 
-    /// Names and contents.
     type Files = Vec<(String, Vec<u8>)>;
 
-    /// The contribution of a player who met these pipelines.
     pub(crate) fn contribution(
         folder: &Path,
         numbers: impl IntoIterator<Item = u32>,

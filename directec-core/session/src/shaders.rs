@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Compiles the known shaders of a game before it starts.
 
 use crate::launch::{Host, Launch, Phase};
 use directec_runtime::{process_name, LaunchPlan};
@@ -11,11 +10,8 @@ use std::cell::Cell;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-/// Shipped as a library: Android only keeps those executable.
 const PROGRAM: &str = "libdirectec_replay.so";
-/// A driver takes some seconds for the largest shaders.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// Each thread of a driver may need hundreds of megabytes.
 const MOST_THREADS: usize = 6;
 
 struct Player<'a, H> {
@@ -36,12 +32,8 @@ impl<H: Host> Observer for Player<'_, H> {
     }
 }
 
-/// Folder of recipes to use instead of those of the shared library, for tests: it holds
-/// `<translator>-<version>/*.foz`.
 const REPLACEMENT: &str = "DSD_OVERRIDE_DB";
 
-/// A game starts without its shaders rather than not at all. Nobody else may change them
-/// while the result is kept: the game adds its own.
 pub fn prepare(launch: &Launch, plan: &LaunchPlan, host: &impl Host) -> Option<Editor> {
     if !launch.settings.shader_delivery {
         return None;
@@ -85,7 +77,6 @@ fn compile(
         environment: &plan.environment,
         folder: &launch.layout.tmp(),
         driver: &launch.stack.driver_name(&launch.build),
-        // One is left to the display.
         threads: threads.saturating_sub(1).clamp(1, MOST_THREADS),
         process: &process_name(&launch.target),
         patience: PATIENCE,

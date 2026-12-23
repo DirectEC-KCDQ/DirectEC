@@ -151,7 +151,6 @@ private fun Question(title: String, text: String, action: String, onDismiss: () 
     dismissButton = { ActionButton(tr("Annuler"), onDismiss) },
 )
 
-/** Sizes side by side. The rows below say the same in words. */
 @Composable
 private fun Parts(parts: List<Pair<Long, Color>>) = Row(
     Modifier.fillMaxWidth().height(20.dp).clip(MaterialTheme.shapes.small).clearAndSetSemantics {},
@@ -159,12 +158,10 @@ private fun Parts(parts: List<Pair<Long, Color>>) = Row(
 ) {
     val total = parts.sumOf { it.first }.coerceAtLeast(1)
     for ((bytes, color) in parts) {
-        // Always visible, however small.
         if (bytes > 0) Box(Modifier.weight(maxOf(bytes.toFloat() / total, 0.01f)).fillMaxHeight().background(color))
     }
 }
 
-/** How much of something is done. */
 @Composable
 fun Bar(share: Float) {
     val colors = MaterialTheme.colorScheme

@@ -43,24 +43,16 @@ import java.io.IOException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
-/** A video that says when it starts to show something, and when it is over. */
 typealias OpeningVideo = @Composable (isPortrait: Boolean, modifier: Modifier, onStart: () -> Unit, onEnd: () -> Unit) -> Unit
 
-/** Both videos, whatever the way the phone is held. */
 private const val LONG_SIDE = 2400f
 private const val SHORT_SIDE = 1080f
 
-/** A video that takes longer to start is not waited for. */
 private const val PATIENCE_MS = 1_500L
 
-/** The videos last 2.25 s. */
 private const val LONGEST_MS = 3_500L
 private const val LEAVING_MS = 280
 
-/**
- * The official animation, over the application that gets ready behind it. It starts from the plain
- * wall the splash screen of Android already shows. A touch or a button skips it.
- */
 @Composable
 fun Opening(onEnd: () -> Unit, video: OpeningVideo = { isPortrait, modifier, onStart, onOver -> Film(isPortrait, modifier, onStart, onOver) }) {
     var hasStarted by remember { mutableStateOf(false) }
@@ -103,7 +95,6 @@ fun Opening(onEnd: () -> Unit, video: OpeningVideo = { isPortrait, modifier, onS
             .pointerInput(Unit) { detectTapGestures(onPress = { leave() }) },
         Alignment.Center,
     ) {
-        // Fills the screen: what is too much is left out on both sides.
         val isPortrait = maxHeight > maxWidth
         val ratio = if (isPortrait) SHORT_SIDE / LONG_SIDE else LONG_SIDE / SHORT_SIDE
         val width = maxOf(maxWidth, maxHeight * ratio)
@@ -111,7 +102,6 @@ fun Opening(onEnd: () -> Unit, video: OpeningVideo = { isPortrait, modifier, onS
     }
 }
 
-/** The wall is light, also at night. */
 @Composable
 private fun DarkBarIcons() {
     val window = LocalActivity.current?.window ?: return
@@ -168,7 +158,6 @@ private fun MediaPlayer.play(context: Context, video: Int, surface: Surface, onS
     prepareAsync()
 }
 
-/** Neither on a silent phone, nor over the music of the player. */
 fun mayBeHeard(context: Context): Boolean {
     val audio = context.getSystemService(AudioManager::class.java)
     return audio.ringerMode == AudioManager.RINGER_MODE_NORMAL && !audio.isMusicActive

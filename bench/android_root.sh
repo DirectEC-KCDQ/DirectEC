@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-# Keeps from the official image of the Android emulator what native programs run on: the
-# linker, the C library and the libraries of the system. Its licence is that of the SDK.
-# usage: android_root.sh <work folder> <archive to write>. Runs on Linux, needs sudo.
 set -euo pipefail
 work=$1
 output=$2
@@ -15,7 +12,6 @@ cd "$work"
 echo "$digest  $image" | sha256sum -c -
 unzip -p "$image" arm64-v8a/system.img > system.img
 
-# The disk holds a partition named "super", which holds the others.
 read -r offset size < <(python3 - system.img <<'PYTHON'
 import struct
 import sys
@@ -63,7 +59,6 @@ for name in com.android.runtime com.android.i18n com.android.tzdata; do
     sudo umount "mounts/$name"
 done
 sudo umount mounts/system
-# On a phone, `init` computes it from every module of the system.
 cat > ld.config.txt <<'CONFIG'
 dir.system = /data
 dir.system = /system

@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// The window of a game, what the player sees of it, and what the player does. The bench
-// plays the player and takes the pictures: without it, only the window is checked.
 #include "check.h"
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 
 enum { RED = 0xff0000, GREEN = 0x00ff00, BLUE = 0x0000ff, WHITE = 0xffffff };
 
-// What the window received.
 static struct {
     int downs[256], ups[256], repeats, moves, wheel, buttons, raw_x, raw_y, raw_keys, timers, activations;
     WCHAR text[32];
@@ -20,7 +17,6 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARA
 {
     switch (message) {
     case WM_PAINT: {
-        // Four colors, to know which way is up.
         static const COLORREF colors[] = { RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255), RGB(255, 255, 255) };
         PAINTSTRUCT paint;
         RECT area;
@@ -73,7 +69,6 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM first, LPARA
     return DefWindowProcW(window, message, first, second);
 }
 
-// Handles messages for a while, as the loop of a game.
 void live(int duration)
 {
     double end = milliseconds() + duration;
@@ -90,14 +85,12 @@ void live(int duration)
     } while (left > 0);
 }
 
-// What the player does takes a moment to arrive.
 #define WAIT(condition)                                                         \
     do {                                                                        \
         for (int turns = 0; turns < 100 && !(condition); turns++) live(20);     \
         CHECK(condition);                                                       \
     } while (0)
 
-// The panel shows every window in its middle, wherever the program has put it.
 static POINT on_panel(HWND window, int x, int y)
 {
     RECT area;
@@ -124,7 +117,6 @@ HWND open_window(DWORD style, int x, int y, int width, int height)
     return window;
 }
 
-// What the panel shows, taken by the bench. The caller frees the pixels.
 unsigned char *take_picture(const char *name)
 {
     enum { SIZE = PANEL_WIDTH * PANEL_HEIGHT * 3, HEADER = 16 };
@@ -165,7 +157,6 @@ static void press(int code, int key)
 
 static void check_keyboard(void)
 {
-    // Positions of the keys, as Linux numbers them: A, Q, 2 and E of a French keyboard.
     memset(&seen, 0, sizeof seen);
     press(16, 'A');
     press(30, 'Q');
@@ -180,7 +171,6 @@ static void check_keyboard(void)
     order("key 42 0");
     WAIT(seen.ups[VK_SHIFT]);
     CHECK(!wcscmp(seen.text, L"A2") && seen.downs[VK_SHIFT] == 1 && seen.ups[VK_SHIFT] == 1);
-    // Alt Gr is Control and Alt together.
     memset(&seen, 0, sizeof seen);
     order("key 100 1");
     WAIT(seen.downs[VK_MENU] && seen.downs[VK_CONTROL]);
@@ -196,7 +186,6 @@ static void check_keyboard(void)
                    { 14, VK_BACK }, { 58, VK_CAPITAL }, { 58, VK_CAPITAL } };
     for (size_t i = 0; i < COUNT(others); i++) press(others[i].code, others[i].key);
 
-    // Held, as to walk.
     memset(&seen, 0, sizeof seen);
     order("key 17 1");
     WAIT(seen.downs['Z']);
@@ -243,7 +232,6 @@ static BOOL is_down(IDirectInputDevice8W *keyboard, int key)
     return SUCCEEDED(IDirectInputDevice8_GetDeviceState(keyboard, sizeof keys, keys)) && keys[key] & 0x80;
 }
 
-// First person games hide the cursor, keep it in the window, and want only movements.
 static void check_raw_input(HWND window)
 {
     RAWINPUTDEVICE devices[] = { { 1, 2, 0, window }, { 1, 6, 0, window } };
@@ -260,14 +248,12 @@ static void check_raw_input(HWND window)
     live(200);
     CHECK(GetCursorPos(&cursor) && cursor.x == middle.x && cursor.y == middle.y);
     memset(&seen, 0, sizeof seen);
-    // Far more than the size of the window: a player turns around.
     for (int i = 0; i < 1000; i++) order("delta 7 -3");
     WAIT(seen.raw_x == 7000 && seen.raw_y == -3000);
     if (seen.raw_x != 7000) say("  1000 movements of 7, -3 make %d, %d", seen.raw_x, seen.raw_y);
     CHECK(GetCursorPos(&cursor) && PtInRect(&area, cursor));
     press(30, 'Q');
     CHECK(seen.raw_keys == 2);
-    // The way most games turn: the cursor goes back to the middle after each image.
     CHECK(SetCursorPos(middle.x, middle.y));
     live(200);
     int x = 0, y = 0;
@@ -316,7 +302,6 @@ static void check_raw_input(HWND window)
     ShowCursor(TRUE);
 }
 
-// The window fills this part of the panel, and nothing else is there.
 void check_four_colors(const char *name, int x, int y, int width, int height)
 {
     enum { EDGE = 3 };
@@ -363,14 +348,12 @@ static void check_modes(HWND window)
     SetWindowPos(window, HWND_TOP, 0, 0, PANEL_WIDTH, PANEL_HEIGHT, SWP_FRAMECHANGED);
     live(300);
     check_four_colors("full", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
-    // An older game changes the size of the screen, which must keep its proportions.
     mode = (DEVMODEW){ .dmSize = sizeof mode, .dmFields = DM_PELSWIDTH | DM_PELSHEIGHT, .dmPelsWidth = 800, .dmPelsHeight = 600 };
     CHECK(ChangeDisplaySettingsExW(NULL, &mode, NULL, CDS_FULLSCREEN, NULL) == DISP_CHANGE_SUCCESSFUL);
     SetWindowPos(window, HWND_TOP, 0, 0, 800, 600, SWP_FRAMECHANGED);
     live(500);
     CHECK(GetSystemMetrics(SM_CXSCREEN) == 800 && GetSystemMetrics(SM_CYSCREEN) == 600);
     check_four_colors("mode", (PANEL_WIDTH - 960) / 2, 0, 960, PANEL_HEIGHT);
-    // A quarter of the image from its left and top edges.
     order("motion %d %d", (PANEL_WIDTH - 960) / 2 + 240, PANEL_HEIGHT / 4);
     WAIT(GetCursorPos(&cursor) && cursor.x == 200 && cursor.y == 150);
     CHECK(ChangeDisplaySettingsExW(NULL, NULL, NULL, 0, NULL) == DISP_CHANGE_SUCCESSFUL);
@@ -411,7 +394,6 @@ void test_window(void)
     check_modes(window);
     CHECK(DestroyWindow(window));
 
-    // A window with a frame, as launchers have.
     window = open_window(WS_OVERLAPPEDWINDOW, 100, 60, 800, 500);
     if (is_played) {
         RECT client;
@@ -445,7 +427,6 @@ static BOOL clipboard_is(const WCHAR *expected)
     return result;
 }
 
-// Texts go to the phone and come back, see `Command::Phone` of the bench.
 void test_clipboard(void)
 {
     static const WCHAR copied[] = L"\u00c9p\u00e9e de Windows";
@@ -460,7 +441,6 @@ void test_clipboard(void)
     CHECK(EmptyClipboard());
     CHECK(SetClipboardData(CF_UNICODETEXT, data) != NULL);
     CHECK(CloseClipboard());
-    // The bench adds a word to what it receives, and copies that.
     if (has_phone) WAIT(clipboard_is(L"\u00c9p\u00e9e de Windows, lu"));
     else CHECK(clipboard_is(copied));
     DestroyWindow(window);

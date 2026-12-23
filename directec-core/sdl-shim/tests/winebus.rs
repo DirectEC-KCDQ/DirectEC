@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Uses the library the way `winebus.sys` does, against the real hub.
 #![cfg(target_os = "linux")]
 
 use directec_gamepad_hub::{axis, button, Hub, Pad, Rumble, SOCKET};
@@ -17,7 +16,6 @@ const DOWN: u32 = 0x651;
 
 fn wait(timeout: i32) -> Option<RawEvent> {
     let mut event = RawEvent([0; 56]);
-    // SAFETY: a valid event.
     (unsafe { SDL_WaitEventTimeout(&mut event, timeout) } == 1).then_some(event)
 }
 
@@ -32,13 +30,11 @@ fn pad(buttons: u32) -> Pad {
     }
 }
 
-/// One test, as the library keeps a single connection.
 #[test]
 fn wine_follows_a_controller_from_plug_to_unplug() {
     let directory = tempfile::tempdir().unwrap();
     std::env::set_var("XDG_RUNTIME_DIR", directory.path());
     assert_eq!(SDL_Init(0x3000), -1);
-    // SAFETY: the function returns a valid string.
     assert!(!unsafe { CStr::from_ptr(SDL_GetError()) }.is_empty());
 
     let (sender, rumbles) = channel();
@@ -51,7 +47,6 @@ fn wine_follows_a_controller_from_plug_to_unplug() {
     let quit = SDL_RegisterEvents(1);
     assert_eq!((quit, SDL_RegisterEvents(1)), (0x8000, 0x8001));
 
-    // Plugged in before Wine started.
     let added = wait(1000).unwrap();
     assert_eq!((added.kind(), added.which()), (ADDED, 1));
     assert_eq!((SDL_IsGameController(1), SDL_IsGameController(0)), (1, 0));
@@ -61,7 +56,6 @@ fn wine_follows_a_controller_from_plug_to_unplug() {
     let id = SDL_JoystickInstanceID(joystick);
     assert_eq!(SDL_JoystickGetVendor(joystick), 0x045e);
     let mut guid = [0; 33];
-    // SAFETY: valid pointers and sizes.
     unsafe {
         let name = CStr::from_ptr(SDL_GameControllerName(controller));
         assert_eq!(name.to_str().unwrap(), "Manette DirectEC");
@@ -70,12 +64,10 @@ fn wine_follows_a_controller_from_plug_to_unplug() {
         assert_eq!(guid, "030000005e0400008e02000014010000");
     }
 
-    // Nothing happens: the wait lasts as long as asked.
     let start = Instant::now();
     assert!(wait(20).is_none());
     assert!(start.elapsed() >= Duration::from_millis(20));
 
-    // The player presses a button while Wine is waiting.
     let mut pressed = pad(1 << button::X);
     pressed.axes[axis::LEFT_X] = 1234;
     let events = std::thread::scope(|scope| {
@@ -103,7 +95,6 @@ fn wine_follows_a_controller_from_plug_to_unplug() {
         }
     );
 
-    // Wine does not read for a while, and the hub never waits for it.
     for step in 0..5000 {
         let mut moving = pad(0);
         moving.axes[axis::RIGHT_Y] = step;
@@ -124,7 +115,6 @@ fn wine_follows_a_controller_from_plug_to_unplug() {
     assert_eq!(SDL_JoystickInstanceID(joystick), -1);
     assert_eq!(SDL_JoystickNumAxes(std::ptr::null_mut::<c_void>()), 0);
 
-    // The session ends while a controller is still there.
     hub.update(0, Some(pad(0)));
     assert_eq!(wait(1000).unwrap().kind(), ADDED);
     drop(hub);
@@ -134,7 +124,6 @@ fn wine_follows_a_controller_from_plug_to_unplug() {
             std::thread::sleep(Duration::from_millis(20));
             let mut event = RawEvent([0; 56]);
             event.0[..4].copy_from_slice(&quit.to_ne_bytes());
-            // SAFETY: a valid event.
             assert_eq!(unsafe { SDL_PushEvent(&event) }, 1);
         });
         assert_eq!(wait(-1).unwrap().kind(), quit);

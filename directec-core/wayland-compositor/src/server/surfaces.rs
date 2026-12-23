@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! `wl_compositor`, `wl_subcompositor`, `wl_shm` and `wp_viewporter`.
 
 use super::{ChildChange, Compositor, Image, Pending, Presenter, SurfaceState};
 use crate::scene::{Crop, Rect, SurfaceId};
@@ -28,8 +27,6 @@ use wayland_server::{
     WEnum, Weak,
 };
 
-/// Rectangles of a region; a subtraction removes the ones it fully covers,
-/// enough for the plain rectangles sent by Wine.
 #[derive(Default)]
 pub(super) struct Region(Mutex<Vec<Rect>>);
 
@@ -42,7 +39,6 @@ impl Region {
     }
 }
 
-/// Empty for the region of a client that broke the protocol.
 pub(super) fn rectangles(region: &WlRegion) -> Vec<Rect> {
     region
         .data::<Region>()
@@ -55,7 +51,6 @@ pub(super) struct Pool {
     size: AtomicI32,
 }
 
-/// Image inside of a shared file.
 pub(super) struct ShmBuffer {
     file: Arc<File>,
     offset: u64,
@@ -65,14 +60,11 @@ pub(super) struct ShmBuffer {
     has_alpha: bool,
 }
 
-/// Larger than any phone or television screen.
 const MAX_SIDE: i32 = 16_384;
 
 impl ShmBuffer {
-    /// `None` when the client shrank the file behind our back.
     pub(super) fn read<'a>(&self, pixels: &'a mut Vec<u8>) -> Option<Image<'a>> {
         let length = usize::try_from(i64::from(self.stride) * i64::from(self.height)).ok()?;
-        // Checked before allocating: the size of the pool is only a claim.
         if self.offset + length as u64 > self.file.metadata().ok()?.len() {
             return None;
         }
@@ -223,7 +215,6 @@ impl<P: Presenter> Dispatch<WlSurface, SurfaceId> for Compositor<P> {
                 resource.post_error(wl_surface::Error::InvalidScale, "scale must be positive");
             }
             wl_surface::Request::Commit => state.commit(id),
-            // Damage and opacity are hints; rotation is never used by Wine.
             _ => {}
         }
     }
@@ -455,7 +446,6 @@ impl<P: Presenter> Dispatch<WlShmPool, Pool> for Compositor<P> {
                 }
             }
             wl_shm_pool::Request::Resize { size } => {
-                // The protocol only allows growing.
                 pool.size.fetch_max(size, Ordering::Relaxed);
             }
             _ => {}
@@ -536,7 +526,6 @@ impl<P: Presenter> Dispatch<WpViewport, Weak<WlSurface>> for Compositor<P> {
         let Some(owner) = owner else {
             return;
         };
-        // Minus one everywhere restores the default.
         match request {
             wp_viewport::Request::SetSource {
                 x,

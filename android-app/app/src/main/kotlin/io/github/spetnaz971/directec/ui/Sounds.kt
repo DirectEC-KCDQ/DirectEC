@@ -10,7 +10,6 @@ import android.view.KeyEvent
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.Options
 
-/** Sounds of the menus, made by `tools/brand/interface_sounds.py`. */
 enum class Sound(val resource: Int) {
     Move(R.raw.sound_move),
     Press(R.raw.sound_press),
@@ -22,11 +21,9 @@ private val directions = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
 )
 
-/** Only plays what the player left on. Nothing is loaded before the first sound. */
 class Sounds(private val context: Context, private val options: () -> Options) {
     private val loaded = mutableSetOf<Int>()
 
-    /** Those asked before they were loaded. */
     private val waiting = mutableSetOf<Int>()
     private val made = lazy {
         val attributes = AudioAttributes.Builder()
@@ -56,7 +53,6 @@ class Sounds(private val context: Context, private val options: () -> Options) {
         if (id in loaded) pool.play(id, 1f, 1f, 1, 0, 1f) else waiting += id
     }
 
-    /** The sound of a key of a controller, null for the others. */
     fun soundOf(event: KeyEvent): Sound? {
         val isPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
         return when {

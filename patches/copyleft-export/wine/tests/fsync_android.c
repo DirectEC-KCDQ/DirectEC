@@ -5,7 +5,7 @@
  * Test of include/wine/fsync_android.h, run by build_wine.sh on the computer that builds Wine
  *
  * A wake-up that gets lost stops a game for ever. Here, it stops two threads that only wake
- * each other: the test then ends with SIGALRM.
+ * each other, or leaves a job that nobody does: the test then ends with SIGALRM.
  */
 
 #define _GNU_SOURCE
@@ -21,10 +21,12 @@
 #define PAIRS    48     /* more threads than bells: some share theirs */
 #define ROUNDS   20000
 #define TOKENS   200000
+#define JOBS     100000
 #define SHARED   0x10000
 #define LIMIT    120    /* seconds */
 
 static char *shm;
+static __thread unsigned int patience;
 
 static struct fsync_object *object( unsigned int index )
 {
@@ -38,10 +40,10 @@ static void check( int is_right, const char *what )
     _exit( 1 );
 }
 
-/* An event that wakes one thread. */
+/* An event that one thread takes. */
 static void set( struct fsync_object *event )
 {
-    if (!__atomic_exchange_n( &event->value, 1, __ATOMIC_SEQ_CST )) fsync_ring( shm, event );
+    if (!__atomic_exchange_n( &event->value, 1, __ATOMIC_SEQ_CST )) fsync_ring( shm, event, 1 );
 }
 
 static int take( struct fsync_object *event )
@@ -64,7 +66,8 @@ static int wait_any( unsigned int thread, struct fsync_object **events, int coun
             waits[i].object = events[i];
             waits[i].value = 0;
         }
-        if (fsync_sleep( shm, thread, waits, count, end, clock ) == -1 && errno == ETIMEDOUT) return -1;
+        if (fsync_sleep( shm, thread, waits, count, count == 1, end, clock, &patience ) == -1 &&
+            errno == ETIMEDOUT) return -1;
     }
 }
 
@@ -126,7 +129,7 @@ static void *give( void *arg )
     {
         struct fsync_object *semaphore = object( rand_r( &seed ) % 16 );
         __atomic_add_fetch( &semaphore->value, 1, __ATOMIC_SEQ_CST );
-        fsync_ring( shm, semaphore );
+        fsync_ring( shm, semaphore, 1 );
     }
     return NULL;
 }
@@ -157,7 +160,7 @@ static void *consume( void *arg )
         if (__atomic_load_n( &object( 16 )->value, __ATOMIC_SEQ_CST )) return NULL;
         waits[4].object = object( 16 );
         waits[4].value = 0;
-        fsync_sleep( shm, thread, waits, 5, NULL, 0 );
+        fsync_sleep( shm, thread, waits, 5, 0, NULL, 0, &patience );
     }
 }
 
@@ -173,8 +176,98 @@ static void test_semaphores(void)
     for (i = 0; i < 4; i++) pthread_join( givers[i], NULL );
     while (__atomic_load_n( taken, __ATOMIC_SEQ_CST ) != 4 * TOKENS) usleep( 1000 );
     __atomic_store_n( &object( 16 )->value, 1, __ATOMIC_SEQ_CST );
-    fsync_ring( shm, object( 16 ));
+    fsync_ring( shm, object( 16 ), INT_MAX );
     for (i = 0; i < 16; i++) pthread_join( takers[i], NULL );
+}
+
+/* Jobs handed to workers, one or several at a time, by a thread that waits for the last one: each
+ * of them has to be done, although only as many workers as jobs are woken up. A worker also waits
+ * on its own event, now and then, and may then take a job without having been asleep. */
+#define WORKERS 6
+
+static void *do_jobs( void *arg )
+{
+    struct fsync_object *jobs = object( 0 ), *done = object( 1 ), *left = object( 2 );
+    struct fsync_object *events[2] = { jobs, object( 3 + (uintptr_t)arg ) };
+    unsigned int thread = 100 + (uintptr_t)arg, turn = thread;
+    struct fsync_wait waits[2];
+    int count, value;
+
+    for (;;)
+    {
+        value = __atomic_load_n( &jobs->value, __ATOMIC_SEQ_CST );
+        while (value > 0 && !__atomic_compare_exchange_n( &jobs->value, &value, value - 1, 0,
+                                                          __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST )) {}
+        if (value < 0) return NULL;
+        if (value)
+        {
+            if (!(++turn % 64)) usleep( 100 );  /* longer than its patience */
+            if (!__atomic_sub_fetch( &left->value, 1, __ATOMIC_SEQ_CST )) set( done );
+            continue;
+        }
+        count = turn++ % 3 ? 1 : 2;
+        for (value = 0; value < count; value++)
+        {
+            waits[value].object = events[value];
+            waits[value].value = 0;
+        }
+        fsync_sleep( shm, thread, waits, count, count == 1, NULL, 0, &patience );
+    }
+}
+
+static void test_takers(void)
+{
+    struct fsync_object *jobs = object( 0 ), *done = object( 1 ), *left = object( 2 );
+    pthread_t workers[WORKERS];
+    struct timespec start, end;
+    unsigned int seed = 1;
+    int given = 0, rounds = 0;
+    uintptr_t i;
+
+    memset( shm, 0, SHARED );
+    for (i = 0; i < WORKERS; i++) check( !pthread_create( &workers[i], NULL, do_jobs, (void *)i ), "no thread" );
+    clock_gettime( CLOCK_MONOTONIC, &start );
+    while (given < JOBS)
+    {
+        int count = 1 + rand_r( &seed ) % (2 * WORKERS);
+
+        __atomic_store_n( &left->value, count, __ATOMIC_SEQ_CST );
+        __atomic_add_fetch( &jobs->value, count, __ATOMIC_SEQ_CST );
+        fsync_ring( shm, jobs, count );
+        check( !wait_any( 99, &done, 1, NULL, 0 ), "woken by an event nobody set" );
+        given += count;
+        rounds++;
+    }
+    clock_gettime( CLOCK_MONOTONIC, &end );
+    __atomic_store_n( &jobs->value, -1, __ATOMIC_SEQ_CST );
+    fsync_ring( shm, jobs, INT_MAX );
+    for (i = 0; i < WORKERS; i++) pthread_join( workers[i], NULL );
+    printf( "fsync_android: %d jobs for %d workers, %.1f us for a round\n", given, WORKERS,
+            ((end.tv_sec - start.tv_sec) * 1e6 + (end.tv_nsec - start.tv_nsec) / 1e3) / rounds );
+}
+
+/* Whoever waits often for a short time stops calling the system, then sleeps again. */
+static void test_patience(void)
+{
+    int memory = 0, sleepers = 0, op = FUTEX_WAIT_BITSET;
+    unsigned int patience = 0, most = fsync_patience();
+    struct timespec end;
+    int i;
+
+    /* The value has already changed: that is the shortest wait, unless something else runs. */
+    for (i = 0; i < 1000 && !patience; i++)
+        check( fsync_park( &memory, 1, &sleepers, op, NULL, &patience ) == -1 && errno == EAGAIN, "no value" );
+    check( patience == most, "short waits teach nothing" );
+    check( !fsync_park( &memory, 1, &sleepers, op, NULL, &patience ), "called the system for nothing" );
+    for (i = 0; i < 8; i++)
+    {
+        clock_gettime( CLOCK_MONOTONIC, &end );
+        end.tv_nsec += 2000000;
+        if (end.tv_nsec >= 1000000000) { end.tv_nsec -= 1000000000; end.tv_sec++; }
+        check( fsync_park( &memory, 0, &sleepers, op, &end, &patience ) == -1 && errno == ETIMEDOUT, "no timeout" );
+    }
+    check( !patience, "long waits teach nothing" );
+    check( !sleepers, "someone sleeps for ever" );
 }
 
 static void test_timeouts(void)
@@ -204,11 +297,14 @@ static void test_timeouts(void)
 int main(void)
 {
     check( sizeof(struct fsync_object) == 32, "wrong size" );
+    check( sizeof(struct fsync_bell) <= FSYNC_BELL_SIZE, "wrong size of a bell" );
     shm = mmap( NULL, SHARED, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0 );
     check( shm != MAP_FAILED, "no memory" );
     alarm( LIMIT );
+    test_patience();
     test_timeouts();
     test_pairs();
+    test_takers();
     test_semaphores();
     printf( "fsync_android: no wake-up was lost\n" );
     return 0;

@@ -18,13 +18,10 @@ import android.view.inputmethod.InputConnection
 import io.github.spetnaz971.directec.core.NativeCore
 import io.github.spetnaz971.directec.core.tr
 
-/** Android scrolls by notches, Wayland by pixels. */
 private const val NOTCH = 15f
 
-/** Longer texts would take seconds to be typed. */
 private const val LONGEST_TYPED = 1_000
 
-/** Mouse buttons of Android and of Linux. */
 private val MOUSE_BUTTONS = listOf(
     MotionEvent.BUTTON_PRIMARY to BUTTON_LEFT,
     MotionEvent.BUTTON_SECONDARY to BUTTON_RIGHT,
@@ -44,7 +41,6 @@ private object CoreMouse : MouseSink {
     override fun scroll(dx: Float, dy: Float, time: Long) = NativeCore.pointerScroll(dx, dy, time)
 }
 
-/** Shows the game, and gives it the mouse, the keyboard and the fingers. */
 class GameView(context: Context) : SurfaceView(context) {
     private val touchMouse = TouchMouse(CoreMouse, ViewConfiguration.get(context).scaledTouchSlop.toFloat())
     private val longPress = Runnable { touchMouse.longPress(SystemClock.uptimeMillis()) }
@@ -52,7 +48,6 @@ class GameView(context: Context) : SurfaceView(context) {
     private var cursor = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
     private var wantsCapture = false
 
-    /** In hundredths. */
     fun setTouchSpeed(speed: Int) {
         touchMouse.speed = speed / 100f
     }
@@ -60,10 +55,18 @@ class GameView(context: Context) : SurfaceView(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        // The game draws everything: no highlight around it.
         defaultFocusHighlightEnabled = false
         contentDescription = tr("Jeu")
     }
+
+    var isPlayed = true
+        set(value) {
+            field = value
+            isFocusable = value
+            isFocusableInTouchMode = value
+            if (value) requestFocus()
+            updateCapture()
+        }
 
     fun setPointer(pointer: Pointer) {
         cursor = PointerIcon.getSystemIcon(context, iconOf(pointer.cursor))
@@ -73,7 +76,7 @@ class GameView(context: Context) : SurfaceView(context) {
     }
 
     private fun updateCapture() {
-        if (wantsCapture && hasWindowFocus() && isFocused) requestPointerCapture() else releasePointerCapture()
+        if (wantsCapture && isPlayed && hasWindowFocus() && isFocused) requestPointerCapture() else releasePointerCapture()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -86,9 +89,9 @@ class GameView(context: Context) : SurfaceView(context) {
         updateCapture()
     }
 
-    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon = cursor
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon =
+        if (isPlayed) cursor else PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
 
-    // Taps belong to the game, not to accessibility actions of this view.
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
@@ -116,7 +119,6 @@ class GameView(context: Context) : SurfaceView(context) {
         return true
     }
 
-    /** Of the two first fingers, or the only one. */
     private fun middle(event: MotionEvent, axis: Int): Float {
         val count = minOf(event.pointerCount, 2)
         return (0 until count).sumOf { event.getAxisValue(axis, it).toDouble() }.toFloat() / count
@@ -138,7 +140,6 @@ class GameView(context: Context) : SurfaceView(context) {
             scroll(event)
             return true
         }
-        // Movements since the previous event may have been grouped.
         for (i in 0 until event.historySize) {
             CoreMouse.look(event.getHistoricalX(i), event.getHistoricalY(i), event.getHistoricalEventTime(i))
         }
@@ -163,24 +164,20 @@ class GameView(context: Context) : SurfaceView(context) {
         mouseButtons = event.buttonState
     }
 
-    /** Returns false for the keys Android keeps. */
     fun key(event: KeyEvent): Boolean {
         if (belongsToPhone(event.keyCode)) return false
-        // The game repeats keys by itself.
         if (event.repeatCount > 0) return true
         val code = event.scanCode.takeIf { it > 0 } ?: codeOf(event.keyCode) ?: return false
         NativeCore.key(code, event.action == KeyEvent.ACTION_DOWN, event.eventTime)
         return true
     }
 
-    /** Types a short text where the player writes. Any program may paste a longer one with Ctrl+V. */
     fun paste(text: String) {
         NativeCore.setClipboard(text)
         if (text.length <= LONGEST_TYPED) type(text)
     }
 
     private fun type(text: String) {
-        // Windows expects the Enter key, not a character.
         text.lines().forEachIndexed { index, line ->
             if (index > 0) press(KeyEvent.KEYCODE_ENTER)
             if (line.isNotEmpty()) NativeCore.commitText(line)
@@ -199,8 +196,6 @@ class GameView(context: Context) : SurfaceView(context) {
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(attributes: EditorInfo): InputConnection {
-        // Games have no use for suggestions. Never a password, even a visible one, which would
-        // also avoid them: some phones hide the game from an external screen for that.
         attributes.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         attributes.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_ACTION_NONE
@@ -236,7 +231,6 @@ class GameView(context: Context) : SurfaceView(context) {
     }
 
     private companion object {
-        /** From the names of CSS, used by Wayland. */
         fun iconOf(cursor: String): Int = when (cursor) {
             "none" -> PointerIcon.TYPE_NULL
             "pointer" -> PointerIcon.TYPE_HAND

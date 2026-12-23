@@ -23,14 +23,12 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 PREFIX = "data/data/com.termux/files/usr/"
-# Part of Android, for every application.
 SYSTEM = {"libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so", "libEGL.so", "libGLESv2.so"}
 PAGE = 0x4000
 ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 
 
 def fetch(entry, cache):
-    """Path of a pinned file, downloaded if it is not in the cache folder."""
     path = cache / entry.get("file", PurePosixPath(entry["url"]).name)
     if not path.exists():
         cache.mkdir(parents=True, exist_ok=True)
@@ -55,7 +53,6 @@ def check(entry, path):
 
 
 def debian_files(data):
-    """Regular files and links of a .deb, by path below the prefix."""
     if data[:8] != b"!<arch>\n":
         sys.exit("not a Debian package")
     position = 8
@@ -86,7 +83,6 @@ def debian_files(data):
 
 
 def elf_dynamic(name, data):
-    """Name and dependencies of a library, after checking how it is built."""
     if data[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", data, 18)[0] != 183:
         sys.exit(f"{name}: not a 64-bit ARM library")
     offset = struct.unpack_from("<Q", data, 32)[0]
@@ -148,7 +144,6 @@ def build(manifest_path, cache, output):
         soname, needed = elf_dynamic(name, data)
         contents[f"lib/{name}"] = data
         pending += needed
-        # The linker recognises a library already loaded by this name only.
         if soname != name and soname not in SYSTEM:
             pending.append(soname)
 
@@ -169,7 +164,6 @@ def build(manifest_path, cache, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in sorted(contents):
-            # Fixed dates: the same input gives the same package.
             archive.writestr(zipfile.ZipInfo(path, ZIP_DATE), contents[path],
                              zipfile.ZIP_DEFLATED, 9)
     size = output.stat().st_size

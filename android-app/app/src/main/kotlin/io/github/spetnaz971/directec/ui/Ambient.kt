@@ -22,7 +22,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Behind every screen, up to the edges of the phone: a warm light, or the colours of the game shown. */
 @Composable
 fun Ambient(model: AppModel, screen: Screen) {
     val games by model.library.games.collectAsStateWithLifecycle()

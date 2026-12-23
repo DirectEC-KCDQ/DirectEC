@@ -22,17 +22,10 @@ SCHEMA = 1
 LONGEST_NEWS = 30
 PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".7z", ".so")
 KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver", "windows-modules", "mono", "upscaler"}
-# Components are hosted here, see host_components.py. This release is not an update.
 HOSTED_TAG = "components"
-# Holds the application itself, as DirectEC-<version>.apk: phones are offered the newest.
 UPDATE_TAG = "update"
-# Of the application, besides French.
 LANGUAGES = ("es", "pt", "ru")
 HOST = f"https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/{HOSTED_TAG}/"
-# Who may provide components: their authors, DirectEC, and two publishers chosen by the
-# owner of the project. Arihany builds from the sources of the authors with public
-# workflows, K11MCH1 builds Turnip for Adreno. Anybody else is refused.
-# The files of Microsoft may not be hosted here: phones take them from its own servers.
 PUBLISHERS = (
     "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/",
     "https://github.com/doitsujin/dxvk/releases/download/",
@@ -49,7 +42,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class Invalid(Exception):
-    """A source that must not be published."""
+    pass
 
 
 def require(condition: bool, message: str) -> None:
@@ -76,7 +69,6 @@ def read_words(path: Path) -> dict:
 
 
 def read_file(asset: dict) -> dict | None:
-    """Files that are not packages, or that cannot be checked, are left on their page."""
     sha256 = (asset.get("digest") or "").removeprefix("sha256:")
     if not asset["name"].lower().endswith(PACKAGES) or not SHA256.fullmatch(sha256):
         return None
@@ -99,7 +91,6 @@ def read_release(release: dict) -> dict:
 
 
 def read_update(releases: list[dict]) -> dict | None:
-    """The newest application of the channel of updates, if its content can be checked."""
     found = []
     for asset in (a for r in releases if r["tag_name"] == UPDATE_TAG for a in r["assets"]):
         match = re.fullmatch(r"DirectEC-(\d+(?:\.\d+)*)\.apk", asset["name"])
@@ -115,7 +106,6 @@ def is_copyleft(entry: dict) -> bool:
 
 
 def check_hosting(entry: dict) -> None:
-    """What is hosted here has to tell where it comes from."""
     name = entry["id"]
     if not entry["url"].startswith(HOST):
         require("origin" not in entry, f"{name}: has an origin, but is not hosted")
@@ -161,7 +151,6 @@ def text_of(value: dict) -> str:
 
 
 def check() -> None:
-    """The example has a made up catalogue: the real one is checked, not copied."""
     build([], ROOT / "api/news")
     example = (ROOT / "api/example.json").read_text(encoding="utf-8")
     catalog = json.loads(example)["catalog"]

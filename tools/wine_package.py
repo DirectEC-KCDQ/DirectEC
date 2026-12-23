@@ -26,10 +26,8 @@ from runtime_libs import PREFIX, SYSTEM, debian_files, download, elf_dynamic, fe
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFESTS = ROOT / "third_party/manifests"
-# Provided by DirectEC under these names, see directec-core/runtime/src/layout.rs.
 SHIMS = {"libasound.so", "libvulkan.so.1", "libSDL2-2.0.so"}
 NEEDED = ("ntdll.so", "win32u.so", "winewayland.so", "winevulkan.so", "winealsa.so", "winebus.so", "winegstreamer.so", "wine")
-# Libraries for compilers are of no use to games, and Android cannot start the preloader.
 USELESS = (".a", ".def")
 PRELOADER = "wine-preloader"
 
@@ -57,7 +55,6 @@ def sysroot(cache, root):
 
 
 def gstreamer(cache, root, plugins):
-    """The official archive holds four processors and every plugin: a gigabyte."""
     cache.mkdir(parents=True, exist_ok=True)
     entry = read("wine.json")["gstreamer"]
     names = re.findall(r"^ *X\((\w+)\)", plugins.read_text(encoding="utf-8"), re.MULTILINE)
@@ -87,7 +84,6 @@ def gstreamer(cache, root, plugins):
 
 
 def unpacked(path):
-    """Content of the files of an archive, by name."""
     if path.suffix == ".zip":
         with zipfile.ZipFile(path) as archive:
             return {PurePosixPath(name).name: archive.read(name) for name in archive.namelist() if name[-1] != "/"}
@@ -111,10 +107,8 @@ def assemble(cache, installed, root, media, package):
         write(package / "lib" / name, (root / "lib" / name).read_bytes())
     for entry in manifest["fonts"]:
         files = unpacked(fetch(entry, cache))
-        # Programs open the fonts of Windows by the names of their files.
         for name, original in entry["files"].items():
             write(package / "share/wine/fonts" / name, files[original])
-        # The others have it in the fonts themselves.
         if "LICENSE" in files:
             write(package / "licenses" / entry["package"] / "LICENSE", files["LICENSE"])
     for name in manifest["gstreamer"]["licenses"]:
@@ -130,7 +124,6 @@ def assemble(cache, installed, root, media, package):
     used = set()
     for path in binaries:
         used |= set(elf_dynamic(path.name, path.read_bytes())[1])
-    # The other libraries are those of runtime-libs.json, checked when it is built.
     unknown = used - ours - SYSTEM - SHIMS - phone
     if unknown:
         sys.exit(f"nobody provides {', '.join(sorted(unknown))}")
@@ -141,7 +134,6 @@ def assemble(cache, installed, root, media, package):
         "versionName": manifest["version"],
         "description": f"Wine of Proton, built by DirectEC from {manifest['source']['commit']}",
         "files": [],
-        # See patches/copyleft-export/wine/0009-android-shared-files.patch.
         "wine": {"binPath": "bin", "libPath": "lib", "sharesFiles": True},
     }
     write(package / "profile.json", json.dumps(profile, indent=2).encode())

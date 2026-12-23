@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-"""Checks that everything the player reads exists in every language.
-
-French is written in the sources and is the key of the tables of `assets/lang`.
-`--list` prints the texts, one JSON string per line.
-"""
 
 import json
 import re
@@ -16,15 +11,12 @@ ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "android-app/app/src/main"
 KOTLIN = MAIN / "kotlin"
 LANGUAGES = {"es": 2, "pt": 2, "ru": 3}
-"""Languages, and how many forms a counted noun takes in each."""
 
 FRENCH = re.compile(r"[à-ÿÀ-ÖØ-Ý«»…œŒ]|\b(le|la|les|un|une|des|du|de|sur|et|pour|ce|jeu|jeux|sans|avec)\b")
-# Kept in French on purpose: comments sent to the author, and languages called by their own name.
 KEPT_FILES = {"Feedback.kt", "Texts.kt"}
 
 
 def strings(source: str) -> list[tuple[int, int, str, bool]]:
-    """Start, end, template and whether it is given to `tr`, for each string, nested ones included."""
     found = []
 
     def string(start: int) -> int:
@@ -77,7 +69,6 @@ def unescaped(text: str) -> str:
 
 
 def french_enums(source: str) -> list[tuple[int, int]]:
-    """Where names are declared once, and translated when they are read."""
     places = []
     for match in re.finditer(r"enum class \w+\([^{]*private val french: String[^{]*\{", source):
         end, depth = match.end(), 1
@@ -97,7 +88,6 @@ def texts_of_application(problems: list[str]) -> dict[str, str]:
             where = f"{path.name}:{source.count(chr(10), 0, start) + 1}"
             is_name = any(a <= start < b for a, b in enums)
             is_code = re.match(r"\(\?|[a-z]{2}-[A-Z]{2}$", text)
-            # Names of values and of files stand beside those that are shown.
             if (is_told and path.name != "Texts.kt") or (is_name and not text[:1].islower()):
                 texts.setdefault(unescaped(text), where)
             elif FRENCH.search(text) and not is_code and path.name not in KEPT_FILES:
@@ -119,7 +109,6 @@ def texts_of_core() -> dict[str, str]:
         if isinstance(value, dict):
             for key, inner in value.items():
                 if key in keys and isinstance(inner, str):
-                    # Names are often the same everywhere.
                     if key != "name" or FRENCH.search(inner) or re.search(r"officiel|bits\)|essai|juin", inner):
                         texts.setdefault(inner, where)
                 walk(inner, keys, where)

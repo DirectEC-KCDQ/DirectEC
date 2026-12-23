@@ -1,12 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Copies of the saves of each game, made after every session.
-//!
-//! Steam looks after the saves of its own games. The others only have what is
-//! here: a few states to go back to, and an archive to move to another phone.
-//!
-//! A copy is a list of files with their digest. The contents are kept once,
-//! whatever the number of copies that need them.
 
 #![forbid(unsafe_code)]
 
@@ -23,7 +16,6 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// The coarsest time of a file system: two seconds, on FAT cards.
 const TICK_MS: u64 = 2_000;
 const KEPT: usize = 12;
 const LIST: &str = "directec-saves.json";
@@ -37,11 +29,8 @@ pub(crate) fn milliseconds(time: SystemTime) -> u64 {
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
-    /// A copy that does not exist any more.
     Unknown(u64),
-    /// A content that changed since it was copied.
     Damaged(String),
-    /// Not an archive of saves, or one that wants to write elsewhere.
     BadArchive(String),
 }
 
@@ -77,7 +66,6 @@ impl From<zip::result::ZipError> for Error {
 #[serde(rename_all = "kebab-case")]
 pub enum Reason {
     Session,
-    /// What was there before going back to another copy.
     BeforeRestore,
     Imported,
 }
@@ -93,20 +81,17 @@ struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Copy {
     schema: u32,
-    /// When it was made, in milliseconds since 1970. Also its identifier.
     id: u64,
     reason: Reason,
     files: Vec<Entry>,
 }
 
-/// What the player sees of a copy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Summary {
     pub id: u64,
     pub reason: Reason,
     pub files: usize,
     pub bytes: u64,
-    /// Last time the game wrote one of the files.
     pub modified: u64,
 }
 
@@ -139,7 +124,6 @@ fn is_digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Copies at most `limit` bytes, and tells the digest of what was copied.
 fn copy_hashed(input: impl Read, output: &mut impl Write, limit: u64) -> io::Result<(u64, String)> {
     let mut input = input.take(limit + 1);
     let mut hash = Sha256::new();
@@ -160,7 +144,6 @@ fn copy_hashed(input: impl Read, output: &mut impl Write, limit: u64) -> io::Res
     Ok((bytes, format!("{:x}", hash.finalize())))
 }
 
-/// Never half written, even if the phone turns off.
 fn replace(path: &Path, write: impl FnOnce(&mut File) -> Result<(), Error>) -> Result<(), Error> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".directec-new");
@@ -179,7 +162,6 @@ fn replace(path: &Path, write: impl FnOnce(&mut File) -> Result<(), Error>) -> R
     result
 }
 
-/// The copies of one game.
 pub struct Vault {
     root: PathBuf,
 }
@@ -197,7 +179,6 @@ impl Vault {
         self.contents().join(digest)
     }
 
-    /// Newest first. The second value tells if they could all be read.
     fn copies(&self) -> (Vec<Copy>, bool) {
         let mut is_complete = true;
         let mut copies = Vec::new();
@@ -225,13 +206,10 @@ impl Vault {
         copy.ok_or(Error::Unknown(id))
     }
 
-    /// Newest first.
     pub fn list(&self) -> Vec<Summary> {
         self.copies().0.iter().map(Copy::summary).collect()
     }
 
-    /// Copies the saves, unless they are those of the last copy, or there are
-    /// none.
     pub fn keep(&self, place: &Place, reason: Reason) -> Result<Option<Summary>, Error> {
         self.keep_found(place.scan().files, reason)
     }
@@ -243,8 +221,6 @@ impl Vault {
         let last = self.copies().0.into_iter().next();
         let mut files = Vec::with_capacity(found.len());
         for file in found {
-            // A file written around the time of the last copy may have changed since
-            // without a new time: only its content can tell.
             let is_settled = |copy: &&Copy| file.modified.saturating_add(TICK_MS) < copy.id;
             let settled = last.iter().filter(is_settled);
             let known = settled.flat_map(|copy| &copy.files).find(|known| {
@@ -272,7 +248,6 @@ impl Vault {
         self.add(reason, files).map(Some)
     }
 
-    /// Keeps a content under its digest.
     fn store(&self, input: impl Read) -> Result<(u64, String), Error> {
         fs::create_dir_all(self.contents())?;
         let aside = self.contents().join("new");
@@ -285,7 +260,6 @@ impl Vault {
 
     fn add(&self, reason: Reason, files: Vec<Entry>) -> Result<Summary, Error> {
         let (copies, is_complete) = self.copies();
-        // Two copies within the same millisecond, or a clock that went back.
         let after = copies.first().map_or(0, |newest| newest.id + 1);
         let copy = Copy {
             schema: SCHEMA,
@@ -298,7 +272,6 @@ impl Vault {
         replace(&self.root.join(format!("{}.json", copy.id)), |file| {
             Ok(file.write_all(&text)?)
         })?;
-        // Contents of a copy that cannot be read must not be lost with it.
         if is_complete {
             self.forget_oldest(&copy, &copies)?;
         }
@@ -327,10 +300,8 @@ impl Vault {
         Ok(())
     }
 
-    /// Goes back to a copy, after having copied what is there.
     pub fn restore(&self, place: &Place, id: u64) -> Result<(), Error> {
         let copy = self.copy(id)?;
-        // Everything is checked first: saves are never half replaced by mistake.
         let mut targets = Vec::with_capacity(copy.files.len());
         for file in &copy.files {
             let damaged = || Error::Damaged(file.name.clone());
@@ -339,7 +310,6 @@ impl Vault {
             if digest != file.sha256 {
                 return Err(damaged());
             }
-            // The folder of the game may be gone, or never have been known.
             if let Some(path) = place.path_of(&file.name) {
                 targets.push((file, path));
             }
@@ -356,12 +326,10 @@ impl Vault {
         for (file, path) in &targets {
             replace(path, |output| {
                 io::copy(&mut File::open(self.content(&file.sha256))?, output)?;
-                // Some games compare the date with the one in their index.
                 let modified = SystemTime::UNIX_EPOCH + Duration::from_millis(file.modified);
                 Ok(output.set_modified(modified)?)
             })?;
         }
-        // Files the game made since then would mix with those of the copy.
         for (name, path) in paths {
             if !copy.files.iter().any(|file| file.name == name) {
                 fs::remove_file(path)?;
@@ -370,7 +338,6 @@ impl Vault {
         Ok(())
     }
 
-    /// Writes an archive for another phone.
     pub fn export(&self, id: u64, output: impl Write + Seek) -> Result<(), Error> {
         let copy = self.copy(id)?;
         let mut zip = zip::ZipWriter::new(output);
@@ -385,7 +352,6 @@ impl Vault {
         Ok(())
     }
 
-    /// Adds the copy of an archive, without touching the saves of the game.
     pub fn import(&self, archive: impl Read + Seek) -> Result<Summary, Error> {
         let bad = |reason: &str| Error::BadArchive(reason.to_owned());
         let mut zip = zip::ZipArchive::new(archive)?;
@@ -406,7 +372,6 @@ impl Vault {
         if !is_reasonable {
             return Err(bad("empty or too large"));
         }
-        // Any game has these folders: only the names are checked here.
         let anywhere = Place {
             prefix: PathBuf::new(),
             game: Some(PathBuf::new()),

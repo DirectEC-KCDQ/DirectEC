@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Games that fail, and what becomes of them.
 
 use directec_direct_doctor::*;
 use serde_json::{json, Map, Value};
@@ -61,7 +60,6 @@ impl Clinic {
         }
     }
 
-    /// A session that leaves this log and ends like this.
     fn play(&mut self, log: &str, end: Option<End>) {
         self.now += 1_000;
         let logs = self.folder.path().join("logs");
@@ -92,7 +90,6 @@ impl Clinic {
             .collect()
     }
 
-    /// Applies the first treatment of a cause, as the application would.
     fn treat(&mut self, symptom: Option<&str>, cause: &str) -> Treatment {
         self.now += 1_000;
         let causes = self.consult(symptom).causes;
@@ -144,7 +141,6 @@ fn a_game_that_works_is_left_alone() {
     let mut clinic = Clinic::new();
     assert!(!clinic.consult(None).has_log);
     assert!(!clinic.consult(None).is_healthy);
-    // Errors that any game gives.
     clinic.play(
         "0024:err:ole:marshal_object something\n0024:fixme:d3d9:stub",
         Some(lasting(600)),
@@ -194,7 +190,6 @@ fn each_failure_leads_to_the_next_treatment_and_is_undone() {
     assert_eq!(clinic.consult(None).treatments[0].has_worked, Some(false));
     let second = clinic.treat(None, "crash");
     assert_eq!(second.component.as_ref().unwrap().id, "dxvk-3.1.1-arm64ec");
-    // The first one is gone.
     assert_eq!(clinic.player, map(json!({ "dxvk": "dxvk-3.1.1-arm64ec" })));
     assert_eq!(clinic.consult(None).treatments.len(), 1);
 
@@ -203,7 +198,6 @@ fn each_failure_leads_to_the_next_treatment_and_is_undone() {
     assert_eq!(cured.treatments[0].has_worked, Some(true));
     assert!(cured.is_healthy);
 
-    // Another game with the same cause starts with what worked.
     clinic.patient.game = "another".into();
     clinic.patient.settings = map(json!({ "translation_preset": "stable" }));
     let causes = clinic.consult(Some("crash")).causes;
@@ -260,7 +254,6 @@ fn a_mod_is_set_aside_and_put_back() {
     );
     assert_eq!(fs::read(clinic.game("bin/game.exe")).unwrap(), b"game");
     let id = clinic.consult(None).treatments[0].id;
-    // What was learnt may be cleared: undoing does not need it.
     assert!(clinic.doctor.size() > 0);
     clinic.doctor.clear().unwrap();
     assert_eq!(clinic.doctor.size(), 0);
@@ -278,7 +271,6 @@ fn files_come_back_when_the_game_leaves() {
     clinic.doctor.forget(GAME).unwrap();
     assert!(clinic.game("bin/d3d11.dll").exists());
     assert!(clinic.consult(None).treatments.is_empty());
-    // Nothing is left of the folder: no reason to fail.
     clinic.treat(None, "own-graphics");
     fs::remove_dir_all(clinic.game("")).unwrap();
     clinic.doctor.forget(GAME).unwrap();
@@ -344,7 +336,6 @@ fn risky_drivers_are_never_chosen() {
         .map(|t| t.key.as_str())
         .collect();
     assert!(keys.contains(&"gpu-driver=turnip-26.0.0-r8"), "{keys:?}");
-    // It is off already.
     assert!(!keys.contains(&"gpu_turbo=false"));
 }
 
@@ -354,7 +345,6 @@ fn a_session_that_died_without_a_word_was_closed() {
     clinic.play("info:  DXVK: v3.2.1", None);
     let causes = clinic.consult(None).causes;
     assert_eq!(causes[0].id, "killed");
-    // Without a line in the log, a mod is a suspect all the same.
     fs::write(clinic.game("bin/dxgi.dll"), "mod").unwrap();
     assert_eq!(clinic.causes(None), ["own-graphics", "killed"]);
     assert_eq!(causes[0].origin, Origin::Phone);
@@ -369,7 +359,6 @@ fn symptoms_are_enough_to_begin_and_the_player_concludes() {
     assert!(!clinic.consult(None).treatments[0].is_tried);
     clinic.play_well();
     let applied = clinic.consult(None).treatments;
-    // Nothing in a log says that a game is fast.
     assert_eq!(applied[0].has_worked, None);
     assert!(applied[0].is_tried);
     let (doctor, device) = (&clinic.doctor, &clinic.patient.device);
@@ -393,7 +382,6 @@ fn unknown_errors_are_remembered_with_what_cured_them() {
     let causes = clinic.causes(None);
     assert_eq!(&causes[..1], ["crash"]);
     assert!(causes.contains(&"codec".to_owned()), "{causes:?}");
-    // The answer is kept for the same errors.
     assert_eq!(clinic.causes(None), causes);
     clinic.treat(None, "codec");
     clinic.play_well();

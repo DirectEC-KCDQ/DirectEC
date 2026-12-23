@@ -9,7 +9,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** Bits and axes of a controller, as expected by the core. */
 object Pad {
     const val A = 1 shl 0
     const val B = 1 shl 1
@@ -27,7 +26,6 @@ object Pad {
     const val LEFT = 1 shl 13
     const val RIGHT = 1 shl 14
 
-    /** Triggers are axes: these bits only name them, and never reach the core. */
     const val LEFT_TRIGGER_BIT = 1 shl 16
     const val RIGHT_TRIGGER_BIT = 1 shl 17
     private const val TRIGGER_BITS = LEFT_TRIGGER_BIT or RIGHT_TRIGGER_BIT
@@ -40,7 +38,6 @@ object Pad {
     const val RIGHT_TRIGGER = 5
     const val AXES = 6
 
-    /** Buttons the player can exchange, by the names written on an Xbox controller. */
     val names get() = listOf(
         A to "A", B to "B", X to "X", Y to "Y", LEFT_SHOULDER to "LB", RIGHT_SHOULDER to "RB",
         LEFT_TRIGGER_BIT to "LT", RIGHT_TRIGGER_BIT to "RT",
@@ -48,10 +45,8 @@ object Pad {
         UP to tr("Haut"), DOWN to tr("Bas"), LEFT to tr("Gauche"), RIGHT to tr("Droite"),
     )
 
-    /** For controllers whose letters are the other way round. */
     val lettersSwapped = mapOf(A to B, B to A, X to Y, Y to X)
 
-    /** Gives the game [button] when the player presses [pressed]. The two are exchanged, so that none is lost. */
     fun exchange(buttons: Map<Int, Int>, button: Int, pressed: Int): Map<Int, Int> {
         val given = { bit: Int -> buttons[bit] ?: bit }
         val former = names.map { it.first }.firstOrNull { given(it) == button } ?: button
@@ -59,7 +54,6 @@ object Pad {
         return changed.filter { (from, to) -> from != to }
     }
 
-    /** What the game receives for the buttons held. The triggers are changed in [axes]. */
     fun translate(held: Int, axes: ShortArray, buttons: Map<Int, Int>): Int {
         if (buttons.isEmpty()) return held
         val left = axes[LEFT_TRIGGER]
@@ -68,7 +62,6 @@ object Pad {
         if (left > PRESSED) pressed = pressed or LEFT_TRIGGER_BIT
         if (right > PRESSED) pressed = pressed or RIGHT_TRIGGER_BIT
         val given = exchanged(pressed, buttons)
-        // A trigger that remains one keeps its whole course.
         val course = { trigger: Int ->
             when {
                 buttons[LEFT_TRIGGER_BIT] ?: LEFT_TRIGGER_BIT == trigger -> left
@@ -81,7 +74,6 @@ object Pad {
         return given and TRIGGER_BITS.inv()
     }
 
-    /** All the way when a button, not a trigger, does what [trigger] does. */
     private fun digital(given: Int, trigger: Int, buttons: Map<Int, Int>): Short {
         val isFromTrigger = listOf(LEFT_TRIGGER_BIT, RIGHT_TRIGGER_BIT).any { (buttons[it] ?: it) == trigger }
         return if (given and trigger != 0 && !isFromTrigger) Short.MAX_VALUE else 0
@@ -98,10 +90,8 @@ object Pad {
         return given
     }
 
-    /** Half of the course of a trigger. */
     const val PRESSED = Short.MAX_VALUE / 2
 
-    /** Applies the choices of the player to both sticks. [speed] and [deadZone] are in hundredths. */
     fun tune(axes: ShortArray, speed: Int, deadZone: Int): ShortArray {
         val tuned = axes.copyOf()
         if (speed == 100 && deadZone == 0) return tuned
@@ -110,7 +100,6 @@ object Pad {
             val y = axes[axis + 1] / Short.MAX_VALUE.toFloat()
             val length = hypot(x, y)
             val dead = deadZone / 100f
-            // Past the edge, the direction must not change.
             val factor = if (length <= dead) 0f else {
                 minOf((length - dead) / (1 - dead) * speed / 100 / length, 1 / maxOf(abs(x), abs(y)))
             }
@@ -121,9 +110,7 @@ object Pad {
     }
 }
 
-/** Turns the events of a controller into its state. */
 class PadState(
-    /** Without them, triggers are ordinary buttons. */
     private val hasAnalogTriggers: Boolean = true,
     private val rightX: Int = MotionEvent.AXIS_Z,
     private val rightY: Int = MotionEvent.AXIS_RZ,
@@ -132,13 +119,10 @@ class PadState(
     private var hat = 0
     val axes = ShortArray(Pad.AXES)
 
-    /** A directional pad is made of keys or of axes, depending on the controller. */
     val buttons: Int get() = keys or hat
 
-    /** Back and Start together open the menu of DirectEC. */
     val asksForMenu: Boolean get() = buttons and MENU == MENU
 
-    /** Returns false if the key does not belong to a controller. */
     fun key(keyCode: Int, isPressed: Boolean): Boolean {
         val trigger = when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_L2 -> Pad.LEFT_TRIGGER
@@ -160,7 +144,6 @@ class PadState(
         axes[Pad.RIGHT_X] = toShort(axis(rightX))
         axes[Pad.RIGHT_Y] = toShort(axis(rightY))
         if (hasAnalogTriggers) {
-            // The same trigger has one name or the other, depending on the controller.
             val left = maxOf(axis(MotionEvent.AXIS_LTRIGGER), axis(MotionEvent.AXIS_BRAKE))
             val right = maxOf(axis(MotionEvent.AXIS_RTRIGGER), axis(MotionEvent.AXIS_GAS))
             axes[Pad.LEFT_TRIGGER] = toShort(left.coerceAtLeast(0f))
@@ -175,14 +158,12 @@ class PadState(
         if (y > HALF) hat = hat or Pad.DOWN
     }
 
-    /** For a controller that knows its own state. */
     fun set(buttons: Int, values: ShortArray) {
         keys = buttons
         hat = 0
         values.copyInto(axes)
     }
 
-    /** Nothing pressed any more. */
     fun release() {
         keys = 0
         hat = 0
@@ -195,7 +176,6 @@ class PadState(
 
         fun toShort(value: Float): Short = (value.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
 
-        /** The trigger pressed, as a bit of [Pad]. */
         fun triggerOf(axis: (Int) -> Float): Int? = when {
             maxOf(axis(MotionEvent.AXIS_LTRIGGER), axis(MotionEvent.AXIS_BRAKE)) > HALF -> Pad.LEFT_TRIGGER_BIT
             maxOf(axis(MotionEvent.AXIS_RTRIGGER), axis(MotionEvent.AXIS_GAS)) > HALF -> Pad.RIGHT_TRIGGER_BIT

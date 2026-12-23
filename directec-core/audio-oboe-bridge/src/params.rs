@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Negotiation of the stream parameters. The structures live in memory
-//! allocated by Wine from the sizes we report.
 
 use crate::errno::EINVAL;
 
-/// Sample formats AAudio plays without conversion on our side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     S16,
@@ -17,7 +14,6 @@ pub enum Format {
 impl Format {
     pub const ALL: [Self; 4] = [Self::S16, Self::S24Packed, Self::S32, Self::Float];
 
-    /// `snd_pcm_format_t`
     pub fn alsa(self) -> i32 {
         match self {
             Self::S16 => 2,
@@ -31,7 +27,6 @@ impl Format {
         Self::ALL.into_iter().find(|known| known.alsa() == format)
     }
 
-    /// `aaudio_format_t`
     pub fn aaudio(self) -> i32 {
         match self {
             Self::S16 => 1,
@@ -50,7 +45,6 @@ impl Format {
     }
 }
 
-/// Bytes per sample and value of silence for any format Wine may ask about.
 pub fn silence(alsa_format: i32) -> Option<(usize, u8)> {
     match alsa_format {
         0 => Some((1, 0)),
@@ -65,13 +59,10 @@ pub fn silence(alsa_format: i32) -> Option<(usize, u8)> {
 
 pub const MIN_RATE: u32 = 8_000;
 pub const MAX_RATE: u32 = 192_000;
-/// Phones render two channels. Announcing more would let games send centre and
-/// surround channels that nobody hears.
 pub const MAX_CHANNELS: u32 = 2;
 const PERIOD_US: std::ops::RangeInclusive<u32> = 1_000..=100_000;
 const PERIODS: std::ops::RangeInclusive<u32> = 2..=64;
 
-/// Final parameters of a stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     pub format: Format,
@@ -87,7 +78,6 @@ impl Config {
     }
 }
 
-/// Our `snd_pcm_hw_params_t`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct HwParams {
@@ -96,7 +86,6 @@ pub struct HwParams {
     rate: u32,
     period_us: u32,
     periods: u32,
-    /// Zero until set explicitly: derived from the periods.
     buffer_frames: u64,
 }
 
@@ -127,7 +116,6 @@ impl HwParams {
         Ok(())
     }
 
-    /// The `near` functions return the value actually retained.
     pub fn set_rate_near(&mut self, rate: u32) -> u32 {
         self.rate = rate.clamp(MIN_RATE, MAX_RATE);
         self.rate
@@ -145,7 +133,6 @@ impl HwParams {
     }
 
     pub fn set_buffer_size_near(&mut self, frames: u64) -> u64 {
-        // Two seconds are far beyond what any game asks for.
         let longest = u64::from(self.rate) * 2;
         self.buffer_frames = frames.clamp(self.period_frames() * 2, longest);
         self.buffer_frames
@@ -159,7 +146,6 @@ impl HwParams {
         let period = self.period_frames();
         match self.buffer_frames {
             0 => period * u64::from(self.periods),
-            // The rate or the period may have changed since.
             frames => frames.max(period * 2),
         }
     }
@@ -175,7 +161,6 @@ impl HwParams {
     }
 }
 
-/// Our `snd_pcm_sw_params_t`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SwParams {

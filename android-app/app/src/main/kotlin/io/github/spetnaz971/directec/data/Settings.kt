@@ -9,9 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** A setting of the core, and how it is shown. Values are those of `settings.rs`. */
 sealed interface Setting {
-    /** Fields it changes, all at once. */
     val keys: List<String>
     val label: String
     val help: String
@@ -20,7 +18,6 @@ sealed interface Setting {
         override val keys: List<String>,
         override val label: String,
         override val help: String,
-        /** One value per key. */
         val options: List<Pair<List<JsonPrimitive>, String>>,
     ) : Setting
 
@@ -28,12 +25,10 @@ sealed interface Setting {
         override val keys = listOf(key)
     }
 
-    /** Which installed version to use. */
     class Component(key: String, val kind: String, override val label: String, override val help: String) : Setting {
         override val keys = listOf(key)
     }
 
-    /** Which card or disk to use. */
     class Volume(key: String, override val label: String, override val help: String) : Setting {
         override val keys = listOf(key)
     }
@@ -42,7 +37,6 @@ sealed interface Setting {
         override val keys = listOf(key)
     }
 
-    /** `NAME=value`, one per line. */
     class Variables(key: String, override val label: String, override val help: String) : Setting {
         override val keys = listOf(key)
     }
@@ -68,7 +62,6 @@ private fun resolution(width: Int, height: Int) =
 
 val powerModes get() = listOf("battery" to tr("Batterie"), "balanced" to tr("Équilibré"), "performance" to tr("Performances"))
 
-/** What each mode really does. */
 val powerEffects get() = mapOf(
     "battery" to tr("Réduit la fréquence de l'écran et l'usage des cœurs les plus puissants."),
     "balanced" to tr("Android répartit le travail."),
@@ -79,15 +72,11 @@ val sharpnesses get() = listOf(0 to tr("Aucune"), 30 to tr("Légère"), 60 to tr
 
 val generatedImages get() = listOf(1 to tr("Désactivé"), 2 to tr("× 2"), 3 to tr("× 3"), 4 to tr("× 4"))
 
-/** What is added to the images of a game. */
 data class Finishing(
-    /** Displayed for each one of the game. */
     val images: Int = 1,
     val isEnlarged: Boolean = false,
-    /** In percent. */
     val sharpness: Int = 30,
 ) {
-    /** The settings that differ from those of [before]. */
     fun changesFrom(before: Finishing): JsonObject = JsonObject(
         buildMap {
             if (images != before.images) put("frame_gen", JsonPrimitive(if (images == 1) "off" else "x$images"))
@@ -108,7 +97,6 @@ data class Finishing(
     }
 }
 
-/** The menu "Moteur PC" of a game: its shaders, its components, then everything else. */
 val engineSettings get() = listOf(
     SettingGroup(
         tr("Shaders"),
@@ -286,11 +274,9 @@ val engineSettings get() = listOf(
     ),
 )
 
-/** Values as text for [Setting.Variables]. */
 fun variablesToText(value: JsonElement?): String =
     (value as? JsonObject)?.entries?.joinToString("\n") { (name, text) -> "$name=${text.jsonPrimitive.content}" }.orEmpty()
 
-/** Lines without a name are ignored. */
 fun textToVariables(text: String): JsonObject = JsonObject(
     text.lines().mapNotNull { line ->
         val (name, value) = line.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
@@ -298,7 +284,6 @@ fun textToVariables(text: String): JsonObject = JsonObject(
     }.toMap(),
 )
 
-/** Values proposed by Direct Debug are texts. */
 fun valueOf(text: String): JsonPrimitive =
     text.toBooleanStrictOrNull()?.let(::JsonPrimitive) ?: text.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(text)
 

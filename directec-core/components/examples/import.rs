@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Imports packages into a store: `import <store> <archive>...`
 use directec_components::{InstallRequest, Progress, Store};
 use std::{path::PathBuf, time::Instant};
 

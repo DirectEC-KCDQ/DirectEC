@@ -1,14 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-"""Repairs the sound of the official animation, and makes that of the opening.
-
-usage: sound.py <original animation> <repaired.wav> <opening.wav>
-
-The original stops ringing at 5.48 s, in the middle of the chime of the wink, and only
-keeps noise at -60 dB afterwards. Nothing changes before 5.09 s; what was cut goes on with
-its own notes, and the rest of the picture gets a sound with the same instrument, in the
-same key. Everything new is computed here: no recording of anybody. Needs numpy and ffmpeg.
-"""
 import subprocess, sys
 import numpy as np
 SR = 44100
@@ -22,7 +13,6 @@ def load(path):
 def db(x): return 10 ** (x / 20)
 def smooth(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 
-# --- The tail that was cut: each partial goes on with its own phase, level and fading.
 def partials(sound, start, end, low, high, count):
     piece = sound[int(start*SR):int(end*SR)]; n = len(piece); t = np.arange(n) / SR
     window = np.blackman(n); size = 1 << 18
@@ -36,18 +26,14 @@ def partials(sound, start, end, low, high, count):
     return np.array(sorted(found))
 
 def go_on(sound, start, cut, low, high, count, length, slowest, fastest):
-    """The sound of `start`..`cut`, continued for `length` seconds after `cut`."""
     freqs = partials(sound, start, cut, low, high, count)
     a, b = int(start*SR), int(cut*SR); t = np.arange(a - b, 0) / SR
-    # From a little before the cut, to pass from one to the other.
     out = np.zeros((int(length*SR) + OVERLAP, 2)); after = (np.arange(len(out)) - OVERLAP) / SR
     best = None
     for f in freqs:
-        # How fast this partial fades, in dB per second.
         z = sound[a:b].mean(1) * np.exp(-2j*np.pi*f*t); k = np.hanning(int(.05*SR)); k /= k.sum()
         level = 20*np.log10(np.abs(np.convolve(z, k, 'valid')) + 1e-9); x = np.arange(len(level)) / SR
         fade = np.clip(-np.polyfit(x, level, 1)[0], slowest, fastest)
-        # Amplitude and phase at the cut, for each side, from the last instants.
         m = int(min(.12, cut - start) * SR); tt = t[-m:]; shape = db(-fade * tt)
         basis = np.stack([np.cos(2*np.pi*f*tt)*shape, np.sin(2*np.pi*f*tt)*shape], 1)
         for side in (0, 1):
@@ -55,9 +41,7 @@ def go_on(sound, start, cut, low, high, count, length, slowest, fastest):
             out[:, side] += (c*np.cos(2*np.pi*f*after) + s*np.sin(2*np.pi*f*after)) * db(-fade * after)
     return out
 
-# --- Instruments
 def bell(freq, seconds, level, pan):
-    """The bar that is struck at 4.98 s: same partials, same fading."""
     t = np.arange(int(seconds*SR)) / SR; k = np.sqrt(freq / 2113.6)
     tone = sum(db(l) * np.sin(2*np.pi*freq*r*t + p) * db(-fade*k*t) for r, l, fade, p in
                [(1, 0, 24, 0), (2.735, -9, 75, .7), (5.062, -22, 150, 1.9), (2.0, -34, 40, .3)])
@@ -81,7 +65,6 @@ def pad(notes, seconds, rise, hold, level):
     return out * shape[:, None] * db(level) * .5
 
 def filtered_noise(n, center, width):
-    """Noise whose band follows `center` (Hz at each sample); `width` in octaves."""
     size, hop = 2048, 512; out = np.zeros(n + size); w = np.hanning(size); f = np.fft.rfftfreq(size, 1/SR) + 1e-6
     for i in range(0, n, hop):
         c = center[min(i, n-1)]; s = np.fft.rfft(rng.standard_normal(size) * w)
@@ -121,21 +104,15 @@ def put(track, sound, at):
 
 def repair(original):
     CUT = 5.468; n = len(original); total = np.zeros((n + 3*SR, 2)); fresh = np.zeros_like(total)
-    # What was cut, with its own colour.
     tail = np.zeros((n, 2))
     put(tail, go_on(original, 5.02, CUT, 1500, 9000, 6, 3.0, 18, 90), CUT - OVERLAP/SR)
     put(tail, go_on(original, 5.02, CUT, 120, 1500, 14, 3.6, 9, 30), CUT - OVERLAP/SR)
-    # The ribbon goes under the logo, from the left to the right, then behind it.
     put(fresh, ribbon(1.35, 500, 2600, -37, -.75, .75), 5.08); put(fresh, ribbon(1.15, 1900, 700, -43, .7, -.7, .35), 6.28)
-    # The name appears: the melody of the beginning comes home.
     for at, f, l, pan in [(5.52, 4*G/2, -31, -.45), (5.68, 4*C, -30, -.2), (5.84, 4*E, -29.5, .05), (6.00, 4*G, -28.5, .3), (6.20, 8*C, -26, 0)]: put(fresh, bell(f, 2.6, l, pan), at)
     put(fresh, pad([(C/2, -5), (G/2, -8), (C, -3), (E, -6), (G, -5), (2*C, -4), (2*E, -10), (2*G, -13)], 4.3, .95, .25, -31), 5.30)
-    # Both eyes smile.
     put(fresh, bell(4*G, 1.6, -37, -.12), 6.60); put(fresh, bell(8*C, 1.6, -37, .12), 6.70)
-    # The light runs over the logo, then the name.
     put(fresh, shimmer(1.7, [4*C, 4*E, 4*G, 8*C, 8*D, 8*E], 26, -41, -.6, .6), 7.35)
     fresh *= db(3); total += fresh; total += room(fresh)[:len(total)]
-    # Untouched before the ribbon; the leftovers after the cut are gone.
     cut = int(CUT*SR); keep = np.zeros((n, 1)); keep[:cut] = 1
     keep[cut-OVERLAP:cut] = 1 - smooth(np.arange(OVERLAP) / OVERLAP)[:, None]
     out = original * keep + tail * (1 - keep) + total[:n]
@@ -146,22 +123,17 @@ def save(path, sound):
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', '-c:a', 'pcm_f32le', path], input=sound.astype(np.float32).tobytes(), check=True)
 
 def opening(original, repaired, seconds=2.25):
-    """The same sounds, where the short version shows the same things."""
     n = int(seconds*SR); track = np.zeros((n + 3*SR, 2)); fresh = np.zeros_like(track)
     cut = lambda a, b: original[int(a*SR):int(b*SR)].copy()
-    # The melody climbs and arrives with the head, at 0.88 s here and 3.05 s there.
     music = cut(3.05 - .88, 4.96); t = np.arange(len(music)) / SR
     music *= (smooth(t / .42) * db(-9 * np.clip(t - 1.0, 0, None)))[:, None] * smooth((t[-1] - t) / .3)[:, None]; put(track, music, 0)
     put(fresh, ribbon(.78, 420, 3000, -30, -.6, .6, .62), .02)
-    # The head lands.
     t = np.arange(int(.42*SR)) / SR; fall = 2*np.pi*np.cumsum(46 + 52*np.exp(-t/.045)) / SR
     put(fresh, stereo(np.sin(fall) * smooth(t/.004) * np.exp(-t/.10) * db(-17), 0), .872)
-    # The wink: its chime, with the end it had lost.
     chime = repaired[int(4.972*SR):int(5.30*SR)].copy(); tail = go_on(original, 5.02, 5.27, 1500, 9000, 6, 1.4, 22, 90)
     k = OVERLAP; a = int((5.27 - 4.972)*SR); ring = np.zeros((a + len(tail), 2)); ring[:a] = original[int(4.972*SR):int(4.972*SR)+a]
     w = smooth(np.arange(k)/k)[:, None]; ring[a-k:a] = ring[a-k:a]*(1-w); tail[:k] *= w; ring[a-k:a-k+len(tail)] += tail
     put(track, ring, 1.229)
-    # The ribbon, then the name.
     put(fresh, ribbon(.62, 700, 3200, -33, -.8, .8), 1.24)
     for at, f, l, pan in [(1.42, 4*E, -28, -.35), (1.50, 4*G, -26.5, .3), (1.60, 8*C, -23.5, 0)]: put(fresh, bell(f, 1.6, l, pan), at)
     put(fresh, pad([(C/2, -5), (G/2, -8), (C, -3), (E, -6), (G, -5), (2*C, -4), (2*E, -10), (2*G, -13)], 2.4, .34, .15, -27), 1.28)

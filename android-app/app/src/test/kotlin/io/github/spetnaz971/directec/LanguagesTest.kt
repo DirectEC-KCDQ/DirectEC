@@ -66,7 +66,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Everything is shown at once: what a list hides is not drawn. */
 private const val ENDLESS = "w896dp-h9000dp-port-mdpi"
 
 @RunWith(RobolectricTestRunner::class)
@@ -127,7 +126,6 @@ class LanguagesTest {
         assertEquals("Falta una biblioteca: d3dx9_43.dll", trCore("Bibliothèque manquante : d3dx9_43.dll"))
         assertEquals("Cierre inesperado del juego", trCore("Plantage du jeu"))
         assertEquals("something : new", trCore("something : new"))
-        // A value is never read as a place.
         assertEquals("¿Quitar {0}?", tr("Retirer {0} ?", "{0}"))
     }
 
@@ -135,7 +133,6 @@ class LanguagesTest {
         config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
             config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + children.flatMap { it.texts() }
 
-    /** Recent enough for GitHub not to be asked. */
     private fun writeNews() {
         val article = """{"id":"a","date":"2026-12-22","title":"Bienvenue","text":"Pour les jeux",
             "translations":{"es":{"title":"Hola","text":"Texto"},"pt":{"title":"Oi","text":"Texto"},"ru":{"title":"Привет","text":"Текст"}}}"""
@@ -145,12 +142,10 @@ class LanguagesTest {
 
     private val french = Regex("[àèêîôùœ]|\\b(le|les|des|une|du|pour|dans|jeu|avec)\\b", RegexOption.IGNORE_CASE)
 
-    /** What is still in French on the screen. Names given by the test and by Windows are not. */
     private fun leftovers(where: String): List<String> {
         compose.waitForIdle()
         val table = Texts.table(context.assets, Texts.language)
         val same = table.values.toSet()
-        // Portuguese shares letters and words with French, so that only whole texts are compared.
         return compose.onAllNodes(isRoot()).fetchSemanticsNodes().flatMap { it.texts() }.distinct()
             .filter { text -> text !in same && Language.entries.none { it.label == text } }
             .filter { it in table || (Texts.language == Language.Russian && french.containsMatchIn(it)) }
@@ -169,7 +164,6 @@ class LanguagesTest {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(model) }
             }
         }
-        // What the doctor found stays on its screen.
         compose.runOnUiThread { model.examine(game, "crash") }
         compose.waitUntil(5_000) {
             compose.waitForIdle()
@@ -194,7 +188,6 @@ class LanguagesTest {
     fun `the side bar is translated while a game runs`() {
         var controls by mutableStateOf(Controls())
         val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, ControlActions({ controls = it }, {}, {}, {}), FakeTasks())
-        // Everything is unfolded.
         actions.layout.open += Part.entries
         val finding = Finding("missing", "fatal", "Bibliothèque manquante : d3dx9_43.dll", "Stockage plein")
         val pad = Peripheral(1, "Xbox", Peripheral.Kind.Controller, player = 1, battery = 60, vibrates = true)

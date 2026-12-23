@@ -48,7 +48,6 @@ private enum class Shown(private val french: String, val holds: (Achievement) ->
 
 private fun dayOf(seconds: Long) = readableDate(Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate().toString())
 
-/** Null while they are being read. */
 @Composable
 private fun achievementsOf(model: AppModel, game: Game): List<Achievement>? {
     val achievements by produceState<List<Achievement>?>(null, game.steamApp, game.playedSeconds, Texts.language) {
@@ -68,7 +67,6 @@ private fun Obtained(achievements: List<Achievement>) {
     LinearProgressIndicator({ unlocked.toFloat() / achievements.size }, Modifier.fillMaxWidth())
 }
 
-/** On the page of a game of Steam. */
 @Composable
 fun AchievementsPanel(model: AppModel, game: Game) {
     val achievements = achievementsOf(model, game) ?: return
@@ -111,7 +109,6 @@ private val Achievement.isSecret get() = isHidden && !isUnlocked
 private fun Achievement.answers(search: String) =
     if (isSecret) isFound(search, tr("Succès caché")) else isFound(search, name, description)
 
-/** A secret one says nothing before it is obtained. */
 @Composable
 private fun AchievementRow(achievement: Achievement) {
     val isSecret = achievement.isSecret

@@ -1,30 +1,22 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Metadata embedded in packages: `profile.json` (WCP) and `meta.json` (drivers).
 
 use crate::{Error, Kind, Result};
 use serde::{Deserialize, Serialize};
 
-/// Where a file must be made visible, resolved by the runtime at launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Target {
-    /// `C:\windows\system32` (64-bit).
     System32,
-    /// `C:\windows\syswow64` (32-bit).
     Syswow64,
-    /// Unix side of a Wine module, found through `WINEDLLPATH`.
     WineUnix,
-    /// `C:\windows\winsxs`, where the versions of a library live side by side.
     WinSxs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileMapping {
-    /// Path inside the component directory.
     pub source: String,
     pub target: Target,
-    /// File name at the destination, below a folder of its own for [`Target::WinSxs`].
     pub name: String,
 }
 
@@ -33,8 +25,6 @@ pub struct WineLayout {
     pub bin: String,
     pub lib: String,
     pub prefix_pack: Option<String>,
-    /// Links to its files may stand for the files of Windows: it replaces a link by a
-    /// copy before a program changes the file.
     #[serde(default)]
     pub shares_files: bool,
 }
@@ -48,7 +38,6 @@ pub struct PackageInfo {
     pub files: Vec<FileMapping>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wine: Option<WineLayout>,
-    /// Entry library of a GPU driver, or of Mono.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -102,7 +91,6 @@ fn parse<'a, T: Deserialize<'a>>(json: &'a str) -> Result<T> {
         .map_err(|e| Error::BadMetadata(e.to_string()))
 }
 
-/// Rejects absolute paths, parent references and Windows separators.
 fn relative(path: &str) -> Result<String> {
     let trimmed = path.trim_start_matches("./").trim_end_matches('/');
     let safe = !trimmed.is_empty()
@@ -129,8 +117,6 @@ impl FileMapping {
         .into_iter()
         .find_map(|(prefix, target)| Some((target, file.target.strip_prefix(prefix)?)))
         .ok_or_else(|| Error::BadMetadata(format!("unknown target {}", file.target)))?;
-        // A mapping names one file; nested destinations are not needed by any
-        // real package and would only widen the attack surface.
         let name = relative(rest)?;
         if name.contains('/') {
             return Err(Error::UnsafePath(file.target.clone()));
@@ -227,7 +213,6 @@ mod tests {
         let wine = info.wine.unwrap();
         assert_eq!((wine.bin.as_str(), wine.lib.as_str()), ("bin", "lib"));
         assert_eq!(wine.prefix_pack.as_deref(), Some("prefixPack.txz"));
-        // Only the packages that say so protect their files.
         assert!(!wine.shares_files);
         let info = PackageInfo::from_wcp_profile(
             r#"{"type":"Proton","versionName":"11",

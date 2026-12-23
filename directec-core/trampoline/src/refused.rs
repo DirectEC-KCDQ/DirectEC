@@ -1,21 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! System calls that Android refuses to applications.
-//!
-//! Its filter does not make them fail: it sends `SIGSYS`, which ends the process.
-//! Wine tries recent system calls and does without them when they fail, so they are
-//! made to fail as on a kernel that does not have them.
 
 use libc::{c_int, c_void, siginfo_t, ucontext_t};
 use std::ptr;
 
-/// `si_code` of a signal sent by a filter.
 const SYS_SECCOMP: c_int = 1;
 
-/// Stays in place until the program installs a handler of its own.
 pub fn install() {
-    // SAFETY: an all-zero `sigaction` is valid, and `answer` has the signature that
-    // SA_SIGINFO asks for.
     unsafe {
         let mut action: libc::sigaction = std::mem::zeroed();
         action.sa_sigaction = answer as *const () as usize;
@@ -24,18 +15,11 @@ pub fn install() {
     }
 }
 
-/// Only touches its arguments, as anything else could be interrupted by the signal.
-///
-/// # Safety
-/// Only called by the kernel, with valid pointers.
 unsafe extern "C" fn answer(signal: c_int, info: *mut siginfo_t, context: *mut c_void) {
-    // SAFETY: per the contract. The kernel restores the registers from this context,
-    // and the interrupted code expects the result of its system call there.
     unsafe {
         if (*info).si_code == SYS_SECCOMP {
             set_result(&mut *context.cast(), -i64::from(libc::ENOSYS));
         } else {
-            // Sent by a program: do what would have happened without this handler.
             libc::signal(signal, libc::SIG_DFL);
             libc::raise(signal);
         }
@@ -59,7 +43,6 @@ mod tests {
 
     const FUTEX_WAITV: u32 = 449;
 
-    /// Refuses one system call to this thread, the way Android does.
     fn refuse(call: u32) {
         let step = |code: u32, jt, jf, k| libc::sock_filter {
             code: code as u16,
@@ -77,7 +60,6 @@ mod tests {
             len: steps.len() as u16,
             filter: steps.as_mut_ptr(),
         };
-        // SAFETY: the filter is valid for the call, which copies it.
         unsafe {
             assert_eq!(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0), 0);
             let mode = libc::SECCOMP_MODE_FILTER;
@@ -92,13 +74,10 @@ mod tests {
         std::thread::spawn(|| {
             refuse(FUTEX_WAITV);
             for _ in 0..3 {
-                // SAFETY: refused before its arguments are read.
                 let result = unsafe { libc::syscall(i64::from(FUTEX_WAITV), 0, 0, 0, 0, 0) };
                 let error = Error::last_os_error().raw_os_error();
                 assert_eq!((result, error), (-1, Some(libc::ENOSYS)));
             }
-            // The others still work.
-            // SAFETY: takes no argument.
             assert!(unsafe { libc::getppid() } > 0);
         })
         .join()

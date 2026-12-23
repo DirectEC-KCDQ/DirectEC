@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the Vulkan driver of the system says of itself.
 
 use crate::direct3d::{self, Abilities, Support};
 use ash::vk;
@@ -9,16 +8,13 @@ use std::ffi::CStr;
 
 #[derive(Debug, Default, Serialize)]
 pub struct Graphics {
-    /// Vulkan device, empty without a driver.
     pub gpu: String,
     pub vulkan: String,
-    /// Name and version of the driver.
     pub driver: String,
     pub bc_textures: bool,
     pub direct3d: Vec<Support>,
 }
 
-/// Names the members that are true.
 macro_rules! collect {
     ($names:ident, $from:expr, $($member:ident => $name:literal,)*) => {
         $(if $from.$member == vk::TRUE {
@@ -43,10 +39,7 @@ fn version_of(version: u32) -> String {
 
 const QUALCOMM: u32 = 0x5143;
 
-/// `None` without a driver.
 pub fn read() -> Option<Graphics> {
-    // SAFETY: the library comes with the system, whose driver is trusted to follow the
-    // specification, and the instance is not used after its destruction.
     unsafe {
         let entry = ash::Entry::load().ok()?;
         let application = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
@@ -59,11 +52,8 @@ pub fn read() -> Option<Graphics> {
     }
 }
 
-/// # Safety
-/// `device` must be one of `instance`.
 unsafe fn describe(instance: &ash::Instance, device: vk::PhysicalDevice) -> Graphics {
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
-    // SAFETY: according to the caller, with valid structures.
     let (abilities, properties) = unsafe {
         let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
         instance.get_physical_device_properties2(device, &mut properties);
@@ -73,7 +63,6 @@ unsafe fn describe(instance: &ash::Instance, device: vk::PhysicalDevice) -> Grap
     let name = text(driver.driver_name_as_c_str());
     let details = text(driver.driver_info_as_c_str());
     let details = details.lines().next().unwrap_or_default();
-    // Qualcomm writes a whole report there, but numbers its versions like Vulkan.
     let version = if properties.vendor_id == QUALCOMM {
         version_of(properties.driver_version & 0x1fff_ffff)
     } else {
@@ -88,8 +77,6 @@ unsafe fn describe(instance: &ash::Instance, device: vk::PhysicalDevice) -> Grap
     }
 }
 
-/// # Safety
-/// `device` must be one of `instance`.
 unsafe fn abilities(
     instance: &ash::Instance,
     device: vk::PhysicalDevice,
@@ -103,12 +90,9 @@ unsafe fn abilities(
         ),
         ..Abilities::default()
     };
-    // Structures of a later version may not be given to the driver.
     if found.vulkan < (1, 3) {
         return found;
     }
-    // SAFETY: according to the caller, with valid structures. Drivers leave those of
-    // extensions they do not know as they are: false.
     unsafe {
         features(instance, device, &mut found);
         limits(instance, device, properties, &mut found);
@@ -135,8 +119,6 @@ unsafe fn abilities(
     found
 }
 
-/// # Safety
-/// `device` must be one of `instance`, for Vulkan 1.3.
 unsafe fn features(instance: &ash::Instance, device: vk::PhysicalDevice, found: &mut Abilities) {
     let mut vulkan_11 = vk::PhysicalDeviceVulkan11Features::default();
     let mut vulkan_12 = vk::PhysicalDeviceVulkan12Features::default();
@@ -169,7 +151,6 @@ unsafe fn features(instance: &ash::Instance, device: vk::PhysicalDevice, found: 
         .push_next(&mut shading)
         .push_next(&mut mesh)
         .push_next(&mut atomics);
-    // SAFETY: according to the caller.
     unsafe { instance.get_physical_device_features2(device, &mut all) };
     let core = all.features;
     let names = &mut found.names;
@@ -275,8 +256,6 @@ unsafe fn features(instance: &ash::Instance, device: vk::PhysicalDevice, found: 
     collect!(names, atomics, shader_image_int64_atomics => "shaderImageInt64Atomics",);
 }
 
-/// # Safety
-/// `device` must be one of `instance`, for Vulkan 1.3.
 unsafe fn limits(
     instance: &ash::Instance,
     device: vk::PhysicalDevice,
@@ -296,7 +275,6 @@ unsafe fn limits(
         .push_next(&mut feedback)
         .push_next(&mut raster)
         .push_next(&mut shading);
-    // SAFETY: according to the caller.
     unsafe { instance.get_physical_device_properties2(device, &mut all) };
 
     let (sparse, limits) = (&properties.sparse_properties, &properties.limits);
@@ -362,8 +340,6 @@ unsafe fn limits(
     names.extend(present.map(|(name, _)| name.to_owned()));
 }
 
-/// # Safety
-/// `device` must be one of `instance`, for Vulkan 1.3.
 unsafe fn reads_all_formats(instance: &ash::Instance, device: vk::PhysicalDevice) -> bool {
     let formats = [
         vk::Format::R32_SFLOAT,
@@ -388,7 +364,6 @@ unsafe fn reads_all_formats(instance: &ash::Instance, device: vk::PhysicalDevice
     formats.into_iter().all(|format| {
         let mut third = vk::FormatProperties3::default();
         let mut all = vk::FormatProperties2::default().push_next(&mut third);
-        // SAFETY: according to the caller.
         unsafe { instance.get_physical_device_format_properties2(device, format, &mut all) };
         (third.optimal_tiling_features | third.linear_tiling_features)
             .contains(vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT)
@@ -399,7 +374,6 @@ unsafe fn reads_all_formats(instance: &ash::Instance, device: vk::PhysicalDevice
 mod tests {
     use super::*;
 
-    /// With the driver of this computer, if it has one.
     #[test]
     fn a_real_driver_is_described() {
         let Some(graphics) = read() else { return };
@@ -413,7 +387,6 @@ mod tests {
 
     #[test]
     fn versions_are_readable() {
-        // Of the driver of a Redmagic 11 Pro, without its highest bits.
         assert_eq!(version_of(0x8034_a02c & 0x1fff_ffff), "0.842.44");
         assert_eq!(version_of(vk::make_api_version(0, 1, 4, 295)), "1.4.295");
     }

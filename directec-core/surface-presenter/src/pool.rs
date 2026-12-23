@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Reuses the buffers of windows drawn by the processor.
 
-/// Free buffers kept for the next image. A window being redrawn alternates
-/// between two or three.
 const MAX_FREE: usize = 4;
 
 pub type SlotId = u64;
@@ -11,7 +8,6 @@ pub type SlotId = u64;
 #[derive(Debug)]
 enum State<F> {
     Busy,
-    /// Free once the fence is signalled, at once without fence.
     Free(Option<F>),
 }
 
@@ -23,7 +19,6 @@ struct Slot<B, F> {
     state: State<F>,
 }
 
-/// Buffers `B` guarded by fences `F`.
 #[derive(Debug)]
 pub struct Pool<B, F> {
     slots: Vec<Slot<B, F>>,
@@ -40,8 +35,6 @@ impl<B, F> Default for Pool<B, F> {
 }
 
 impl<B, F> Pool<B, F> {
-    /// A buffer nobody reads any more, or a new one. It stays reserved until
-    /// [`Self::give_back`].
     pub fn take(
         &mut self,
         size: (i32, i32),
@@ -82,19 +75,16 @@ impl<B, F> Pool<B, F> {
             .map(|slot| &slot.buffer)
     }
 
-    /// The buffer may be reused once `fence` is signalled.
     pub fn give_back(&mut self, id: SlotId, fence: Option<F>) {
         let Some(index) = self.slots.iter().position(|slot| slot.id == id) else {
             return;
         };
-        // Most recently used last, so that the oldest sizes go first.
         let mut slot = self.slots.remove(index);
         slot.state = State::Free(fence);
         self.slots.push(slot);
         let is_free = |slot: &Slot<B, F>| matches!(slot.state, State::Free(_));
         if self.slots.iter().filter(|slot| is_free(slot)).count() > MAX_FREE {
             if let Some(oldest) = self.slots.iter().position(is_free) {
-                // SurfaceFlinger holds its own reference if it still reads it.
                 self.slots.remove(oldest);
             }
         }
@@ -116,7 +106,6 @@ mod tests {
     fn a_buffer_is_reused_only_once_its_fence_is_signalled() {
         let mut pool = Pool::default();
         let (first, _) = take(&mut pool, SIZE, 1);
-        // Still displayed: another buffer is needed.
         let (second, buffer) = take(&mut pool, SIZE, 2);
         assert_eq!(buffer, 2);
         pool.give_back(first, Some(false));

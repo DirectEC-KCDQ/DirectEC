@@ -39,7 +39,6 @@ import io.github.spetnaz971.directec.data.Game
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
-/** Where the files are given to the shared library. */
 private const val SHARING = "https://github.com/DirectEC-KCDQ/DirectEC/issues/new?template=dsd.yml&title="
 
 @Composable
@@ -54,7 +53,6 @@ private fun shadersOf(model: AppModel, game: Game, refresh: Int): ShaderStatus? 
     return status
 }
 
-/** "120 shaders prêts sur 150". */
 internal fun describe(summary: ShaderSummary): String {
     val known = summary.recorded + summary.shared
     return when {
@@ -64,10 +62,8 @@ internal fun describe(summary: ShaderSummary): String {
     }
 }
 
-/** "adreno-8xx, pilote turnip-26.3.3". */
 internal fun describe(profile: ShaderProfile): String = tr("{0}, pilote {1}", profile.family, profile.driver)
 
-/** On the page of a game: the state in one line, and the question asked once. */
 @Composable
 fun ShadersPanel(model: AppModel, game: Game) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
@@ -91,7 +87,6 @@ fun ShadersPanel(model: AppModel, game: Game) {
     }
 }
 
-/** What is known of the shaders of a game, and how to exchange them. */
 @Composable
 fun ShadersScreen(model: AppModel, id: String) {
     val games by model.library.games.collectAsStateWithLifecycle()
@@ -186,7 +181,6 @@ private fun Receiving(model: AppModel, game: Game, profile: ShaderProfile?, onCh
 @Composable
 private fun Sharing(model: AppModel, game: Game, isPossible: Boolean) {
     val links = LocalUriHandler.current
-    // Kept while the player chooses where to write the file.
     var isSending by rememberSaveable { mutableStateOf(false) }
     var isExplaining by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<String?>(null) }

@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The Nano Engine: gives the threads of the game their place, and tells Android how long its
-//! images take and may take. Android then chooses the processors and their speeds for that,
-//! instead of finding out after a late image.
-//!
-//! Android only accepts the threads of the process that calls, so this happens in the game. A
-//! thread of ours does it all: the game never waits for the answers of the system.
 
 use crate::threads::role;
 use crate::{adpf, Power};
@@ -18,60 +12,41 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Time on `CLOCK_MONOTONIC`, or a duration, in nanoseconds.
 pub type Nanos = i64;
 
-/// How often the threads are looked at again.
 const LOOK: Duration = Duration::from_secs(2);
-/// The share of a processor below which a thread does not make the image late, in percent.
 const LEAST_SHARE: u64 = 5;
 const MOST_THREADS: usize = 8;
-/// Longer than any image: the game was loading, or behind another application.
 const LONGEST_WORK: Nanos = 500_000_000;
-/// How long the end of the game may wait for the engine.
 const PATIENCE: Duration = Duration::from_millis(50);
-/// Shaders compiled in less time are found in a cache.
 const COMPILATION: Duration = Duration::from_millis(3);
-/// Android ignores a program that warns it all the time.
 const WARNING_PERIOD: Duration = Duration::from_millis(500);
 
-/// An image that the game has just made.
 #[derive(Debug)]
 pub struct Image {
-    /// The thread that hands it over.
     thread: i32,
     start: Nanos,
     end: Nanos,
-    /// What it may take to be on time.
     target: Nanos,
-    /// Signalled by the graphics processor when it is drawn.
     drawn: Option<OwnedFd>,
 }
 
-/// What an image took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Work {
     pub start: Nanos,
-    /// Until it was drawn.
     pub total: Nanos,
     pub cpu: Nanos,
     pub gpu: Option<Nanos>,
 }
 
-/// How the next images differ from the last ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// They get heavier, or have less time.
     More,
-    /// One of them does.
     Once,
-    /// Nothing is known of them.
     Other,
 }
 
-/// The interface of Android.
 pub trait System {
-    /// Speaks of these threads from now on. `false` if the system refuses them.
     fn follow(&mut self, threads: &[i32], target: Nanos) -> bool;
     fn aim(&mut self, target: Nanos);
     fn report(&mut self, work: &Work);
@@ -83,7 +58,6 @@ enum News {
     Compiled,
 }
 
-/// The engines of this process with their numbers, for [`compiled`]: one for each window.
 static RUNNING: Mutex<Vec<(u64, SyncSender<News>)>> = Mutex::new(Vec::new());
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -91,7 +65,6 @@ fn running() -> MutexGuard<'static, Vec<(u64, SyncSender<News>)>> {
     RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The game compiled shaders, from any of its threads.
 pub fn compiled(took: Duration) {
     if took < COMPILATION {
         return;
@@ -106,18 +79,15 @@ pub struct Nano {
     news: Option<SyncSender<News>>,
     thread: Option<JoinHandle<()>>,
     is_closing: Arc<AtomicBool>,
-    /// When the game last went on, or handed an image over.
     since: Option<Nanos>,
 }
 
 impl Nano {
-    /// `prepare` runs first in the thread of the engine.
     pub fn new(prepare: fn()) -> Self {
         Self::with(prepare, || adpf::open(Power::from_environment()))
     }
 
     fn with<S: System>(prepare: fn(), open: impl FnOnce() -> Option<S> + Send + 'static) -> Self {
-        // A few images wait at most: a late report is of no use.
         let (news, received) = sync_channel(4);
         let is_closing = Arc::new(AtomicBool::new(false));
         let closing = is_closing.clone();
@@ -139,20 +109,16 @@ impl Nano {
         }
     }
 
-    /// The game goes on, after it waited for the screen.
     pub fn resume(&mut self, time: Nanos) {
         self.since = Some(time);
     }
 
-    /// The game hands an image over, to be drawn when `drawn` is signalled.
     pub fn present(&mut self, end: Nanos, target: Nanos, drawn: Option<OwnedFd>) {
         let Some(start) = self.since.replace(end).filter(|&start| start < end) else {
             return;
         };
-        // SAFETY: only reads the number of this thread.
         let thread = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
         if let Some(news) = &self.news {
-            // When it is full, nothing is lost.
             let _ = news.try_send(News::Image(Image {
                 thread,
                 start,
@@ -166,7 +132,6 @@ impl Nano {
 
 impl Drop for Nano {
     fn drop(&mut self) {
-        // The thread ends once nobody can tell it anything.
         self.is_closing.store(true, Ordering::Relaxed);
         running().retain(|(number, _)| *number != self.number);
         self.news = None;
@@ -176,17 +141,14 @@ impl Drop for Nano {
     }
 }
 
-/// Name of each thread, and the time of processor it used, in the ticks of the system.
 type Usage = HashMap<i32, (String, u64)>;
 
 struct Engine<S> {
     system: Option<S>,
     followed: Vec<i32>,
     target: Nanos,
-    /// When the last image was drawn.
     drawn: Nanos,
     warned: Option<Instant>,
-    /// The threads that were given a place. The player may change it afterwards.
     placed: HashSet<i32>,
     may_place: bool,
 }
@@ -232,8 +194,6 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
 }
 
 impl<S: System> Engine<S> {
-    /// Gives the threads whose role is known their priority. The usual one is kept where it
-    /// is higher already.
     fn place(&mut self, threads: &Usage, raise: &dyn Fn(i32, i32) -> bool) {
         self.placed.retain(|thread| threads.contains_key(thread));
         for (&thread, (name, _)) in threads {
@@ -267,7 +227,6 @@ impl<S: System> Engine<S> {
             return;
         }
         if cpu >= LONGEST_WORK {
-            // The scene that comes has nothing in common with the last one.
             self.warn(Change::Other);
             return;
         }
@@ -285,7 +244,6 @@ impl<S: System> Engine<S> {
             start: image.start,
             total: end - image.start,
             cpu,
-            // Before the last one was drawn, the graphics processor worked for it.
             gpu: drawn.map(|drawn| (drawn - former.max(image.start)).max(1)),
         };
         self.system
@@ -305,8 +263,6 @@ impl<S: System> Engine<S> {
     }
 }
 
-/// When the graphics processor signalled the end of an image. `None` if it takes too long, or
-/// if the game ends.
 fn wait_for(drawn: &OwnedFd, is_closing: &AtomicBool) -> Option<Nanos> {
     let mut wait = libc::pollfd {
         fd: drawn.as_raw_fd(),
@@ -315,7 +271,6 @@ fn wait_for(drawn: &OwnedFd, is_closing: &AtomicBool) -> Option<Nanos> {
     };
     let limit = now() + LONGEST_WORK;
     while !is_closing.load(Ordering::Relaxed) && now() < limit {
-        // SAFETY: one descriptor, open during the call.
         if unsafe { libc::poll(&mut wait, 1, PATIENCE.as_millis() as i32) } == 1 {
             return Some(now());
         }
@@ -328,19 +283,14 @@ fn now() -> Nanos {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: writes to the structure only.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) };
-    #[allow(clippy::unnecessary_cast)] // 32 bits on some targets.
+    #[allow(clippy::unnecessary_cast)]
     let (seconds, nanos) = (time.tv_sec as Nanos, time.tv_nsec as Nanos);
     seconds * 1_000_000_000 + nanos
 }
 
-/// Gives a thread of this process at least this priority. `false` when the system refuses:
-/// it will not change its mind.
 fn raise(thread: i32, nice: i32) -> bool {
-    // SAFETY: only reads and changes the priority of a thread of ours.
     unsafe {
-        // -1 is also a priority. A thread that is gone changes nothing either.
         if libc::getpriority(libc::PRIO_PROCESS, thread as _) <= nice {
             return true;
         }
@@ -349,10 +299,7 @@ fn raise(thread: i32, nice: i32) -> bool {
     }
 }
 
-/// The threads that work the most, and always the one that hands the images over. In the
-/// order of their numbers.
 fn busiest(before: &Usage, after: &Usage, elapsed: Duration, presenter: i32) -> Vec<i32> {
-    // Android counts a hundred ticks per second, as every Linux does for programs.
     let least = elapsed.as_millis() as u64 / 10 * LEAST_SHARE / 100;
     let mut threads: Vec<(u64, i32)> = (after.iter())
         .filter(|&(&thread, _)| thread != presenter)
@@ -370,7 +317,6 @@ fn busiest(before: &Usage, after: &Usage, elapsed: Duration, presenter: i32) -> 
     threads
 }
 
-/// Reads the threads of this process.
 fn usage() -> Usage {
     let Ok(folder) = fs::read_dir("/proc/self/task") else {
         return Usage::new();
@@ -385,8 +331,6 @@ fn usage() -> Usage {
         .collect()
 }
 
-/// Name of a thread and time it used, according to a file `stat`. The name, between brackets,
-/// may hold anything.
 fn read_stat(stat: &str) -> Option<(String, u64)> {
     let (start, end) = stat.rsplit_once(')')?;
     let (_, name) = start.split_once('(')?;
@@ -407,7 +351,6 @@ mod tests {
         let stat = "71 (a) b (c) S 1 71 71 0 -1 4194304 1 2 3 4 250 30 5 6 20 0 9 0 88";
         assert_eq!(read_stat(stat), Some(("a) b (c".into(), 280)));
         assert_eq!(read_stat("71 (a) S 1"), None);
-        // SAFETY: only reads a number.
         let process = unsafe { libc::getpid() };
         assert!(usage().contains_key(&process));
     }
@@ -420,7 +363,6 @@ mod tests {
     #[test]
     fn only_the_threads_that_work_are_followed() {
         let before = used([(1, 100), (2, 100), (3, 100)]);
-        // In two seconds: 1 used half a processor, 2 almost nothing. 4 is new.
         let after = used([(1, 200), (2, 105), (3, 100), (4, 90)]);
         let elapsed = Duration::from_secs(2);
         assert_eq!(busiest(&before, &after, elapsed, 3), [1, 3, 4]);
@@ -502,7 +444,6 @@ mod tests {
             nano.present(start + took, target, None);
             std::thread::sleep(Duration::from_millis(20));
         };
-        // Nothing is known of the threads yet.
         work(&mut nano, 1, 5, 16);
         std::thread::sleep(LOOK);
         work(&mut nano, 100, 7, 16);
@@ -517,10 +458,8 @@ mod tests {
     fn android_is_warned_but_not_all_the_time() {
         let fake = Fake::default();
         let mut engine = engine(&fake);
-        // The game was loading.
         engine.report(&image(1, 1 + LONGEST_WORK, 16), None);
         assert_eq!(fake.take(), ["warn Other"]);
-        // The player wants more images, but a warning was just given.
         engine.report(&image(10, 15, 8), None);
         assert_eq!(fake.take(), ["aim 8", "report 5 5 None"]);
         engine.warned = None;
@@ -538,12 +477,9 @@ mod tests {
     fn the_graphics_processor_is_measured_apart() {
         let fake = Fake::default();
         let mut engine = engine(&fake);
-        // The last image kept the graphics processor until 30.
         engine.drawn = 30;
         engine.report(&image(20, 25, 16), Some(50));
-        // This one had the graphics processor for itself.
         engine.report(&image(60, 65, 16), Some(90));
-        // Nobody knows when this one was drawn.
         engine.report(&image(100, 105, 16), None);
         assert_eq!(
             fake.take(),
@@ -592,11 +528,9 @@ mod tests {
         };
         engine.place(&threads(&[(1, "game"), (2, "dxvk-submit")]), &accept);
         assert_eq!(raised.take(), [(2, -10)]);
-        // The first one has a name now. The second one may have been changed by the player.
         let named = threads(&[(1, "GameThread"), (2, "dxvk-submit")]);
         engine.place(&named, &accept);
         assert_eq!(raised.take(), [(1, -10)]);
-        // The number of a thread that ended may serve again.
         engine.place(&threads(&[(1, "GameThread")]), &accept);
         engine.place(&named, &accept);
         assert_eq!(raised.take(), [(2, -10)]);
@@ -608,12 +542,9 @@ mod tests {
 
     #[test]
     fn a_priority_is_only_raised() {
-        let place = || {
-            // SAFETY: only reads the number and the priority of this thread.
-            unsafe {
-                let thread = libc::syscall(libc::SYS_gettid) as i32;
-                (thread, libc::getpriority(libc::PRIO_PROCESS, thread as _))
-            }
+        let place = || unsafe {
+            let thread = libc::syscall(libc::SYS_gettid) as i32;
+            (thread, libc::getpriority(libc::PRIO_PROCESS, thread as _))
         };
         let (thread, nice) = place();
         assert!(raise(thread, nice + 5));

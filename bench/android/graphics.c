@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// The graphics of a phone, for a machine that has none. Built as `libnativewindow.so`:
-//
-// - the images that processes share, with the functions of <android/hardware_buffer.h>, are in
-//   ordinary memory. Everything else comes from the library of Android, under another name;
-// - the Vulkan driver is the software one of Mesa. It knows nothing of Android: what the loader
-//   of DirectEC asks from the driver of a phone is done here.
 #define _GNU_SOURCE
 #define VK_USE_PLATFORM_ANDROID_KHR
 #define VK_NO_PROTOTYPES
@@ -28,11 +22,8 @@
 #define EXPORT __attribute__((visibility("default")))
 #define COUNT(array) (sizeof(array) / sizeof *(array))
 
-// Images
-
 enum {
     LARGEST_PAGE = 16384,
-    // The driver draws in blocks of this side, and keeps room for whole tiles.
     BLOCK = 4,
     TILE = 64,
 };
@@ -58,7 +49,6 @@ static uint32_t pixel_size(uint32_t format)
     }
 }
 
-// The driver may write whole tiles, beyond the last line.
 static size_t buffer_size(const AHardwareBuffer_Desc *desc)
 {
     size_t lines = ((size_t)desc->height + 2 * TILE - 1) / TILE * TILE;
@@ -67,7 +57,6 @@ static size_t buffer_size(const AHardwareBuffer_Desc *desc)
     return (size + LARGEST_PAGE - 1) / LARGEST_PAGE * LARGEST_PAGE;
 }
 
-// Takes `file`, even after a failure.
 static int open_buffer(const AHardwareBuffer_Desc *desc, int file, AHardwareBuffer **output)
 {
     AHardwareBuffer *buffer = calloc(1, sizeof *buffer);
@@ -137,7 +126,6 @@ EXPORT int AHardwareBuffer_lock(AHardwareBuffer *buffer, uint64_t usage, int32_t
         poll(&(struct pollfd){ fence, POLLIN }, 1, -1);
         close(fence);
     }
-    // Android refuses what was not announced by the allocation.
     if (!(usage & processor) || (usage & processor & ~buffer->desc.usage)) return -EINVAL;
     *address = buffer->pixels;
     return 0;
@@ -197,8 +185,6 @@ EXPORT int AHardwareBuffer_recvHandleFromUnixSocket(int socket, AHardwareBuffer 
     return open_buffer(&desc, file, output);
 }
 
-// Driver
-
 #define DRIVER "/data/data/com.termux/files/usr/lib/libvulkan_lvp.so"
 #define SHARING VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME
 
@@ -231,7 +217,6 @@ EXPORT int AHardwareBuffer_recvHandleFromUnixSocket(int socket, AHardwareBuffer 
     X(QueueWaitIdle) \
     X(WaitForFences)
 
-// The functions of Mesa. They are the same for every device.
 static struct {
     PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
 #define MEMBER(name) PFN_vk##name name;
@@ -239,7 +224,6 @@ static struct {
 #undef MEMBER
 } next;
 
-// Devices with one of their queues, and imported memory with its image. Few of each.
 struct Pair {
     struct Pair *following;
     uint64_t key;
@@ -247,7 +231,6 @@ struct Pair {
 };
 static struct Pair *queues, *imports;
 static pthread_mutex_t pairs_lock = PTHREAD_MUTEX_INITIALIZER;
-// Programs do not expect the driver to use their queues.
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void add(struct Pair **list, uint64_t key, void *value)
@@ -279,7 +262,6 @@ static void *find(struct Pair **list, uint64_t key, int is_removed)
     return value;
 }
 
-// The structure of this type in a chain.
 static void *chained(const void *chain, VkStructureType type)
 {
     VkBaseOutStructure *item = (VkBaseOutStructure *)chain;
@@ -288,7 +270,6 @@ static void *chained(const void *chain, VkStructureType type)
     return item;
 }
 
-// A type that no driver knows, hence ignores.
 #define IGNORED VK_STRUCTURE_TYPE_MAX_ENUM
 
 static VkResult give(const VkExtensionProperties *list, uint32_t available, uint32_t *count, VkExtensionProperties *output)
@@ -304,7 +285,6 @@ static VkResult give(const VkExtensionProperties *list, uint32_t available, uint
     return written < available ? VK_INCOMPLETE : VK_SUCCESS;
 }
 
-// Phones leave windows to Android.
 static uint32_t without_windows(VkExtensionProperties *list, uint32_t count)
 {
     uint32_t kept = 0;
@@ -342,7 +322,6 @@ static VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *info, cons
     VkResult result = next.CreateInstance(info, allocator, instance);
 
     if (result) return result;
-    // An instance of an older version knows fewer of them.
 #define LOAD(name) \
     { \
         PFN_vk##name function = (PFN_vk##name)next.GetInstanceProcAddr(*instance, "vk" #name); \
@@ -405,7 +384,6 @@ static VkResult VKAPI_CALL GetPhysicalDeviceImageFormatProperties2(VkPhysicalDev
     external->sType = IGNORED;
     result = next.GetPhysicalDeviceImageFormatProperties2(physical, info, properties);
     external->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO;
-    // The processor draws.
     if (usage)
         usage->androidHardwareBufferUsage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
                                             AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT;
@@ -438,7 +416,6 @@ static VkResult VKAPI_CALL GetAndroidHardwareBufferPropertiesANDROID(VkDevice de
     return result;
 }
 
-// Whether the image has its lines where the display reads them.
 static int fits(VkDevice device, const VkMemoryAllocateInfo *info, const AHardwareBuffer *buffer)
 {
     VkMemoryDedicatedAllocateInfo *dedicated = chained(info->pNext, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO);
@@ -502,7 +479,6 @@ static VkResult VKAPI_CALL CreateSemaphore(VkDevice device, const VkSemaphoreCre
     return result;
 }
 
-// Work without content, only for its semaphores and its fence.
 static VkResult submit(VkDevice device, VkSemaphore wait, VkSemaphore signal, VkFence fence)
 {
     VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -523,7 +499,6 @@ static VkResult submit(VkDevice device, VkSemaphore wait, VkSemaphore signal, Vk
     return result;
 }
 
-// There are no sync files here: the work is over when this returns -1, which means just that.
 static VkResult VKAPI_CALL GetSemaphoreFdKHR(VkDevice device, const VkSemaphoreGetFdInfoKHR *info, int *file)
 {
     VkFenceCreateInfo create = { VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
@@ -630,7 +605,6 @@ static int ignore_signal(int number, const struct sigaction *action, struct siga
     return 0;
 }
 
-// This build of the driver takes SIGUSR2 to end its threads. Wine needs it.
 static int leave_signals(struct dl_phdr_info *module, size_t size, void *address)
 {
     const ElfW(Dyn) *item = NULL;

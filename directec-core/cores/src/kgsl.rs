@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Asks the kernel for the highest frequency of an Adreno, whatever Vulkan driver the game
-//! uses. `VK_QCOM_queue_perf_hint` does the same, but only exists in Qualcomm's.
-//!
-//! Follows the public interface of the kernel, `msm_kgsl.h`, as the Pico Engine of GHLP Cores
-//! validated it on a phone. A context of our own carries the wish: that of the game is never
-//! touched, and everything ends with this process.
 
 use crate::pico::Gpu;
 use std::fs::{File, OpenOptions};
@@ -15,7 +9,6 @@ use std::os::unix::fs::OpenOptionsExt;
 
 const DEVICE: &str = "/dev/kgsl-3d0";
 
-/// `struct kgsl_device_getproperty`.
 #[repr(C)]
 struct Property {
     kind: u32,
@@ -23,7 +16,6 @@ struct Property {
     size: usize,
 }
 
-/// `struct kgsl_device_constraint`.
 #[repr(C)]
 struct Constraint {
     kind: u32,
@@ -32,20 +24,17 @@ struct Constraint {
     size: usize,
 }
 
-/// `struct kgsl_drawctxt_create`.
 #[repr(C)]
 struct Create {
     flags: u32,
     context: u32,
 }
 
-/// `struct kgsl_drawctxt_destroy`.
 #[repr(C)]
 struct Destroy {
     context: u32,
 }
 
-/// `struct kgsl_gpu_command`. Without commands nor memory, only its flags matter.
 #[repr(C)]
 #[derive(Default)]
 struct Command {
@@ -79,13 +68,10 @@ const CONSTRAINT_NONE: u32 = 0;
 const CONSTRAINT_LEVEL: u32 = 1;
 const LEVEL_MAX: u32 = 1;
 
-/// Those of a Vulkan context: timestamps given by the user (0x80), a constraint (0x800)...
 const CONTEXT_FLAGS: u32 = 0x4050_88d2;
-/// A command that draws nothing, and starts the time of the constraint again.
 const MARKER: u64 = 0x2;
 const RENEW_CONSTRAINT: u64 = 0x800;
 
-/// Refusals in a row after which the kernel is left alone.
 const MOST_REFUSALS: u32 = 5;
 
 struct Context {
@@ -108,7 +94,6 @@ impl Context {
         };
         call(&device, CREATE_CONTEXT, &mut create)?;
         if create.context == 0 {
-            // It would be that of everybody.
             return Err(io::Error::other("no context of our own"));
         }
         Ok(Self {
@@ -142,7 +127,6 @@ impl Context {
         Ok(())
     }
 
-    /// The kernel forgets a constraint after some eighty milliseconds.
     fn renew(&mut self) -> io::Result<()> {
         self.timestamp = self.timestamp.wrapping_add(1);
         let mut command = Command {
@@ -152,7 +136,6 @@ impl Context {
             ..Default::default()
         };
         match call(&self.device, GPU_COMMAND, &mut command) {
-            // An earlier fault of the context, told once.
             Err(error) if error.raw_os_error() == Some(libc::EPROTO) => Ok(()),
             result => result,
         }
@@ -172,8 +155,6 @@ impl Drop for Context {
 }
 
 fn call<T>(device: &File, request: u32, argument: &mut T) -> io::Result<()> {
-    // SAFETY: `request` holds the size of `T`, the structure that the kernel expects. What it
-    // points to outlives the call.
     let result = unsafe {
         libc::ioctl(
             device.as_raw_fd(),
@@ -187,17 +168,14 @@ fn call<T>(device: &File, request: u32, argument: &mut T) -> io::Result<()> {
     Ok(())
 }
 
-/// The graphics processor of a phone with an Adreno.
 #[derive(Default)]
 pub struct Adreno {
     context: Option<Context>,
-    /// In a row.
     refusals: u32,
     was_held: bool,
 }
 
 impl Adreno {
-    /// `None` on the other phones.
     pub fn find() -> Option<Self> {
         std::path::Path::new(DEVICE).exists().then(Self::default)
     }
@@ -253,7 +231,6 @@ mod tests {
         assert_eq!(held.collect::<Vec<_>>(), [true, true, true, true, false]);
     }
 
-    /// Sizes and numbers of `msm_kgsl.h` on 64 bits.
     #[test]
     fn requests_are_those_of_the_kernel() {
         assert_eq!(SET_PROPERTY, 0x4018_0932);

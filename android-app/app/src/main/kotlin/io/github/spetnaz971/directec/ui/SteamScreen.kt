@@ -32,7 +32,6 @@ import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.session.SessionLaunch
 
-/** What the player should know about the saves of a game, and whether to worry. */
 fun cloudLabel(state: String): Pair<String, Boolean>? = when (state) {
     "synchronized" -> tr("Sauvegardes à jour") to false
     "in-progress" -> tr("Synchronisation inachevée") to true
@@ -100,7 +99,6 @@ private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
     )
 }
 
-/** [received] is null when nothing is downloaded. */
 @Composable
 internal fun InstallStore(title: String, text: String, received: Long?, @DrawableRes icon: Int, install: () -> Unit, help: String) =
     Panel(Modifier.fillMaxWidth(), title) {

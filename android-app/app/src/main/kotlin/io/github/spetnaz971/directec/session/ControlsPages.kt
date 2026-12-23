@@ -35,7 +35,6 @@ import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
 import kotlin.math.roundToInt
 
-/** Keys a game may ask for when there is no keyboard. */
 private val keys get() = listOf(
     tr("Échap") to listOf(KeyEvent.KEYCODE_ESCAPE),
     tr("Entrée") to listOf(KeyEvent.KEYCODE_ENTER),
@@ -43,7 +42,6 @@ private val keys get() = listOf(
     tr("Alt + Entrée") to listOf(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ENTER),
 )
 
-/** Every way to play: screen, gyroscope, controllers and keyboard. */
 @Composable
 internal fun CommandsPage(state: SidebarState, actions: SessionActions) {
     TouchSections(state, actions.controls, actions.layout)
@@ -134,7 +132,6 @@ private fun describe(device: Peripheral): String = listOfNotNull(
     if (device.player != null && !device.vibrates) tr("sans vibration") else null,
 ).joinToString("  ·  ")
 
-/** Which button of the controller does what in the game. */
 @Composable
 private fun Exchange(state: SidebarState, actions: ControlActions) {
     val controls = state.controls
@@ -162,7 +159,6 @@ private fun Exchange(state: SidebarState, actions: ControlActions) {
     }
 }
 
-/** Starts where there is no button, and moves away from those the player puts there. */
 @Composable
 internal fun ArrangeBar(arranging: Arranging, modifier: Modifier = Modifier) {
     BackHandler(onBack = arranging.end)

@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//
-// Decodes the textures that the games of a computer bring, BC1 to BC7, for the drivers
-// that cannot read them. One invocation decodes one block of 4 x 4 pixels.
-// Written from the Khronos Data Format Specification, sections 18 to 20.
-//
-// It leaves the descriptors and the push constants of the game alone: `build.rs` makes the
-// three buffers be reached by their addresses, those of the two first being in the private
-// variables, and that of the tables in two specialization constants.
 
 @group(0) @binding(0) var<storage, read> blocks: array<u32>;
 @group(0) @binding(1) var<storage, read_write> texels: array<u32>;
@@ -15,7 +7,6 @@
 var<private> blocks_at: vec2<u32>;
 var<private> texels_at: vec2<u32>;
 
-// The same as `Kind`, in Rust.
 const BC1_OPAQUE = 0u;
 const BC1 = 1u;
 const BC2 = 2u;
@@ -28,15 +19,12 @@ const BC6 = 8u;
 const BC6_SIGNED = 9u;
 const BC7 = 10u;
 
-// Where each table begins, the same as in `tables.rs`.
 const TWO_PARTS = 0u;
 const THREE_PARTS = 64u;
 const ANCHORS = 128u;
 const BC7_MODES = 192u;
 const BC6_MODES = 208u;
 const BC6_RUNS = 24u;
-// What there is to do, eight words each time: two addresses, a size in blocks, a kind, and
-// how many blocks there are from a line to the next.
 const JOBS = 1024u;
 
 var<private> block: vec4<u32>;
@@ -52,7 +40,6 @@ fn bits(start: u32, count: u32) -> u32 {
     return value & ((1u << count) - 1u);
 }
 
-// Among 4, 8 or 16 steps from 0 to 64.
 fn weight(index: u32, width: u32) -> u32 {
     let last = (1u << width) - 1u;
     return (index * 64u + (last >> 1u)) / last;
@@ -62,8 +49,6 @@ fn mixed(begin: vec4<u32>, finish: vec4<u32>, share: u32) -> vec4<u32> {
     return (begin * (64u - share) + finish * share + 32u) >> vec4(6u);
 }
 
-// BC1 to BC5
-
 fn color565(value: u32) -> vec4<u32> {
     let red = value >> 11u;
     let green = (value >> 5u) & 63u;
@@ -71,7 +56,6 @@ fn color565(value: u32) -> vec4<u32> {
     return vec4((red << 3u) | (red >> 2u), (green << 2u) | (green >> 4u), (blue << 3u) | (blue >> 2u), 255u);
 }
 
-// The colors of the two words from `first`. BC2 and BC3 always have four of them.
 fn colors(first: u32, has_three: bool, hole: vec4<u32>) {
     let ends = block[first];
     let begin = color565(ends & 0xffffu);
@@ -88,19 +72,16 @@ fn colors(first: u32, has_three: bool, hole: vec4<u32>) {
     }
 }
 
-// Rounds to the nearest, away from zero in the middle.
 fn divided(value: i32, by: i32) -> i32 {
     return (value + select(by / 2, -by / 2, value < 0)) / by;
 }
 
-// One channel of the two words from `first`: BC3 to BC5.
 fn channel(first: u32, target_channel: u32, is_signed: bool) {
     var begin = i32(block[first] & 255u);
     var finish = i32((block[first] >> 8u) & 255u);
     var low = 0;
     var high = 255;
     if is_signed {
-        // -128 is another way to write -1.
         begin = max((begin << 24u) >> 24u, -127);
         finish = max((finish << 24u) >> 24u, -127);
         low = -127;
@@ -130,9 +111,6 @@ fn plain_alpha() {
     }
 }
 
-// BC6 and BC7
-
-// Which pair of ends a pixel mixes.
 fn part_of(pixel: u32, parts: u32, shape: u32) -> u32 {
     if parts == 1u {
         return 0u;
@@ -143,7 +121,6 @@ fn part_of(pixel: u32, parts: u32, shape: u32) -> u32 {
     return (tables[THREE_PARTS + shape] >> (2u * pixel)) & 3u;
 }
 
-// The first index of each part misses its highest bit, always zero.
 fn is_anchor(pixel: u32, parts: u32, shape: u32) -> bool {
     if pixel == 0u {
         return true;
@@ -189,7 +166,6 @@ fn bc7() {
         ends[end].w = bits(at, alpha_bits);
         at += alpha_bits;
     }
-    // One more low bit, for each end or for the two of a part.
     let own = (first >> 24u) & 1u;
     let shared_bit = (first >> 25u) & 1u;
     let extra = own | shared_bit;
@@ -209,7 +185,6 @@ fn bc7() {
     }
     at += own * 2u * parts + shared_bit * parts;
 
-    // The second indices, if any, follow all the first ones.
     var at2 = at + 16u * index_bits - parts;
     for (var pixel = 0u; pixel < 16u; pixel++) {
         let part = part_of(pixel, parts, shape);
@@ -245,7 +220,6 @@ fn extended(value: i32, width: u32) -> i32 {
     return (value << (32u - width)) >> (32u - width);
 }
 
-// Spreads a value of `width` bits over 16.
 fn spread(value: i32, width: u32, is_signed: bool) -> i32 {
     if value == 0 {
         return 0;
@@ -272,11 +246,9 @@ fn spread(value: i32, width: u32, is_signed: bool) -> i32 {
 fn bc6(is_signed: bool) {
     var mode = bits(0u, 2u);
     if mode > 1u {
-        // The others have five bits, of which the lowest are 10 or 11.
         mode = 2u + bits(2u, 3u) + 8u * (mode & 1u);
     }
     let place = BC6_MODES + (1u + BC6_RUNS) * mode;
-    // Those that do not exist are black, and written as such in the table.
     let widths = tables[place];
     if widths == 0u {
         for (var pixel = 0u; pixel < 16u; pixel++) {
@@ -291,7 +263,6 @@ fn bc6(is_signed: bool) {
     var raw: array<vec4<u32>, 4>;
     var at = select(5u, 2u, mode < 2u);
     for (var index = 1u; index <= BC6_RUNS; index++) {
-        // End, channel, first bit, length and order of a few bits.
         let run = tables[place + index];
         let length = (run >> 8u) & 15u;
         if length == 0u {
@@ -338,8 +309,6 @@ fn bc6(is_signed: bool) {
     }
 }
 
-// Reads a block, decodes it and writes its pixels. The compiler takes the addresses at the
-// very beginning of a function: they must have been set before this one.
 fn decode(place: vec2<u32>, size: vec2<u32>, job: u32) {
     let kind = tables[job + 6u];
     let is_small = kind <= BC1 || kind == BC4 || kind == BC4_SIGNED;
@@ -350,7 +319,6 @@ fn decode(place: vec2<u32>, size: vec2<u32>, job: u32) {
         block.z = blocks[start + 2u];
         block.w = blocks[start + 3u];
     }
-    // In words, for four pixels.
     var wide = 4u;
     switch kind {
         case BC1_OPAQUE: { colors(0u, true, vec4(0u, 0u, 0u, 255u)); }
@@ -403,7 +371,6 @@ fn decode(place: vec2<u32>, size: vec2<u32>, job: u32) {
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) place: vec3<u32>) {
-    // The first group of a dispatch says which job it is.
     let job = JOBS + 8u * place.z;
     let size = vec2(tables[job + 4u], tables[job + 5u]);
     if any(place.xy >= size) {

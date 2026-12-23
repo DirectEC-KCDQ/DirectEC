@@ -1,49 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Input events and keyboard state.
 
-/// Events from the Android side. Positions are in monitor coordinates, keys
-/// and buttons use the codes of `linux/input-event-codes.h`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InputEvent {
-    PointerMotion {
-        x: f64,
-        y: f64,
-    },
-    /// Movement of a mouse, in its own units.
-    PointerDelta {
-        dx: f64,
-        dy: f64,
-    },
-    PointerButton {
-        button: u32,
-        pressed: bool,
-    },
-    /// Positive values scroll right and down, in pixels.
-    PointerScroll {
-        dx: f64,
-        dy: f64,
-    },
-    Key {
-        code: u32,
-        pressed: bool,
-    },
-    TouchDown {
-        finger: i32,
-        x: f64,
-        y: f64,
-    },
-    TouchMotion {
-        finger: i32,
-        x: f64,
-        y: f64,
-    },
-    TouchUp {
-        finger: i32,
-    },
+    PointerMotion { x: f64, y: f64 },
+    PointerDelta { dx: f64, dy: f64 },
+    PointerButton { button: u32, pressed: bool },
+    PointerScroll { dx: f64, dy: f64 },
+    Key { code: u32, pressed: bool },
+    TouchDown { finger: i32, x: f64, y: f64 },
+    TouchMotion { finger: i32, x: f64, y: f64 },
+    TouchUp { finger: i32 },
 }
 
-/// Masks of the real modifiers, in the order fixed by X11 and kept by XKB.
 const SHIFT: u32 = 1;
 const LOCK: u32 = 1 << 1;
 const CONTROL: u32 = 1 << 2;
@@ -71,7 +40,6 @@ fn locking_modifier(code: u32) -> Option<u32> {
     }
 }
 
-/// Keys held down and resulting modifiers.
 #[derive(Debug, Clone, Default)]
 pub struct Keyboard {
     pressed: Vec<u32>,
@@ -79,8 +47,6 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
-    /// Returns `false` for a repeated press or an unknown release, which must
-    /// not be forwarded: clients generate repetitions themselves.
     pub fn update(&mut self, code: u32, pressed: bool) -> bool {
         let known = self.pressed.iter().position(|&held| held == code);
         match (known, pressed) {
@@ -101,7 +67,6 @@ impl Keyboard {
         &self.pressed
     }
 
-    /// `(depressed, locked)` masks of `wl_keyboard.modifiers`.
     pub fn modifiers(&self) -> (u32, u32) {
         let held = self
             .pressed
@@ -112,11 +77,6 @@ impl Keyboard {
     }
 }
 
-/// Keymap sent to clients. Its includes are resolved by libxkbcommon in the
-/// data shipped with Wine, designated by `XKB_CONFIG_ROOT`.
-///
-/// `layout` is an XKB name such as `fr`, or `ch(fr)` for a variant; anything
-/// unusual falls back to `us`.
 pub fn keymap(layout: &str) -> String {
     let is_name = |name: &str| {
         (1..=16).contains(&name.len())

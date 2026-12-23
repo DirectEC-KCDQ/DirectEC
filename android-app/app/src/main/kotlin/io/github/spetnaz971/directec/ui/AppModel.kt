@@ -111,16 +111,13 @@ enum class Tab(private val french: String) {
     val label: String get() = tr(french)
 }
 
-/** Always the last version, from Valve itself. Never part of DirectEC. */
 private const val STEAM_SETUP = "https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe"
 private const val STEAM_CLIENT = "steam-client"
 
-/** From Epic itself, in the same way. */
 private const val EPIC_SETUP =
     "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
 private const val EPIC_CLIENT = "epic-client"
 
-/** Without a question. DXVK and VKD3D replace its DirectX, and it would start in the middle of its installation. */
 private const val EPIC_OPTIONS = "/qn SKIP_AUTOLAUNCH=1 SKIP_DIRECTX=1"
 
 sealed interface Screen {
@@ -156,15 +153,12 @@ sealed interface Screen {
 
     data object Updates : Screen
 
-
     data class Legal(val text: LegalText) : Screen
 }
 
-/** Steps of the import of a game. */
 sealed interface Import {
     data object Picking : Import
 
-    /** `path` is null if the folder can only be copied. */
     data class Located(val tree: Uri, val name: String, val path: String?) : Import
 
     data class Copying(val copied: Long, val total: Long) : Import
@@ -174,10 +168,8 @@ sealed interface Import {
     data class Choosing(val folder: File, val isCopied: Boolean, val executables: List<Executable>) : Import
 }
 
-/** Something to tell the player. */
 data class Notice(val title: String, val text: String, val remedy: Remedy? = null, val gameId: String? = null)
 
-/** Everything the screens show, and everything they can do. */
 class AppModel @JvmOverloads constructor(
     application: Application,
     backend: Backend = NativeBackend,
@@ -214,17 +206,13 @@ class AppModel @JvmOverloads constructor(
     val notice: StateFlow<Notice?> = mutableNotice.asStateFlow()
     val import: StateFlow<Import> = mutableImport.asStateFlow()
 
-    /** Null until it was looked at. */
     val steam: StateFlow<SteamStatus?> = mutableSteam.asStateFlow()
 
-    /** Bytes of the installer received so far, null when nothing is downloaded. */
     val steamDownload: StateFlow<Long?> = mutableSteamDownload.asStateFlow()
 
-    /** As [steam] and [steamDownload]. */
     val epic: StateFlow<EpicStatus?> = mutableEpic.asStateFlow()
     val epicDownload: StateFlow<Long?> = mutableEpicDownload.asStateFlow()
 
-    /** Games dropped there through USB need no permission. */
     val dropFolder: File? = application.getExternalFilesDir("Jeux")
 
     init {
@@ -238,8 +226,6 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    // Navigation
-
     fun open(screen: Screen) = mutableScreens.update { if (screen is Screen.Main) listOf(screen) else it + screen }
 
     fun back() = mutableScreens.update { if (it.size > 1) it.dropLast(1) else it }
@@ -248,7 +234,6 @@ class AppModel @JvmOverloads constructor(
         mutableNotice.value = null
     }
 
-    /** Errors the player can understand are shown; the others are bugs. */
     private fun attempt(title: String = tr("Un problème est survenu"), work: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
@@ -260,11 +245,8 @@ class AppModel @JvmOverloads constructor(
             }
         }
 
-    // Components
-
     fun install(entries: List<CatalogEntry>) {
         viewModelScope.launch {
-            // One after the other: the first failure is enough to understand.
             for (entry in entries) if (!setup.install(entry)) return@launch
             sounds.play(Sound.Done)
         }
@@ -274,7 +256,6 @@ class AppModel @JvmOverloads constructor(
 
     fun remove(component: Component) = attempt { setup.remove(component) }
 
-    /** Asks for the last catalogue, unless it is recent. */
     fun refreshCatalog() = attempt {
         news.refresh(isAsked = false)
         setup.offer(news.catalog)
@@ -285,8 +266,6 @@ class AppModel @JvmOverloads constructor(
             if (it.moveToFirst()) it.getString(0) else null
         }
     }
-
-    // Import of a game
 
     fun startImport() {
         cancelImport()
@@ -310,7 +289,6 @@ class AppModel @JvmOverloads constructor(
 
     val canReadStorage: Boolean get() = Environment.isExternalStorageManager()
 
-    /** Plays the game from where it is. */
     fun useInPlace(folder: File) {
         importJob = attempt { search(folder, isCopied = false) }
     }
@@ -331,7 +309,6 @@ class AppModel @JvmOverloads constructor(
         importJob?.invokeOnCompletion { if (mutableImport.value is Import.Copying) mutableImport.value = Import.Picking }
     }
 
-    /** Folders put by the player in [dropFolder]. */
     suspend fun droppedFolders(): List<File> = withContext(Dispatchers.IO) {
         val known = library.games.value.map(Game::folder)
         dropFolder?.listFiles()?.filter { it.isDirectory && it.path !in known }?.sortedBy { it.name }.orEmpty()
@@ -376,11 +353,8 @@ class AppModel @JvmOverloads constructor(
         shelf.dress(game)
     }
 
-    // Windows modules
-
     private val modules = viewModelScope.async(start = CoroutineStart.LAZY) { core.modules() }
 
-    /** What the player may add to Windows, in the order of the screen. */
     suspend fun modules(): List<WindowsModule> = modules.await()
 
     fun useModule(game: Game, module: WindowsModule, isOn: Boolean) = attempt {
@@ -391,12 +365,9 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    // One game
-
     suspend fun resolve(game: Game): Resolved =
         core.resolve(game.inspection, hardware.first { it != null }!!, game.player)
 
-    /** Null gives the choice back to DirectEC. */
     fun change(game: Game, values: Map<String, JsonElement?>) = attempt {
         library.update(game.id) { it.changedBy(values) }
     }
@@ -410,7 +381,6 @@ class AppModel @JvmOverloads constructor(
 
     fun clearCache(game: Game) = attempt { core.clearCache(game.prefix, game.fingerprint) }
 
-    /** Not for the games of a store, whose environment is shared. */
     fun remove(game: Game, keepsSaves: Boolean) = attempt(tr("Suppression incomplète")) {
         check(!game.isFromStore) { "a store removes its own games" }
         open(Screen.Main(Tab.Games))
@@ -425,7 +395,6 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    /** Calls [start] once everything is ready, or explains what is missing. */
     fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         if (game.isFromSteam) applySteamSpeed()
         launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
@@ -462,7 +431,6 @@ class AppModel @JvmOverloads constructor(
         SessionRequest(target, settings, prefix, fingerprint, hardware.first { it != null }!!.gpu, Build.FINGERPRINT)
 
     private suspend fun launch(launch: SessionLaunch, start: suspend (SessionLaunch) -> Unit) {
-        // Never while a game runs.
         doctorJob?.cancelAndJoin()
         doctor.leave()
         val phone = hardware.first { it != null }!!
@@ -477,13 +445,10 @@ class AppModel @JvmOverloads constructor(
         start(launch)
     }
 
-    // Direct'Doctor: only from its own screen
-
     private var doctorJob: Job? = null
 
     fun examine(game: Game, symptom: String?) = visit { doctor.examine(game, symptom) }
 
-    /** Applies [treatment], after a copy of the saves if it touches the files of the game. */
     fun treat(game: Game, cause: Cause, treatment: Treatment) = visit {
         if (doctor.treat(game, cause, treatment, modules())) sounds.play(Sound.Done)
     }
@@ -496,11 +461,8 @@ class AppModel @JvmOverloads constructor(
         if (doctorJob?.isActive != true) doctorJob = attempt(work = work)
     }
 
-    // Steam
-
     fun refreshSteam() = attempt { mutableSteam.value = shelf.syncSteam() }
 
-    /** Downloads the installer from Valve, then runs it without a question. */
     fun installSteam(start: (SessionLaunch) -> Unit) = attempt(tr("Steam non installé")) {
         val installer = fetchInstaller(STEAM_SETUP, "steam/SteamSetup.exe", mutableSteamDownload)
         startClient(STEAM_CLIENT, STEAM_PREFIX, tr("Installation de Steam"), installing(installer), installer.path, arguments("/S"), start)
@@ -510,7 +472,6 @@ class AppModel @JvmOverloads constructor(
         val installer = File(context.cacheDir, name)
         try {
             received.value = 0
-            // Yesterday's version may be gone from the servers it would ask.
             installer.delete()
             download(from, installer) { received.value = it }
             sounds.play(Sound.Done)
@@ -529,7 +490,6 @@ class AppModel @JvmOverloads constructor(
 
     fun chooseSteamSpeed(speed: SteamSpeed) = preferences.change { it.copy(steamSpeed = speed) }
 
-    /** The settings of Steam may be damaged: it writes new ones, and downloads all the same. */
     private suspend fun applySteamSpeed() = try {
         core.setSteamSpeed(preferences.options.value.steamSpeed)
     } catch (_: CoreException) {
@@ -538,7 +498,6 @@ class AppModel @JvmOverloads constructor(
     suspend fun achievements(game: Game): List<Achievement> =
         game.steamApp?.takeIf { game.isFromSteam }?.let { core.achievements(it, Texts.language) }?.achievements.orEmpty()
 
-    /** [page] is one of the core, null for the first one. */
     fun openSteam(isBigPicture: Boolean, page: String? = null, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         val program = mutableSteam.value?.program ?: return@attempt
         val target = buildJsonObject {
@@ -548,16 +507,12 @@ class AppModel @JvmOverloads constructor(
         }
         applySteamSpeed()
         val isExtreme = preferences.options.value.steamSpeed == SteamSpeed.Extreme
-        // Steam unpacks as it downloads, and may be waiting for the processor.
         val choices = if (isExtreme) mapOf("power_mode" to JsonPrimitive("performance")) else emptyMap()
         startClient(STEAM_CLIENT, STEAM_PREFIX, "Steam", target, program, choices, start)
     }
 
-    // Epic Games
-
     fun refreshEpic() = attempt { mutableEpic.value = shelf.syncEpic() }
 
-    /** Downloads the installer from Epic, then runs it without a question. */
     fun installEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Epic Games non installé")) {
         val installer = fetchInstaller(EPIC_SETUP, "epic/EpicInstaller.msi", mutableEpicDownload)
         startClient(EPIC_CLIENT, EPIC_PREFIX, tr("Installation d'Epic Games"), installing(installer), installer.path, arguments(EPIC_OPTIONS), start)
@@ -582,9 +537,6 @@ class AppModel @JvmOverloads constructor(
         launch(SessionLaunch(id, name, request, preferences.options.value)) { start(it) }
     }
 
-    // Covers
-
-    /** The answer to the question asked once. */
     fun lookForCovers(isAllowed: Boolean) = attempt {
         preferences.change { it.copy(looksForCovers = isAllowed) }
         shelf.dressAll()
@@ -602,7 +554,6 @@ class AppModel @JvmOverloads constructor(
         if (!shelf.choose(game, from)) mutableNotice.value = Notice(tr("Pochette introuvable"), tr("Steam n'a pas d'image pour ce jeu."))
     }
 
-    /** Forgets the choice of the player. */
     fun findCover(game: Game) = attempt(tr("Pochette introuvable")) { shelf.dress(game, isAsked = true) }
 
     suspend fun searchStore(name: String): List<StoreGame>? = try {
@@ -611,11 +562,8 @@ class AppModel @JvmOverloads constructor(
         null
     }
 
-    // Saves
-
     suspend fun saves(game: Game): List<SaveCopy> = core.saves(game.prefix)
 
-    /** Copies the current saves; tells if there was something new. */
     fun keepSaves(game: Game, then: (Boolean) -> Unit) = attempt(tr("Copie impossible")) {
         then(core.keepSaves(game.prefix, game.ownFolder) != null)
     }
@@ -645,27 +593,20 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    // Shaders
-
     suspend fun shaders(game: Game): ShaderStatus = core.shaders(sessionOf(game))
 
-    /** The answer to the question asked once. */
     fun receiveShaders(isAllowed: Boolean) = preferences.change { it.copy(receivesShaders = isAllowed) }
 
-    /** Asks the shared library, silently: a game works as well without it. */
     fun refreshShaders(game: Game) = viewModelScope.launch {
         val network = context.getSystemService(ConnectivityManager::class.java)
         if (preferences.options.value.receivesShaders != true || network.isActiveNetworkMetered) return@launch
         try {
             shaderLibrary.fetch(sessionOf(game), isAsked = false)
         } catch (_: IOException) {
-            // Tomorrow, or when the player asks.
         } catch (_: CoreException) {
-            // The screen of the shaders explains it when the player asks.
         }
     }
 
-    /** Asks now; [then] is given a sentence for the player. */
     fun downloadShaders(game: Game, then: (String) -> Unit) = attempt(tr("Shaders non reçus")) {
         val fetched = shaderLibrary.fetch(sessionOf(game), isAsked = true)
         then(
@@ -714,10 +655,8 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    /** `outcome` is null when the session died without a word. */
     fun ended(outcome: SessionOutcome?) = attempt {
         setup.ended(outcome?.hasRun == true)
-        // Even after a crash: the game may have saved before.
         val played = library.games.value.let { games -> games.find { it.id == outcome?.gameId } ?: games.firstOrNull() }
         if (outcome?.gameId != STEAM_CLIENT && outcome?.gameId != EPIC_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
         if (played?.isFromSteam == true || outcome?.gameId == STEAM_CLIENT) refreshSteam()
@@ -753,9 +692,6 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    // Settings
-
-    /** What the graphics driver of the system can do. */
     suspend fun probe(): Probe = core.probe()
 
     suspend fun volumes(): List<Volume> = volumesOf(context)
@@ -777,7 +713,6 @@ class AppModel @JvmOverloads constructor(
 
     fun importCapture(picture: Uri, then: (Capture) -> Unit) = attempt(tr("Image refusée")) { then(importCapture(context, picture)) }
 
-    /** Writes [text] where the player wants. */
     fun export(text: String, target: Uri) = attempt(tr("Export impossible")) {
         withContext(Dispatchers.IO) {
             val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
@@ -787,8 +722,6 @@ class AppModel @JvmOverloads constructor(
 
     override fun onCleared() = sounds.release()
 
-    // Log
-
     suspend fun lastLog(): String = withContext(Dispatchers.IO) {
         val file = File(context.filesDir, "logs/session.log")
         if (file.exists()) file.readText() else ""
@@ -797,7 +730,6 @@ class AppModel @JvmOverloads constructor(
     fun exportLog(target: Uri) = viewModelScope.launch { export(lastLog(), target) }
 
     companion object {
-        /** What the button of a [Notice] does, null without a button. */
         fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
             "change-setting" -> tr("Appliquer")
             "change-driver" -> tr("Changer de pilote")
@@ -807,5 +739,4 @@ class AppModel @JvmOverloads constructor(
     }
 }
 
-/** The value chosen by the player for a key, or by DirectEC. */
 fun Resolved.value(key: String): JsonPrimitive? = settings[key] as? JsonPrimitive

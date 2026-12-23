@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Compiles the shaders, for Vulkan 1.0 without any extension.
 
 use naga::back::spv;
 use naga::proc::{BoundsCheckPolicies, BoundsCheckPolicy};
@@ -20,9 +19,7 @@ fn compile(source: &str) -> Vec<u32> {
         .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
     let options = spv::Options {
         lang_version: (1, 0),
-        // Neither names nor an inverted Y axis.
         flags: spv::WriterFlags::empty(),
-        // Every coordinate goes through a sampler that clamps, and every loop is short.
         bounds_check_policies: BoundsCheckPolicies {
             index: BoundsCheckPolicy::Unchecked,
             buffer: BoundsCheckPolicy::Unchecked,

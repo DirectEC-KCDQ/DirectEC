@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! A game that uses compressed textures, with a real driver alone, then through the loader
-//! that decodes them: it must see the same pixels.
 #![cfg(target_os = "linux")]
 
 use ash::vk::{self, Format};
@@ -25,7 +23,6 @@ fn main(@builtin(global_invocation_id) at: vec3<u32>) {
 ";
 const SIZE: u32 = 60;
 const LEVELS: u32 = 6;
-/// 60, 30, 15, 7, 3 and 1 pixels wide.
 const PIXELS: usize = 3600 + 900 + 225 + 49 + 9 + 1;
 const COPIED: vk::ImageLayout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
 const ALL: vk::ImageLayout = vk::ImageLayout::GENERAL;
@@ -60,12 +57,7 @@ struct Seen {
     pixels: Vec<[f32; 4]>,
 }
 
-/// Everything a game does with a texture: `view` is the format it reads it in.
-///
-/// # Safety
-/// The entry must be that of a working loader.
 unsafe fn play(entry: &ash::Entry, view: Format) -> Seen {
-    // SAFETY: called as specified, with valid structures.
     unsafe {
         let program = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
         let create = vk::InstanceCreateInfo::default().application_info(&program);
@@ -94,7 +86,6 @@ unsafe fn play(entry: &ash::Entry, view: Format) -> Seen {
                     .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR),
             can(vk::ImageUsageFlags::COLOR_ATTACHMENT),
         );
-        // DXVK 3 describes textures without any view if it can.
         let extensions = instance.enumerate_device_extension_properties(physical);
         let has_other_ways = extensions.unwrap().iter().any(|found| {
             let name = found.extension_name_as_c_str().unwrap();
@@ -131,7 +122,6 @@ unsafe fn play(entry: &ash::Entry, view: Format) -> Seen {
             device.allocate_memory(&info, None).unwrap()
         };
 
-        // Two textures: the second one receives a copy of the first.
         let formats = [Format::BC7_UNORM_BLOCK, Format::BC7_SRGB_BLOCK];
         let mut list = vk::ImageFormatListCreateInfo::default().view_formats(&formats);
         let info = vk::ImageCreateInfo::default()
@@ -270,14 +260,12 @@ unsafe fn play(entry: &ash::Entry, view: Format) -> Seen {
             let flags = vk::DependencyFlags::empty();
             device.cmd_pipeline_barrier(commands[0], stage, stage, flags, &[], &[], &[barrier]);
         };
-        // A game uses its command buffers again and again, and both forms of the copies.
         for round in 0..3 {
             let flags = vk::CommandPoolResetFlags::empty();
             device.reset_command_pool(pool, flags).unwrap();
             let info = vk::CommandBufferBeginInfo::default();
             device.begin_command_buffer(commands[0], &info).unwrap();
             let point = vk::PipelineBindPoint::COMPUTE;
-            // Before the copies, which must not change what the game has bound.
             device.cmd_bind_pipeline(commands[0], point, pipeline);
             device.cmd_bind_descriptor_sets(commands[0], point, layout, 0, &sets, &[]);
             let [(first, _), (second, _)] = images;
@@ -379,7 +367,6 @@ unsafe fn play(entry: &ash::Entry, view: Format) -> Seen {
 
 #[test]
 fn a_game_sees_the_same_textures() {
-    // SAFETY: the library of the system.
     let system = match unsafe { ash::Entry::load() } {
         Ok(entry) => entry,
         Err(error) => {
@@ -395,7 +382,6 @@ fn a_game_sees_the_same_textures() {
         enumerate_instance_extension_properties: (system.fp_v1_0())
             .enumerate_instance_extension_properties,
     });
-    // SAFETY: the functions of the loader.
     let ours = unsafe {
         ash::Entry::from_static_fn(ash::StaticFn {
             get_instance_proc_addr: vkGetInstanceProcAddr,
@@ -404,10 +390,8 @@ fn a_game_sees_the_same_textures() {
     std::env::set_var("DIRECTEC_BCN", "full");
     for (view, limit) in [
         (Format::BC7_UNORM_BLOCK, 0.0),
-        // Drivers round the curve of these colors in their own way.
         (Format::BC7_SRGB_BLOCK, 0.002),
     ] {
-        // SAFETY: both loaders work.
         let [theirs, ours] = unsafe { [play(&system, view), play(&ours, view)] };
         assert_eq!((theirs.features, ours.features), (vk::TRUE, vk::TRUE));
         assert!(!ours.has_other_ways);

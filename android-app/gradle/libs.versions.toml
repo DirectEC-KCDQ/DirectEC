@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 [versions]
 agp = "9.5.3"
-# The newest one CodeQL can read.
 kotlin = "2.4.21"
 compose-bom = "2026.12.00"
 activity = "1.13.1"

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The native methods of `NativeCore.kt`.
 
 use crate::core::{Core, Failure};
 use crate::session::{Panel, Session};
@@ -16,14 +15,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 static CORE: OnceLock<Core> = OnceLock::new();
-/// One session per process, which ends with it.
 static SESSION: Mutex<Option<Arc<Session>>> = Mutex::new(None);
 
 fn current() -> MutexGuard<'static, Option<Arc<Session>>> {
     SESSION.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Runs `action` on the session, without preventing its end.
 fn with<T>(action: impl FnOnce(&Session) -> T) -> Option<T> {
     let session = current().clone();
     session.map(|session| action(&session))
@@ -41,7 +38,6 @@ fn text(env: &mut JNIEnv<'_>, string: &JString<'_>) -> Result<String, Failure> {
         .map_err(|error| Failure::new("internal", error))
 }
 
-/// Null when Java is out of memory: an exception is then pending.
 fn give(env: &JNIEnv<'_>, text: &str) -> jstring {
     env.new_string(text)
         .map_or(std::ptr::null_mut(), |string| string.into_raw())
@@ -56,7 +52,6 @@ fn outcome(env: &JNIEnv<'_>, result: Result<(), Failure>) -> jstring {
 }
 
 fn window(env: &JNIEnv<'_>, surface: &JObject<'_>) -> Result<Window, Failure> {
-    // SAFETY: both come from Java, for the time of the call.
     let window = unsafe { Window::from_surface(env.get_raw().cast(), surface.as_raw().cast()) };
     window.ok_or_else(|| Failure::new("no-window", "the surface was released"))
 }
@@ -71,7 +66,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_init(
     let result = (|| {
         if CORE.get().is_none() {
             let core = Core::new(&text(&mut env, &files)?, &text(&mut env, &native_libs)?)?;
-            // Another thread may have been faster, with the same folders.
             let _ = CORE.set(core);
         }
         Ok(())
@@ -126,7 +120,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_startSessi
     outcome(&env, result)
 }
 
-/// Empty when nothing happened in time, or without session.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_nextEvent(
     env: JNIEnv<'_>,
@@ -147,7 +140,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_cancelSess
     with(Session::cancel);
 }
 
-/// Starts the game at once, whatever shaders are left to compile.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_skipShaders(
     _: JNIEnv<'_>,
@@ -156,7 +148,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_skipShader
     with(Session::skip_shaders);
 }
 
-/// The task manager of Windows. Nothing happens without session.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_openTaskManager(
     env: JNIEnv<'_>,
@@ -166,8 +157,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_openTaskMa
     outcome(&env, result.map_err(Failure::from))
 }
 
-/// Highest frame rate of the running game, 0 for none, and refresh rate of the screen in
-/// millihertz.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_limitFrameRate(
     _: JNIEnv<'_>,
@@ -183,8 +172,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_limitFrame
     with(|session| session.display.limit_frame_rate(rate));
 }
 
-/// Images displayed for each one of the game, and the sharpness in percent of those enlarged
-/// to the screen, negative to leave their size.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_finishImages(
     _: JNIEnv<'_>,
@@ -201,7 +188,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_finishImag
     with(|session| session.display.finish_images(finishing));
 }
 
-/// The side bar is over the game, or no longer.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_showMenu(
     _: JNIEnv<'_>,
@@ -211,14 +197,12 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_showMenu(
     with(|session| session.display.show_menu(is_shown != 0));
 }
 
-/// Ends the session, which may take a few seconds.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_closeSession(
     _: JNIEnv<'_>,
     _: JObject<'_>,
 ) {
     let session = current().take();
-    // The lock is released: inputs may still arrive meanwhile.
     drop(session);
 }
 
@@ -246,7 +230,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_resizeWind
     with(|session| session.display.resize((width, height)));
 }
 
-/// Returns once the surface may be destroyed.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_detachWindow(
     _: JNIEnv<'_>,
@@ -282,12 +265,10 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_log(
     give(&env, &log.to_string())
 }
 
-/// Times come from `SystemClock.uptimeMillis`; Wayland lets them wrap around.
 fn input(event: InputEvent, time: jlong) {
     with(|session| session.display.input(event, time as u32));
 }
 
-/// Positions are in pixels of the window.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_pointerMotion(
     _: JNIEnv<'_>,
@@ -304,7 +285,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_pointerMot
     });
 }
 
-/// Movement of a mouse held by the game, in its own units.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_pointerDelta(
     _: JNIEnv<'_>,
@@ -350,7 +330,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_pointerScr
     input(event, time);
 }
 
-/// `code` is `KeyEvent.getScanCode`, that is the code of Linux.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_key(
     _: JNIEnv<'_>,
@@ -366,7 +345,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_key(
     input(event, time);
 }
 
-/// Text of the on-screen keyboard, for which there may be no keys.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_commitText(
     mut env: JNIEnv<'_>,
@@ -378,7 +356,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_commitText
     }
 }
 
-/// What programs paste from now on.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_setClipboard(
     mut env: JNIEnv<'_>,
@@ -399,7 +376,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_releaseKey
     with(|session| session.display.release_keys(time as u32));
 }
 
-/// `action` is 0 for down, 1 for up and 2 for a motion, as in `MotionEvent`.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_touch(
     _: JNIEnv<'_>,
@@ -427,7 +403,6 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_touch(
     });
 }
 
-/// `buttons` and `axes` are those of `directec-gamepad-hub`.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_gamepad(
     mut env: JNIEnv<'_>,

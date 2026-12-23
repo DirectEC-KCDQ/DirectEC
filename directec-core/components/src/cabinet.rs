@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Reads the cabinets of Microsoft installers, without running anything.
-//!
-//! An installer is a program followed by a cabinet, whose files are often installers or
-//! cabinets themselves. Each one is read once, from its beginning to its end: they are
-//! compressed as a whole.
 
 use crate::{Error, Result};
 use flate2::{Decompress, FlushDecompress, Status};
@@ -12,20 +7,15 @@ use lzxd::{Lzxd, WindowSize};
 use std::ops::ControlFlow;
 
 const HEADER: usize = 36;
-/// A cabinet in an installer in a cabinet in an installer.
 const DEEPEST: usize = 5;
-/// What a block holds at most once unpacked.
 const LARGEST_BLOCK: usize = 32 * 1024;
 
-/// Receives the name and the content of a file.
 pub type OnFile<'a> = dyn FnMut(&str, &[u8]) -> Result<ControlFlow<()>> + 'a;
 type OnEntry<'a> = dyn FnMut(&str, &[u8], &mut Budget<'_>) -> Result<()> + 'a;
 
-/// Bounds what a file made on purpose could take.
 pub struct Budget<'a> {
     pub left: u64,
     pub read: u64,
-    /// Receives the number of bytes unpacked so far; `false` cancels.
     pub on_bytes: &'a mut dyn FnMut(u64) -> bool,
 }
 
@@ -62,7 +52,6 @@ struct Cabinet<'a> {
     bytes: &'a [u8],
     folders: Vec<Folder>,
     entries: Vec<Entry>,
-    /// Bytes reserved in each block.
     reserved: usize,
 }
 
@@ -76,7 +65,6 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<usize> {
     usize::try_from(u32::from_le_bytes(part.try_into().ok()?)).ok()
 }
 
-/// A name ends with a zero byte. Gives the place of what follows.
 fn text_at(bytes: &[u8], at: usize) -> Option<(String, usize)> {
     let rest = bytes.get(at..)?;
     let length = rest.iter().take(256).position(|b| *b == 0)?;
@@ -85,8 +73,6 @@ fn text_at(bytes: &[u8], at: usize) -> Option<(String, usize)> {
 }
 
 impl<'a> Cabinet<'a> {
-    /// `None` if `bytes` does not start with a cabinet: these four letters also are in
-    /// the programs that read them.
     fn parse(bytes: &'a [u8]) -> Option<Self> {
         let is_known = bytes.starts_with(b"MSCF")
             && [4, 12, 20].iter().all(|at| u32_at(bytes, *at) == Some(0))
@@ -101,7 +87,6 @@ impl<'a> Cabinet<'a> {
             reserved = usize::from(*bytes.get(at + 3)?);
             at += 4 + u16_at(bytes, at)?;
         }
-        // Names of the cabinets before and after this one, each with its disk.
         for _ in 0..2 * ((flags & 1) + (flags >> 1 & 1)) {
             at = text_at(bytes, at)?.1;
         }
@@ -135,7 +120,6 @@ impl<'a> Cabinet<'a> {
         })
     }
 
-    /// Calls `on_file` with each file.
     fn read(&self, budget: &mut Budget<'_>, on_file: &mut OnEntry<'_>) -> Result<()> {
         for (index, folder) in self.folders.iter().enumerate() {
             let mut entries = self
@@ -146,11 +130,9 @@ impl<'a> Cabinet<'a> {
             if entries.peek().is_none() {
                 continue;
             }
-            // Methods that no installer of the manifest needs.
             let Some(mut blocks) = Blocks::new(self, folder) else {
                 continue;
             };
-            // What was unpacked and is still needed, from `base` in the folder.
             let mut data: Vec<u8> = Vec::new();
             let mut base = 0;
             for entry in entries {
@@ -173,7 +155,6 @@ impl<'a> Cabinet<'a> {
                         base += passed;
                     }
                 }
-                // Files that share their content start before `base`.
                 if let Some(start) = entry.start.checked_sub(base) {
                     on_file(&entry.name, &data[start..end - base], budget)?;
                 }
@@ -196,12 +177,10 @@ struct Blocks<'a> {
 
 enum Method {
     Stored,
-    /// Holds the last block, which the next one refers to.
     Zip(Vec<u8>),
     Lzx(Box<Lzxd>),
 }
 
-/// Unpacks a block of the method MSZIP: a complete stream, that may repeat what `last` has.
 fn unzip(block: &[u8], last: &[u8], unpacked: usize) -> Result<Vec<u8>> {
     let packed = block
         .strip_prefix(b"CK")
@@ -209,7 +188,6 @@ fn unzip(block: &[u8], last: &[u8], unpacked: usize) -> Result<Vec<u8>> {
     let mut stream = Decompress::new(false);
     let mut data = Vec::with_capacity(last.len() + unpacked + 1);
     if let Some(length) = u16::try_from(last.len()).ok().filter(|length| *length > 0) {
-        // The last block again, as one that is not compressed and not the end.
         let mut stored = vec![0];
         stored.extend(length.to_le_bytes());
         stored.extend((!length).to_le_bytes());
@@ -266,7 +244,6 @@ impl<'a> Blocks<'a> {
         let block = bytes
             .get(start..self.at)
             .ok_or_else(|| broken("block size"))?;
-        // An empty one goes on in another cabinet, which installers do not use.
         if unpacked == 0 || unpacked > LARGEST_BLOCK {
             return Err(broken("block size"));
         }
@@ -284,8 +261,6 @@ impl<'a> Blocks<'a> {
     }
 }
 
-/// Finds the files of the cabinets held anywhere in `bytes`. `on_file` stops the search
-/// inside a file with [`ControlFlow::Break`].
 pub fn walk(bytes: &[u8], budget: &mut Budget<'_>, on_file: &mut OnFile<'_>) -> Result<()> {
     walk_at(0, bytes, budget, on_file)
 }
@@ -306,16 +281,16 @@ fn walk_at(
             at += 4;
             continue;
         };
-        cabinet.read(budget, &mut |name, file, budget| {
-            match on_file(name, file)? {
+        cabinet.read(
+            budget,
+            &mut |name, file, budget| match on_file(name, file)? {
                 ControlFlow::Break(()) => Ok(()),
                 ControlFlow::Continue(()) => match walk_at(depth + 1, file, budget, on_file) {
-                    // Updates kept in an installer have their cabinets in pieces.
                     Err(Error::BadMetadata(_)) => Ok(()),
                     result => result,
                 },
-            }
-        })?;
+            },
+        )?;
         at += cabinet.bytes.len();
     }
     Ok(())
@@ -325,7 +300,6 @@ fn walk_at(
 pub(crate) mod tests {
     use super::*;
 
-    /// A cabinet of one folder that is not compressed.
     pub fn cabinet(files: &[(&str, &[u8])]) -> Vec<u8> {
         let data: Vec<u8> = files
             .iter()
@@ -384,7 +358,6 @@ pub(crate) mod tests {
         let large: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
         let inner = cabinet(&[("large.dll", &large), ("empty", b"")]);
         let outer = cabinet(&[("readme.txt", b"hello"), ("inner.cab", &inner)]);
-        // The program knows the signature it looks for.
         let mut installer = b"MZ program MSCF and its code".to_vec();
         installer.extend(&outer);
         installer.extend(b"signature");
@@ -427,7 +400,6 @@ pub(crate) mod tests {
             }
         }
         let mut short = cabinet(&[("a", b"abc")]);
-        // More bytes than its block has.
         short[HEADER + 8] = 200;
         assert!(matches!(files_of(&short, 100), Err(Error::BadMetadata(_))));
     }
@@ -439,7 +411,6 @@ pub(crate) mod tests {
         let outer = cabinet(&[("update.msp", &inner), ("b", b"kept")]);
         let files = files_of(&outer, 1000).unwrap();
         assert_eq!(files.last().unwrap(), &("b".into(), b"kept".to_vec()));
-        // What stops the whole search still does.
         assert!(matches!(files_of(&outer, 78), Err(Error::TooLarge(_))));
     }
 

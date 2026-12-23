@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Memory shared with the compositor, and threads added to the game.
 
 use ash::vk;
 use std::io;
@@ -11,7 +10,6 @@ mod imp {
     use super::{io, vk, BorrowedFd};
     use directec_hardware_buffer as ahb;
 
-    /// Without those that have blue first: see `DISPLAYABLE` in `directec_hardware_buffer`.
     fn format(format: vk::Format) -> Option<u32> {
         Some(match format {
             vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => ahb::FORMAT_R8G8B8A8,
@@ -30,7 +28,6 @@ mod imp {
             format(wanted).is_some_and(|format| ahb::is_supported((64, 64), format, USAGE))
         }
 
-        /// `usage` holds the flags asked by the driver.
         pub fn allocate(size: (i32, i32), wanted: vk::Format, usage: u64) -> Option<Self> {
             ahb::HardwareBuffer::allocate(size, format(wanted)?, USAGE | usage).map(Self)
         }
@@ -45,7 +42,6 @@ mod imp {
     }
 }
 
-/// Stands for graphics memory in the tests: each buffer is one numbered byte.
 #[cfg(not(target_os = "android"))]
 mod imp {
     use super::{io, vk, BorrowedFd};
@@ -77,10 +73,7 @@ mod imp {
 
 pub use imp::Buffer;
 
-/// Signals are for the threads of Wine, which has handlers that only work there.
 pub fn block_signals() {
-    // SAFETY: the set is initialised by `sigfillset` before being used, and only
-    // the mask of this thread changes.
     unsafe {
         let mut signals = std::mem::MaybeUninit::uninit();
         libc::sigfillset(signals.as_mut_ptr());
@@ -88,8 +81,6 @@ pub fn block_signals() {
     }
 }
 
-/// Lets the game go first.
 pub fn lower_priority() {
-    // SAFETY: only concerns this thread.
     unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 10) };
 }

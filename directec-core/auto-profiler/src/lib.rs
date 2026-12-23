@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Automatic configuration: `hardware x game fingerprint -> settings`.
-//!
-//! 1. [`inspect`] reads the executable and its folder, without running anything.
-//! 2. [`ProfileDb::resolve`] applies declarative rules, then the player's own
-//!    choices, and explains every decision in plain French for the UI.
 
 #![forbid(unsafe_code)]
 

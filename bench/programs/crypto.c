@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Cryptography, with vectors anybody can check: saved games, launchers and copy protections use it.
 #define WIN32_NO_STATUS
 #include "check.h"
 #undef WIN32_NO_STATUS
@@ -104,7 +103,6 @@ static void check_ciphers(void)
     BCryptCloseAlgorithmProvider(algorithm, 0);
 }
 
-// Without a vector, Windows starts from zero.
 static void check_chaining(const WCHAR *name, int key_size, const WCHAR *mode, size_t mode_size, const char *expected)
 {
     BCRYPT_ALG_HANDLE algorithm;
@@ -132,7 +130,6 @@ static void check_chaining(const WCHAR *name, int key_size, const WCHAR *mode, s
 
 static void check_agreement(void)
 {
-    // The first vector of NIST for P-256, and the SHA-1 of what both sides find.
     static const char other[] = "700c48f77f56584c5cc632ca65640db91b6bacce3a4df6b42ce7cc838833d287"
                                 "db71e509e3fd9b060ddb20ba5c51dcc5948d46fbf640dfe0441782cab85fa4ac";
     static const char own[] = "ead218590119e8876b29146ff89ca61770c4edbbf97d38ce385ed281d8a6b230"
@@ -193,7 +190,6 @@ static void check_signatures(void)
     BCryptDestroyKey(key);
     BCryptCloseAlgorithmProvider(algorithm, 0);
 
-    // Two sides agree on a secret, as for every https connection.
     OK(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_ECDH_P256_ALGORITHM, NULL, 0));
     for (int i = 0; i < 2; i++) {
         OK(BCryptGenerateKeyPair(algorithm, &keys[i], 256, 0));
@@ -238,7 +234,6 @@ void test_crypto(void)
     OK(BCryptGenRandom(NULL, other, sizeof other, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
     CHECK(memcmp(some, other, sizeof some));
 
-    // The interface before Vista.
     HCRYPTPROV provider;
     HCRYPTHASH hash;
     CHECK(CryptAcquireContextW(&provider, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT));
@@ -250,7 +245,6 @@ void test_crypto(void)
     CryptDestroyHash(hash);
     CryptReleaseContext(provider, 0);
 
-    // Launchers keep their session this way.
     DATA_BLOB clear = { 6, (BYTE *)"secret" }, hidden = { 0 }, back = { 0 };
     CHECK(CryptProtectData(&clear, L"check", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &hidden));
     CHECK(CryptUnprotectData(&hidden, NULL, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &back));

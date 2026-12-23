@@ -33,7 +33,6 @@ class CoversTest {
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** Robolectric only has the decoder of Android on the systems of the CI. */
     @Before
     fun hasDecoder() = assumeFalse(System.getProperty("os.name").orEmpty().startsWith("Windows"))
 
@@ -47,7 +46,6 @@ class CoversTest {
         assertEquals(720 to 1080, copy.width to copy.height)
         val small = covers.store("game", picture(64, 32).readBytes())
         assertEquals(64 to 32, covers.load(small)!!.let { it.width to it.height })
-        // The first one stays until the game has the second one.
         assertNotNull(covers.load(name))
         covers.remove(name)
         assertNull(covers.load(name))

@@ -19,19 +19,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-/** Described in docs/API.md. */
 const val FEED = "https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC-API/main/v1/feed.json"
 private const val TIMEOUT_MS = 15_000
 private const val LARGEST_ANSWER = 4 shl 20
 
-/** Limit of the API for a client. */
 const val REQUESTS_PER_HOUR = 50
 private val window: Duration = Duration.ofHours(1)
 
-/** Opening the page again before that asks nothing. */
 private val freshness: Duration = Duration.ofMinutes(30)
 
-/** A package to install. */
 @Serializable
 data class NewsFile(val name: String, val url: String, val sha256: String, val bytes: Long) {
     val component: CatalogEntry
@@ -42,7 +38,6 @@ data class NewsFile(val name: String, val url: String, val sha256: String, val b
         )
 }
 
-/** The words of an article in another language. */
 @Serializable
 data class Words(val title: String, val text: String)
 
@@ -51,20 +46,15 @@ data class Article(
     val id: String,
     val date: String,
     val title: String,
-    /** In Markdown. */
     val text: String = "",
     val page: String? = null,
-    /** Present when the article presents the application itself. */
     val version: String? = null,
     val files: List<NewsFile> = emptyList(),
-    /** By code of language. */
     val translations: Map<String, Words> = emptyMap(),
 ) {
-    /** What it says in a [language], in French by default. */
     fun words(language: String): Words = translations[language] ?: Words(title, text)
 }
 
-/** The application itself, in the channel of updates. */
 @Serializable
 data class Update(val version: String, val url: String, val sha256: String, val bytes: Long)
 
@@ -75,7 +65,6 @@ data class Feed(val schema: Int, val news: List<Article>, val catalog: Catalog? 
 private data class Kept(
     val feed: Feed? = null,
     val etag: String? = null,
-    /** In milliseconds, like the others. */
     val checkedAt: Long = 0,
     val requests: List<Long> = emptyList(),
 )
@@ -84,29 +73,21 @@ enum class NewsProblem { Offline, TooManyRequests, Unavailable }
 
 data class NewsState(
     val articles: List<Article> = emptyList(),
-    /** Null before the first answer. */
     val checkedAt: Instant? = null,
     val isLoading: Boolean = false,
     val problem: NewsProblem? = null,
 )
 
-/**
- * What DirectEC publishes. It is only asked for when the player looks at it,
- * without an account, and stays readable offline.
- */
 class News(private val file: File, private val url: String = FEED, private val now: () -> Instant = Instant::now) {
     private val mutex = Mutex()
     private var kept = read()
     private val mutableState = MutableStateFlow(stateOf(kept))
     val state: StateFlow<NewsState> = mutableState.asStateFlow()
 
-    /** The last published catalogue, null if there is none. */
     val catalog: Catalog? get() = kept.feed?.catalog?.takeIf { it.schema == Catalog.SCHEMA }
 
-    /** The last published application, null if there is none. */
     val update: Update? get() = kept.feed?.update
 
-    /** [isAsked] when the player pressed the button, rather than opened the page. */
     suspend fun refresh(isAsked: Boolean) = mutex.withLock {
         val time = now().toEpochMilli()
         val recent = kept.requests.filter { it > time - window.toMillis() && it <= time }
@@ -117,7 +98,6 @@ class News(private val file: File, private val url: String = FEED, private val n
             return@withLock
         }
         mutableState.value = stateOf(kept).copy(isLoading = true)
-        // Counted before the answer: it may never come.
         kept = kept.copy(requests = recent + time)
         val problem = withContext(Dispatchers.IO) {
             try {
@@ -162,7 +142,6 @@ class News(private val file: File, private val url: String = FEED, private val n
         kept.feed?.news.orEmpty(), kept.checkedAt.takeIf { it > 0 }?.let(Instant::ofEpochMilli), problem = problem,
     )
 
-    /** Only a copy: losing it does no harm. */
     private fun save() {
         try {
             file.writeText(json.encodeToString(kept))
@@ -182,7 +161,6 @@ class News(private val file: File, private val url: String = FEED, private val n
 
 private const val HTTP_TOO_MANY_REQUESTS = 429
 
-/** "v0.10.0" is newer than "0.9.2". Anything that is not a version is not. */
 fun isNewer(tag: String, version: String): Boolean {
     val (a, b) = listOf(tag, version).map { text ->
         text.removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: return false }
@@ -194,7 +172,6 @@ fun isNewer(tag: String, version: String): Boolean {
     return false
 }
 
-/** Markdown without its signs, line by line. */
 fun plainText(markdown: String): String = markdown.lineSequence()
     .filter { !it.trimStart().startsWith("```") }
     .map { line ->

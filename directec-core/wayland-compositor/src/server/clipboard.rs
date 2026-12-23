@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Texts copied and pasted between Windows and Android.
-//!
-//! A program says which types of data it holds; whoever pastes opens a pipe, which the
-//! program fills. Nothing here waits for the other end of a pipe: it may never answer.
 
 use super::pointer::global;
 use super::{Compositor, Presenter};
@@ -22,10 +18,8 @@ use wayland_server::{
     backend::ClientId, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
-/// The type of texts, as Wine names it.
 const TEXT: &str = "text/plain;charset=utf-8";
 
-/// Who holds what was copied last.
 #[derive(Clone, Default)]
 pub(super) enum Selection {
     #[default]
@@ -34,7 +28,6 @@ pub(super) enum Selection {
     Program(ZwlrDataControlSourceV1),
 }
 
-/// Types of data that a program announced for its source.
 type Types = Mutex<Vec<String>>;
 
 impl Selection {
@@ -52,8 +45,6 @@ impl Selection {
         match self {
             Self::Phone(text) if kind == TEXT => {
                 let text = text.clone();
-                // Ends when the program has read all, or closed its end. Without a thread, the
-                // program reads an empty text.
                 let _ = std::thread::Builder::new()
                     .name("directec-paste".into())
                     .spawn(move || File::from(pipe).write_all(text.as_bytes()));
@@ -68,7 +59,6 @@ impl Selection {
 pub(super) struct Clipboard {
     selection: Selection,
     devices: Vec<ZwlrDataControlDeviceV1>,
-    /// Where the text that a program copied last arrives.
     copied: Option<OwnedFd>,
 }
 
@@ -93,7 +83,6 @@ impl<P: Presenter> Compositor<P> {
         }
     }
 
-    /// Tells a program what it may paste.
     fn offer(&self, device: &ZwlrDataControlDeviceV1) {
         let selection = &self.clipboard.selection;
         let types = selection.types();
@@ -116,7 +105,6 @@ impl<P: Presenter> Compositor<P> {
         device.selection(offer.as_ref());
     }
 
-    /// Asks for the text of a program, for Android.
     fn copy(&mut self) {
         let selection = &self.clipboard.selection;
         if !selection.types().iter().any(|kind| kind == TEXT) {

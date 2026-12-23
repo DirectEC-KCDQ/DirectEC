@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-# Builds the two libraries of FEX that translate the programs of Windows, with the patches of
-# patches/fex. Runs on Linux (x86-64). usage: build_fex.sh <work folder>
-# Needs: cmake, ninja, git, python3, zstd. The compiler is the pinned one of Wine.
 set -euo pipefail
 mkdir -p "$1"
 work=$(cd "$1" && pwd)
@@ -21,7 +18,6 @@ if [ ! -d "$source" ]; then
     git init -q "$source.new"
     git -C "$source.new" fetch -q --depth 1 "$(value source url)" "$(value source commit)"
     git -C "$source.new" checkout -q FETCH_HEAD
-    # The commit names those of its submodules: they are pinned with it.
     mapfile -t submodules < <(value submodules)
     git -C "$source.new" submodule update -q --init --depth 1 --jobs 8 -- "${submodules[@]}"
     git -C "$source.new/External/zydis" submodule update -q --init --depth 1
@@ -42,11 +38,9 @@ export PATH="$work/mingw/bin:$PATH"
 
 rm -rf "$work/package"
 mkdir -p "$work/package/wine/aarch64-windows"
-# usage: library <processor> <target>
 library() {
     echo "== $2"
     local build="$work/build-$2"
-    # HAS_CLANG_PRESERVE_ALL: with it, the 80-bit functions of the x87 lose registers of the program.
     cmake -S "$source" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE="$source/Data/CMake/toolchain_mingw.cmake" -DMINGW_TRIPLE="$1-w64-mingw32" \
         -DENABLE_LTO=False -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DBUILD_TESTING=False \

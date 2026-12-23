@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! A running session: programs, screen, controllers and log.
 
 use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
 use directec_compositor::server::{Monitor, PointerState};
@@ -23,16 +22,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Time left to Windows to save its registry.
 const GRACE: Duration = Duration::from_secs(5);
 const LOG_EVENTS: usize = 5_000;
 const LOG_BYTES: u64 = 16 << 20;
 
-/// The window given by the application.
 pub struct Panel {
     pub window: Window,
     pub size: (i32, i32),
-    /// In millihertz.
     pub refresh: i32,
 }
 
@@ -47,7 +43,6 @@ pub struct Session {
     thread: Option<JoinHandle<()>>,
 }
 
-/// The copies of the saves of a game, and where they go.
 struct Saves {
     vault: Vault,
     place: Place,
@@ -83,7 +78,6 @@ impl Host for AndroidHost {
         self.is_cancelled.load(Ordering::Relaxed)
     }
 
-    /// A game that was removed, then added again, finds its saves.
     fn created(&self) {
         let Some(last) = self.saves.vault.list().into_iter().next() else {
             return;
@@ -212,7 +206,6 @@ impl Session {
         };
         let display = Display::start(config, panel.window, panel.size, on_pointer, on_copy)?;
         let display = Arc::new(display);
-        // Before the log of the last session goes: the doctor may be reading it.
         let playing = Playing::start(&layout.logs())?;
         let mut journal = Journal {
             game: launch.fingerprint.clone(),
@@ -280,23 +273,19 @@ impl Session {
         })
     }
 
-    /// Waits for something to tell the application.
     pub fn next_event(&self, timeout: Duration) -> Option<Value> {
         let events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
         events.recv_timeout(timeout).ok()
     }
 
-    /// Returns at once; the last event tells when it is done.
     pub fn cancel(&self) {
         self.is_cancelled.store(true, Ordering::Relaxed);
     }
 
-    /// Starts the game without waiting for its shaders.
     pub fn skip_shaders(&self) {
         self.is_impatient.store(true, Ordering::Relaxed);
     }
 
-    /// Shows the task manager of Windows over the game.
     pub fn open_task_manager(&self) -> io::Result<()> {
         Program::start(&self.manager, &self.capture).map(drop)
     }

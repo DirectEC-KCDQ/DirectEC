@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The side of the application.
 
 use crate::protocol::{Pad, Rumble, Update, MAX_MESSAGE, SLOTS};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags};
@@ -17,7 +16,6 @@ use std::thread::JoinHandle;
 
 struct Client {
     socket: Arc<OwnedFd>,
-    /// Missed a message: gets the complete state as soon as it reads again.
     is_late: bool,
 }
 
@@ -39,19 +37,16 @@ impl Shared {
     }
 
     fn wake(&self) {
-        // Only fails when the counter is full, which wakes the thread as well.
         let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
     }
 }
 
-/// Keeps the state of the controllers and serves it to any number of programs.
 pub struct Hub {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Hub {
-    /// Listens at `path`. `on_rumble` is called from another thread.
     pub fn new(path: &Path, on_rumble: impl Fn(Rumble) + Send + 'static) -> io::Result<Self> {
         match std::fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -77,7 +72,6 @@ impl Hub {
         })
     }
 
-    /// Connects a controller, changes its state, or disconnects it.
     pub fn update(&self, slot: usize, pad: Option<Pad>) {
         let mut state = self.shared.state();
         let Some(current) = state.pads.get_mut(slot) else {
@@ -94,7 +88,6 @@ impl Hub {
         .encode();
         let mut is_someone_late = false;
         for client in &mut state.clients {
-            // The thread takes care of the broken and slow ones.
             client.is_late |= send(&client.socket, &message, SendFlags::NOSIGNAL).is_err();
             is_someone_late |= client.is_late;
         }
@@ -115,7 +108,6 @@ impl Drop for Hub {
     }
 }
 
-/// Sends the complete state. `false` when the client does not read.
 fn send_all(socket: &OwnedFd, pads: &[Option<Pad>; SLOTS]) -> bool {
     pads.iter().enumerate().all(|(slot, pad)| {
         let update = Update {
@@ -126,7 +118,6 @@ fn send_all(socket: &OwnedFd, pads: &[Option<Pad>; SLOTS]) -> bool {
     })
 }
 
-/// Waits for something and handles it. An error ends the thread.
 fn serve(listener: &OwnedFd, shared: &Shared, on_rumble: &impl Fn(Rumble)) -> Result<(), Errno> {
     let clients: Vec<(Arc<OwnedFd>, bool)> = {
         let state = shared.state();
@@ -186,7 +177,6 @@ fn serve(listener: &OwnedFd, shared: &Shared, on_rumble: &impl Fn(Rumble)) -> Re
         .clients
         .retain(|client| !gone.iter().any(|gone| Arc::ptr_eq(gone, &client.socket)));
     if !events[1].is_empty() {
-        // The client may have changed its mind meanwhile.
         if let Ok(socket) = accept_with(listener, SocketFlags::CLOEXEC | SocketFlags::NONBLOCK) {
             let is_late = !send_all(&socket, &state.pads);
             state.clients.push(Client {

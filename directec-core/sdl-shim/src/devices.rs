@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Turns the states sent by the application into the events of SDL.
 
 use crate::event::{self, RawEvent};
 use directec_gamepad_hub::{axis, button, Pad, Update};
 use std::collections::VecDeque;
 use std::ffi::CString;
 
-/// Order of the buttons of a joystick, that of the Linux driver of Xbox pads.
-/// The directions are a hat.
 pub const JOYSTICK_BUTTONS: [u32; 11] = [
     button::A,
     button::B,
@@ -23,7 +20,6 @@ pub const JOYSTICK_BUTTONS: [u32; 11] = [
     button::RIGHT_STICK,
 ];
 
-/// Order of its axes. Triggers rest at the minimum, unlike those of controllers.
 pub const JOYSTICK_AXES: [usize; axis::COUNT] = [
     axis::LEFT_X,
     axis::LEFT_Y,
@@ -46,7 +42,6 @@ pub fn joystick_axis(pad: &Pad, index: usize) -> i16 {
 }
 
 pub fn hat(pad: &Pad) -> u8 {
-    // Bits of `SDL_HAT_UP`, `RIGHT`, `DOWN` and `LEFT`.
     [button::UP, button::RIGHT, button::DOWN, button::LEFT]
         .iter()
         .enumerate()
@@ -58,7 +53,6 @@ pub struct Device {
     pub instance: i32,
     pub slot: u8,
     pub pad: Pad,
-    /// Kept as is: Wine holds a pointer to it.
     pub name: CString,
     pub is_connected: bool,
     pub joysticks: u32,
@@ -84,14 +78,12 @@ impl Devices {
         self.all.iter_mut().find(|d| d.instance == instance)
     }
 
-    /// The position of a device, as seen by the program, is its slot.
     pub fn connected(&mut self, slot: i32) -> Option<&mut Device> {
         self.all
             .iter_mut()
             .find(|d| d.is_connected && i32::from(d.slot) == slot)
     }
 
-    /// Forgets the devices that are neither connected nor open.
     pub fn clean(&mut self) {
         self.all
             .retain(|d| d.is_connected || d.joysticks + d.controllers > 0);
@@ -128,7 +120,6 @@ impl Devices {
         }
     }
 
-    /// The application is gone, and its controllers with it.
     pub fn disconnect_all(&mut self, time: u32) {
         for slot in 0..directec_gamepad_hub::SLOTS {
             let slot = slot as u8;
@@ -137,8 +128,6 @@ impl Devices {
     }
 }
 
-/// A device open as a controller is only followed that way: Wine would ignore
-/// the events of the joystick.
 fn changes(device: &Device, before: &Pad, time: u32) -> Vec<RawEvent> {
     let (id, now) = (device.instance, &device.pad);
     let mut events = Vec::new();
@@ -208,7 +197,6 @@ mod tests {
         let mut devices = Devices::default();
         let added = update(&mut devices, Some(pad(0)));
         assert_eq!(added, [RawEvent::device(event::JOY_ADDED, 5, 2)]);
-        // Nobody opened it yet.
         assert!(update(&mut devices, Some(pad(1))).is_empty());
         devices.connected(2).unwrap().controllers = 1;
         let mut next = pad(1 << button::START);
@@ -259,7 +247,6 @@ mod tests {
             ]
         );
         assert_eq!(devices.connected(2).unwrap().instance, 1);
-        // Still there for the program that opened it.
         let old = devices.get(0).unwrap();
         old.joysticks = 0;
         devices.clean();

@@ -39,7 +39,6 @@ ash = { version = "0.38", default-features = false, features = ["loaded", "std"]
 tempfile = "3"
 zip = { version = "6", default-features = false, features = ["deflate"] }
 
-# For the bench, which replaces the application.
 [target.'cfg(target_os = "android")'.dev-dependencies]
 directec-hardware-buffer = { path = "../hardware-buffer" }
 rustix = { version = "1", features = ["event", "fs", "time"] }

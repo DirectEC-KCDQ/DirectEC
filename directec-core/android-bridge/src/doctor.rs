@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Requests of the screen of Direct'Doctor.
 
 use crate::core::{answer, check_name, Core, Failure, SessionRequest};
 use directec_direct_doctor::{Device, Doctor, Error, Patient};
@@ -19,16 +18,13 @@ impl From<Error> for Failure {
     }
 }
 
-/// The game, as it would start now.
 #[derive(Debug, Deserialize)]
 pub struct Visit {
     session: SessionRequest,
-    /// Where the game is, and its program from there.
     folder: Option<PathBuf>,
     #[serde(default)]
     executable: String,
     is_32bit: bool,
-    /// Identifiers of the catalogue that suit the phone, by kind.
     #[serde(default)]
     offered: BTreeMap<String, Vec<String>>,
     symptom: Option<String>,
@@ -40,9 +36,7 @@ pub struct Order {
     visit: Visit,
     cause: String,
     treatment: String,
-    /// What the player chose so far.
     player: Map<String, Value>,
-    /// Milliseconds since 1970.
     now: u64,
 }
 
@@ -79,7 +73,6 @@ fn patient(core: &Core, visit: &Visit) -> Result<Patient, Failure> {
         }
     }
     let mut used = BTreeMap::new();
-    // Something is missing: the doctor says it better than an error.
     if let Ok(stack) = core.stack(session) {
         for component in stack.used(&session.settings) {
             used.insert(name_of(component.info.kind)?, component.id.clone());

@@ -21,7 +21,6 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
     buildToolsVersion = "37.0.0"
-    // Only used to strip the libraries built by Cargo.
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
 
     defaultConfig {
@@ -49,7 +48,6 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without the key of the project, the result only suits tests.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
@@ -59,16 +57,13 @@ android {
         buildConfig = true
     }
 
-    // Wine loads these libraries by path: they must exist as files.
     packaging.jniLibs.useLegacyPackaging = true
 
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all { test ->
-            // Pictures of the screens, to look at: they are not compared.
             test.systemProperty("roborazzi.test.record", "true")
             test.systemProperty("directec.pictures", layout.buildDirectory.dir("pictures").get().asFile.path)
-            // verify.sh is quiet: without this, it would not say which test failed.
             test.testLogging.quiet {
                 events(TestLogEvent.FAILED)
                 exceptionFormat = TestExceptionFormat.FULL
@@ -80,13 +75,9 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = true
-        // Versions are pinned, and updated on purpose.
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
-        // Older versions of Android ignore the attributes they do not know.
         disable += "UnusedAttribute"
-        // The target is part of the specification: see DirectEC.md.
         disable += "OldTargetApi"
-        // The translation layers only exist for 64-bit ARM.
         disable += "ChromeOsAbiSupport"
     }
 }

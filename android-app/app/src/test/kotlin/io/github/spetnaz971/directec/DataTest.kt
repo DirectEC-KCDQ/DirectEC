@@ -46,7 +46,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The root of the repository; tests run from the module. */
 private val repository = File("../..")
 
 class CoreTest {
@@ -66,7 +65,6 @@ class CoreTest {
             .filter { it.extension == "rs" }
             .flatMap { file -> Regex("""(?:Failure|Self)::new\(\s*"([a-z-]+)"""").findAll(file.readText()) }
             .map { it.groupValues[1] }
-            // These are mistakes of DirectEC itself.
             .filter { it !in setOf("bad-request", "unknown-method", "internal", "bad-profile") }
             .toSet()
         assertTrue("$codes", codes.size >= 5)
@@ -92,7 +90,6 @@ class CatalogTest {
     @Test
     fun `components come from approved publishers`() {
         for (entry in catalog.components) {
-            // The same list as the tool that publishes the catalogue.
             for (url in entry.urls) assertTrue(url, publishers.any { url.startsWith(it) })
         }
     }
@@ -114,7 +111,6 @@ class CatalogTest {
         assertTrue(adreno.all { it.isVital })
         val mono = Catalog(1, 1, listOf(driver.copy(id = "mono-9", kind = "mono", gpu = null)))
         assertFalse(mono.needs(setOf("wine", "fex", "dxvk", "vkd3d"), "Mali-G925").single().isVital)
-        // The driver of the phone does without one.
         assertTrue(driver.copy(gpu = "Mali|Adreno (TM) 8").suits("Adreno (TM) 840"))
         assertFalse(driver.copy(gpu = "Adreno (TM) 6|Adreno (TM) 7").suits("Adreno (TM) 840"))
         assertEquals(4, some.needs(emptySet(), "Mali-G925").size)
@@ -128,7 +124,6 @@ class SettingsTest {
         val source = File(repository, "directec-core/auto-profiler/src/settings.rs").readText()
         val keys = engineSettings.flatMap { it.settings }.flatMap { it.keys } + "power_mode"
         for (key in keys) assertTrue(key, "pub $key:" in source)
-        // One is chosen in the side bar, the other by the engine alone.
         assertEquals(emptySet<String>(), keys intersect setOf("frame_gen", "bcn_mode", "force_ssbs"))
     }
 
@@ -219,7 +214,6 @@ class DownloadTest {
     val folder = TemporaryFolder()
     private val content = ByteArray(700_000) { (it * 31).toByte() }
 
-    /** Serves [content], and cuts the first [cuts] answers in the middle. */
     private fun <T> withServer(cuts: Int = 0, ranges: MutableList<String?> = mutableListOf(), action: (String) -> T): T {
         var left = cuts
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -233,7 +227,6 @@ class DownloadTest {
                 exchange.responseBody.write(content, start, end - start)
                 exchange.close()
             } catch (_: IOException) {
-                // Closing before the announced size is what cuts the connection.
             }
         }
         server.start()
@@ -292,7 +285,6 @@ class DownloadTest {
     fun `the load of a program is its share of the whole processor`() {
         val meter = LoadMeter(processors = 8)
         assertTrue(meter.update(1_000, mapOf(1 to 500L, 2 to 0L)).isEmpty())
-        // Two processors out of eight during one second. The third one has just started.
         assertEquals(mapOf(1 to 25.0, 2 to 0.0), meter.update(2_000, mapOf(1 to 2_500L, 2 to 0L, 3 to 90L)))
         assertEquals(mapOf(3 to 0.0), meter.update(3_000, mapOf(3 to 90L)))
     }

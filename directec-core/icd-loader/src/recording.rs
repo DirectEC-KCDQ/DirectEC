@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Keeps the recipes of the pipelines a game creates, for Direct Shader Delivery.
-//!
-//! They are compiled again before the next session if the driver changed, and the
-//! player may share them. See docs/adr/0005.
 
 use crate::platform;
 use ash::vk::{self, Handle};
@@ -15,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::LazyLock;
 
-/// Folder of the recipes of this game, unset if they are not kept.
 static FOLDER: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     std::env::var_os("DIRECTEC_SHADERS")
         .filter(|folder| !folder.is_empty())
@@ -26,7 +21,6 @@ pub fn is_wanted() -> bool {
     FOLDER.is_some()
 }
 
-/// A copy of the `VkApplicationInfo` of a program.
 pub struct Program {
     name: CString,
     version: u32,
@@ -35,23 +29,16 @@ pub struct Program {
     api: u32,
 }
 
-/// # Safety
-/// `text` must be null or a valid string.
 unsafe fn copy(text: *const c_char) -> CString {
     if text.is_null() {
         return CString::default();
     }
-    // SAFETY: according to the caller.
     unsafe { CStr::from_ptr(text) }.to_owned()
 }
 
 impl Program {
-    /// # Safety
-    /// `info` must be null or valid.
     pub unsafe fn new(info: *const vk::ApplicationInfo<'_>) -> Option<Self> {
-        // SAFETY: according to the caller.
         let info = unsafe { info.as_ref() }?;
-        // SAFETY: as above.
         let (name, engine) = unsafe { (copy(info.p_application_name), copy(info.p_engine_name)) };
         Some(Self {
             name,
@@ -71,8 +58,6 @@ impl Program {
             .api_version(self.api)
     }
 
-    /// Names what turned the shaders of the game into those of Vulkan, as
-    /// `dxvk-3.2.1`: another version makes other ones.
     fn stack(&self) -> String {
         let engine: String = self
             .engine
@@ -92,16 +77,13 @@ impl Program {
     }
 }
 
-/// What tells the driver from the others.
 pub struct Graphics<'a> {
     pub properties: &'a vk::PhysicalDeviceProperties,
     pub driver: &'a vk::PhysicalDeviceDriverProperties<'a>,
-    /// Name of the process, after which compiled shaders are kept.
     pub process: &'a str,
 }
 
 impl Graphics<'_> {
-    /// One `name=value` per line.
     fn describe(&self) -> String {
         fn text(name: Result<&CStr, FromBytesUntilNulError>) -> String {
             let name = name.unwrap_or_default().to_string_lossy();
@@ -128,7 +110,6 @@ impl Graphics<'_> {
     }
 }
 
-/// Functions of the driver that are not always there, or under several names.
 #[derive(Default)]
 pub struct Functions {
     pub create_render_pass2: Option<vk::PFN_vkCreateRenderPass2>,
@@ -143,7 +124,6 @@ pub struct Recording {
     pub functions: Functions,
 }
 
-/// Archives of `folder`: what other players shared does not have to be kept twice.
 fn shared_archives(folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(folder.join("shared")) else {
         return Vec::new();
@@ -156,10 +136,6 @@ fn shared_archives(folder: &Path) -> Vec<PathBuf> {
 }
 
 impl Recording {
-    /// `None` if the recipes are not wanted, or cannot be kept.
-    ///
-    /// # Safety
-    /// `info` must be valid.
     pub unsafe fn new(
         program: Option<&Program>,
         graphics: &Graphics<'_>,
@@ -176,19 +152,16 @@ impl Recording {
         let shared = shared_archives(&folder);
         let program = program.map(Program::info);
         let program = program.as_ref().map_or(ptr::null(), ptr::from_ref);
-        // Pointers may not change threads, but the caller waits for this one.
         let arguments = (
             program as usize,
             info.p_next as usize,
             info.p_enabled_features as usize,
         );
         let recorder = std::thread::scope(|scope| {
-            // The thread of the recorder inherits what is set here.
             let thread = scope.spawn(|| {
                 platform::block_signals();
                 platform::lower_priority();
                 let (program, features, enabled) = arguments;
-                // SAFETY: valid according to the caller, who waits.
                 unsafe {
                     Recorder::new(
                         &folder.join("recorded"),
@@ -211,17 +184,10 @@ impl Recording {
         })
     }
 
-    /// # Safety
-    /// `info` must point to the structure `object` was created from.
     pub unsafe fn keep<T>(&self, kind: Object, object: impl Handle, info: *const T) {
-        // SAFETY: according to the caller.
         unsafe { self.recorder.record(kind, object.as_raw(), info.cast()) };
     }
 
-    /// Shaders may be named by an identifier of the driver later on.
-    ///
-    /// # Safety
-    /// `module` must have just been created on `device` from `info`.
     pub unsafe fn keep_module(
         &self,
         device: vk::Device,
@@ -232,19 +198,15 @@ impl Recording {
         let mut identifier = vk::ShaderModuleIdentifierEXT::default();
         let mut named = vk::PipelineShaderStageModuleIdentifierCreateInfoEXT::default();
         if let Some(identify) = self.functions.identify_module {
-            // SAFETY: the module is alive.
             unsafe { identify(device, module, &mut identifier) };
             named.identifier_size = identifier.identifier_size;
             named.p_identifier = identifier.identifier.as_ptr();
             named.p_next = info.p_next;
             info.p_next = ptr::from_ref(&named).cast();
         }
-        // SAFETY: according to the caller, for the original structure.
         unsafe { self.keep(Object::ShaderModule, module, &info) };
     }
 
-    /// # Safety
-    /// `infos` must point to the structures `pipelines` were created from, on `device`.
     pub unsafe fn keep_pipelines<T>(
         &self,
         kind: Pipelines,
@@ -257,7 +219,6 @@ impl Recording {
             .identify_code
             .map_or(ptr::null(), |function| function as *const c_void);
         let handles: Vec<u64> = pipelines.iter().map(|pipeline| pipeline.as_raw()).collect();
-        // SAFETY: according to the caller.
         unsafe {
             self.recorder.record_pipelines(
                 kind,

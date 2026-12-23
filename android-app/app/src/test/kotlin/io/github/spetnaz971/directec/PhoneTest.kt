@@ -48,7 +48,6 @@ class RefreshTest {
     fun `any screen has a rate for any limit`() {
         assertEquals(60f, refreshFor(listOf(60f), 40, savesPower = false))
         assertEquals(59.94f, refreshFor(listOf(59.94f, 119.88f), 60, savesPower = true))
-        // Slower rates are for videos and the lock screen.
         assertEquals(60f, refreshFor(listOf(1f, 30f, 60f), 30, savesPower = true))
         assertEquals(50f, refreshFor(listOf(48f, 50f), 0, savesPower = false))
     }
@@ -56,11 +55,9 @@ class RefreshTest {
     @Test
     fun `a hot phone shows 30 images of the game, never less`() {
         assertEquals(30 to 60.000004f, coolingFor(rates, 144.00002f, factor = 1))
-        // Generated images are added to those 30.
         assertEquals(60 to 60.000004f, coolingFor(rates, 144.00002f, factor = 2))
         assertEquals(90 to 90f, coolingFor(rates, 144.00002f, factor = 3))
         assertEquals(120 to 120.00001f, coolingFor(rates, 144.00002f, factor = 4))
-        // 28 would be under it.
         assertEquals(36 to 144f, coolingFor(listOf(144f), 144f, factor = 1))
         assertEquals(60 to 60f, coolingFor(listOf(60f), 60f, factor = 3))
     }
@@ -69,7 +66,6 @@ class RefreshTest {
     fun `the player is told when the phone holds its screen back`() {
         assertEquals(60, heldRate(asked = 144f, real = 60f, limit = 0))
         assertEquals(60, heldRate(asked = 90f, real = 60.000004f, limit = 90))
-        // Nobody would see the difference.
         assertNull(heldRate(asked = 120f, real = 60f, limit = 30))
         assertNull(heldRate(asked = 60f, real = 59.94f, limit = 0))
         assertNull(heldRate(asked = 60f, real = 144f, limit = 0))
@@ -77,13 +73,10 @@ class RefreshTest {
 
     @Test
     fun `only true limits are offered during a game`() {
-        // The screen changes its rate along with the limit.
         assertEquals(listOf(0, 30, 40, 60, 90, 120, 144), frameLimits(rates, 0).map { it.first })
         assertEquals(listOf(0 to "Sans limite", 30 to "30", 60 to "60"), frameLimits(listOf(60f), 0))
-        // At 144 Hz only, 60 would become 48 without a word.
         assertEquals(listOf(0, 36, 48, 72, 144), frameLimits(listOf(144f), 0).map { it.first })
         assertEquals(listOf(0, 30, 40, 60, 90, 120, 165), frameLimits(rates.dropLast(1) + 165f, 0).map { it.first })
-        // What was chosen on another screen stays visible.
         assertEquals(listOf(0, 30, 40, 60), frameLimits(listOf(60f), 40).map { it.first })
     }
 
@@ -103,9 +96,7 @@ class PhoneTest {
     @Test
     fun `a game is always shown in landscape`() {
         val screen = context.packageManager.getActivityInfo(ComponentName(context, SessionActivity::class.java), 0)
-        // Even if the player locked the rotation of the phone.
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, screen.screenOrientation)
-        // Android 16 ignores it on large screens, except for games.
         assertEquals(ApplicationInfo.CATEGORY_GAME, context.applicationInfo.category)
     }
     private val language = Locale.getDefault()
@@ -115,7 +106,6 @@ class PhoneTest {
 
     @Test
     fun `windows gets the language and the servers of names of the phone`() {
-        // Android adds the preferences of a region to the language.
         Locale.setDefault(Locale.forLanguageTag("fr-FR-u-mu-celsius"))
         val properties = LinkProperties()
         properties.setDnsServers(listOf("192.168.1.1", "2001:db8:1:2:3:4:5:6").map(InetAddress::getByName))

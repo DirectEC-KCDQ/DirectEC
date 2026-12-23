@@ -36,7 +36,6 @@ private enum class Store(val label: String) {
     Epic("Epic Games"),
 }
 
-/** Both are optional, and each has its own Windows. */
 @Composable
 fun StoresScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
     var store by rememberSaveable { mutableStateOf(Store.Steam) }

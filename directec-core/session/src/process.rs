@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Starts, watches and stops the processes of Wine.
 
 use crate::power;
 use directec_direct_debug::Capture;
@@ -16,9 +15,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     Code(i32),
-    /// Killed by this signal.
     Signal(i32),
-    /// The system could not tell.
     Unknown,
 }
 
@@ -44,27 +41,22 @@ impl State {
     }
 }
 
-/// A started program. Dropping this does not stop it.
 pub struct Program {
     id: u32,
     state: Arc<State>,
 }
 
 impl Program {
-    /// Starts `plan`, whose output goes to `capture`.
     pub fn start(plan: &LaunchPlan, capture: &Arc<Capture>) -> io::Result<Self> {
         let mut command = Command::new(&plan.program);
         command
             .args(&plan.arguments)
-            // Nothing of the application may leak into the program.
             .env_clear()
             .envs(&plan.environment)
             .current_dir(&plan.working_directory)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // The program, and all that it starts, gets the priority and the processors of the
-        // thread that starts it. This one ends right after.
         let mut child = std::thread::scope(|scope| {
             let starter = std::thread::Builder::new()
                 .name("directec-start".into())
@@ -74,8 +66,6 @@ impl Program {
                 })?;
             (starter.join()).unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
         })?;
-        // Each stream is read by its own thread, until every process that
-        // inherited it is gone. This may be long after the program ended.
         if let Some(stream) = child.stdout.take() {
             read("directec-out", stream, capture.clone())?;
         }
@@ -100,7 +90,6 @@ impl Program {
         self.id
     }
 
-    /// Waits for the end of the program, `None` if it is still running.
     pub fn wait(&self, timeout: Duration) -> Option<Exit> {
         *self
             .state
@@ -111,13 +100,8 @@ impl Program {
     }
 }
 
-/// Returns when a program of this one ended, and leaves its result to be read.
-///
-/// Reading its stack stops it for an instant. As it is done by this very program, the
-/// system tells it here too, which must not be taken for the end.
 fn await_end(id: u32) {
     loop {
-        // SAFETY: zeros are valid, and only `event` is written.
         let (result, event) = unsafe {
             let mut event: libc::siginfo_t = std::mem::zeroed();
             let options = libc::WEXITED | libc::WNOWAIT;
@@ -151,14 +135,10 @@ fn read(
     Ok(())
 }
 
-/// Whether an executable is the system linker, through which every program of a
-/// session is started, and nothing else of the application.
 pub fn is_guest(executable: &Path) -> bool {
     executable.ends_with("bin/linker64")
 }
 
-/// Whether a program of the session has `part` in its command line, whatever the case.
-/// Wine starts every program with its whole path, where some launchers write slashes.
 pub fn is_running(is_guest: impl Fn(&Path) -> bool, part: &str) -> bool {
     let part = part.to_ascii_lowercase();
     processes(&is_guest).into_iter().any(|id| {
@@ -168,8 +148,6 @@ pub fn is_running(is_guest: impl Fn(&Path) -> bool, part: &str) -> bool {
     })
 }
 
-/// Processes whose executable satisfies `is_guest`. The system only shows those
-/// of the application.
 pub(crate) fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
     let Ok(entries) = fs::read_dir("/proc") else {
         return Vec::new();
@@ -184,17 +162,10 @@ pub(crate) fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
         .collect()
 }
 
-/// Ends every process satisfying `is_guest`, and tells whether all did.
-///
-/// Wine detaches its server and its services from the program, hence the search.
-/// The server saves the registry when asked to end; those still alive after
-/// `grace` are killed.
 pub fn stop_all(is_guest: impl Fn(&Path) -> bool, grace: Duration) -> bool {
     let signal_all = |signal| {
         let remaining = processes(&is_guest);
         for &id in &remaining {
-            // SAFETY: no memory is involved. The process may have ended since, in
-            // which case the call fails.
             unsafe { libc::kill(id, signal) };
         }
         remaining.is_empty()
@@ -209,7 +180,6 @@ pub fn stop_all(is_guest: impl Fn(&Path) -> bool, grace: Duration) -> bool {
             return true;
         }
     }
-    // A process being killed may start another one meanwhile.
     for _ in 0..50 {
         if signal_all(libc::SIGKILL) {
             return true;

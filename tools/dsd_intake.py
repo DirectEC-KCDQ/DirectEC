@@ -16,7 +16,6 @@ import urllib.request
 
 LARGEST = 25 << 20
 ATTACHMENT = re.compile(r"https://github\.com/user-attachments/files/[0-9]{1,15}/[A-Za-z0-9._-]{1,200}\.zip(?![\w.-])")
-# Three new accounts would otherwise be enough for one person to publish anything.
 YOUNGEST = datetime.timedelta(days=30)
 
 
@@ -39,7 +38,6 @@ def check_account(created: str, now: datetime.datetime) -> None:
 def read(url: str, largest: int, token: str | None = None) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "DirectEC"})
     if token:
-        # Not sent to the place a redirection leads to.
         request.add_unredirected_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=60) as answer:
         content = answer.read(largest + 1)

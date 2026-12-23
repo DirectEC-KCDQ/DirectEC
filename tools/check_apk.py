@@ -39,14 +39,13 @@ PERMISSIONS = {
     "REQUEST_INSTALL_PACKAGES",
     "VIBRATE",
 }
-# Packages of analytics, advertising, push messages and crash reports.
 TRACKERS = [
     "com/umeng", "com/google/firebase", "com/google/android/gms", "com/crashlytics", "cn/jpush", "cn/jiguang",
     "com/tencent/bugly", "com/tencent/mta", "com/tencent/stat", "com/baidu/mobstat", "com/appsflyer", "com/adjust/sdk",
     "com/facebook", "com/flurry", "com/mixpanel", "com/amplitude", "io/sentry", "com/bugsnag", "com/microsoft/appcenter",
     "com/xiaomi/mipush", "com/xiaomi/push", "com/huawei/hms", "com/heytap/mcssdk", "com/vivo/push", "com/onesignal",
     "com/unity3d/ads", "com/applovin", "com/bytedance", "com/posthog", "com/segment/analytics",
-]  # fmt: skip
+]
 MACHINE_AARCH64 = 183
 PT_LOAD = 1
 
@@ -72,7 +71,7 @@ def strings_of(pool: bytes) -> list[str]:
     result = []
     for i in range(count):
         at = start + struct.unpack_from("<I", pool, 28 + 4 * i)[0]
-        if flags & 0x100:  # UTF-8, after its two lengths
+        if flags & 0x100:
             at += 2 if pool[at] & 0x80 else 1
             length, at = (((pool[at] & 0x7F) << 8) | pool[at + 1], at + 2) if pool[at] & 0x80 else (pool[at], at + 1)
             result.append(pool[at : at + length].decode("utf-8", "replace"))
@@ -83,7 +82,6 @@ def strings_of(pool: bytes) -> list[str]:
 
 
 def permissions(manifest: bytes) -> set[str]:
-    """The permissions a compiled manifest asks for."""
     strings: list[str] = []
     asked = set()
     at = struct.unpack_from("<H", manifest, 2)[0]
@@ -91,7 +89,7 @@ def permissions(manifest: bytes) -> set[str]:
         kind, _, size = struct.unpack_from("<HHI", manifest, at)
         if kind == 0x0001:
             strings = strings_of(manifest[at : at + size])
-        elif kind == 0x0102:  # start of an element
+        elif kind == 0x0102:
             name = strings[struct.unpack_from("<I", manifest, at + 20)[0]]
             start, length, count = struct.unpack_from("<3H", manifest, at + 24)
             for i in range(count if name.startswith("uses-permission") else 0):
@@ -99,7 +97,6 @@ def permissions(manifest: bytes) -> set[str]:
                 if strings[key] == "name":
                     asked.add(strings[value].removeprefix("android.permission."))
         at += size
-    # Created by AndroidX for the application alone.
     return {p for p in asked if not p.endswith(".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")}
 
 
@@ -121,7 +118,6 @@ def check(path: str) -> list[str]:
         asked = permissions(apk.read("AndroidManifest.xml"))
         problems += [f"unexpected permission: {p}" for p in sorted(asked - PERMISSIONS)]
         problems += [f"missing permission: {p}" for p in sorted(PERMISSIONS - asked)]
-        # Components made by others are downloaded by the player, never shipped.
         problems += [f"must not be shipped: {n}" for n in sorted(names) if n.lower().endswith((".exe", ".dll", ".msi"))]
     return problems
 

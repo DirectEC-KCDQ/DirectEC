@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Compiled shaders, kept from one session to the next.
-//!
-//! On a computer, the driver does it by itself. Those of phones leave it to the
-//! applications, while the libraries translating Direct3D count on the driver:
-//! every shader would be compiled again at each start.
 
 use ash::vk;
 use std::fs::{self, File, TryLockError};
@@ -14,28 +9,19 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Shaders are compiled in bursts: they are saved once a burst is over.
 pub const QUIET: Duration = Duration::from_secs(5);
-/// A burst is not waited for longer: games are often closed without notice.
 const LONGEST: Duration = Duration::from_secs(60);
 
-/// Length of the header Vulkan specifies for the content of a cache.
 const HEADER: usize = 32;
 
-/// A file holding the content of a `VkPipelineCache`.
 pub struct Store {
     path: PathBuf,
-    /// Locked as long as the file is ours, even if the game crashes.
     _lock: File,
-    /// Header of the content written by this very driver.
     header: [u8; HEADER],
-    /// Size of the content of the file, 0 without any.
     length: usize,
 }
 
 impl Store {
-    /// Programs, drivers and simultaneous devices, of this process or not, all
-    /// have their own file: nobody overwrites the work of another one.
     pub fn new(
         directory: &Path,
         program: &str,
@@ -82,16 +68,12 @@ impl Store {
         })
     }
 
-    /// Exists while the driver reads the content of the file.
     fn attempt(&self) -> PathBuf {
         self.path.with_extension("reading")
     }
 
-    /// What the previous session left, empty if there is nothing usable. To be
-    /// followed by [`Store::accepted`] once the driver survived it.
     pub fn read(&mut self) -> Vec<u8> {
         if self.attempt().exists() {
-            // The driver crashed on this file: it would do so at every start.
             let _ = fs::remove_file(&self.path);
             let _ = fs::remove_file(self.attempt());
         }
@@ -109,10 +91,8 @@ impl Store {
         let _ = fs::remove_file(self.attempt());
     }
 
-    /// The file always is the old one or the new one, even if the phone stops.
     pub fn write(&mut self, data: &[u8]) -> io::Result<()> {
         if data.len() == self.length {
-            // A cache only grows: nothing had to be compiled.
             return Ok(());
         }
         let temporary = self.path.with_extension("new");
@@ -127,7 +107,6 @@ impl Store {
 
 #[derive(Default)]
 struct Progress {
-    /// Calls that may have compiled something.
     calls: u64,
     is_over: bool,
 }
@@ -143,15 +122,12 @@ impl Common {
     }
 }
 
-/// Saves the compiled shaders from a thread of its own.
 pub struct Keeper {
     common: Arc<Common>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Keeper {
-    /// `prepare` is called first in the thread, `content` whenever the shaders
-    /// are to be saved.
     pub fn new(
         store: Store,
         quiet: Duration,
@@ -177,13 +153,11 @@ impl Keeper {
         })
     }
 
-    /// To be called after each compilation.
     pub fn notice(&self) {
         self.common.progress().calls += 1;
         self.common.changed.notify_one();
     }
 
-    /// Saves what remains. The content is not read afterwards.
     pub fn finish(&self) {
         self.common.progress().is_over = true;
         self.common.changed.notify_one();
@@ -194,7 +168,6 @@ impl Keeper {
     }
 }
 
-/// Body of the thread, until the end of the device.
 fn keep(common: &Common, mut store: Store, quiet: Duration, content: &dyn Fn() -> Option<Vec<u8>>) {
     let mut seen = 0;
     loop {
@@ -242,7 +215,6 @@ mod tests {
         }
     }
 
-    /// What a driver would write.
     fn cache(uuid: u8, shaders: &str) -> Vec<u8> {
         let mut data = Vec::new();
         for field in [32, 1, 0x5143, 0x4405_1401_u32] {
@@ -253,7 +225,6 @@ mod tests {
         data
     }
 
-    /// Names of the files, without the empty ones that are only locked.
     fn files(directory: &Path) -> Vec<String> {
         let mut names: Vec<_> = fs::read_dir(directory)
             .unwrap()
@@ -290,7 +261,6 @@ mod tests {
             store.write(&data).unwrap();
             assert_eq!(store.read(), []);
         }
-        // Nothing was given to the driver, which cannot have crashed on it.
         assert!(!store.attempt().exists());
     }
 
@@ -301,7 +271,6 @@ mod tests {
         let mut store = open();
         store.write(&cache(7, "poison")).unwrap();
         assert_ne!(store.read(), []);
-        // The process ends here, without `accepted`.
         drop(store);
         let mut store = open();
         assert_eq!(store.read(), []);
@@ -314,7 +283,6 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::new(directory.path(), "game", &properties(7)).unwrap();
         store.write(&cache(7, "sky")).unwrap();
-        // Another content of the same length shows that nothing is written.
         store.write(&cache(7, "sea")).unwrap();
         assert_eq!(fs::read(&store.path).unwrap(), cache(7, "sky"));
         store.write(&cache(7, "sky, sea")).unwrap();
@@ -329,11 +297,9 @@ mod tests {
         assert_ne!(first.path, second.path);
         let path = first.path.clone();
         drop(first);
-        // A device often replaces another one, and takes its shaders over.
         assert_eq!(open().path, path);
     }
 
-    /// A driver whose cache holds `shaders`.
     fn keeper(directory: &Path, shaders: &Arc<Mutex<String>>, quiet: Duration) -> Keeper {
         let store = Store::new(directory, "game", &properties(7)).unwrap();
         let shaders = shaders.clone();
@@ -369,7 +335,6 @@ mod tests {
     fn the_last_shaders_are_saved_at_the_end() {
         let directory = tempfile::tempdir().unwrap();
         let shaders = Arc::new(Mutex::new("sky".to_owned()));
-        // Long enough to never save before the end.
         let keeper = keeper(directory.path(), &shaders, Duration::from_secs(3600));
         keeper.notice();
         shaders.lock().unwrap().push_str(" and sea");

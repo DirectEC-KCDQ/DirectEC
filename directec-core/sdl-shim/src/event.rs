@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! `SDL_Event`, whose layout is fixed by `SDL_events.h`.
 
 pub const JOY_AXIS: u32 = 0x600;
 pub const JOY_HAT: u32 = 0x602;
@@ -14,8 +13,6 @@ pub const CONTROLLER_BUTTON_UP: u32 = 0x652;
 pub const USER: u32 = 0x8000;
 pub const LAST: u32 = 0xffff;
 
-/// The union of all events. Those used here all start with the type, the time
-/// and the device.
 #[repr(C, align(8))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RawEvent(pub [u8; 56]);
@@ -33,7 +30,6 @@ impl RawEvent {
         Self::new(kind, time, device)
     }
 
-    /// Also fits hats: `state` is their position.
     pub fn button(kind: u32, time: u32, device: i32, button: u8, state: u8) -> Self {
         let mut event = Self::new(kind, time, device);
         event.0[12] = button;

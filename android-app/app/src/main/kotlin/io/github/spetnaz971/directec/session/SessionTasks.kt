@@ -10,7 +10,6 @@ import io.github.spetnaz971.directec.data.TaskSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Those of this session: another process cannot open the task manager in it. */
 class SessionTasks(private val core: Core) : TaskSource {
     override suspend fun list() = core.tasks()
 

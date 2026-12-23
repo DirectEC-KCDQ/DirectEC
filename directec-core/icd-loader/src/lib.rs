@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Takes the place of `libvulkan.so.1` for Wine.
-//!
-//! It opens an Android graphics driver, which knows nothing of windows, and
-//! adds what is missing: surfaces and swapchains whose images travel to the
-//! compositor without a copy. Every other function is the driver's own, so that
-//! recording and submitting commands costs nothing more.
 
 pub mod chain;
 pub mod extensions;

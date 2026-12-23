@@ -1,23 +1,10 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-"""Makes the animated emojis of the application.
-
-usage: emojis.py <folder of the sources> <res folder of the application>
-
-Most come from the GIF files of Noto. The hand and the "new" button are still pictures of
-Fluent (`index_pointing_up_3d_default.png`, `new_button_3d.png`), moved here. The processor is drawn here: neither
-collection has one. Only these two collections may be used, see THIRD_PARTY_NOTICES.md.
-
-The pixels of a GIF are visible or not, which draws stairs around the shapes: the large
-ones are made smaller, and their edges become smooth. Drawings, colours and times stay as they
-are. Needs Pillow and NumPy.
-"""
 import math, pathlib, sys
 import numpy
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 NAMES = {
-    # Name in the application, then its largest size in pixels.
     'Aveertissement throttling': ('hot', 128),
     'Chargement en cours': ('loading', 128),
     'Lancement iminent': ('launch', 216),
@@ -32,26 +19,20 @@ def frames(path, largest):
         image.seek(number)
         frame, time = image.convert('RGBA'), image.info['duration']
         if frame.width > largest:
-            # Without the dark edges that come from mixing with invisible pixels.
             frame = frame.convert('RGBa').resize((largest, largest), Image.LANCZOS).convert('RGBA')
         yield frame, time
 
 
 def wagging_hand(path):
-    """A finger that says no. The hand turns around its palm, the finger a little later."""
     size, count, time = 128, 32, 30
-    # Room for the finger when it leans, twice as large as the result.
     canvas = Image.new('RGBa', (2 * size, 2 * size))
     canvas.paste(Image.open(path).convert('RGBa').resize((216, 216), Image.LANCZOS), (20, 32))
     pixels = numpy.asarray(canvas, dtype=numpy.float32)
     y, x = numpy.mgrid[0:2 * size, 0:2 * size].astype(numpy.float32)
     x, y = x - size, y - 180
-    # Turning keeps the distance to the centre: the angle may depend on it, and the picture
-    # bends without a tear.
     late = numpy.hypot(x, y) / 150
     for number in range(count):
         phase = 2 * math.pi * number / count
-        # Upright at first, where the animation comes to rest.
         angle = math.radians(20) * math.sin(phase) * (0.75 + 0.25 * late)
         angle = angle - math.radians(6) * math.sin(2 * phase) * late
         across, down = x * numpy.cos(angle) + y * numpy.sin(angle), y * numpy.cos(angle) - x * numpy.sin(angle)
@@ -71,7 +52,6 @@ def wagging_hand(path):
 
 
 def shining_button(path):
-    """A button that grows a little, then a light crosses it. Still at first and at the end."""
     size, count, time = 128, 40, 40
     picture = Image.open(path).convert('RGBA')
     large = 2 * size
@@ -98,7 +78,6 @@ def blend(first, second, share):
 
 
 def processor():
-    """Lights run along its pins, and a wave crosses its nine cores."""
     size, scale, count, time = 128, 6, 40, 50
     pins, green, grey, dim = 5, (52, 232, 158), (168, 176, 196), (24, 96, 74)
 
@@ -114,7 +93,6 @@ def processor():
         image = Image.new('RGBA', (size * scale, size * scale))
         glow = Image.new('RGBA', image.size)
         draw, halo = ImageDraw.Draw(image), ImageDraw.Draw(glow)
-        # Clockwise from the top left, one light and its fading trail.
         for pin in range(4 * pins):
             behind = (moment - pin / (4 * pins)) % 1
             strength = max(0, 1 - behind * 4.5) if behind < 0.9 else (behind - 0.9) * 10
@@ -125,7 +103,6 @@ def processor():
             box(draw, *place, 3.5, (*light(grey, strength), 255))
             if strength > 0.05:
                 box(halo, *place, 3.5, (*green, round(130 * strength)))
-        # Seen from above, lit from the top: a clear edge, the body, then the hollow of the cores.
         box(draw, 20, 20, 88, 88, 15, (92, 99, 124, 255))
         box(draw, 20, 22.5, 88, 85.5, 15, (34, 37, 52, 255))
         box(draw, 23, 22.5, 82, 81, 12.5, (52, 56, 76, 255))
@@ -138,7 +115,6 @@ def processor():
             box(draw, *place, 3.5, (*light(dim, strength), 255))
             box(halo, *place, 3.5, (*green, round(120 * strength)))
         image.alpha_composite(glow.filter(ImageFilter.GaussianBlur(3.2 * scale)))
-        # A reflection crosses the body once.
         if 0.5 < moment < 0.85:
             middle = (-30 + (moment - 0.5) / 0.35 * 270) * scale
             shine, body = Image.new('L', image.size), Image.new('L', image.size)

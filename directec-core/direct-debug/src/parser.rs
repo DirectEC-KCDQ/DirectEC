@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Line format recognition. Works on borrowed text, without allocation.
 
 use serde::Serialize;
 
@@ -21,7 +20,6 @@ pub enum Source {
     Dxvk,
     Vkd3d,
     Directec,
-    /// Printed by the program itself.
     Program,
 }
 
@@ -88,7 +86,6 @@ pub fn parse_line(line: &str) -> Line<'_> {
         })
 }
 
-/// `[seconds:][pid:]tid:class:channel:function message`
 fn wine_format(line: &str) -> Option<Line<'_>> {
     let mut rest = line;
     let mut thread = None;
@@ -111,7 +108,6 @@ fn wine_format(line: &str) -> Option<Line<'_>> {
             });
         }
         if is_hex_id(field) {
-            // The last identifier before the class is the thread.
             thread = u32::from_str_radix(field, 16).ok();
         } else if !is_timestamp(field) {
             return None;
@@ -121,7 +117,6 @@ fn wine_format(line: &str) -> Option<Line<'_>> {
     None
 }
 
-/// `err:   message`, padded to a fixed column by DXVK's logger.
 fn dxvk_format(line: &str) -> Option<Line<'_>> {
     let (word, text) = line.split_once(':')?;
     let level = level(word)?;

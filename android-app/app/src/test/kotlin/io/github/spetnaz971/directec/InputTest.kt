@@ -2,13 +2,18 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec
 
+import android.app.Activity
 import android.content.Context
 import android.hardware.input.InputManager
+import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.Surface
+import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
@@ -30,6 +35,7 @@ import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.PadArrangement
 import io.github.spetnaz971.directec.session.PadSink
 import io.github.spetnaz971.directec.session.PadState
+import io.github.spetnaz971.directec.session.Pointer
 import io.github.spetnaz971.directec.session.Rumble
 import io.github.spetnaz971.directec.session.Seat
 import io.github.spetnaz971.directec.session.TouchMouse
@@ -52,7 +58,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 class PadStateTest {
@@ -92,7 +100,6 @@ class PadStateTest {
         val pad = PadState(hasAnalogTriggers = false)
         assertTrue(pad.key(KeyEvent.KEYCODE_BUTTON_L2, true))
         assertEquals(Short.MAX_VALUE, pad.axes[Pad.LEFT_TRIGGER])
-        // The key that comes with an analog trigger is redundant.
         val analog = PadState()
         assertTrue(analog.key(KeyEvent.KEYCODE_BUTTON_L2, true))
         assertEquals(0.toShort(), analog.axes[Pad.LEFT_TRIGGER])
@@ -118,7 +125,6 @@ class PadChoicesTest {
         var buttons = Pad.exchange(emptyMap(), Pad.A, Pad.B)
         assertEquals(mapOf(Pad.A to Pad.B, Pad.B to Pad.A), buttons)
         buttons = Pad.exchange(buttons, Pad.X, Pad.B)
-        // Whatever the player chose, each button of the game remains within reach.
         assertEquals(Pad.names.map { it.first }.toSet(), Pad.names.map { buttons[it.first] ?: it.first }.toSet())
         assertEquals(Pad.X, buttons[Pad.B])
         assertEquals(emptyMap<Int, Int>(), Pad.exchange(Pad.exchange(emptyMap(), Pad.A, Pad.B), Pad.A, Pad.A))
@@ -135,7 +141,6 @@ class PadChoicesTest {
         val swapped = Pad.exchange(emptyMap(), Pad.LEFT_TRIGGER_BIT, Pad.RIGHT_TRIGGER_BIT)
         val axes = shortArrayOf(0, 0, 0, 0, 9000, 0)
         assertEquals(Pad.A, Pad.translate(Pad.A, axes, swapped))
-        // The whole course remains.
         assertArrayEquals(shortArrayOf(0, 0, 0, 0, 0, 9000), axes)
         val onShoulder = Pad.exchange(emptyMap(), Pad.LEFT_TRIGGER_BIT, Pad.LEFT_SHOULDER)
         val pressed = shortArrayOf(0, 0, 0, 0, 30000, 0)
@@ -153,11 +158,9 @@ class PadChoicesTest {
         val still = Pad.tune(axes, 100, 20)
         assertEquals(0.toShort(), still[Pad.LEFT_X])
         assertEquals(9000.toShort(), still[Pad.LEFT_TRIGGER])
-        // Full speed keeps the direction, and stops at the edge.
         val fast = Pad.tune(axes, 300, 0)
         assertEquals(Short.MAX_VALUE, fast[Pad.RIGHT_X])
         assertEquals((-Short.MAX_VALUE).toShort(), fast[Pad.RIGHT_Y])
-        // The edge is still reached with a dead zone.
         assertEquals(Short.MAX_VALUE, Pad.tune(shortArrayOf(Short.MAX_VALUE, 0, 0, 0, 0, 0), 100, 30)[Pad.LEFT_X])
     }
 }
@@ -180,7 +183,6 @@ class PadArrangementTest {
             assertEquals(old.y - 50, new.y, 0.5f)
         }
         assertEquals(usual.filter { it.id != "arrows" }, arrangement.controls.filter { it.id != "arrows" })
-        // What is saved gives the same places back.
         assertEquals(arrangement.controls, arrange(usual, arrangement.places, 2688f, 1216f))
     }
 
@@ -199,7 +201,6 @@ class PadArrangementTest {
         move(up, 200f)
         assertEquals("up", arrangement.chosen)
         assertEquals(listOf(300f, 100f, 100f, 100f), of("arrows").zip(before).map { (new, old) -> (new.x - old.x).roundToInt() + 0f })
-        // The next game finds them apart, and in the same places.
         val again = PadArrangement(usual, 2688f, 1216f, arrangement.places)
         assertTrue(again.isSplit)
         assertEquals(arrangement.controls, again.controls)
@@ -251,12 +252,10 @@ class GyroscopeTest {
 
     @Test
     fun `turning the phone looks the same way in both landscapes`() {
-        // The top of the phone on the left: its right side points to the sky.
         val left = turnOf(floatArrayOf(-1f, 0f, 0f), floatArrayOf(9.8f, 0f, 0f), Surface.ROTATION_90)
         val right = turnOf(floatArrayOf(1f, 0f, 0f), floatArrayOf(-9.8f, 0f, 0f), Surface.ROTATION_270)
         assertEquals(Turn(1f, 0f), left.rounded())
         assertEquals(left.rounded(), right.rounded())
-        // Tilting its top towards the player looks down.
         assertEquals(Turn(0f, 1f), turnOf(floatArrayOf(0f, 1f, 0f), null, Surface.ROTATION_90).rounded())
         assertEquals(Turn(0f, 1f), turnOf(floatArrayOf(0f, -1f, 0f), null, Surface.ROTATION_270).rounded())
     }
@@ -272,7 +271,6 @@ class GyroscopeTest {
         assertEquals(still, turnOf(floatArrayOf(0.008f, -0.006f, 0.002f), null, Surface.ROTATION_90))
     }
 
-    // Without the difference between 0 and -0.
     private fun Turn.rounded() = Turn(yaw.roundToInt() + 0f, pitch.roundToInt() + 0f)
 }
 
@@ -308,7 +306,6 @@ class ControllersTest {
         all.touch(Pad.A, ShortArray(Pad.AXES))
         assertNull(all.seatOf(0)?.motor)
         all.plug(7, 1, 2, "Pad", PadState(), motor)
-        // The same first player for the game, which now feels the vibrations.
         assertEquals(motor, all.seatOf(0)?.motor)
         assertNull(all.seatOf(1))
         assertFalse(log.any { it.startsWith("gone") })
@@ -334,7 +331,6 @@ class ControllersTest {
         val state = PadState()
         all.plug(7, 1, 2, "Pad", state, null)
         assertEquals(Short.MAX_VALUE, last[Pad.RIGHT_X])
-        // Even a small movement passes what games ignore.
         all.aim(0f, 0.01f)
         assertTrue(last[Pad.RIGHT_Y] > Short.MAX_VALUE / 10)
         all.aim(0f, 0f)
@@ -369,7 +365,6 @@ class ControlsStoreTest {
         )
         ControlsStore(context, "a").write(mine)
         assertEquals(mine, ControlsStore(context, "a").read())
-        // The option of the application still decides for the buttons of a new game.
         assertEquals(mine.copy(showsPad = null), ControlsStore(context, "b").read())
         ControlsStore(context, "b").write(Controls(mouseSpeed = 200))
         assertEquals(mine, ControlsStore(context, "a").read())
@@ -436,7 +431,6 @@ class VibrationsTest {
         }))
         assertEquals(listOf("pad stops"), after({ target = RumbleTarget.Phone }))
         assertEquals(listOf("phone stops"), after({ target = RumbleTarget.Off }))
-        // A controller without a motor does not wake the phone up if the player wants the controller only.
         seats[0] = Seat(null)
         assertEquals(emptyList<String>(), after({ target = RumbleTarget.Controller }))
     }
@@ -446,7 +440,6 @@ class VibrationsTest {
         seats[1] = Seat(null)
         assertEquals(listOf("phone 255/255"), after({ orders = mapOf(0 to Rumble(0xFFFF, 0), 1 to Rumble(0, 0xFFFF)) }))
         assertEquals(listOf("phone 0/255"), after({ orders = orders + (0 to Rumble(0, 0)) }))
-        // Someone who leaves does not leave a vibration behind.
         seats -= 1
         assertEquals(listOf("phone stops"), after())
     }
@@ -467,8 +460,29 @@ class TextTest {
         val editor = EditorInfo()
         GameView(ApplicationProvider.getApplicationContext()).onCreateInputConnection(editor)
         assertEquals(InputType.TYPE_CLASS_TEXT, editor.inputType and InputType.TYPE_MASK_CLASS)
-        // The Redmagic covers its external screen for any kind of password, even a visible one.
         assertEquals(InputType.TYPE_TEXT_VARIATION_NORMAL, editor.inputType and InputType.TYPE_MASK_VARIATION)
+    }
+
+    @Test
+    fun `what is over the game gets the keys and the mouse`() {
+        val screen = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val game = GameView(screen)
+        val menu = View(screen).apply { isFocusableInTouchMode = true }
+        screen.setContentView(FrameLayout(screen).apply { addView(game); addView(menu) })
+        shadowOf(Looper.getMainLooper()).idle()
+        game.requestFocus()
+        game.setPointer(Pointer(isLocked = true, cursor = "none"))
+        game.isPlayed = false
+        assertFalse(game.isFocused)
+        assertFalse(game.requestFocusFromTouch())
+        assertTrue(menu.requestFocus())
+        val mouse = MotionEvent.obtain(0, 0, MotionEvent.ACTION_HOVER_MOVE, 10f, 10f, 0)
+        val arrow = PointerIcon.getSystemIcon(screen, PointerIcon.TYPE_ARROW)
+        assertEquals(arrow, game.onResolvePointerIcon(mouse, 0))
+        game.isPlayed = true
+        assertTrue(game.isFocused)
+        assertEquals(PointerIcon.getSystemIcon(screen, PointerIcon.TYPE_NULL), game.onResolvePointerIcon(mouse, 0))
+        mouse.recycle()
     }
 
     @Test
@@ -477,13 +491,11 @@ class TextTest {
         val composer = Composer({ typed += "erase $it" }, { typed += it })
         for (word in listOf("h", "he", "het", "hey")) composer.compose(word)
         assertEquals(listOf("h", "e", "t", "erase 1", "y"), typed)
-        // The keyboard confirms the word it held, then goes on.
         typed.clear()
         composer.compose("hey ")
         composer.finish()
         composer.compose("a")
         assertEquals(listOf(" ", "a"), typed)
-        // A single character for the player, in two parts for the computer.
         typed.clear()
         composer.compose("a\uD83D\uDE80")
         composer.compose("a")
@@ -497,7 +509,6 @@ class TextTest {
         composer.compose("hey")
         composer.shorten(1)
         composer.compose("hex")
-        // More than the word: the rest was typed before it.
         composer.shorten(5)
         composer.compose("a")
         assertEquals(listOf("hey", "erase 1", "x", "erase 5", "a"), typed)
@@ -556,7 +567,6 @@ class TouchMouseTest {
         mouse.move(120f, 100f, 5)
         mouse.move(125f, 90f, 6)
         mouse.up(isLast = true, 10)
-        // Landing elsewhere is not a movement.
         mouse.down(500f, 500f, 20)
         mouse.up(isLast = true, 25)
         assertEquals(listOf("look 20,0", "look 5,-10", "left down", "left up"), events)
@@ -632,7 +642,6 @@ class TouchPadTest {
 
     @Test
     fun `both thumbs find the same places, with room between the controls`() {
-        // The Redmagic 11 Pro, a phone of 1080 lines, and a small one of 16:9.
         for ((width, height, density) in listOf(Triple(2688f, 1216f, 3.25f), Triple(2400f, 1080f, 2.6f), Triple(1280f, 720f, 2f))) {
             val all = touchControls(width, height, density)
             fun middle(vararg labels: String) = all.filter { it.label in labels }.let { group ->
@@ -647,7 +656,6 @@ class TouchPadTest {
                 assertEquals("on $width", width - left.first, right.first, 0.5f)
                 assertEquals("on $width", left.second, right.second, 0.5f)
             }
-            // A thumb between two controls must not press both.
             val room = all.flatMapIndexed { i, a -> all.drop(i + 1).map { b -> hypot(a.x - b.x, a.y - b.y) - a.radius - b.radius } }.min()
             assertTrue("$room on $width", room >= all.minOf { it.radius } * 0.6f)
         }
@@ -659,7 +667,6 @@ class TouchPadTest {
         for (control in touchControls(2688f, 1216f, 3.25f)) {
             val size = control.radius * 2 / millimetre
             assertTrue("$control: $size mm", size >= 7.4f)
-            // Except those that open menus, from the closest side.
             val side = minOf(control.x, 2688f - control.x) / millimetre
             if (control.button != Pad.BACK && control.button != Pad.START) assertTrue("$control: $side mm", side <= 60)
         }
@@ -741,7 +748,6 @@ class TouchPadTest {
         assertTrue(pad.axes.all { it == 0.toShort() })
         pad.up(1, 500)
         assertEquals(emptySet<Command>(), pad.presses)
-        // Nor does a tap plug a controller in.
         pad.down(1, stick.x, stick.y, 600)
         pad.up(1, 650)
         assertEquals(0, pad.buttons)

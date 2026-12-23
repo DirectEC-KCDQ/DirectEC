@@ -16,11 +16,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.serialization.Serializable
 
-/** What Windows needs to know about the phone. */
 @Serializable
 data class Phone(val keyboard: String, val language: String, val dns: List<String>)
 
-/** Android never tells a program the servers of names: some games ask Windows for them. */
 fun phoneForWindows(context: Context, keyboard: KeyboardLayout): Phone {
     val network = context.getSystemService(ConnectivityManager::class.java)
     val servers = network.getLinkProperties(network.activeNetwork)?.dnsServers.orEmpty()
@@ -33,7 +31,6 @@ fun phoneForWindows(context: Context, keyboard: KeyboardLayout): Phone {
 
 private val clock get() = DateTimeFormatter.ofPattern("HH:mm", Texts.locale)
 
-/** Time and battery, which the game hides: "21:45  ·  Batterie 78 %". */
 fun phoneState(context: Context): String {
     val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -42,6 +39,5 @@ fun phoneState(context: Context): String {
     return if (level < 0 || scale <= 0) time else tr("{0}  ·  Batterie {1} %", time, level * 100 / scale)
 }
 
-/** Whether Android already slows the phone down, or is about to. */
 fun isHot(context: Context): Boolean =
     context.getSystemService(PowerManager::class.java).currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE

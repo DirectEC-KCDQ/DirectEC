@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! State machine of a PCM stream, independent of the audio system behind it.
 
 use crate::errno::{EAGAIN, EBADFD, EINTR, EPIPE, ESTRPIPE};
 use crate::params::{Config, SwParams};
@@ -13,7 +12,6 @@ pub enum Direction {
     Capture,
 }
 
-/// `snd_pcm_state_t`
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum State {
@@ -23,19 +21,15 @@ pub enum State {
     Running = 3,
 }
 
-/// Side of the ring used by the real-time callback.
 pub enum End {
     Playback(Consumer),
     Capture(Producer),
 }
 
-/// An audio system. Errors are positive error numbers.
 pub trait Engine: Sized {
     fn open(config: &Config, end: End) -> Result<Self, i32>;
     fn start(&mut self) -> Result<(), i32>;
-    /// The device is gone; the stream will not call back any more.
     fn is_disconnected(&self) -> bool;
-    /// Called regularly outside of the real-time thread.
     fn maintain(&mut self) {}
 }
 
@@ -45,7 +39,6 @@ enum Side {
 }
 
 struct Link<E> {
-    // Declared first, hence dropped first: the callback stops before our side.
     engine: E,
     side: Side,
 }
@@ -59,7 +52,6 @@ pub struct Pcm<E> {
     last_attempt: Option<Instant>,
 }
 
-/// Reopening is tried at this pace while no device is available.
 const RETRY: Duration = Duration::from_millis(500);
 
 impl<E: Engine> Pcm<E> {
@@ -78,7 +70,6 @@ impl<E: Engine> Pcm<E> {
         self.state
     }
 
-    /// Zero until the stream is configured.
     pub fn frame_bytes(&self) -> usize {
         self.config.map_or(0, |config| config.frame_bytes())
     }
@@ -95,7 +86,6 @@ impl<E: Engine> Pcm<E> {
         })
     }
 
-    /// Opens the device. Like ALSA, leaves the stream prepared.
     pub fn configure(&mut self, config: Config) -> Result<(), i32> {
         self.link = None;
         self.link = Some(self.connect(&config)?);
@@ -120,8 +110,6 @@ impl<E: Engine> Pcm<E> {
         Ok(())
     }
 
-    /// Stops at once. The device keeps running on silence: programs that drop a
-    /// stream either close it or restart it immediately.
     pub fn drop_frames(&mut self) -> Result<(), i32> {
         if self.config.is_none() {
             return Err(EBADFD);
@@ -139,8 +127,6 @@ impl<E: Engine> Pcm<E> {
         }
     }
 
-    /// Replaces a lost device. Without one, playback goes nowhere so that the
-    /// game continues.
     fn maintain(&mut self, config: &Config) {
         if let Some(link) = &mut self.link {
             if !link.engine.is_disconnected() {
@@ -161,7 +147,6 @@ impl<E: Engine> Pcm<E> {
         }
     }
 
-    /// Frames that can be written, or read when recording.
     pub fn available(&mut self) -> Result<u64, i32> {
         let config = self.require_prepared()?;
         self.maintain(&config);
@@ -181,7 +166,6 @@ impl<E: Engine> Pcm<E> {
         Ok(())
     }
 
-    /// Writes whole frames, never waits.
     pub fn write(&mut self, source: &[u8]) -> Result<u64, i32> {
         let config = self.require_prepared()?;
         if self.direction != Direction::Playback {
@@ -206,7 +190,6 @@ impl<E: Engine> Pcm<E> {
         Ok(written)
     }
 
-    /// Reads whole frames, never waits. The first call starts recording.
     pub fn read(&mut self, target: &mut [u8]) -> Result<u64, i32> {
         let config = self.require_prepared()?;
         if self.direction != Direction::Capture {
@@ -229,7 +212,6 @@ impl<E: Engine> Pcm<E> {
         Ok(read)
     }
 
-    /// `error` is negative, as received by `snd_pcm_recover`.
     pub fn recover(&mut self, error: i32) -> Result<(), i32> {
         match -error {
             EINTR => Ok(()),
@@ -281,7 +263,6 @@ mod tests {
         }
     }
 
-    /// Runs one callback of stream `index` and returns what it consumed.
     fn render(index: usize, bytes: usize) -> Vec<u8> {
         WORLD.with_borrow_mut(|world| {
             let mut out = vec![0; bytes];
@@ -314,7 +295,6 @@ mod tests {
         assert_eq!(pcm.state(), State::Running);
         assert!(WORLD.with_borrow(|world| world.started[0]));
         assert_eq!(render(0, 800), [1; 80]);
-        // The underrun that follows does not stop the stream.
         assert!(render(0, 800).is_empty());
         assert_eq!(pcm.available(), Ok(1920));
         assert_eq!(pcm.state(), State::Running);
@@ -370,7 +350,6 @@ mod tests {
         assert_eq!(pcm.available(), Ok(1920));
         assert_eq!(pcm.write(&[1; 80]), Ok(10));
         assert_eq!(pcm.state(), State::Running);
-        // The device returns: picked up once the retry delay has passed.
         WORLD.with_borrow_mut(|world| world.no_device = false);
         pcm.last_attempt = Instant::now().checked_sub(RETRY);
         pcm.write(&[5; 8]).unwrap();

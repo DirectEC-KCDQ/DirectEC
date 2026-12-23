@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The connection between a window and the compositor.
-//!
-//! Wine owns the Wayland connection. This module adds its own event queue to
-//! it, read by a thread of its own: an image given back by the display wakes the
-//! game at once, whatever Wine is doing.
 
 use crate::images::Presented;
 use crate::platform::{block_signals, Buffer};
@@ -31,13 +26,11 @@ use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_surface::WlSurface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 
-/// Tells which image a `wl_buffer` stands for.
 pub struct ImageRef {
     pub swapchain: Weak<Shared>,
     pub index: usize,
 }
 
-/// A frame to be displayed.
 pub struct Submission<'a> {
     pub buffer: &'a wl_buffer::WlBuffer,
     pub size: (i32, i32),
@@ -45,17 +38,13 @@ pub struct Submission<'a> {
     pub present_id: u64,
 }
 
-/// What the player adds to the images of the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
-    /// Displayed for each one of the game: those between are generated.
     pub images: u32,
-    /// Of images enlarged to the screen, in percent. `None` leaves their size.
     pub sharpness: Option<u32>,
 }
 
 impl Choice {
-    /// The one the program was started with.
     pub fn from(read: impl Fn(&str) -> Option<String>) -> Self {
         let number = |name| read(name)?.trim().parse::<u32>().ok();
         let is_enlarged = read("DIRECTEC_UPSCALER").is_some_and(|name| name == "spatial");
@@ -65,44 +54,32 @@ impl Choice {
         }
     }
 
-    /// Whether there is anything to do.
     pub fn is_any(&self) -> bool {
         self.images > 1 || self.sharpness.is_some()
     }
 }
 
-/// Reads the highest frame rate wanted by the player.
 fn limit_from(value: Option<&str>) -> u32 {
     value
         .and_then(|value| value.trim().parse().ok())
         .unwrap_or(0)
 }
 
-/// By convention, 0 is no limit. The player limits what is displayed: a game only has to
-/// draw its share of it.
 fn share_of(rate: u32, choice: Choice) -> Option<f64> {
     (rate > 0).then_some(f64::from(rate) / f64::from(choice.images))
 }
 
-/// Images that the graphics processor may still have to draw when a game goes on without waiting
-/// for the screen. More would only be older once shown.
 const MOST_UNDRAWN: usize = 2;
-/// A graphics processor that needs longer hangs.
 const HANG: Timespec = Timespec {
     tv_sec: 1,
     tv_nsec: 0,
 };
 
-/// Whether a screen can show every image that the player wants. A game without limit, or with a
-/// higher one, does not wait for the screen, even if it asked for vertical synchronisation: a
-/// phone may hold its screen at 60 Hz.
 fn suits_screen(config: &PacerConfig) -> bool {
-    // Screens at 59.94 Hz are said to be at 60.
     let is_shown = |rate: f64| 1e9 / rate >= config.refresh_period as f64 * 0.98;
     config.target_fps.is_some_and(is_shown)
 }
 
-/// How long the game may take for an image: until the screen, or the player, wants the next.
 fn time_for(refresh_period: Nanos, target_fps: Option<f64>, images: u32) -> Nanos {
     let limit = target_fps.map_or(0, |rate| (1e9 / rate) as Nanos);
     limit.max(refresh_period * Nanos::from(images))
@@ -110,35 +87,26 @@ fn time_for(refresh_period: Nanos, target_fps: Option<f64>, images: u32) -> Nano
 
 struct Timeline {
     pacer: Pacer,
-    /// Commits planned by the pacer, with its identifiers.
     planned: VecDeque<(u32, u64)>,
     presented: Presented,
     commits: u32,
-    /// Size of the monitor, once known.
     monitor: Option<(i32, i32)>,
-    /// The connection is broken.
     is_lost: bool,
     choice: Choice,
-    /// Wanted by the player, 0 for none.
     limit: u32,
     nano: Nano,
-    /// The last image was made without waiting for the screen.
     is_free: bool,
-    /// When such a game may hand its next image over, if the player limits it.
     turn: Option<Nanos>,
-    /// Signalled when such images are drawn, oldest first.
     undrawn: VecDeque<OwnedFd>,
 }
 
 impl Timeline {
-    /// The game goes on, after it waited for the screen.
     fn resume(&mut self) {
         let time = now();
         self.pacer.on_resume(time);
         self.nano.resume(time);
     }
 
-    /// The game has made an image at `time`, that the graphics processor may still draw.
     fn made(&mut self, time: Nanos, rendered: Option<&OwnedFd>) {
         let config = self.pacer.config();
         let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
@@ -146,8 +114,6 @@ impl Timeline {
         self.nano.present(time, target, drawn);
     }
 
-    /// A game that does not wait for the screen hands an image over at `time`. Returns an older
-    /// image that has to be drawn before it goes on.
     fn pass(&mut self, time: Nanos, rendered: Option<&OwnedFd>) -> Option<OwnedFd> {
         let step = (self.pacer.config().target_fps).map(|rate| (1e9 / rate) as Nanos);
         self.turn = step.map(|step| (self.turn.unwrap_or(time) + step).max(time));
@@ -193,16 +159,9 @@ fn now() -> Nanos {
 }
 
 impl Link {
-    /// Joins the connection of Wine.
-    ///
-    /// # Safety
-    /// `display` and `surface` must be a `wl_display` and one of its
-    /// `wl_surface`, and outlive the result.
     pub unsafe fn new(display: *mut c_void, surface: *mut c_void) -> Result<Self, String> {
-        // SAFETY: valid according to the caller.
         let backend = unsafe { Backend::from_foreign_display(display.cast()) };
         let connection = Connection::from_backend(backend);
-        // SAFETY: valid according to the caller.
         let id = unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.cast()) }
             .map_err(|error| error.to_string())?;
         let surface = WlSurface::from_id(&connection, id).map_err(|error| error.to_string())?;
@@ -241,8 +200,6 @@ impl Link {
             common: common.clone(),
         };
         let sync = manager.get_surface_sync(&surface, &handle, ());
-        // Receives the refresh rate of the monitor, and what the player changed since the
-        // start of the program.
         queue
             .roundtrip(&mut events)
             .map_err(|error| error.to_string())?;
@@ -267,7 +224,6 @@ impl Link {
         })
     }
 
-    /// Shares an image with the compositor.
     pub fn create_buffer(
         &self,
         buffer: &Buffer,
@@ -291,7 +247,6 @@ impl Link {
     }
 
     pub fn present(&self, frame: Submission<'_>) -> Result<(), WaylandError> {
-        // Held until the commit, so that frames are numbered in order.
         let mut timeline = self.common.timeline();
         let time = now();
         timeline.made(time, frame.rendered.as_ref());
@@ -310,8 +265,6 @@ impl Link {
         Ok(())
     }
 
-    /// Chooses when to display an image of the game, and those to generate before it.
-    /// `images` counts both.
     pub fn plan_filled(&self, images: u32) -> Vec<Between> {
         let mut timeline = self.common.timeline();
         let time = now();
@@ -319,7 +272,6 @@ impl Link {
         timeline.pacer.plan_filled(time, images)
     }
 
-    /// Displays an image as chosen by [`Self::plan_filled`].
     pub fn present_at(&self, frame: Submission<'_>, plan: PresentPlan) -> Result<(), WaylandError> {
         self.commit(self.common.timeline(), frame, Some(plan))
     }
@@ -350,13 +302,11 @@ impl Link {
         self.surface.commit();
         drop(timeline);
         match self.connection.flush() {
-            // The thread sends the rest.
             Err(WaylandError::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
             result => result,
         }
     }
 
-    /// Without this, a game with many images would go over its limit.
     pub fn wait_for_turn(&self) {
         let timeline = self.common.timeline();
         let resumes = timeline.turn.or_else(|| timeline.pacer.resume_at());
@@ -368,14 +318,10 @@ impl Link {
         }
     }
 
-    /// To be called when the game goes on, after it waited for the screen.
     pub fn resume(&self) {
         self.common.timeline().resume();
     }
 
-    /// Waits until the frame carrying `present_id` was displayed, unless the game does not
-    /// follow the screen: [`Self::present`] already kept it from going too far. `None` if the
-    /// compositor is gone.
     pub fn wait_for_present(&self, present_id: u64, timeout: Duration) -> Option<bool> {
         let is_waiting = |timeline: &mut Timeline| {
             !timeline.is_lost && !timeline.is_free && !timeline.presented.has_shown(present_id)
@@ -394,12 +340,10 @@ impl Link {
         (!timeline.is_lost).then_some(timeline.is_free)
     }
 
-    /// Size of the monitor, as Windows sees it.
     pub fn monitor(&self) -> Option<(i32, i32)> {
         self.common.timeline().monitor
     }
 
-    /// What the player wants now.
     pub fn choice(&self) -> Choice {
         self.common.timeline().choice
     }
@@ -421,7 +365,6 @@ impl Drop for Link {
     }
 }
 
-/// Body of the thread reading events, until `stop` is readable.
 fn run(mut queue: EventQueue<Events>, mut events: Events, stop: &OwnedFd) {
     block_signals();
     while read_events(&mut queue, &mut events, stop) {}
@@ -429,7 +372,6 @@ fn run(mut queue: EventQueue<Events>, mut events: Events, stop: &OwnedFd) {
     events.common.changed.notify_all();
 }
 
-/// Returns `false` once there is nothing more to expect.
 fn read_events(queue: &mut EventQueue<Events>, events: &mut Events, stop: &OwnedFd) -> bool {
     if queue.dispatch_pending(events).is_err() {
         return false;
@@ -452,7 +394,6 @@ fn read_events(queue: &mut EventQueue<Events>, events: &mut Events, stop: &Owned
         return false;
     }
     match guard.read() {
-        // Another thread of Wine read the socket first.
         Err(WaylandError::Io(error)) => error.kind() == io::ErrorKind::WouldBlock,
         Err(_) => false,
         Ok(_) => true,
@@ -517,7 +458,6 @@ impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
                     sharpness: u32::try_from(sharpness).ok(),
                 };
                 timeline.reconfigure(|_| ());
-                // Neither had the same cost for the graphics processor.
                 timeline.pacer.restart();
             }
             _ => {}
@@ -564,7 +504,6 @@ impl Dispatch<wl_output::WlOutput, ()> for Events {
         } = event
         {
             events.common.timeline().monitor = Some((width, height));
-            // In millihertz.
             if refresh > 0 {
                 events.common.timeline().reconfigure(|config| {
                     config.refresh_period = 1_000_000_000_000 / Nanos::from(refresh);
@@ -596,10 +535,8 @@ mod tests {
     fn an_image_may_take_until_the_next_is_wanted() {
         let refresh = 8_333_333;
         assert_eq!(time_for(refresh, None, 1), refresh);
-        // One of two images is generated.
         assert_eq!(time_for(refresh, None, 2), 2 * refresh);
         assert_eq!(time_for(refresh, Some(60.0), 1), 16_666_666);
-        // A limit above the screen changes nothing.
         assert_eq!(time_for(refresh, Some(240.0), 1), refresh);
     }
 }

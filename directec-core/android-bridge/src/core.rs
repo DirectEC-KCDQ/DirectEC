@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Requests of the application, except those of a running session.
 
 use crate::{doctor, shaders};
 use directec_auto_profiler::{
@@ -28,7 +27,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// `code` is translated by the application, `detail` is for the log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Failure {
     pub code: &'static str,
@@ -120,35 +118,25 @@ impl From<Missing> for Failure {
     }
 }
 
-/// A launch, as asked by the application.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SessionRequest {
     pub target: Target,
     pub settings: Settings,
-    /// Name of the Windows environment: one per game, or shared.
     pub prefix: String,
-    /// Name of the caches.
     pub fingerprint: String,
-    /// Name of the graphics processor.
     pub gpu: String,
-    /// Fingerprint of the system.
     #[serde(default)]
     pub build: String,
 }
 
-/// What Windows needs to know about the phone.
 #[derive(Debug, Deserialize)]
 pub struct Phone {
-    /// XKB name of the layout of its keyboard.
     pub keyboard: String,
-    /// Name of its language, as `fr-FR`.
     pub language: String,
-    /// Servers of names of its network.
     pub dns: Vec<String>,
 }
 
 impl Phone {
-    /// The choices of the player come first.
     pub fn complete(&self, settings: &mut Settings) {
         if settings.language.is_empty() {
             settings.language.clone_from(&self.language);
@@ -160,8 +148,6 @@ impl Phone {
     }
 }
 
-/// The disk of the page file may be unplugged: the storage of the phone takes its place. On some
-/// disks, the files of a game that was killed are still there.
 #[cfg(any(target_os = "android", test))]
 pub fn check_page_file(settings: &mut Settings) {
     if settings.pagefile_folder.is_empty() {
@@ -179,13 +165,11 @@ pub fn check_page_file(settings: &mut Settings) {
             number.is_some_and(|number| number.parse::<u32>().is_ok())
         });
         if is_ours {
-            // Without it, there is only less room.
             let _ = std::fs::remove_file(file.path());
         }
     }
 }
 
-/// An installation followed from another thread.
 #[derive(Default)]
 struct Job {
     stage: Mutex<&'static str>,
@@ -212,7 +196,6 @@ pub(crate) fn answer(value: impl Serialize) -> Result<Value, Failure> {
     serde_json::to_value(value).map_err(|error| Failure::new("internal", error))
 }
 
-/// Names become folders: nothing may lead outside of the one of DirectEC.
 pub(crate) fn check_name(name: &str) -> Result<&str, Failure> {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if name.is_empty() || name.len() > 64 || !name.chars().all(is_plain) {
@@ -231,7 +214,6 @@ fn remove_folder(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Size of the files of a folder. Links are not followed.
 fn folder_size(path: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(path) else {
         return 0;
@@ -247,8 +229,6 @@ fn folder_size(path: &Path) -> u64 {
 }
 
 impl Core {
-    /// `files` is `Context.getFilesDir()`, `native_libs` is
-    /// `ApplicationInfo.nativeLibraryDir`.
     pub fn new(files: &str, native_libs: &str) -> Result<Self, Failure> {
         let layout = Layout::new(files, native_libs);
         Ok(Self {
@@ -267,8 +247,6 @@ impl Core {
         Ok(self.store.list()?)
     }
 
-    /// Answers `{"ok": …}` or `{"error": {"code": …, "detail": …}}`. May last as
-    /// long as an installation.
     pub fn call(&self, method: &str, request: &str) -> String {
         match self.dispatch(method, request) {
             Ok(value) => json!({ "ok": value }),
@@ -313,7 +291,6 @@ impl Core {
         struct Artwork {
             folder: PathBuf,
             executable: String,
-            /// Where the icon is written.
             icon: PathBuf,
         }
 
@@ -446,7 +423,6 @@ impl Core {
                 let prefix = self.layout.prefixes().join(check_name(&data.prefix)?);
                 let cache = self.layout.cache(check_name(&data.fingerprint)?);
                 doctor::doctor(self).forget(&data.fingerprint)?;
-                // What it says of the folder of the game goes with it.
                 take_back(&prefix)?;
                 remove_folder(&prefix)?;
                 answer(remove_folder(&cache)?)
@@ -479,7 +455,6 @@ impl Core {
             "session/components" => {
                 let mut request: SessionRequest = read(request)?;
                 let mut stack = self.stack(&request)?;
-                // What a refusal means is told by the session.
                 let _ = self.replace_dlss(&mut request, &mut stack)?;
                 answer(stack.used(&request.settings))
             }
@@ -515,8 +490,6 @@ impl Core {
         answer(result?)
     }
 
-    /// What the files of a game say about it. The application asks for the
-    /// picture elsewhere if there is none.
     fn artwork(&self, folder: &Path, executable: &str, to: &Path) -> Result<Value, Failure> {
         let program = folder.join(executable);
         let app = app_of(folder);
@@ -540,8 +513,6 @@ impl Core {
         prefix.join("drive_c/Program Files (x86)/Steam")
     }
 
-    /// The Steam client and its games, without the least information about its
-    /// account.
     fn steam_status(&self) -> Value {
         let Some(steam) = Steam::open(self.steam_folder()) else {
             return json!({ "is_installed": false, "apps": [] });
@@ -555,7 +526,6 @@ impl Core {
         json!({ "is_installed": true, "program": steam.program(), "apps": apps })
     }
 
-    /// The Epic Games launcher and its games, without its account.
     fn epic_status(&self) -> Value {
         let prefix = self.layout.prefixes().join(EPIC_PREFIX);
         let Some(epic) = Epic::open(prefix.join("drive_c")) else {
@@ -566,7 +536,6 @@ impl Core {
         json!({ "is_installed": true, "program": epic.program(), "apps": apps })
     }
 
-    /// Null if nothing was written since `after`: a session asks often.
     fn steam_achievements(&self, question: &SteamGame) -> Value {
         let Some(steam) = Steam::open(self.steam_folder()) else {
             return Value::Null;
@@ -612,7 +581,6 @@ impl Core {
         )?)
     }
 
-    /// See [`Stack::replace_dlss`]. Nothing is changed when it is refused.
     pub fn replace_dlss(
         &self,
         request: &mut SessionRequest,
@@ -623,13 +591,11 @@ impl Core {
         Ok(stack.replace_dlss(&installed, &mut request.settings, &request.target, &prefix))
     }
 
-    /// Folder of the Windows environment of a request.
     pub fn prefix(&self, request: &SessionRequest) -> Result<PathBuf, Failure> {
         check_name(&request.fingerprint)?;
         Ok(self.layout.prefixes().join(check_name(&request.prefix)?))
     }
 
-    /// What would be run, for the curious.
     fn preview(&self, request: &SessionRequest) -> Result<LaunchPlan, Failure> {
         Ok(plan(
             &self.layout,
@@ -642,8 +608,6 @@ impl Core {
     }
 }
 
-/// Size of the monitor shown to Windows. It is stretched to the panel by the
-/// display hardware, at no cost.
 pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
     let scale = i64::from(settings.render_scale.clamp(33, 200));
     let length = |chosen: u32, panel: i32| {
@@ -651,7 +615,6 @@ pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
             0 => i64::from(panel),
             chosen => chosen,
         };
-        // Video modes have even sizes.
         let scaled = (full * scale / 100) & !1;
         i32::try_from(scaled.clamp(320, 7680)).unwrap_or(1920)
     };
@@ -664,14 +627,11 @@ pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
 #[derive(Deserialize)]
 struct SteamGame {
     app: u32,
-    /// As Steam names them, the best first.
     languages: Vec<String>,
-    /// Only what was written later is of interest, in milliseconds since 1970.
     #[serde(default)]
     after: Option<u64>,
 }
 
-/// A program of the session, by its number in Android.
 #[cfg(any(target_os = "android", test))]
 #[derive(Deserialize)]
 struct TaskChoice {
@@ -692,18 +652,13 @@ struct TaskPriority {
     priority: tasks::Priority,
 }
 
-/// The Windows environment that holds the Steam client and its games.
 const STEAM_PREFIX: &str = "steam";
-/// The one of the Epic Games launcher.
 const EPIC_PREFIX: &str = "epic";
-/// As Steam names it in its files.
 const STEAM_LANGUAGE: &str = "french";
 
-/// Each request uses a part of it.
 #[derive(Deserialize)]
 struct Saves {
     prefix: String,
-    /// Where the game is installed.
     folder: Option<PathBuf>,
     #[serde(default)]
     id: u64,
@@ -713,10 +668,8 @@ struct Saves {
 
 #[derive(Deserialize)]
 struct Install {
-    /// Chosen by the application to follow the progress.
     job: String,
     archive: PathBuf,
-    /// Mandatory for downloads.
     sha256: Option<String>,
     label: Option<String>,
     kind: Option<Kind>,
@@ -819,7 +772,6 @@ mod tests {
             Err("not-found".into())
         );
 
-        // The player says that it did not help: it is not proposed again.
         fixture.call("doctor/treat", order).unwrap();
         let verdict = json!({
             "id": 2, "has_worked": false, "gpu": "Adreno (TM) 840", "system": "android-16",
@@ -828,7 +780,6 @@ mod tests {
         let found = fixture.call("doctor/consult", visit.clone()).unwrap();
         assert_eq!(keys(&found), ["gpu-driver=turnip-26.0.0-r8"]);
 
-        // What it learnt counts as a cache, and goes with them.
         let caches = |fixture: &Fixture| {
             let usage = fixture.call("storage/usage", Value::Null).unwrap();
             usage["caches"].as_u64().unwrap()
@@ -933,7 +884,6 @@ mod tests {
         let installed = f.call("components/install", request).unwrap();
         assert_eq!(installed["kind"], "dxvk");
         assert_eq!(installed["imported"], true);
-        // The job is over.
         let progress = f.call("jobs/progress", json!({ "job": "1" }));
         assert_eq!(progress.unwrap(), Value::Null);
 
@@ -973,7 +923,6 @@ mod tests {
         assert_eq!(used[0]["kind"], "wine");
     }
 
-    /// `ContractTest` of the application checks that these are the ones it sends.
     #[test]
     fn the_requests_of_the_application_are_understood() {
         let requests: Map<String, Value> = serde_json::from_str(include_str!(
@@ -1049,7 +998,6 @@ mod tests {
         f.call("storage/clear-caches", json!({})).unwrap();
         expected["caches"] = json!(0);
         assert_eq!(usage(), expected);
-        // Twice does no harm.
         f.call("storage/clear-caches", json!({})).unwrap();
     }
 
@@ -1069,7 +1017,6 @@ mod tests {
         let usage = f.call("games/usage", game.clone()).unwrap();
         assert_eq!(usage, json!({ "prefix": 100, "cache": 0 }));
         f.call("games/forget", game.clone()).unwrap();
-        // Twice does no harm.
         f.call("games/forget", game).unwrap();
         assert!(!files.join("prefixes/dmc4").exists());
     }
@@ -1120,7 +1067,6 @@ mod tests {
         let archive = f.directory.path().join("saves.zip");
         request["archive"] = json!(archive);
         f.call("saves/export", request.clone()).unwrap();
-        // Windows made the environment again.
         std::fs::create_dir_all(f.directory.path().join("files/prefixes/dmc4")).unwrap();
         f.call("saves/restore", request.clone()).unwrap();
         assert_eq!(std::fs::read_to_string(&profile).unwrap(), "mission 9");
@@ -1183,7 +1129,6 @@ mod tests {
         assert!(status["program"].as_str().unwrap().ends_with("steam.exe"));
         assert_eq!(status["apps"][0]["app"]["id"], 329_050);
         assert_eq!(status["apps"][0]["app"]["cloud"], "unknown");
-        // Compared as paths: the development host has two separators.
         let path = |value: &Value| PathBuf::from(value.as_str().unwrap());
         assert_eq!(path(&status["apps"][0]["picture"]), picture);
         assert!(!status.to_string().contains("76561198"));
@@ -1207,7 +1152,6 @@ mod tests {
         assert_eq!(artwork["steam_app"], 329_050);
         assert_eq!(artwork["name"], Value::Null);
         assert_eq!(artwork["has_icon"], false);
-        // The player's own picture comes first.
         write(folder.join("cover.png"), "mine");
         let artwork = f.call("games/artwork", game).unwrap();
         assert_eq!(path(&artwork["picture"]), folder.join("cover.png"));
