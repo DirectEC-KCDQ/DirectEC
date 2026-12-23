@@ -112,6 +112,18 @@ val engineSettings = listOf(
                 50 to "50 %", 67 to "67 %", 75 to "75 %", 85 to "85 %", 100 to "100 %",
             ),
             choice(
+                "upscaler",
+                "Agrandissement de l'image",
+                "« Net » redessine les contours quand le jeu calcule moins de pixels que l'écran, pour un coût très faible. « Simple » laisse l'écran étirer l'image.",
+                "off" to "Simple", "spatial" to "Net",
+            ),
+            choice(
+                "sharpness",
+                "Netteté",
+                "Avec l'agrandissement « Net ». Trop haut, l'image devient dure et le grain ressort.",
+                0 to "Aucune", 30 to "Légère", 60 to "Forte", 100 to "Maximale",
+            ),
+            choice(
                 "vram_limit_mb",
                 "Mémoire vidéo annoncée",
                 "Certains jeux refusent de démarrer sous un seuil, d'autres remplissent tout ce qu'ils voient.",

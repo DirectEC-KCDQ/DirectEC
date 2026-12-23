@@ -107,6 +107,17 @@ impl Resources {
 
     /// An image that passes draw in, then read.
     pub fn image(&mut self, format: vk::Format, size: vk::Extent2D) -> Result<vk::ImageView> {
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED;
+        let image = self.bare_image(format, size, usage)?;
+        self.view(image, format)
+    }
+
+    pub fn bare_image(
+        &mut self,
+        format: vk::Format,
+        size: vk::Extent2D,
+        usage: vk::ImageUsageFlags,
+    ) -> Result<vk::Image> {
         let create = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(format)
@@ -114,7 +125,7 @@ impl Resources {
             .mip_levels(1)
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
-            .usage(vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::SAMPLED);
+            .usage(usage);
         // SAFETY: the structures are valid, and the device alive.
         unsafe {
             let image = self.device.create_image(&create, None)?;
@@ -133,8 +144,8 @@ impl Resources {
             let memory = self.device.allocate_memory(&allocate, None)?;
             self.memory.push(memory);
             self.device.bind_image_memory(image, memory, 0)?;
+            Ok(image)
         }
-        self.view(image_of(&self.images), format)
     }
 
     pub fn view(&mut self, image: vk::Image, format: vk::Format) -> Result<vk::ImageView> {
@@ -299,6 +310,72 @@ impl Resources {
         Ok(pipeline)
     }
 
+    /// Lets the passes read an image that others drew.
+    ///
+    /// # Safety
+    /// `commands` must be recording, and the image one of the device in the layout `idle`.
+    pub unsafe fn lend(
+        &self,
+        commands: vk::CommandBuffer,
+        image: vk::Image,
+        idle: vk::ImageLayout,
+    ) {
+        let barrier = vk::ImageMemoryBarrier::default()
+            .old_layout(idle)
+            .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .src_access_mask(vk::AccessFlags::MEMORY_WRITE)
+            .dst_access_mask(vk::AccessFlags::SHADER_READ);
+        let (before, after) = (
+            vk::PipelineStageFlags::ALL_COMMANDS,
+            vk::PipelineStageFlags::FRAGMENT_SHADER,
+        );
+        // SAFETY: according to the caller.
+        unsafe { self.turn(commands, image, barrier, before, after) }
+    }
+
+    /// Gives it back as it was.
+    ///
+    /// # Safety
+    /// That of [`Self::lend`], which must have been called.
+    pub unsafe fn take_back(
+        &self,
+        commands: vk::CommandBuffer,
+        image: vk::Image,
+        idle: vk::ImageLayout,
+    ) {
+        let barrier = vk::ImageMemoryBarrier::default()
+            .old_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .new_layout(idle);
+        let (before, after) = (
+            vk::PipelineStageFlags::FRAGMENT_SHADER,
+            vk::PipelineStageFlags::ALL_COMMANDS,
+        );
+        // SAFETY: according to the caller.
+        unsafe { self.turn(commands, image, barrier, before, after) }
+    }
+
+    /// # Safety
+    /// That of [`Self::lend`].
+    unsafe fn turn(
+        &self,
+        commands: vk::CommandBuffer,
+        image: vk::Image,
+        barrier: vk::ImageMemoryBarrier<'_>,
+        before: vk::PipelineStageFlags,
+        after: vk::PipelineStageFlags,
+    ) {
+        let barrier = barrier
+            .image(image)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .subresource_range(WHOLE);
+        let none = vk::DependencyFlags::empty();
+        // SAFETY: according to the caller.
+        unsafe {
+            (self.device).cmd_pipeline_barrier(commands, before, after, none, &[], &[], &[barrier]);
+        }
+    }
+
     /// # Safety
     /// `commands` must be recording, out of a render pass, and `constants` have the size
     /// given to [`Self::new`].
@@ -346,12 +423,7 @@ impl Resources {
     }
 }
 
-/// The last one, just pushed.
-fn image_of(images: &[vk::Image]) -> vk::Image {
-    images.last().copied().unwrap_or_default()
-}
-
-pub const WHOLE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
+const WHOLE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     aspect_mask: vk::ImageAspectFlags::COLOR,
     base_mip_level: 0,
     level_count: 1,

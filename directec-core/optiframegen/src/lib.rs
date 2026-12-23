@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Opti'FrameGen: draws images between those of a game.
+//! Opti'FrameGen: draws images between those of a game, and enlarges them.
 //!
 //! An image is generated for the very moment the screen will show it, whatever the
 //! rhythm of the game. Only images are read, so any game works, and only fragment shaders
@@ -9,10 +9,12 @@
 //! The motion is searched from the coarsest version of the images to finer ones, then
 //! both images are followed along it. See `shaders/`.
 
+mod enlarge;
 mod resources;
 
 use ash::vk;
-use resources::{Resources, Target, WHOLE};
+pub use enlarge::{Enlarger, Enlarging};
+use resources::{Resources, Target};
 
 mod shaders {
     include!(concat!(env!("OUT_DIR"), "/shaders.rs"));
@@ -228,12 +230,11 @@ impl Generator {
         let now = 1 - self.last;
         let side = &self.sides[now];
         let (image, set) = self.inputs[input];
-        let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         // SAFETY: according to the caller.
         unsafe {
-            self.turn(commands, image, self.idle, read);
+            self.resources.lend(commands, image, self.idle);
             self.draw(commands, side.copy, self.pipelines.copy, set, 0.0, false);
-            self.turn(commands, image, read, self.idle);
+            self.resources.take_back(commands, image, self.idle);
             for (index, (&target, &set)) in side.lumas.iter().zip(&side.reduce).enumerate() {
                 let pipeline = match index {
                     0 => self.pipelines.luma,
@@ -283,55 +284,6 @@ impl Generator {
         ];
         // SAFETY: according to the caller.
         unsafe { (self.resources).draw(commands, target, pipeline, set, &constants) }
-    }
-
-    /// Changes the layout of an image of the game, around the moment it is read.
-    ///
-    /// # Safety
-    /// That of [`Self::record`].
-    unsafe fn turn(
-        &self,
-        commands: vk::CommandBuffer,
-        image: vk::Image,
-        from: vk::ImageLayout,
-        to: vk::ImageLayout,
-    ) {
-        let read = vk::AccessFlags::SHADER_READ;
-        let is_given = from == self.idle;
-        let barrier = vk::ImageMemoryBarrier::default()
-            .image(image)
-            .old_layout(from)
-            .new_layout(to)
-            .src_access_mask(match is_given {
-                true => vk::AccessFlags::MEMORY_WRITE,
-                false => vk::AccessFlags::empty(),
-            })
-            .dst_access_mask(if is_given {
-                read
-            } else {
-                vk::AccessFlags::empty()
-            })
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .subresource_range(WHOLE);
-        let everything = vk::PipelineStageFlags::ALL_COMMANDS;
-        let shader = vk::PipelineStageFlags::FRAGMENT_SHADER;
-        let (before, after) = match is_given {
-            true => (everything, shader),
-            false => (shader, everything),
-        };
-        // SAFETY: according to the caller.
-        unsafe {
-            self.resources.device.cmd_pipeline_barrier(
-                commands,
-                before,
-                after,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier],
-            );
-        }
     }
 }
 

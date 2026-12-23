@@ -3,7 +3,7 @@
 //! The Vulkan functions given to applications instead of the driver's.
 
 use crate::driver::{self, Driver};
-use crate::link::images_per_frame;
+use crate::finishing;
 use crate::pipelines::{Keeper, Store, QUIET};
 use crate::platform;
 use crate::recording::{self, Functions, Graphics, Program, Recording};
@@ -36,7 +36,7 @@ pub struct Device {
     physical: vk::PhysicalDevice,
     pipelines: Option<Pipelines>,
     recording: Option<Recording>,
-    /// Families of the queues that draw, by queue. Only known if images are generated.
+    /// Families of the queues that draw, by queue. Only known if images are finished.
     drawing_queues: HashMap<u64, u32>,
 }
 
@@ -880,10 +880,11 @@ unsafe extern "system" fn create_device(
             info.p_next = chain;
             record(&instance, physical, &raw, &info)
         };
-        let drawing_queues = match images_per_frame() {
-            1 => HashMap::new(),
+        let drawing_queues = if finishing::is_wanted() {
             // SAFETY: the device is new, and was created from this structure.
-            _ => unsafe { drawing_queues(&instance, physical, &raw, &info) },
+            unsafe { drawing_queues(&instance, physical, &raw, &info) }
+        } else {
+            HashMap::new()
         };
         let device = Device {
             pipelines,

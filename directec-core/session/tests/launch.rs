@@ -159,6 +159,7 @@ fn launch(root: &Path) -> Launch {
             executable: "game.exe".into(),
         },
         build: "build".into(),
+        panel: (2688, 1216),
     }
 }
 
@@ -172,7 +173,7 @@ const WAIT: &str = "exec /bin/sleep 60";
 fn windows_is_started_once_then_the_game_every_time() {
     let root = tempfile::tempdir().unwrap();
     let launch = launch(root.path());
-    let host = FakeHost::new(BOOT, "exit 7");
+    let host = FakeHost::new(BOOT, r#"[ "$DIRECTEC_PANEL" = 2688x1216 ] && exit 7"#);
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(7)));
     assert_eq!(
         host.log(),

@@ -163,6 +163,7 @@ impl Session {
             fingerprint: request.fingerprint,
             target: request.target,
             build: request.build,
+            panel: panel.size,
         };
         let (width, height) = monitor_size(&launch.settings, panel.size);
         let config = Config {

@@ -4,9 +4,9 @@
 
 use crate::chain;
 use crate::entry::Device;
-use crate::filling::Filling;
+use crate::finishing::{self, Finishing, Shown};
 use crate::images::Images;
-use crate::link::{images_per_frame, ImageRef, Link, Submission};
+use crate::link::{ImageRef, Link, Submission};
 use crate::platform::Buffer;
 use crate::surface::MIN_IMAGES;
 use ash::vk;
@@ -37,6 +37,19 @@ impl Shared {
 
     pub fn images(&self) -> MutexGuard<'_, Images<OwnedFd>> {
         self.images.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits for an image that nobody uses.
+    pub fn wait_free(&self, limit: Duration) -> Option<(usize, Option<OwnedFd>)> {
+        let mut free = None;
+        let images = self.images();
+        let _images = (self.changed)
+            .wait_timeout_while(images, limit, |images| {
+                free = images.acquire();
+                free.is_none()
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        free
     }
 
     pub fn release(&self, index: usize, fence: Option<OwnedFd>) {
@@ -159,8 +172,8 @@ pub struct Swapchain {
     mode: AtomicI32,
     /// Replaced by a newer swapchain.
     is_retired: AtomicBool,
-    /// Generates images between those of the game.
-    filling: Option<Mutex<Filling>>,
+    /// What the player adds to the images.
+    finishing: Option<Mutex<Finishing>>,
 }
 
 impl Swapchain {
@@ -189,7 +202,7 @@ impl Swapchain {
             ),
             mode: AtomicI32::new(info.present_mode.as_raw()),
             is_retired: AtomicBool::new(false),
-            filling: None,
+            finishing: None,
         };
         let formats = Self::formats(info);
         let mut formats = formats.map(|list| vk::ImageFormatListCreateInfo {
@@ -212,8 +225,8 @@ impl Swapchain {
                 create = create.push_next(formats);
             }
         }
-        let is_filled = images_per_frame() > 1 && Filling::suits(&swapchain.device, &create);
-        if is_filled {
+        let is_finished = finishing::is_wanted() && Finishing::suits(&swapchain.device, &create);
+        if is_finished {
             create.usage |= INPUT;
         }
         for index in 0..count {
@@ -231,13 +244,15 @@ impl Swapchain {
                 )
             }?;
         }
-        if is_filled {
+        if is_finished {
             let (device, link) = (swapchain.device.clone(), &swapchain.link);
-            // A game without generated images is better than none.
+            // A game shown as it is is better than none.
             // SAFETY: `drop` ends it before the images.
-            swapchain.filling =
-                unsafe { Filling::new(device, link, &create, swapchain.size, &swapchain.images()) }
-                    .inspect_err(|error| eprintln!("directec-vulkan: no generated images: {error}"))
+            swapchain.finishing =
+                unsafe { Finishing::new(device, link, &create, &swapchain.images()) }
+                    .inspect_err(|error| {
+                        eprintln!("directec-vulkan: images shown as they are: {error}")
+                    })
                     .ok()
                     .map(Mutex::new);
         }
@@ -383,18 +398,15 @@ impl Swapchain {
             .slots
             .get(index as usize)
             .ok_or(vk::Result::ERROR_OUT_OF_DATE_KHR)?;
-        if let Some(filling) = &self.filling {
-            let mut filling = filling.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(finishing) = &self.finishing {
+            let mut finishing = finishing.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(family) = self.device.drawing_family(queue) {
                 // SAFETY: according to the caller.
                 let shown = unsafe {
-                    filling.present(&self.link, (queue, family), slot, index, waits, done)
+                    finishing.present(&self.link, (queue, family), slot, index, waits, done)
                 };
                 if let Some(shown) = shown {
-                    let (rendered, plan) = shown?;
-                    self.hand_over(slot, index, rendered, present_id, Some(plan))?;
-                    self.link.wait_for_turn();
-                    return Ok(());
+                    return self.hand_over_finished(&finishing, slot, index, shown?, present_id);
                 }
             }
         }
@@ -410,6 +422,46 @@ impl Swapchain {
             slot.rendered(&self.device)?
         };
         self.hand_over(slot, index, rendered, present_id, None)
+    }
+
+    fn hand_over_finished(
+        &self,
+        finishing: &Finishing,
+        slot: &Slot,
+        index: u32,
+        shown: Shown,
+        present_id: u64,
+    ) -> Result<(), vk::Result> {
+        let Some(larger) = shown.instead else {
+            return self.hand_over(slot, index, shown.rendered, present_id, shown.plan);
+        };
+        if !self.shared.images().present(index as usize) {
+            return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
+        }
+        // The game may use its own again as soon as it was read.
+        self.shared.release(index as usize, shown.rendered);
+        let submission = finishing.submission(larger, present_id, self.is_paced())?;
+        self.send(submission, shown.plan)
+    }
+
+    fn is_paced(&self) -> bool {
+        self.mode.load(Ordering::Relaxed) == vk::PresentModeKHR::FIFO.as_raw()
+    }
+
+    fn send(
+        &self,
+        submission: Submission<'_>,
+        plan: Option<PresentPlan>,
+    ) -> Result<(), vk::Result> {
+        match plan {
+            Some(plan) => {
+                let result = self.link.present_at(submission, plan);
+                self.link.wait_for_turn();
+                result
+            }
+            None => self.link.present(submission),
+        }
+        .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)
     }
 
     /// Gives an image to the compositor, at the time of `plan` or as the game wants.
@@ -432,13 +484,9 @@ impl Swapchain {
             size: self.size,
             rendered,
             present_id,
-            is_paced: self.mode.load(Ordering::Relaxed) == vk::PresentModeKHR::FIFO.as_raw(),
+            is_paced: self.is_paced(),
         };
-        match plan {
-            Some(plan) => self.link.present_at(submission, plan),
-            None => self.link.present(submission),
-        }
-        .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)
+        self.send(submission, plan)
     }
 
     pub fn wait_for_present(&self, present_id: u64, timeout: u64) -> vk::Result {
@@ -455,7 +503,7 @@ impl Swapchain {
 impl Drop for Swapchain {
     fn drop(&mut self) {
         // Reads the images: it ends first.
-        self.filling = None;
+        self.finishing = None;
         for slot in &self.slots {
             // SAFETY: the application must have stopped using the images.
             unsafe { slot.destroy(&self.device) };

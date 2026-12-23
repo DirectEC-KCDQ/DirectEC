@@ -75,6 +75,8 @@ struct Timeline {
     planned: VecDeque<(u32, u64)>,
     presented: Presented,
     commits: u32,
+    /// Size of the monitor, once known.
+    monitor: Option<(i32, i32)>,
     /// The connection is broken.
     is_lost: bool,
 }
@@ -138,6 +140,7 @@ impl Link {
                 planned: VecDeque::new(),
                 presented: Presented::default(),
                 commits: 0,
+                monitor: None,
                 is_lost: false,
             }),
             changed: Condvar::new(),
@@ -261,6 +264,11 @@ impl Link {
             return Some(true);
         }
         (!timeline.is_lost).then_some(false)
+    }
+
+    /// Size of the monitor, as Windows sees it.
+    pub fn monitor(&self) -> Option<(i32, i32)> {
+        self.common.timeline().monitor
     }
 
     pub fn is_lost(&self) -> bool {
@@ -404,7 +412,14 @@ impl Dispatch<wl_output::WlOutput, ()> for Events {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_output::Event::Mode { refresh, .. } = event {
+        if let wl_output::Event::Mode {
+            width,
+            height,
+            refresh,
+            ..
+        } = event
+        {
+            events.common.timeline().monitor = Some((width, height));
             // In millihertz.
             if refresh > 0 {
                 let mut timeline = events.common.timeline();

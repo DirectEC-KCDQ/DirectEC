@@ -692,12 +692,15 @@ unsafe extern "system" fn driver_function(
 #[derive(Default)]
 pub struct Recorder {
     pub frames: Vec<Frame<u8>>,
+    /// Sizes of the images received, displayed or not.
+    pub sizes: Vec<(i32, i32)>,
 }
 
 impl Presenter for Recorder {
     type Hardware = u8;
 
-    fn import(&mut self, socket: OwnedFd, _: (i32, i32)) -> Option<u8> {
+    fn import(&mut self, socket: OwnedFd, size: (i32, i32)) -> Option<u8> {
+        self.sizes.push(size);
         let mut image = [0];
         let mut socket = UnixStream::from(socket);
         socket.set_nonblocking(true).unwrap();

@@ -8,7 +8,9 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 use std::path::PathBuf;
 use std::{env, fs};
 
-const SHADERS: [&str; 6] = ["copy", "luma", "reduce", "motion", "scene", "blend"];
+const SHADERS: [&str; 7] = [
+    "copy", "luma", "reduce", "motion", "scene", "blend", "enlarge",
+];
 
 fn compile(source: &str) -> Vec<u32> {
     let module = naga::front::wgsl::parse_str(source)

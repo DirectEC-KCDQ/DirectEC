@@ -107,6 +107,7 @@ mod android {
             fingerprint: request.fingerprint,
             target: request.target,
             build: request.build,
+            panel: PANEL,
         };
         let (width, height) = monitor_size(&launch.settings, PANEL);
         let monitor = Monitor {

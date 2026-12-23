@@ -75,6 +75,8 @@ pub struct Launch {
     pub target: Target,
     /// Fingerprint of the system, which the driver of the phone comes with.
     pub build: String,
+    /// Size of the screen, for games that draw in a smaller one.
+    pub panel: (i32, i32),
 }
 
 /// What a session needs from its surroundings.
@@ -110,14 +112,17 @@ pub trait Host {
 
 impl Launch {
     fn plan(&self, target: &Target) -> LaunchPlan {
-        plan(
+        let mut plan = plan(
             &self.layout,
             &self.stack,
             &self.settings,
             &self.prefix,
             &self.fingerprint,
             target,
-        )
+        );
+        let (width, height) = self.panel;
+        (plan.environment).insert("DIRECTEC_PANEL".into(), format!("{width}x{height}"));
+        plan
     }
 
     /// Folder shown to the program as drive `G:`.
