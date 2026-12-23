@@ -7,7 +7,8 @@ usage: host_components.py [--dry-run] <work folder>
 
 Each component comes from its `origin`, is checked against its digest, then uploaded
 once: a hosted file never changes. The notices of its authors go with it, as does the
-source code of those under the GPL or the LGPL. Needs `git` and an authenticated `gh`.
+source code of those under the GPL or the LGPL. What DirectEC builds has no `origin`: it is
+taken from the work folder. Needs `git` and an authenticated `gh`.
 """
 
 import hashlib
@@ -21,6 +22,8 @@ import urllib.request
 from pathlib import Path
 
 from build_api import HOST, HOSTED_TAG, ROOT, Invalid, check_catalog, is_copyleft, require
+from pack_sources import archives, pack
+from pack_sources import write_notices as write_packed_notices
 
 REPOSITORY = HOST.removeprefix("https://github.com/").split("/releases/")[0]
 NOTICES = ("license", "licence", "copying", "copyright", "notice", "authors")
@@ -28,9 +31,11 @@ NOTES = """Composants que DirectEC télécharge à la demande. Ils ne sont pas d
 appartient à ses auteurs et garde sa licence.
 
 - Chaque fichier est identique à celui de son éditeur : le champ `origin` du catalogue
-  donne son adresse d'origine, `sha256` son empreinte.
+  donne son adresse d'origine, `sha256` son empreinte. Sans `origin`, il est construit par
+  DirectEC avec les outils et les correctifs de ce dépôt.
 - Les fichiers `*-notices.txt` reprennent les licences des auteurs.
-- Les fichiers `*-source.tar.gz` sont le code source complet des composants sous LGPL.
+- Les fichiers `*-source.tar.gz` sont le code source complet des composants sous LGPL ;
+  `runtime-libs-1` est celui des bibliothèques contenues dans l'application.
 """
 
 
@@ -46,7 +51,9 @@ def digest(path: Path) -> str:
 
 
 def fetch(entry: dict, target: Path) -> None:
-    if not (target.exists() and digest(target) == entry["sha256"]):
+    is_there = target.exists() and digest(target) == entry["sha256"]
+    require(is_there or "origin" in entry, f"{entry['id']}: put what was built in the work folder")
+    if not is_there:
         request = urllib.request.Request(entry["origin"], headers={"User-Agent": "DirectEC"})
         with urllib.request.urlopen(request, timeout=60) as answer, target.open("wb") as file:
             shutil.copyfileobj(answer, file)
@@ -123,6 +130,16 @@ def hosted_files() -> dict[str, str] | None:
 def prepare(catalog: dict, hosted: dict[str, str], work: Path) -> list[Path]:
     """Files to upload. A component goes last: nobody finds it without its notices."""
     notices, components = [], []
+    # What DirectEC builds from many projects, for this release or inside of its package.
+    for name in archives():
+        for extra in (work / f"{name}-notices.txt", work / f"{name}-source.tar.gz"):
+            if extra.name in hosted:
+                continue
+            if extra.suffix == ".txt":
+                write_packed_notices(name, work / "downloads", extra, NOTICES)
+            else:
+                pack(name, work / "downloads", extra)
+            notices.append(extra)
     for entry in catalog["components"]:
         if not entry["url"].startswith(HOST):
             continue
@@ -130,10 +147,11 @@ def prepare(catalog: dict, hosted: dict[str, str], work: Path) -> list[Path]:
         if name in hosted:
             require(hosted[name] == entry["sha256"], f"{name}: hosted with another content")
         else:
-            require("origin" in entry, f"{name}: to be uploaded by its own workflow")
             fetch(entry, work / name)
             components.append(work / name)
         source = entry["source"]
+        if source["name"] in archives():
+            continue
         wanted = [f"{source['name']}-notices.txt"]
         if is_copyleft(entry):
             wanted.append(f"{source['name']}-source.tar.gz")

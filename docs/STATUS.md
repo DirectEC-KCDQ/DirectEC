@@ -36,7 +36,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `optiframegen`, `bcn`, `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
 | Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application. Out of reach while the repository is private |
-| Wine | builds | `wine.yml` makes the package of Proton 11 with twelve patches; not hosted yet: the source code of its LGPL libraries has to go with it |
+| Wine | tested on the bench | Proton 11 with twelve patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
 | FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
 
@@ -61,17 +61,16 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - Videos inside games: GStreamer and FFmpeg are in the package of Wine, never tried yet.
 - CodeQL only runs while the repository is public, see ADR 2.
 
-- The catalogue has no Wine yet: the package made by `wine.yml` has to be imported by
-  hand, and no game starts without one.
+- The phone finds Wine in the catalogue of the application. The public API will have it
+  after the merge into `main`.
 - Turnip for the Adreno 8xx is an experiment of its author: DirectEC uses the driver of
   the phone unless the player asks for it.
 
 ## Next milestones
 
-1. The Wine package in the catalogue, with its source code.
-2. The settings that have no effect yet, then `optiframegen` and `cores64`
+1. The settings that have no effect yet, then `optiframegen` and `cores64`
    (accepted only once it meets [CORES64.md](CORES64.md)).
-3. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
+2. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
    and pushed.
 
 ## Journal
@@ -162,3 +161,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   register XAudio and XACT: they now come after the first start of Windows. ATL and MFC of
   2005 and 2008 blocked the program with the error R6034 in `system32`: they are placed in
   `winsxs`, with a manifest.
+- 2026-12-23: Wine is hosted. Its video part has GStreamer and FFmpeg linked in, which are
+  under the LGPL: `third_party/manifests/sources.json` pins the source of each of the 25
+  projects, with the recipes of GStreamer and our patches. The libraries of Termux inside
+  the application had no source beside them either: they have it now (`runtime-libs-1`).

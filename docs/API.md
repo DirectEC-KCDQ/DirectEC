@@ -51,7 +51,9 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
   the addresses of `PUBLISHERS` in [`tools/build_api.py`](../tools/build_api.py) are
   accepted: the authors of the components, DirectEC, and the publishers chosen by the
   owner of the project. With an `origin`, [`tools/host_components.py`](../tools/host_components.py)
-  downloads the file, checks it and adds it to the release `components`. A hosted file is
+  downloads the file, checks it and adds it to the release `components`. Without one, the
+  file was built by DirectEC: put it in the work folder first. The sources of what is made
+  of many projects are pinned in `third_party/manifests/sources.json`. A hosted file is
   never replaced: another content needs another name. Files without a licence that allows
   copies, such as DXVK-GPLAsync, stay at their publisher: their `url` is its address.
   The installers of Microsoft (`windows-modules`) are never hosted either: the phone takes

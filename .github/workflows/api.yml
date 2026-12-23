@@ -6,7 +6,7 @@ name: API
 on:
   push:
     branches: [main]
-    paths: [api/**, third_party/manifests/catalog.json, tools/build_api.py, tools/host_components.py, .github/workflows/api.yml]
+    paths: [api/**, third_party/manifests/catalog.json, tools/build_api.py, third_party/manifests/sources.json, tools/host_components.py, tools/pack_sources.py, .github/workflows/api.yml]
   release:
     types: [published, edited, deleted, unpublished]
   workflow_dispatch:

@@ -39,8 +39,9 @@ via the public mirror repository or accompanying source archive.
 
 | Component | Upstream URL | Commit / Version | License | Isolation Rule | Patches Export Path |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Wine of Proton 11 | https://github.com/ValveSoftware/wine | `957ac7cfa4f533fe995b3cccdddf9646b25f16f0` | LGPL v2.1+ | Separate programs and libraries; replaceable. Built by `tools/build_wine.sh`, not hosted yet | `patches/copyleft-export/wine/` |
+| Wine of Proton 11 | https://github.com/ValveSoftware/wine | `957ac7cfa4f533fe995b3cccdddf9646b25f16f0` | LGPL v2.1+ | Separate programs and libraries; replaceable. Built by `tools/build_wine.sh`. Holds GStreamer 1.28.10 and FFmpeg 7.1 (LGPL v2.1+) and the libraries they need, listed in `third_party/manifests/sources.json` | `patches/copyleft-export/wine/` |
 | VKD3D-Proton 3.2, 3.1, 2.14.1 | https://github.com/HansKristian-Work/vkd3d-proton | `16ff748bd71a8662ac993fdf66f79370357608c4` (3.2); the others in `third_party/manifests/catalog.json` | LGPL v2.1+ (`licenses/LGPL-VKD3D-Proton.txt`) | Separate PE DLL; replaceable | none: unmodified |
+| Libraries of Termux in the application: libgcrypt, GMP, GnuTLS, libgpg-error, libiconv, libidn2, Nettle, libtasn1, libunistring | https://github.com/termux/termux-packages | versions and sources in `third_party/manifests/sources.json` | LGPL v2.1+ or v3+ | Separate shared libraries in `runtime-libs.zip`; replaceable | none: built by Termux. Source code: `runtime-libs-1-source.tar.gz` |
 
 ## 3. High-Risk / Mixed Components (Mandatory Pre-Release Audit)
 

@@ -163,7 +163,9 @@ class ScreensTest {
     fun `the first launch offers to install what is missing`() {
         show(FakeCore(), Theme.Night)
         waitFor("Préparer DirectEC")
-        waitFor("Windows (Proton)")
+        // Everything a game needs, Wine included, without importing anything.
+        waitFor("Il manque 4 composants")
+        compose.onAllNodes(hasText("À importer toi-même", substring = true)).assertCountEquals(0)
         waitFor("Bienvenue")
         picture("first-launch-night")
     }

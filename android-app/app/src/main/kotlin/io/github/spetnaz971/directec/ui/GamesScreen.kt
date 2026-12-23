@@ -97,7 +97,7 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
                 isMain = true,
                 isEnabled = !isBusy,
             )
-            Help("Chaque fichier vient de son éditeur et son empreinte est vérifiée avant l'installation.")
+            Help("Chaque fichier vient de son éditeur ou de DirectEC, et son empreinte est vérifiée avant l'installation.")
         }
         if (others.isNotEmpty()) {
             Text("À importer toi-même : ${others.joinToString(", ") { it.name }}.")

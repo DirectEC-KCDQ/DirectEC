@@ -31,7 +31,7 @@ ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 
 def fetch(entry, cache):
     """Path of a pinned file, downloaded if it is not in the cache folder."""
-    path = cache / PurePosixPath(entry["url"]).name
+    path = cache / entry.get("file", PurePosixPath(entry["url"]).name)
     if not path.exists():
         part = path.with_name(path.name + ".part")
         with urllib.request.urlopen(entry["url"], timeout=120) as answer, part.open("wb") as file:
