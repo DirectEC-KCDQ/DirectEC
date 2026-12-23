@@ -7,7 +7,7 @@ use directec_buffer_protocol::client::{directec_buffer_manager_v1, directec_surf
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Layer, Rect, SurfaceId};
 use directec_compositor::server::{
-    Frame, FrameRate, Image, Monitor, PointerState, Presenter, Server,
+    Finishing, Frame, FrameRate, Image, Monitor, PointerState, Presenter, Server,
 };
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
@@ -186,6 +186,7 @@ record! {
             ..
         } => Some(format!("presented {commit} at {seconds_low}.{nanoseconds:09}")),
         directec_surface_sync_v1::Event::FrameRate { limit, refresh } => Some(format!("limit {limit} at {refresh}")),
+        directec_surface_sync_v1::Event::Finishing { images, sharpness } => Some(format!("finishing {images} at {sharpness}")),
         _ => None,
     };
     xdg_toplevel::XdgToplevel => |_, event| match event {
@@ -287,7 +288,7 @@ impl Session {
             shell: globals.bind(&handle, 1..=3, ()).unwrap(),
             viewporter: globals.bind(&handle, 1..=1, ()).unwrap(),
             seat: globals.bind(&handle, 5..=5, ()).unwrap(),
-            buffers: globals.bind(&handle, 1..=2, ()).unwrap(),
+            buffers: globals.bind(&handle, 1..=3, ()).unwrap(),
             server,
             connection,
             globals,
@@ -691,6 +692,24 @@ fn the_limit_chosen_during_a_game_reaches_every_surface() {
     assert_eq!(session.log(), ["limit 60 at 120000"]);
     session.server.limit_frame_rate(rate(0, 144_000));
     assert_eq!(session.log(), ["limit 0 at 144000"; 2]);
+}
+
+#[test]
+fn what_is_added_to_the_images_can_change_during_a_game() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let _sync = session.buffers.get_surface_sync(&surface, &handle, ());
+    session.log();
+    let finishing = |images, sharpness| Finishing { images, sharpness };
+    session.server.finish_images(finishing(2, None));
+    assert_eq!(session.log(), ["finishing 2 at -1"]);
+    session.server.finish_images(finishing(1, Some(30)));
+    assert_eq!(session.log(), ["finishing 1 at 30"]);
+    // Also for the surfaces that come later.
+    let other = session.surface();
+    let _other = session.buffers.get_surface_sync(&other, &handle, ());
+    assert_eq!(session.log(), ["finishing 1 at 30"]);
 }
 
 #[test]

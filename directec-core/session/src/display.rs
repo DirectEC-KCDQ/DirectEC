@@ -6,7 +6,7 @@ use crate::looper::Looper;
 use crate::stats::{FrameTimes, Smoothness};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Fit, SurfaceId};
-use directec_compositor::server::{FrameRate, Monitor, PointerState, Server};
+use directec_compositor::server::{Finishing, FrameRate, Monitor, PointerState, Server};
 use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use std::io;
@@ -26,6 +26,7 @@ enum Command {
     Text(String),
     ReleaseKeys(u32),
     LimitFrameRate(FrameRate),
+    FinishImages(Finishing),
     Stop,
 }
 
@@ -163,6 +164,11 @@ impl Display {
         self.send(Command::LimitFrameRate(rate));
     }
 
+    /// Changes what is added to the images of the running game.
+    pub fn finish_images(&self, finishing: Finishing) {
+        self.send(Command::FinishImages(finishing));
+    }
+
     /// To be called when the application loses the focus.
     pub fn release_keys(&self, time: u32) {
         self.send(Command::ReleaseKeys(time));
@@ -276,6 +282,7 @@ impl Loop {
             Command::Text(text) => self.server.commit_text(&text),
             Command::ReleaseKeys(time) => self.server.release_keys(time),
             Command::LimitFrameRate(rate) => self.server.limit_frame_rate(rate),
+            Command::FinishImages(finishing) => self.server.finish_images(finishing),
             Command::Stop => return Ok(false),
         }
         Ok(true)

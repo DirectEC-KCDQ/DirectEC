@@ -129,17 +129,27 @@ pub struct Pacer {
     last_present_at: Option<Nanos>,
     pending: Vec<Pending>,
     interval: Ewma,
+    /// The part of the interval that the game did not spend waiting for the screen.
+    work: Ewma,
+    /// When the game last stopped waiting.
+    resumed_at: Option<Nanos>,
     slow_votes: u32,
     fast_votes: u32,
+    /// Votes wanted before a higher rate is tried.
+    patience: u32,
+    /// Refresh periods since a higher rate is tried, until it proves right.
+    trial: Option<u32>,
     stats: PacerStats,
 }
 
 impl Pacer {
     /// Consecutive slow frames required before lowering the rate.
     const SLOW_VOTES: u32 = 12;
-    /// Consecutive fast frames required before raising it again. Larger than
-    /// `SLOW_VOTES` on purpose: the asymmetry prevents oscillation.
+    /// Consecutive refresh periods with fast frames required before raising it again.
+    /// Larger than `SLOW_VOTES` on purpose: the asymmetry prevents oscillation.
     const FAST_VOTES: u32 = 90;
+    /// For a game that failed to keep the higher rate many times.
+    const MAX_PATIENCE: u32 = 64 * Self::FAST_VOTES;
     /// A gap longer than this many planned intervals is a stall, not a slow frame.
     const STALL_INTERVALS: f64 = 6.0;
     /// Largest divisor; below that a game is not playable anyway.
@@ -157,8 +167,12 @@ impl Pacer {
             last_present_at: None,
             pending: Vec::with_capacity(8),
             interval: Ewma::default(),
+            work: Ewma::default(),
+            resumed_at: None,
             slow_votes: 0,
             fast_votes: 0,
+            patience: Self::FAST_VOTES,
+            trial: None,
             stats: PacerStats::default(),
         };
         pacer.divisor = pacer.base_divisor();
@@ -202,6 +216,11 @@ impl Pacer {
         Some(self.last_present_at? - ahead as Nanos)
     }
 
+    /// Reports that the game goes on, after it waited for the screen.
+    pub fn on_resume(&mut self, time: Nanos) {
+        self.resumed_at = Some(time);
+    }
+
     /// Reports a vsync observed by the choreographer.
     pub fn on_vsync(&mut self, vsync: Nanos) {
         if self.vsync_anchor != 0 {
@@ -226,9 +245,16 @@ impl Pacer {
         }
         self.config = config;
         self.period = config.refresh_period.max(1) as f64;
+        self.restart();
+    }
+
+    /// What slowed the game may be gone: starts again from the rate that is wanted.
+    pub fn restart(&mut self) {
         self.divisor = self.base_divisor();
+        self.patience = Self::FAST_VOTES;
+        self.trial = None;
         self.reset_votes();
-        self.interval.reset();
+        self.reset_measures();
         self.last_present_at = None;
     }
 
@@ -238,7 +264,7 @@ impl Pacer {
         self.pending.clear();
         self.last_present_at = None;
         self.last_ready = None;
-        self.interval.reset();
+        self.reset_measures();
         self.reset_votes();
     }
 
@@ -368,11 +394,13 @@ impl Pacer {
             // timeline and do not let the outlier vote.
             self.stats.resyncs += 1;
             self.last_present_at = None;
-            self.interval.reset();
+            self.reset_measures();
             self.reset_votes();
             return;
         }
         self.interval.push(interval);
+        let start = self.resumed_at.map_or(previous, |time| time.max(previous));
+        self.work.push((ready - start).max(0) as f64);
         if self.config.adaptive {
             self.adapt(interval);
         }
@@ -386,10 +414,19 @@ impl Pacer {
         } else {
             self.slow_votes = self.slow_votes.saturating_sub(1);
             let faster = self.period * f64::from(self.divisor.saturating_sub(1));
-            if self.divisor > self.base_divisor() && self.interval.mean < faster * 1.02 {
-                self.fast_votes += 1;
+            // A game that waits for the screen is never faster than it, but works less.
+            if self.divisor > self.base_divisor() && self.work.mean < faster * 1.02 {
+                self.fast_votes += self.divisor;
             } else {
                 self.fast_votes = 0;
+            }
+        }
+
+        if let Some(periods) = &mut self.trial {
+            *periods += self.divisor;
+            if *periods >= self.patience {
+                self.trial = None;
+                self.patience = Self::FAST_VOTES;
             }
         }
 
@@ -398,11 +435,20 @@ impl Pacer {
             self.divisor = needed
                 .max(self.divisor + 1)
                 .min(Self::MAX_DIVISOR.max(self.base_divisor()));
+            if self.trial.take().is_some() {
+                self.patience = (self.patience * 2).min(Self::MAX_PATIENCE);
+            }
             self.reset_votes();
-        } else if self.fast_votes >= Self::FAST_VOTES {
+        } else if self.fast_votes >= self.patience {
             self.divisor -= 1;
+            self.trial = Some(0);
             self.reset_votes();
         }
+    }
+
+    fn reset_measures(&mut self) {
+        self.interval.reset();
+        self.work.reset();
     }
 
     fn reset_votes(&mut self) {

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Controls
+import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.ui.ActionButton
@@ -59,6 +60,7 @@ class SessionActions(
     /** Null where there is nothing to manage. */
     val tasks: TaskSource? = null,
     val layout: SidebarLayout = SidebarLayout(),
+    val finishImages: (Finishing) -> Unit = {},
 )
 
 /** What the side bar changes of the way to play. */

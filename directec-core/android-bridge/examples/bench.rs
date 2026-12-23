@@ -27,7 +27,7 @@ mod android {
     use directec::{monitor_size, Core, Phone, SessionRequest};
     use directec_compositor::input::InputEvent;
     use directec_compositor::scene::{Layer, SurfaceId};
-    use directec_compositor::server::{Frame, Image, Monitor, Presenter, Server};
+    use directec_compositor::server::{Finishing, Frame, Image, Monitor, Presenter, Server};
     use directec_direct_debug::{Capture, Source};
     use directec_gamepad_hub::{Hub, Pad, SOCKET};
     use directec_hardware_buffer::{self as graphics, HardwareBuffer};
@@ -226,6 +226,13 @@ mod android {
                     dx: 0.0,
                     dy: f64::from(notches) * -15.0,
                 }),
+                // Images for each one of the game, then the sharpness or -1.
+                ("finish", &[images, sharpness]) => {
+                    let sharpness = u32::try_from(sharpness).ok();
+                    let images = images as u32;
+                    self.screen
+                        .send(Command::Finish(Finishing { images, sharpness }));
+                }
                 ("pad", &[slot]) => self.pads.update(slot as usize, None),
                 ("pad", &[slot, buttons, ref axes @ ..]) => {
                     let mut pad = Pad {
@@ -305,6 +312,7 @@ mod android {
 
     enum Command {
         Input(InputEvent, u32),
+        Finish(Finishing),
         Picture(String),
     }
 
@@ -386,6 +394,7 @@ mod android {
             for command in commands.try_iter() {
                 match command {
                     Command::Input(event, time) => server.input(event, time),
+                    Command::Finish(finishing) => server.finish_images(finishing),
                     Command::Picture(name) => asked.push(pictures.join(format!("{name}.ppm"))),
                 }
             }
@@ -510,6 +519,9 @@ mod android {
         /// For the next change.
         uploads: Vec<(SurfaceId, Pixels)>,
         gone: Vec<SurfaceId>,
+        /// Images drawn by programs and shown since the last picture, and the size of the
+        /// last one.
+        shown: (usize, (i32, i32)),
     }
 
     impl Picture {
@@ -521,6 +533,7 @@ mod android {
                 waiting: VecDeque::new(),
                 uploads: Vec::new(),
                 gone: Vec::new(),
+                shown: (0, (0, 0)),
             }
         }
 
@@ -551,6 +564,7 @@ mod android {
                     replace(surface, Some(Content::Copied(pixels)));
                 }
                 for frame in change.frames {
+                    self.shown = (self.shown.0 + 1, frame.image.size);
                     replace(frame.surface, Some(Content::Rendered(frame.image)));
                     turn.presented.push((frame.surface, frame.commit));
                 }
@@ -592,8 +606,14 @@ mod android {
             color
         }
 
-        fn save(&self, file: &Path) -> io::Result<()> {
+        fn save(&mut self, file: &Path) -> io::Result<()> {
             let (width, height) = self.size;
+            let (count, last) = self.shown;
+            println!(
+                "bench: {count} images shown, the last of {}x{}",
+                last.0, last.1
+            );
+            self.shown.0 = 0;
             let mut read = Vec::new();
             let mut surfaces = HashMap::new();
             for (&surface, content) in &self.surfaces {

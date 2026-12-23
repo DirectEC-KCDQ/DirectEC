@@ -52,6 +52,7 @@ import io.github.spetnaz971.directec.data.AchievementNews
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
+import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.KeyboardLayout
@@ -699,6 +700,38 @@ class ScreensTest {
         click("Rester")
         click("Fermer")
         assertEquals(listOf("limit 48", "keys 2", "resume", "close"), done)
+    }
+
+    @Test
+    fun `the side bar changes what is added to the images`() {
+        val settings = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2"), "sharpness" to JsonPrimitive(60)))
+        var finishing by mutableStateOf(Finishing.of(settings))
+        assertEquals(Finishing(images = 2, sharpness = 60), finishing)
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, finishImages = { finishing = it })
+        compose.setContent {
+            val state = SidebarState(
+                dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
+                limits = liveLimits(144, 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(), finishing = finishing,
+            )
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, state, actions) }
+        }
+        waitFor("Reprendre")
+        click("Performances")
+        click("Opti'FrameGen et agrandissement")
+        // Values in a row only scroll sideways by themselves.
+        show("Agrandissement net")
+        click("× 3")
+        waitUntil { finishing.images == 3 }
+        click("Agrandissement net")
+        waitFor("Netteté")
+        compose.onNode(hasText("Valable pour cette partie", substring = true)).performScrollTo()
+        click("Forte")
+        click("Légère")
+        waitUntil { finishing == Finishing(images = 3, isEnlarged = true, sharpness = 30) }
+        picture("sidebar-images-night")
+        show("Agrandissement net")
+        click("Désactivé")
+        waitUntil { finishing.images == 1 }
     }
 
     @Test

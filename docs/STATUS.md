@@ -268,3 +268,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: Wine `proton-11.0-3-directec2` hosted. The same 30 programs for x86 and x86-64
   ran with it and with the former one: it fails in nothing more, and the texts of Tahoma are
   right again.
+- 2026-12-23: Opti'FrameGen and the enlargement change while a game runs, from the menu
+  "Performances" of the side bar. The loader tells the game once that its chain of images is
+  out of date, as when a window is resized: a game that ignores it goes on as before. Tried
+  on the bench with DXVK 3.2.1 (Direct3D 9 and 11) and VKD3D-Proton 3.2. The choice only
+  lasts for that game. A game started with both a limit and Opti'FrameGen keeps the share it
+  was given at the start: without Opti'FrameGen, it stays under the limit.
+- 2026-12-23: that trial showed an older defect of `frame-pacer`. A game that waits for the
+  screen and was slow for a moment never got its full rate back: the pacer took its own
+  brake for the speed of the game. The loader now tells it when the game stops waiting, so
+  it knows how long the game works. A rate that fails is tried less and less.

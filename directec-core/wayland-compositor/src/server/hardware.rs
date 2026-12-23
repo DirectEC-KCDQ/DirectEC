@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Images rendered by the graphics processor: `directec_buffer_v1`.
 
-use super::{Compositor, Frame, FrameRate, Next, Presenter, SurfaceState};
+use super::{Compositor, Finishing, Frame, FrameRate, Next, Presenter, SurfaceState};
 use crate::scene::SurfaceId;
 use directec_buffer_protocol::server::{
     directec_buffer_manager_v1::{self, DirectecBufferManagerV1},
@@ -107,6 +107,15 @@ impl<P: Presenter> Compositor<P> {
         syncs.for_each(|sync| tell_rate(sync, rate));
     }
 
+    pub(super) fn finish_images(&mut self, finishing: Finishing) {
+        self.finishing = Some(finishing);
+        let syncs = self
+            .surfaces
+            .values()
+            .filter_map(|state| state.sync.as_ref());
+        syncs.for_each(|sync| tell_finishing(sync, finishing));
+    }
+
     pub(super) fn retire(&mut self, surface: SurfaceId, fence: Option<OwnedFd>) {
         let Some(queue) = self.on_screen.get_mut(&surface) else {
             return;
@@ -143,6 +152,13 @@ impl<P: Presenter> Compositor<P> {
 fn tell_rate(sync: &DirectecSurfaceSyncV1, rate: FrameRate) {
     if sync.version() >= directec_surface_sync_v1::EVT_FRAME_RATE_SINCE {
         sync.frame_rate(rate.limit, rate.refresh);
+    }
+}
+
+fn tell_finishing(sync: &DirectecSurfaceSyncV1, finishing: Finishing) {
+    if sync.version() >= directec_surface_sync_v1::EVT_FINISHING_SINCE {
+        let sharpness = finishing.sharpness.map_or(-1, |percent| percent as i32);
+        sync.finishing(finishing.images, sharpness);
     }
 }
 
@@ -196,7 +212,7 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
             directec_buffer_manager_v1::Request::GetSurfaceSync { id, surface } => {
                 let surface = surface.data::<SurfaceId>().copied().unwrap_or_default();
                 let sync = init.init(id, surface);
-                let rate = state.frame_rate;
+                let (rate, finishing) = (state.frame_rate, state.finishing);
                 let Some(state) = state.surfaces.get_mut(&surface) else {
                     return;
                 };
@@ -209,6 +225,9 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
                 // Games replace their surfaces when they change of resolution.
                 if let Some(rate) = rate {
                     tell_rate(sync, rate);
+                }
+                if let Some(finishing) = finishing {
+                    tell_finishing(sync, finishing);
                 }
             }
             _ => {}

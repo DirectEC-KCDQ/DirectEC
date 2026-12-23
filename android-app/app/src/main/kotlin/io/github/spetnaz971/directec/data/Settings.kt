@@ -70,6 +70,30 @@ val powerEffects get() = mapOf(
     "performance" to tr("Le jeu passe avant les autres applications."),
 )
 
+val sharpnesses get() = listOf(0 to tr("Aucune"), 30 to tr("Légère"), 60 to tr("Forte"), 100 to tr("Maximale"))
+
+val generatedImages get() = listOf(1 to tr("Désactivé"), 2 to tr("× 2"), 3 to tr("× 3"), 4 to tr("× 4"))
+
+/** What is added to the images of a game. */
+data class Finishing(
+    /** Displayed for each one of the game. */
+    val images: Int = 1,
+    val isEnlarged: Boolean = false,
+    /** In percent. */
+    val sharpness: Int = 30,
+) {
+    companion object {
+        fun of(settings: JsonObject): Finishing {
+            fun text(id: String) = settings[id]?.jsonPrimitive?.contentOrNull
+            return Finishing(
+                images = text("frame_gen")?.removePrefix("x")?.toIntOrNull() ?: 1,
+                isEnlarged = text("upscaler") == "spatial",
+                sharpness = text("sharpness")?.toIntOrNull() ?: 30,
+            )
+        }
+    }
+}
+
 val frameRateCaps get() = listOf(0 to tr("Sans limite"), 30 to "30", 40 to "40", 60 to "60", 90 to "90", 120 to "120", 144 to "144")
 
 /** The menu "Moteur PC" of a game: its shaders, its components, then everything else. */
@@ -122,7 +146,7 @@ val engineSettings get() = listOf(
                 "sharpness",
                 tr("Netteté"),
                 tr("Avec l'agrandissement « Net ». Trop haut, l'image devient dure et le grain ressort."),
-                0 to tr("Aucune"), 30 to tr("Légère"), 60 to tr("Forte"), 100 to tr("Maximale"),
+                *sharpnesses.toTypedArray(),
             ),
             choice(
                 "vram_limit_mb",

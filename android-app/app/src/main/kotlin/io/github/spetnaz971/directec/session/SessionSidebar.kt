@@ -60,12 +60,15 @@ import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.core.trCore
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
+import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.generatedImages
 import io.github.spetnaz971.directec.data.hudLines
 import io.github.spetnaz971.directec.data.hudPresets
+import io.github.spetnaz971.directec.data.sharpnesses
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Emoji
@@ -99,6 +102,7 @@ data class SidebarState(
     val keyboard: KeyboardLayout = KeyboardLayout.French,
     /** The button of the game waiting for one of the controller. */
     val awaited: Int? = null,
+    val finishing: Finishing = Finishing(),
 )
 
 internal enum class Page(private val french: String, val icon: Int) {
@@ -120,6 +124,7 @@ internal enum class Part(private val french: String) {
     Rumble("Vibrations"),
     Keyboard("Clavier"),
     Smoothness("Fluidité"),
+    Images("Opti'FrameGen et agrandissement"),
     Debug("Direct Debug"),
     Tasks("Gestionnaire de processus"),
     Hud("HUD"),
@@ -267,6 +272,7 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
             Text(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit), color = MaterialTheme.colorScheme.primary)
         }
     }
+    Section(actions.layout, Part.Images) { ImagesPanel(state.finishing, actions.finishImages) }
     if (state.findings.isNotEmpty()) {
         Section(actions.layout, Part.Debug) {
             for (finding in state.findings) {
@@ -276,6 +282,22 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
         }
     }
     actions.tasks?.let { Section(actions.layout, Part.Tasks) { TasksPanel(it, actions.resume) } }
+}
+
+@Composable
+private fun ImagesPanel(finishing: Finishing, change: (Finishing) -> Unit) {
+    Text("Opti'FrameGen", style = MaterialTheme.typography.titleMedium)
+    Choice(generatedImages, finishing.images, { change(finishing.copy(images = it)) })
+    SwitchRow(
+        tr("Agrandissement net"), finishing.isEnlarged,
+        { change(finishing.copy(isEnlarged = it)) },
+        tr("Redessine les contours quand le jeu calcule moins de pixels que l'écran."),
+    )
+    if (finishing.isEnlarged) {
+        Text(tr("Netteté"), style = MaterialTheme.typography.titleMedium)
+        Choice(sharpnesses, finishing.sharpness, { change(finishing.copy(sharpness = it)) })
+    }
+    Help(tr("Valable pour cette partie : l'image peut se figer un instant. Pour garder ces choix, règle-les dans « Moteur PC »."))
 }
 
 @Composable

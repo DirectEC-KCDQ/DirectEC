@@ -46,6 +46,7 @@ import io.github.spetnaz971.directec.data.AchievementNews
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.ControlsStore
+import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Readings
@@ -127,6 +128,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var guard: HeatGuard? = null
     private var mode: Display.Mode? = null
     private var coolMode: Display.Mode? = null
+    private var finishing by mutableStateOf(Finishing())
     private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
     private var isPhoneHot by mutableStateOf(false)
@@ -198,8 +200,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         limits = liveLimits(mode.refreshRate.roundToInt(), limit)
         this.limit = limit
         appliedLimit = limit
-        val factor = settings["frame_gen"]?.jsonPrimitive?.contentOrNull?.removePrefix("x")?.toIntOrNull() ?: 1
-        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode, factor)
+        finishing = Finishing.of(settings)
+        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode, finishing.images)
         this.mode = mode
         this.coolMode = coolMode
         guard = HeatGuard(coolLimit, limits.drop(1).map { it.first })
@@ -327,6 +329,15 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun limitFrameRate(rate: Int) {
         limit = rate
         applyLimit(guard?.limit?.takeIf { rate == 0 || it < rate } ?: rate)
+    }
+
+    private fun finishImages(finishing: Finishing) {
+        this.finishing = finishing
+        NativeCore.finishImages(finishing.images, if (finishing.isEnlarged) finishing.sharpness else -1)
+        // The heat guard leaves the game itself the same share.
+        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode ?: return, finishing.images)
+        this.coolMode = coolMode
+        guard?.floor = coolLimit
     }
 
     private fun applyLimit(rate: Int) {
@@ -506,6 +517,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 },
                 skipShaders = SessionHost::skipShaders,
                 limitFrameRate = ::limitFrameRate,
+                finishImages = ::finishImages,
                 tasks = tasks,
                 layout = layout,
                 press = ::press,
@@ -557,6 +569,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         hasGyroscope = gyroscope.exists,
         keyboard = launch.options.keyboard,
         awaited = awaited,
+        finishing = finishing,
     )
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit

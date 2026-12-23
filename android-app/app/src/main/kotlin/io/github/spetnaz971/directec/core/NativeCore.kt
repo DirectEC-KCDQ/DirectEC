@@ -32,6 +32,12 @@ object NativeCore {
     /** Highest frame rate of the running game, 0 for none. */
     external fun limitFrameRate(limit: Int, refresh: Int)
 
+    /**
+     * [images] are displayed for each one of the running game, and [sharpness] is that of
+     * those enlarged to the screen, in percent, or -1 to leave their size.
+     */
+    external fun finishImages(images: Int, sharpness: Int)
+
     /** Starts the game without waiting for its shaders. */
     external fun skipShaders()
 

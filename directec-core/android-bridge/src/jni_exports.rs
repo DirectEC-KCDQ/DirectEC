@@ -5,7 +5,7 @@
 use crate::core::{Core, Failure};
 use crate::session::{Panel, Session};
 use directec_compositor::input::InputEvent;
-use directec_compositor::server::FrameRate;
+use directec_compositor::server::{Finishing, FrameRate};
 use directec_gamepad_hub::{axis, Pad};
 use directec_presenter::Window;
 use jni::objects::{JObject, JShortArray, JString};
@@ -181,6 +181,24 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_limitFrame
         refresh: positive(refresh),
     };
     with(|session| session.display.limit_frame_rate(rate));
+}
+
+/// Images displayed for each one of the game, and the sharpness in percent of those enlarged
+/// to the screen, negative to leave their size.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_finishImages(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+    images: jint,
+    sharpness: jint,
+) {
+    let finishing = Finishing {
+        images: u32::try_from(images).unwrap_or(1).clamp(1, 4),
+        sharpness: u32::try_from(sharpness)
+            .ok()
+            .map(|percent| percent.min(100)),
+    };
+    with(|session| session.display.finish_images(finishing));
 }
 
 /// Ends the session, which may take a few seconds.

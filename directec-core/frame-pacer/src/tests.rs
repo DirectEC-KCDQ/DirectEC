@@ -27,7 +27,10 @@ fn simulate(pacer: &mut Pacer, frames: usize, mut cost: impl FnMut(usize) -> Nan
         // Back-pressure: the producer sleeps until a slot is free.
         while pacer.must_throttle() {
             let plan = in_flight.remove(0);
-            now = now.max(plan.present_at);
+            if plan.present_at > now {
+                now = plan.present_at;
+                pacer.on_resume(now);
+            }
             pacer.on_presented(plan.frame_id, plan.present_at);
             shown.push(plan.present_at);
         }
@@ -132,6 +135,60 @@ fn the_rate_recovers_after_a_heavy_scene() {
     run(&mut pacer, 100, 25_000_000);
     assert_eq!(pacer.divisor(), 2);
     run(&mut pacer, 400, 12_000_000);
+    assert_eq!(pacer.divisor(), 1);
+}
+
+/// Such a game never draws faster than it is shown: its rate alone tells nothing.
+#[test]
+fn the_rate_recovers_even_if_the_game_waits_for_the_screen() {
+    let mut pacer = Pacer::new(PacerConfig::default());
+    let shown = simulate(&mut pacer, 400, |frame| {
+        if frame < 60 {
+            90_000_000
+        } else {
+            5_000_000
+        }
+    });
+    let gaps = intervals(&shown);
+    assert!(gaps[..60].iter().any(|&gap| gap > 5 * HZ60));
+    assert_eq!(pacer.divisor(), 1);
+    let time = shown.last().unwrap() - shown[60];
+    assert!(time < 12_000_000_000, "after {time} ns");
+}
+
+/// The time of the graphics processor looks like a wait: such a game seems to have time.
+#[test]
+fn a_rate_the_game_cannot_keep_is_tried_less_and_less() {
+    let mut pacer = Pacer::new(PacerConfig::default());
+    let mut now: Nanos = 1_000_000_000;
+    pacer.on_vsync(now);
+    let mut shown = Vec::new();
+    for _ in 0..6_000 {
+        now += 2_000_000;
+        let plan = pacer.plan(now);
+        now = plan.present_at.max(now + 22_000_000);
+        pacer.on_resume(now);
+        pacer.on_presented(plan.frame_id, now);
+        shown.push(now);
+    }
+    // Two refresh periods for each image, but for the attempts.
+    let steady = |gaps: &[Nanos]| {
+        let count = gaps
+            .iter()
+            .filter(|gap| (*gap - 2 * HZ60).abs() < 1_000_000);
+        count.count() * 100 / gaps.len()
+    };
+    let gaps = intervals(&shown);
+    assert!(steady(&gaps) >= 95, "{} %", steady(&gaps));
+    let end = &gaps[gaps.len() - 1_500..];
+    assert!(steady(end) >= 98, "{} % at the end", steady(end));
+}
+
+#[test]
+fn a_new_start_forgets_that_the_game_was_slow() {
+    let mut pacer = Pacer::new(PacerConfig::default());
+    simulate(&mut pacer, 60, |_| 90_000_000);
+    pacer.restart();
     assert_eq!(pacer.divisor(), 1);
 }
 
@@ -263,7 +320,10 @@ fn simulate_filled(
         // Two frames of the game at most, whatever is generated.
         while in_flight.len() >= 2 {
             let plan = in_flight.remove(0);
-            now = now.max(plan.present_at);
+            if plan.present_at > now {
+                now = plan.present_at;
+                pacer.on_resume(now);
+            }
             pacer.on_presented(plan.frame_id, plan.present_at);
         }
         now += cost(frame);

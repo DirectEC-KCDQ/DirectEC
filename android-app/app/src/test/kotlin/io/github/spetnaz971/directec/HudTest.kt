@@ -159,6 +159,17 @@ class HeatGuardTest {
     }
 
     @Test
+    fun `the limit follows the number of images displayed for each one of the game`() {
+        assertEquals(30, after(8, 97))
+        guard.floor = 60
+        assertEquals(60, after(1, 90, fps = 30.0))
+        assertEquals(72, after(32, 70, fps = 60.0))
+        // A limit already raised is not the lowest.
+        guard.floor = 30
+        assertEquals(72, after(1, 90, fps = 72.0))
+    }
+
+    @Test
     fun `the status is enough when the phone tells nothing else`() {
         assertEquals(30, after(8, null, status = 2))
     }

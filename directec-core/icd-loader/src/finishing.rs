@@ -4,13 +4,13 @@
 //! between them, and the size of the screen.
 
 use crate::entry::Device;
-use crate::link::{images_per_frame, Link, Submission};
+use crate::link::{Choice, Link, Submission};
 use crate::swapchain::{Shared, Slot};
 use ash::vk;
 use directec_frame_pacer::PresentPlan;
 use directec_optiframegen::{Enlarger, Enlarging, Generator, Setup, INPUT, OUTPUT, SMALLEST};
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Submissions the graphics processor may still have to do.
@@ -32,24 +32,13 @@ struct Enlargement {
 }
 
 impl Enlargement {
-    fn from(read: impl Fn(&str) -> Option<String>) -> Option<Self> {
-        if read("DIRECTEC_UPSCALER")? != "spatial" {
-            return None;
-        }
-        let panel = read("DIRECTEC_PANEL")?;
-        let (width, height) = panel.split_once('x')?;
-        let percent: f32 = read("DIRECTEC_SHARPNESS")?.parse().ok()?;
+    /// `panel` is written as "2688x1216".
+    fn from(choice: Choice, panel: Option<&str>) -> Option<Self> {
+        let (width, height) = panel?.split_once('x')?;
         Some(Self {
             panel: (width.parse().ok()?, height.parse().ok()?),
-            sharpness: (percent / 100.0).clamp(0.0, 1.0),
+            sharpness: (choice.sharpness? as f32 / 100.0).clamp(0.0, 1.0),
         })
-    }
-
-    /// The choice of the player.
-    fn wanted() -> Option<Self> {
-        static WANTED: LazyLock<Option<Enlargement>> =
-            LazyLock::new(|| Enlargement::from(|name| std::env::var(name).ok()));
-        *WANTED
     }
 
     /// Size on the screen of an image of `size`, on a monitor of `monitor` as Windows
@@ -76,11 +65,6 @@ impl Enlargement {
     }
 }
 
-/// Whether the player asked for anything.
-pub fn is_wanted() -> bool {
-    images_per_frame() > 1 || Enlargement::wanted().is_some()
-}
-
 /// What a submission uses until it is over.
 #[derive(Default)]
 struct Turn {
@@ -95,6 +79,8 @@ pub struct Finishing {
     generator: Option<Generator>,
     enlarger: Option<Enlarger>,
     sharpness: f32,
+    /// Displayed for each one of the game.
+    images: u32,
     /// How many images the game has.
     inputs: usize,
     slots: Vec<Slot>,
@@ -143,12 +129,13 @@ impl Finishing {
     /// must outlive the result.
     pub unsafe fn new(
         device: Arc<Device>,
-        link: &Link,
+        (link, choice): (&Link, Choice),
         create: &vk::ImageCreateInfo<'_>,
         images: &[vk::Image],
     ) -> Result<Self, vk::Result> {
-        let generated = images_per_frame() as usize - 1;
-        let enlargement = Enlargement::wanted();
+        let generated = choice.images as usize - 1;
+        let panel = std::env::var("DIRECTEC_PANEL").ok();
+        let enlargement = Enlargement::from(choice, panel.as_deref());
         let size = vk::Extent2D {
             width: create.extent.width,
             height: create.extent.height,
@@ -160,6 +147,7 @@ impl Finishing {
             generator: None,
             enlarger: None,
             sharpness: enlargement.map_or(0.0, |wanted| wanted.sharpness),
+            images: choice.images,
             inputs: images.len(),
             slots: Vec::with_capacity(count),
             shared: Shared::new(count),
@@ -236,7 +224,7 @@ impl Finishing {
                 let signalled =
                     vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED);
                 turn.over = raw.create_fence(&signalled, None)?;
-                for _ in 0..images_per_frame() {
+                for _ in 0..self.images {
                     turn.released
                         .push(raw.create_semaphore(&Default::default(), None)?);
                 }
@@ -287,7 +275,7 @@ impl Finishing {
         let Some(generator) = &self.generator else {
             return (chosen, None);
         };
-        let mut plans = link.plan_filled();
+        let mut plans = link.plan_filled(self.images);
         let last = plans.pop().map(|between| between.plan);
         for between in plans.into_iter().filter(|_| generator.is_ready()) {
             // The display still holds them all: the image of the game is enough.
@@ -500,21 +488,22 @@ mod tests {
 
     #[test]
     fn images_are_only_enlarged_if_everything_is_known() {
-        let read = |missing: &'static str| {
-            move |name: &str| {
+        let choice = |missing: &'static str| {
+            Choice::from(move |name| {
                 let value = match name {
                     "DIRECTEC_UPSCALER" => "spatial",
-                    "DIRECTEC_PANEL" => "2688x1216",
                     "DIRECTEC_SHARPNESS" => "30",
                     _ => return None,
                 };
                 (name != missing).then(|| value.to_owned())
-            }
+            })
         };
-        let wanted = Enlargement::from(read("nothing")).unwrap();
+        let panel = Some("2688x1216");
+        let wanted = Enlargement::from(choice("nothing"), panel).unwrap();
         assert_eq!(wanted.panel, (2688, 1216));
         assert!((wanted.sharpness - 0.3).abs() < 1e-6);
-        assert_eq!(Enlargement::from(read("DIRECTEC_UPSCALER")), None);
-        assert_eq!(Enlargement::from(read("DIRECTEC_PANEL")), None);
+        assert_eq!(Enlargement::from(choice("DIRECTEC_UPSCALER"), panel), None);
+        assert_eq!(Enlargement::from(choice("DIRECTEC_SHARPNESS"), panel), None);
+        assert_eq!(Enlargement::from(choice("nothing"), None), None);
     }
 }

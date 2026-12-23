@@ -71,6 +71,15 @@ pub struct FrameRate {
     pub refresh: u32,
 }
 
+/// What is added to the images of games, once they run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finishing {
+    /// Displayed for each one of the game, 1 to 4.
+    pub images: u32,
+    /// Of images enlarged to the screen, 0 to 100. `None` leaves their size.
+    pub sharpness: Option<u32>,
+}
+
 /// Displays what the compositor decides.
 pub trait Presenter: 'static {
     /// Image shared by the Vulkan loader, an `AHardwareBuffer` on Android.
@@ -190,6 +199,7 @@ pub struct Compositor<P: Presenter> {
     frame_callbacks: Vec<WlCallback>,
     /// Chosen during the session: `None` until then.
     frame_rate: Option<FrameRate>,
+    finishing: Option<Finishing>,
     seat: seat::Seat,
     keymap: String,
     /// Scratch space for reading images.
@@ -403,7 +413,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, ZwpRelativePointerManagerV1, ()>(1, ());
         handle.create_global::<Compositor<P>, WpCursorShapeManagerV1, ()>(2, ());
         handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
-        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(2, ());
+        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(3, ());
         Ok(Self {
             display,
             socket,
@@ -420,6 +430,7 @@ impl<P: Presenter> Server<P> {
                 serial: 0,
                 frame_callbacks: Vec::new(),
                 frame_rate: None,
+                finishing: None,
                 seat: seat::Seat::default(),
                 keymap: crate::input::keymap(layout),
                 pixels: Vec::new(),
@@ -523,6 +534,11 @@ impl<P: Presenter> Server<P> {
     /// Changes the frame rate of the games, with the next [`Self::dispatch`].
     pub fn limit_frame_rate(&mut self, rate: FrameRate) {
         self.state.limit_frame_rate(rate);
+    }
+
+    /// Changes what is added to the images of the games, with the next [`Self::dispatch`].
+    pub fn finish_images(&mut self, finishing: Finishing) {
+        self.state.finish_images(finishing);
     }
 
     /// Forwards an input event, with the next [`Self::dispatch`]. `time` is in

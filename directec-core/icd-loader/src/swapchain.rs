@@ -4,9 +4,9 @@
 
 use crate::chain;
 use crate::entry::Device;
-use crate::finishing::{self, Finishing, Shown};
+use crate::finishing::{Finishing, Shown};
 use crate::images::Images;
-use crate::link::{ImageRef, Link, Submission};
+use crate::link::{Choice, ImageRef, Link, Submission};
 use crate::platform::Buffer;
 use crate::surface::MIN_IMAGES;
 use ash::vk;
@@ -182,6 +182,9 @@ pub struct Swapchain {
     is_retired: AtomicBool,
     /// What the player adds to the images.
     finishing: Option<Mutex<Finishing>>,
+    /// What `finishing` was made for, until the game was told that the player wants
+    /// something else.
+    choice: Mutex<Option<Choice>>,
 }
 
 impl Swapchain {
@@ -199,6 +202,7 @@ impl Swapchain {
                 .filter(|&length| length > 0)
                 .ok_or(vk::Result::ERROR_INITIALIZATION_FAILED)
         };
+        let choice = link.as_ref().map(|link| link.choice());
         let mut swapchain = Self {
             device,
             link,
@@ -211,6 +215,7 @@ impl Swapchain {
             mode: AtomicI32::new(info.present_mode.as_raw()),
             is_retired: AtomicBool::new(false),
             finishing: None,
+            choice: Mutex::new(choice),
         };
         let formats = Self::formats(info);
         let mut formats = formats.map(|list| vk::ImageFormatListCreateInfo {
@@ -236,7 +241,8 @@ impl Swapchain {
         let shown = swapchain
             .link
             .clone()
-            .filter(|_| finishing::is_wanted() && Finishing::suits(&swapchain.device, &create));
+            .zip(choice.filter(Choice::is_any))
+            .filter(|_| Finishing::suits(&swapchain.device, &create));
         if shown.is_some() {
             create.usage |= INPUT;
         }
@@ -255,12 +261,12 @@ impl Swapchain {
                 )
             }?;
         }
-        if let Some(link) = &shown {
+        if let Some((link, choice)) = &shown {
             let device = swapchain.device.clone();
             // A game shown as it is is better than none.
             // SAFETY: `drop` ends it before the images.
             swapchain.finishing =
-                unsafe { Finishing::new(device, link, &create, &swapchain.images()) }
+                unsafe { Finishing::new(device, (link, *choice), &create, &swapchain.images()) }
                     .inspect_err(|error| {
                         eprintln!("directec-vulkan: images shown as they are: {error}")
                     })
@@ -302,6 +308,16 @@ impl Swapchain {
         self.shared.changed.notify_one();
     }
 
+    /// Whether the player wants something else than what this swapchain adds. Only true once:
+    /// a game that does not replace it goes on as before.
+    fn is_outdated(&self) -> bool {
+        let Some(link) = &self.link else {
+            return false;
+        };
+        let mut choice = self.choice.lock().unwrap_or_else(PoisonError::into_inner);
+        choice.take_if(|choice| *choice != link.choice()).is_some()
+    }
+
     /// Waits for an image. `semaphore` and `fence` will be signalled once the
     /// display stopped reading it; both may be null.
     pub fn acquire(
@@ -313,6 +329,10 @@ impl Swapchain {
         // `None` is a wait without end.
         let deadline = Instant::now().checked_add(Duration::from_nanos(timeout));
         let deadline = deadline.filter(|_| timeout != u64::MAX);
+        if self.is_outdated() {
+            return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
+        }
+        let mut has_waited = false;
         let mut images = self.shared.images();
         let (index, released) = loop {
             if self.is_retired.load(Ordering::Relaxed) {
@@ -333,6 +353,7 @@ impl Swapchain {
             if left.is_zero() {
                 return Err(vk::Result::TIMEOUT);
             }
+            has_waited = true;
             images = self
                 .shared
                 .changed
@@ -341,6 +362,9 @@ impl Swapchain {
                 .0;
         };
         drop(images);
+        if let Some(link) = self.link.as_ref().filter(|_| has_waited) {
+            link.resume();
+        }
         match self.signal(released, semaphore, fence) {
             Ok(()) => Ok(index as u32),
             Err(error) => {

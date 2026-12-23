@@ -381,10 +381,26 @@ static void check_api(const struct Api *api)
         check_four_colors("back", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
     }
 
+    // What the player adds in the side bar while a game runs.
+    if (is_played) {
+        order("finish 2 -1");
+        show(api, 20, 1);
+        check_four_colors("between", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
+        GOOD(api->resize(640, 360));
+        order("finish 1 30");
+        show(api, 20, 1);
+        check_four_colors("enlarged", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
+        order("finish 1 -1");
+        show(api, 20, 1);
+        check_four_colors("alone", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
+    }
+
     // Small enough for a machine that draws without a graphics processor.
     SetWindowPos(window, HWND_TOP, 0, 0, 320, 180, 0);
     live(100);
     GOOD(api->resize(320, 180));
+    // The loader gives the full rate back a few seconds after a game was slow.
+    if (is_played) show(api, 200, 1);
     check_pace(api);
     api->close();
     DestroyWindow(window);

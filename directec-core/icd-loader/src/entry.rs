@@ -3,7 +3,6 @@
 //! The Vulkan functions given to applications instead of the driver's.
 
 use crate::driver::{self, Driver};
-use crate::finishing;
 use crate::pipelines::{Keeper, Store, QUIET};
 use crate::platform;
 use crate::recording::{self, Functions, Graphics, Program, Recording};
@@ -964,7 +963,7 @@ unsafe extern "system" fn create_device(
                 return error;
             }
         };
-        let drawing_queues = if finishing::is_wanted() {
+        let drawing_queues = if requested.contains(&ash::khr::swapchain::NAME) {
             // SAFETY: the device is new, and was created from this structure.
             unsafe { drawing_queues(&instance, physical, &raw, &info) }
         } else {
