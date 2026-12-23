@@ -156,7 +156,7 @@ pub struct Settings {
     /// Media Foundation and DirectShow decoders.
     pub media_codecs: bool,
 
-    /// External swap file in MiB, 0 to disable.
+    /// Largest size of the page file of each program in MiB, 0 to disable.
     pub pagefile_mb: u32,
     pub direct_debug: bool,
 

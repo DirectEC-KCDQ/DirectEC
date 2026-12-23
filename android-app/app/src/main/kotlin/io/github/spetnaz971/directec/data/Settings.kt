@@ -242,6 +242,17 @@ val engineSettings get() = listOf(
         ),
     ),
     SettingGroup(
+        tr("Mémoire"),
+        listOf(
+            choice(
+                "pagefile_mb",
+                tr("Fichier d'échange (pagefile.sys)"),
+                tr("Quand il reste moins d'un quart de la mémoire du téléphone, les gros blocs du jeu vont dans un fichier du stockage. Évite des fermetures sur les téléphones de 8 Go ou moins, mais peut ajouter des saccades et use un peu le stockage. Demande le Proton de DirectEC le plus récent."),
+                0 to tr("Désactivé"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 16384 to tr("16 Go"),
+            ),
+        ),
+    ),
+    SettingGroup(
         tr("Lancement"),
         listOf(
             choice(

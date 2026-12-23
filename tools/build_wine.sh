@@ -33,10 +33,11 @@ if [ ! -d "$source" ]; then
 fi
 
 echo "== Test of the patches"
-for name in fsync_android routes_android; do
-    cc -O2 -Wall -Werror -pthread -I"$source/include" -I"$source/dlls/nsiproxy.sys" -o "$work/$name" \
-        "$root/patches/copyleft-export/wine/tests/$name.c"
-    "$work/$name"
+mkdir -p "$work/pagefile"
+for name in fsync_android routes_android pagefile_android; do
+    cc -O2 -Wall -Werror -pthread -I"$source/include" -I"$source/dlls/nsiproxy.sys" -I"$source/dlls/ntdll/unix" \
+        -o "$work/$name" "$root/patches/copyleft-export/wine/tests/$name.c"
+    "$work/$name" "$work/pagefile"
 done
 
 echo "== Libraries and compilers"

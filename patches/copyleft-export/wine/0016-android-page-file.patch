@@ -1,0 +1,404 @@
+Keep large blocks of memory in a page file
+
+Android only swaps to compressed memory. When the player asks for a page file, the large blocks
+that a program commits while the phone lacks memory go to a file, which the system can write to
+the storage without any privilege. The page file is also counted in the memory of the computer
+that Windows tells the programs. Without DIRECTEC_PAGEFILE, nothing changes.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/ntdll/unix/pagefile_android.h b/dlls/ntdll/unix/pagefile_android.h
+new file mode 100644
+--- /dev/null
++++ b/dlls/ntdll/unix/pagefile_android.h
+@@ -0,0 +1,212 @@
++/*
++ * Page file: large blocks of memory kept in a file, which the system can write to the
++ * storage when a phone lacks memory.
++ *
++ * Copyright (c) 2026 Spetnaz971
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#ifndef __WINE_PAGEFILE_ANDROID_H
++#define __WINE_PAGEFILE_ANDROID_H
++
++/* Android only swaps to compressed memory. Pages of a shared file mapping are the ones that
++ * it writes to the storage and forgets, without any privilege.
++ *
++ * DIRECTEC_PAGEFILE is "<percent>;<megabytes>;<folder>". Blocks go to the file while less
++ * than that percentage of the memory is available: before that, it would only cost writes.
++ * Each process has a file of its own, already deleted, so that nothing is ever left behind.
++ *
++ * Nothing here takes a lock: callers hold virtual_mutex. */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/falloc.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <time.h>
++#include <unistd.h>
++
++/* Smaller blocks would cost more mappings than they save memory. */
++#define PAGEFILE_SMALLEST_BLOCK 0x100000
++
++struct pagefile_block
++{
++    struct pagefile_block *next;
++    char  *start;
++    size_t size;
++    off_t  offset;
++};
++
++static struct pagefile
++{
++    int                    state;   /* 0 before the first use, 1 when ready, -1 without a page file */
++    int                    fd;
++    unsigned int           percent;
++    size_t                 limit;
++    size_t                 used;
++    off_t                  end;     /* offsets are not used twice: the file has holes instead */
++    struct pagefile_block *blocks;
++} pagefile = { 0, -1 };
++
++static inline int pagefile_open( const char *folder )
++{
++    char path[4096];
++    int fd;
++
++    if (snprintf( path, sizeof(path), "%s/pagefile-%d.sys", folder, (int)getpid() ) >= (int)sizeof(path)) return -1;
++    unlink( path );
++    if ((fd = open( path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600 )) == -1) return -1;
++    unlink( path );
++    return fd;
++}
++
++/* Size chosen by the player, without creating the file. */
++static inline size_t pagefile_size(void)
++{
++    const char *value = getenv( "DIRECTEC_PAGEFILE" );
++    unsigned int percent, megabytes;
++
++    if (!value || sscanf( value, "%u;%u;", &percent, &megabytes ) != 2) return 0;
++    return (size_t)megabytes << 20;
++}
++
++static inline int pagefile_ready(void)
++{
++    if (!pagefile.state)
++    {
++        const char *value = getenv( "DIRECTEC_PAGEFILE" );
++        int length = 0;
++
++        pagefile.state = -1;
++        pagefile.limit = pagefile_size();
++        if (pagefile.limit && sscanf( value, "%u;%*u;%n", &pagefile.percent, &length ) == 1 && length &&
++            (pagefile.fd = pagefile_open( value + length )) != -1)
++            pagefile.state = 1;
++    }
++    return pagefile.state == 1;
++}
++
++/* Whether the phone lacks memory. Asked again after a tenth of a second at the earliest. */
++static inline int pagefile_is_wanted(void)
++{
++    static struct timespec last;
++    static int wanted;
++    struct timespec now;
++    unsigned long long total = 0, available = 0;
++    char text[512], *line;
++    ssize_t size;
++    int fd;
++
++    if (pagefile.percent >= 100) return 1;
++    clock_gettime( CLOCK_MONOTONIC, &now );
++    if (last.tv_sec && (now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000 < 100) return wanted;
++    last = now;
++    wanted = 0;
++    if ((fd = open( "/proc/meminfo", O_RDONLY | O_CLOEXEC )) == -1) return 0;
++    size = read( fd, text, sizeof(text) - 1 );
++    close( fd );
++    if (size <= 0) return 0;
++    text[size] = 0;
++    if ((line = strstr( text, "MemTotal:" ))) sscanf( line, "MemTotal: %llu", &total );
++    if ((line = strstr( text, "MemAvailable:" ))) sscanf( line, "MemAvailable: %llu", &available );
++    return wanted = total && available * 100 < total * pagefile.percent;
++}
++
++/* Moves new memory, that holds nothing yet, to the page file. Without room, or for any other
++ * reason, it stays where it is. */
++static inline int pagefile_back( void *start, size_t size, int prot )
++{
++    struct pagefile_block *block;
++    size_t mask = sysconf( _SC_PAGESIZE ) - 1;
++
++    if (size < PAGEFILE_SMALLEST_BLOCK || ((size_t)start | size) & mask || prot & PROT_EXEC) return 0;
++    if (!pagefile_ready() || size > pagefile.limit - pagefile.used || !pagefile_is_wanted()) return 0;
++    if (!(block = malloc( sizeof(*block) ))) return 0;
++
++    /* The room is taken now: a write without room would end the game. */
++    if (fallocate( pagefile.fd, 0, pagefile.end, size ))
++    {
++        fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, pagefile.end, size );
++        free( block );
++        return 0;
++    }
++    if (mmap( start, size, prot, MAP_SHARED | MAP_FIXED, pagefile.fd, pagefile.end ) == MAP_FAILED)
++    {
++        mmap( start, size, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0 );
++        fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, pagefile.end, size );
++        free( block );
++        return 0;
++    }
++    block->start  = start;
++    block->size   = size;
++    block->offset = pagefile.end;
++    block->next   = pagefile.blocks;
++    pagefile.blocks = block;
++    pagefile.end  += size;
++    pagefile.used += size;
++    return 1;
++}
++
++/* Gives back the room of memory that is about to be unmapped, or replaced. */
++static inline void pagefile_release( void *start, size_t size )
++{
++    struct pagefile_block **link = &pagefile.blocks, *block, *rest;
++    char *from, *to, *end = (char *)start + size;
++
++    while ((block = *link))
++    {
++        from = block->start > (char *)start ? block->start : (char *)start;
++        to = block->start + block->size < end ? block->start + block->size : end;
++        if (from >= to)
++        {
++            link = &block->next;
++            continue;
++        }
++        /* The end of a block that is cut in the middle becomes a block. Without memory for
++         * it, the room of this part is only given back with the process. */
++        if (from > block->start && to < block->start + block->size)
++        {
++            if (!(rest = malloc( sizeof(*rest) ))) return;
++            rest->start  = to;
++            rest->size   = block->start + block->size - to;
++            rest->offset = block->offset + (to - block->start);
++            rest->next   = block->next;
++            block->next  = rest;
++            block->size  = to - block->start;
++        }
++        fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
++                   block->offset + (from - block->start), to - from );
++        pagefile.used -= to - from;
++        if (from == block->start && to == block->start + block->size)
++        {
++            *link = block->next;
++            free( block );
++            continue;
++        }
++        if (from == block->start)
++        {
++            block->offset += to - from;
++            block->start = to;
++        }
++        block->size -= to - from;
++        link = &block->next;
++    }
++    if (!pagefile.blocks) pagefile.end = 0;
++}
++
++#endif /* __WINE_PAGEFILE_ANDROID_H */
+diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
+--- a/dlls/ntdll/unix/system.c
++++ b/dlls/ntdll/unix/system.c
+@@ -2844,6 +2844,7 @@ static NTSTATUS get_firmware_info( SYSTEM_FIRMWARE_TABLE_INFORMATION *sfti, ULON
+ static void get_performance_info( SYSTEM_PERFORMANCE_INFORMATION *info )
+ {
+     unsigned long long totalram = 0, freeram = 0, totalswap = 0, freeswap = 0;
++    ULONGLONG total_pagefile, free_pagefile;
+ 
+     memset( info, 0, sizeof(*info) );
+ 
+@@ -3010,6 +3011,10 @@ static void get_performance_info( SYSTEM_PERFORMANCE_INFORMATION *info )
+     }
+ #endif
+ 
++    virtual_get_pagefile_info( &total_pagefile, &free_pagefile );
++    totalswap += total_pagefile;
++    freeswap += free_pagefile;
++
+     /* Titan Quest refuses to run if TotalPageFile <= TotalPhys */
+     if (!totalswap) totalswap = page_size;
+ 
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -300,6 +300,7 @@ extern void *anon_mmap_fixed( void *start, size_t size, int prot, int flags );
+ extern void *anon_mmap_alloc( size_t size, int prot );
+ extern void virtual_init(void);
+ extern ULONG_PTR get_system_affinity_mask(void);
++extern void virtual_get_pagefile_info( ULONGLONG *total, ULONGLONG *available );
+ extern void virtual_get_system_info( SYSTEM_BASIC_INFORMATION *info, BOOL wow64 );
+ extern NTSTATUS virtual_map_builtin_module( HANDLE mapping, void **module, SIZE_T *size,
+                                             SECTION_IMAGE_INFORMATION *info, ULONG_PTR limit_low,
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -99,8 +99,14 @@
+ #include "wine/rbtree.h"
+ #include "unix_private.h"
+ #include "wine/debug.h"
++#ifdef __ANDROID__
++#include "pagefile_android.h"
++#endif
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(virtual);
++#ifdef __ANDROID__
++WINE_DECLARE_DEBUG_CHANNEL(pagefile);
++#endif
+ WINE_DECLARE_DEBUG_CHANNEL(module);
+ WINE_DECLARE_DEBUG_CHANNEL(virtual_ranges);
+ WINE_DECLARE_DEBUG_CHANNEL(virtstat);
+@@ -1792,6 +1798,54 @@ static void remove_reserved_area( void *addr, size_t size )
+ }
+ 
+ 
++/***********************************************************************
++ *           move_to_pagefile
++ *
++ * Keep new private memory in the page file, if there is one.
++ * virtual_mutex must be held by caller.
++ */
++static void move_to_pagefile( struct file_view *view, void *base, size_t size, int unix_prot )
++{
++#ifdef __ANDROID__
++    if (view->protect & (SEC_FILE | SEC_IMAGE | SEC_RESERVE | SEC_COMMIT | VPROT_SYSTEM | VPROT_WRITEWATCH |
++                         VPROT_PLACEHOLDER | VPROT_EXEC) || force_exec_prot) return;
++    if (pagefile_back( base, size, unix_prot ))
++        TRACE_(pagefile)( "%p-%p, %lu MB used\n", base, (char *)base + size, (unsigned long)(pagefile.used >> 20) );
++#endif
++}
++
++
++/***********************************************************************
++ *           release_to_pagefile
++ *
++ * Give back the room of memory that is about to be unmapped.
++ * virtual_mutex must be held by caller.
++ */
++static void release_to_pagefile( void *base, size_t size )
++{
++#ifdef __ANDROID__
++    size_t used = pagefile.used;
++
++    if (used) pagefile_release( base, size );
++    if (used != pagefile.used)
++        TRACE_(pagefile)( "%p-%p released, %lu MB used\n", base, (char *)base + size, (unsigned long)(pagefile.used >> 20) );
++#endif
++}
++
++
++/***********************************************************************
++ *           virtual_get_pagefile_info
++ */
++void virtual_get_pagefile_info( ULONGLONG *total, ULONGLONG *available )
++{
++    *total = *available = 0;
++#ifdef __ANDROID__
++    *total = pagefile_size();
++    *available = *total - min( *total, pagefile.used );
++#endif
++}
++
++
+ /***********************************************************************
+  *           unmap_area
+  *
+@@ -1805,6 +1859,7 @@ static void unmap_area( void *start, size_t size )
+ 
+     assert( !((UINT_PTR)start & host_page_mask) );
+     size = ROUND_SIZE( 0, size, host_page_mask );
++    release_to_pagefile( start, size );
+ 
+     if (!(size = unmap_area_above_user_limit( start, size ))) return;
+ 
+@@ -2721,7 +2776,11 @@ static NTSTATUS decommit_pages( struct file_view *view, char *base, size_t size
+     }
+     else host_end = ROUND_ADDR( base + size, host_page_mask );
+ 
+-    if (host_start < host_end) anon_mmap_fixed( host_start, host_end - host_start, PROT_NONE, 0 );
++    if (host_start < host_end)
++    {
++        release_to_pagefile( host_start, host_end - host_start );
++        anon_mmap_fixed( host_start, host_end - host_start, PROT_NONE, 0 );
++    }
+     set_page_vprot_bits( base, size, 0, VPROT_COMMITTED );
+     if (host_start < host_end) kernel_writewatch_register_range( view, host_start, host_end - host_start );
+     return STATUS_SUCCESS;
+@@ -2808,6 +2867,7 @@ static NTSTATUS free_pages_preserve_placeholder( struct file_view *view, char *b
+ 
+     view->protect = VPROT_PLACEHOLDER | VPROT_FREE_PLACEHOLDER;
+     set_page_vprot( view->base, view->size, 0 );
++    release_to_pagefile( view->base, ROUND_SIZE( 0, view->size, host_page_mask ) );
+     anon_mmap_fixed( view->base, ROUND_SIZE( 0, view->size, host_page_mask ), PROT_NONE, 0 );
+     return STATUS_SUCCESS;
+ }
+@@ -5443,6 +5503,24 @@ void virtual_set_large_address_space(void)
+ }
+ 
+ 
++/***********************************************************************
++ *           commit_new_pages
++ *
++ * Commit reserved pages. Those that were never committed may go to the page file.
++ * virtual_mutex must be held by caller.
++ */
++static NTSTATUS commit_new_pages( struct file_view *view, void *base, size_t size, ULONG protect )
++{
++    unsigned int new_vprot;
++    BYTE vprot;
++
++    if (!get_vprot_flags( protect, &new_vprot, FALSE ) && !(new_vprot & (VPROT_EXEC | VPROT_WRITECOPY)) &&
++        get_committed_size( view, base, size, &vprot, VPROT_COMMITTED ) >= size && !(vprot & VPROT_COMMITTED))
++        move_to_pagefile( view, base, size, PROT_NONE );
++    return set_protection( view, base, size, protect );
++}
++
++
+ /***********************************************************************
+  *             allocate_virtual_memory
+  *
+@@ -5521,6 +5599,7 @@ static NTSTATUS allocate_virtual_memory( void **ret, SIZE_T *size_ptr, ULONG typ
+             if (status == STATUS_SUCCESS)
+             {
+                 base = view->base;
++                if (type & MEM_COMMIT && !is_dos_memory) move_to_pagefile( view, base, size, get_unix_prot( vprot ) );
+                 if (vprot & VPROT_EXEC || force_exec_prot) mprotect_range( base, size, 0, 0 );
+             }
+         }
+@@ -5535,7 +5614,7 @@ static NTSTATUS allocate_virtual_memory( void **ret, SIZE_T *size_ptr, ULONG typ
+         if (!(view = find_view( base, size ))) status = STATUS_NOT_MAPPED_VIEW;
+         else if (view->protect & SEC_FILE) status = STATUS_ALREADY_COMMITTED;
+         else if (view->protect & VPROT_FREE_PLACEHOLDER) status = STATUS_CONFLICTING_ADDRESSES;
+-        else if (!(status = set_protection( view, base, size, protect )) && (view->protect & SEC_RESERVE))
++        else if (!(status = commit_new_pages( view, base, size, protect )) && (view->protect & SEC_RESERVE))
+         {
+             SERVER_START_REQ( add_mapping_committed_range )
+             {
