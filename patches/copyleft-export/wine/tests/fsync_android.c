@@ -254,9 +254,10 @@ static void test_patience(void)
     struct timespec end;
     int i;
 
-    /* The value has already changed: that is the shortest wait. */
-    check( fsync_park( &memory, 1, &sleepers, op, NULL, &patience ) == -1 && errno == EAGAIN, "no value" );
-    check( patience == most, "a short wait teaches nothing" );
+    /* The value has already changed: that is the shortest wait, unless something else runs. */
+    for (i = 0; i < 1000 && !patience; i++)
+        check( fsync_park( &memory, 1, &sleepers, op, NULL, &patience ) == -1 && errno == EAGAIN, "no value" );
+    check( patience == most, "short waits teach nothing" );
     check( !fsync_park( &memory, 1, &sleepers, op, NULL, &patience ), "called the system for nothing" );
     for (i = 0; i < 8; i++)
     {

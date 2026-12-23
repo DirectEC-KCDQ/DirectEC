@@ -67,7 +67,7 @@ diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
  };
  
  struct fsync_wait
-@@ -40,44 +58,159 @@ struct fsync_wait
+@@ -40,44 +58,169 @@ struct fsync_wait
      int                  value;  /* sleep as long as the object has it */
  };
  
@@ -79,6 +79,8 @@ diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
 +
 +#ifdef __aarch64__
 +
++#include <asm/hwcap.h>
++
 +static inline uint64_t fsync_ticks(void)
 +{
 +    uint64_t ticks;
@@ -87,26 +89,35 @@ diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
 +}
 +
 +static inline uint64_t fsync_ticks_per_second(void)
-+{
+ {
+-    return (int *)((char *)shm + bell * FSYNC_BELL_SIZE);
 +    uint64_t ticks;
 +    __asm__( "mrs %0, cntfrq_el0" : "=r" (ticks) );
 +    return ticks;
 +}
 +
 +/* Waits until the memory changes, and returns 1, or until the given time, and returns 0. The
-+ * processor rests meanwhile, if it can be woken up at a given time (FEAT_WFxT). */
++ * processor rests meanwhile. */
 +static inline int fsync_watch( const int *memory, int value, uint64_t end )
 +{
-+    static int can_rest = -1;
++    enum { UNKNOWN, TO_THE_END, FOR_A_WHILE, NOT_AT_ALL };
++    static int rest;
 +    int seen;
 +
-+    if (can_rest == -1) can_rest = (getauxval( AT_HWCAP2 ) >> 31) & 1;
++    if (rest == UNKNOWN)
++    {
++        if (getauxval( AT_HWCAP2 ) & HWCAP2_WFXT) rest = TO_THE_END;
++        /* Linux wakes the processor up every 100 microseconds. */
++        else if (getauxval( AT_HWCAP ) & HWCAP_EVTSTRM) rest = FOR_A_WHILE;
++        else rest = NOT_AT_ALL;
++    }
 +    for (;;)
 +    {
 +        /* Any write to the memory ends the rest that follows. */
 +        __asm__ __volatile__( "ldaxr %w0, %1" : "=r" (seen) : "Q" (*memory) : "memory" );
 +        if (seen != value || fsync_ticks() >= end) break;
-+        if (can_rest) __asm__ __volatile__( "msr s0_3_c1_c0_0, %0" : : "r" (end) : "memory" );
++        if (rest == TO_THE_END) __asm__ __volatile__( "msr s0_3_c1_c0_0, %0" : : "r" (end) : "memory" ); /* wfet */
++        else if (rest == FOR_A_WHILE) __asm__ __volatile__( "wfe" : : : "memory" );
 +        else __asm__ __volatile__( "yield" );
 +    }
 +    __asm__ __volatile__( "clrex" );
@@ -173,8 +184,7 @@ diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
 +/* Sleeps as long as the memory has the value, like FUTEX_WAIT_BITSET. */
 +static inline int fsync_park( int *memory, int value, int *sleepers, int op, const void *end,
 +                              unsigned int *patience )
- {
--    return (int *)((char *)shm + bell * FSYNC_BELL_SIZE);
++{
 +    const uint64_t start = fsync_ticks();
 +    int ret;
 +
@@ -241,7 +251,7 @@ diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
      for (i = 0; i < count; i++)
      {
          if (!(__atomic_load_n( &waits[i].object->bells, __ATOMIC_SEQ_CST ) & bit))
-@@ -89,7 +222,7 @@ static inline int fsync_sleep( void *shm, unsigned int thread, const struct fsyn
+@@ -89,7 +232,7 @@ static inline int fsync_sleep( void *shm, unsigned int thread, const struct fsyn
          errno = EAGAIN;
          return -1;
      }
@@ -440,7 +450,7 @@ diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
 diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
 --- a/dlls/ntdll/unix/system.c
 +++ b/dlls/ntdll/unix/system.c
-@@ -854,6 +854,29 @@ static ULONG popcount( ULONG val )
+@@ -854,6 +854,28 @@ static ULONG popcount( ULONG val )
  #endif
  }
  
@@ -457,8 +467,7 @@ diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
 +    if (count < 1 || count >= min( host_count, MAXIMUM_PROCESSORS )) return FALSE;
 +    for (i = 0; i < count; i++)
 +    {
-+        /* The last processors of a phone are the fastest. */
-+        cpu_override.mapping.host_cpu_id[i] = host_count - count + i;
++        cpu_override.mapping.host_cpu_id[i] = i;
 +        cpu_override.siblings_mask[i] = (ULONG_PTR)1 << i;
 +    }
 +    cpu_override.mapping.cpu_count = count;
@@ -470,7 +479,7 @@ diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
  void fill_cpu_override(void)
  {
      const char *env_override = getenv("WINE_CPU_TOPOLOGY");
-@@ -862,6 +885,9 @@ void fill_cpu_override(void)
+@@ -862,6 +884,9 @@ void fill_cpu_override(void)
      unsigned int i;
      char *s;
  
