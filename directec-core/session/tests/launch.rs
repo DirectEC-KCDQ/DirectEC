@@ -3,8 +3,8 @@
 //! Whole sessions, where a shell plays the part of Wine.
 #![cfg(target_os = "linux")]
 
-use directec_auto_profiler::Settings;
-use directec_components::{Component, Kind, PackageInfo};
+use directec_auto_profiler::{Dlss, Settings};
+use directec_components::{Component, FileMapping, Kind, PackageInfo};
 use directec_direct_debug::Capture;
 use directec_runtime::{EpicGame, LaunchPlan, Layout, Stack, Target};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
@@ -153,6 +153,7 @@ fn launch(root: &Path) -> Launch {
             runtime_libs: None,
             modules: Vec::new(),
             mono: None,
+            upscaler: None,
         },
         settings: Settings::default(),
         prefix: root.join("prefixes/game"),
@@ -163,6 +164,7 @@ fn launch(root: &Path) -> Launch {
         },
         build: "build".into(),
         panel: (2688, 1216),
+        dlss: None,
     }
 }
 
@@ -202,6 +204,67 @@ fn windows_is_started_once_then_the_game_every_time() {
 
 /// A game with two known shaders, once Windows was started. `script` stands for the
 /// program that compiles them.
+/// OptiScaler, a game with DLSS, and a DXVK and a VKD3D-Proton that go with them.
+fn with_dlss(root: &Path) -> Launch {
+    let mut launch = launch(root);
+    let game = root.join("game");
+    // x86-64, without imports nor sections.
+    let mut image = vec![0u8; 64 + 24 + 240];
+    image[..2].copy_from_slice(b"MZ");
+    image[0x3C] = 64;
+    image[64..68].copy_from_slice(b"PE\0\0");
+    image[68..70].copy_from_slice(&0x8664u16.to_le_bytes());
+    image[84..86].copy_from_slice(&240u16.to_le_bytes());
+    image[88..90].copy_from_slice(&0x20Bu16.to_le_bytes());
+    std::fs::write(game.join("game.exe"), &image).unwrap();
+    std::fs::write(game.join("nvngx_dlss.dll"), "").unwrap();
+    let component = |kind: Kind, file: &str| {
+        let path = root.join("installed").join(kind.slug());
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join(file), &image).unwrap();
+        let mut component = launch.stack.wine.clone();
+        component.id = kind.slug().into();
+        component.info.kind = kind;
+        component.info.files = vec![FileMapping {
+            source: file.into(),
+            target: directec_components::Target::System32,
+            name: file.into(),
+        }];
+        component.path = path;
+        component
+    };
+    let installed = [
+        component(Kind::Upscaler, "OptiScaler.dll"),
+        component(Kind::Dxvk, "dxgi.dll"),
+        component(Kind::Vkd3d, "d3d12.dll"),
+    ];
+    launch.settings.dlss = Dlss::Fsr31;
+    let mut stack = launch.stack.clone();
+    launch.dlss = (stack.replace_dlss(&installed, &mut launch.settings, &launch.target)).unwrap();
+    assert!(launch.dlss.is_some());
+    launch
+}
+
+#[test]
+fn what_answers_for_dlss_is_only_there_while_the_game_runs() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_dlss(root.path());
+    let game = root.path().join("game");
+    let files = ["dxgi.dll", "OptiScaler.ini"].map(|name| game.join(name));
+    let test = files
+        .each_ref()
+        .map(|file| format!("[ -s '{}' ]", file.display()));
+    let script = format!("{} && {} && exit 7; exit 1", test[0], test[1]);
+    let host = FakeHost::new(BOOT, script.leak());
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(7)));
+    assert!(files.iter().all(|file| !file.exists()));
+
+    // The game starts all the same when its folder holds a file of that name.
+    std::fs::write(&files[0], "a mod").unwrap();
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(1)));
+    assert_eq!(std::fs::read(&files[0]).unwrap(), b"a mod");
+}
+
 fn with_shaders(root: &Path, script: &str) -> Launch {
     let launch = launch(root);
     launch.run(&FakeHost::new(BOOT, "exit 0")).unwrap();

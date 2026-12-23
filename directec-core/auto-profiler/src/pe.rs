@@ -206,6 +206,14 @@ impl<F: Read + Seek> Headers<F> {
     }
 }
 
+/// Whether a library for the programs of PCs holds code of ARM64, which only shows in the
+/// names of its sections.
+pub fn is_arm64ec(path: &Path) -> Result<bool, PeError> {
+    let headers = Headers::parse(File::open(path)?)?;
+    let mut sections = headers.reader.sections.iter();
+    Ok(headers.arch == Arch::X64 && sections.any(|s| &s.name == b".a64xrm\0"))
+}
+
 impl PeInfo {
     pub fn read(path: &Path) -> Result<Self, PeError> {
         Self::parse(File::open(path)?)
@@ -295,6 +303,16 @@ pub(crate) mod tests {
         put(table + 20, &RAW.to_le_bytes());
         image.extend_from_slice(&body);
         image
+    }
+
+    #[test]
+    fn code_of_arm64_is_told_from_code_of_pcs() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.dll");
+        for (section, expected) in [(b".a64xrm\0", true), (b".text\0\0\0", false)] {
+            std::fs::write(&path, synthetic(Arch::X64, &[], section)).unwrap();
+            assert_eq!(is_arm64ec(&path).unwrap(), expected);
+        }
     }
 
     #[test]

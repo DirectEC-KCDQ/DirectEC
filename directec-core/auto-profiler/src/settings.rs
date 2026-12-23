@@ -102,6 +102,17 @@ pub enum Upscaler {
     Spatial,
 }
 
+/// What answers a game that asks for the DLSS of NVIDIA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Dlss {
+    Off,
+    /// FSR 3.1 of AMD.
+    Fsr31,
+    /// The light model of FSR 4, sharper and much heavier.
+    Fsr4,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -148,6 +159,7 @@ pub struct Settings {
 
     pub frame_gen: FrameGen,
     pub upscaler: Upscaler,
+    pub dlss: Dlss,
     /// Percentage of the output resolution rendered by the game.
     pub render_scale: u32,
     /// Sharpening strength, 0 to 100.
@@ -207,6 +219,7 @@ impl Default for Settings {
             hdr: false,
             frame_gen: FrameGen::Off,
             upscaler: Upscaler::Off,
+            dlss: Dlss::Off,
             render_scale: 100,
             sharpness: 30,
             audio: AudioBackend::Auto,
