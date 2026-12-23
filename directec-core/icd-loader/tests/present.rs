@@ -200,6 +200,50 @@ fn the_limit_can_change_during_the_game() {
     game.finish();
 }
 
+/// Services of Windows draw without a desktop: Wine then asks for such a surface.
+#[test]
+fn a_program_that_nobody_sees_draws_without_end() {
+    let mut game = Game::new();
+    let seen = game.surface;
+    let info = vk::HeadlessSurfaceCreateInfoEXT::default();
+    let result = call!(
+        vkGetInstanceProcAddr,
+        game.instance,
+        c"vkCreateHeadlessSurfaceEXT" as vk::PFN_vkCreateHeadlessSurfaceEXT,
+        game.instance,
+        &info,
+        std::ptr::null(),
+        &mut game.surface
+    );
+    assert_eq!(result, vk::Result::SUCCESS);
+    let swapchain = game.swapchain(vk::PresentModeKHR::MAILBOX, vk::SwapchainKHR::null());
+    for id in 1..=9 {
+        let index = game.acquire(swapchain, 0).unwrap();
+        assert_eq!(game.present(swapchain, index, id), vk::Result::SUCCESS);
+        assert_eq!(
+            game.wait(swapchain, id, Duration::ZERO),
+            vk::Result::SUCCESS
+        );
+    }
+    // An image comes back with the fence of its own drawing.
+    let last = calls(|calls| calls.semaphores.last().cloned());
+    assert_eq!(last.as_deref(), Some("rendered"));
+    assert!(game
+        .session
+        .run(|server| server.presenter().frames.is_empty()));
+    game.destroy_swapchain(swapchain);
+    let hidden = std::mem::replace(&mut game.surface, seen);
+    call!(
+        vkGetInstanceProcAddr,
+        game.instance,
+        c"vkDestroySurfaceKHR" as vk::PFN_vkDestroySurfaceKHR,
+        game.instance,
+        hidden,
+        std::ptr::null()
+    );
+    game.finish();
+}
+
 #[test]
 fn a_dead_compositor_does_not_freeze_the_game() {
     let mut game = Game::new();

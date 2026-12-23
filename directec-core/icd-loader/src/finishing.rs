@@ -178,7 +178,7 @@ impl Finishing {
             new.slots.push(Slot::default());
             let owner = (&new.shared, index);
             // SAFETY: a valid structure.
-            unsafe { new.slots[index].fill(&new.device, link, output, new.size, owner) }?;
+            unsafe { new.slots[index].fill(&new.device, Some(link), output, new.size, owner) }?;
         }
         let outputs: Vec<_> = new.slots.iter().map(|slot| slot.image).collect();
         let memory = new.device.memory_properties();

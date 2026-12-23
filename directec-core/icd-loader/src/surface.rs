@@ -28,8 +28,9 @@ const FORMATS: [vk::Format; 5] = [
 ];
 
 pub struct Surface {
-    display: *mut c_void,
-    window: *mut c_void,
+    /// The `wl_display` and the `wl_surface`. Programs without a desktop, as the services
+    /// of Windows, have none: Wine asks for a surface that nobody sees.
+    window: Option<(*mut c_void, *mut c_void)>,
     /// Created with the first swapchain, and shared by its successors.
     link: Mutex<Option<Arc<Link>>>,
 }
@@ -45,20 +46,30 @@ impl Surface {
     /// `wl_surface`, and outlive the result and its swapchains.
     pub unsafe fn new(display: *mut c_void, window: *mut c_void) -> Self {
         Self {
-            display,
-            window,
+            window: Some((display, window)),
             link: Mutex::new(None),
         }
     }
 
-    pub fn link(&self) -> Result<Arc<Link>, String> {
+    pub fn hidden() -> Self {
+        Self {
+            window: None,
+            link: Mutex::new(None),
+        }
+    }
+
+    /// `None` if nobody sees the surface.
+    pub fn link(&self) -> Result<Option<Arc<Link>>, String> {
+        let Some((display, window)) = self.window else {
+            return Ok(None);
+        };
         let mut link = self.link.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(link) = link.as_ref() {
-            return Ok(link.clone());
+            return Ok(Some(link.clone()));
         }
         // SAFETY: valid according to the caller of `new`.
-        let new = Arc::new(unsafe { Link::new(self.display, self.window) }?);
-        Ok(link.insert(new).clone())
+        let new = Arc::new(unsafe { Link::new(display, window) }?);
+        Ok(Some(link.insert(new).clone()))
     }
 }
 

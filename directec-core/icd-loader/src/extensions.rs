@@ -8,9 +8,10 @@ use std::ffi::CStr;
 pub type Extension = (&'static CStr, u32);
 
 /// Added to those of the instance.
-pub const INSTANCE: [Extension; 5] = [
+pub const INSTANCE: [Extension; 6] = [
     (c"VK_KHR_surface", 25),
     (c"VK_KHR_wayland_surface", 6),
+    (c"VK_EXT_headless_surface", 1),
     (c"VK_KHR_get_surface_capabilities2", 1),
     (c"VK_EXT_surface_maintenance1", 1),
     (c"VK_KHR_surface_maintenance1", 1),

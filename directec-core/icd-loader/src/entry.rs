@@ -655,13 +655,25 @@ unsafe extern "system" fn create_wayland_surface(
     vk::Result::SUCCESS
 }
 
+unsafe extern "system" fn create_headless_surface(
+    _: vk::Instance,
+    _: *const vk::HeadlessSurfaceCreateInfoEXT<'_>,
+    _: *const vk::AllocationCallbacks<'_>,
+    output: *mut vk::SurfaceKHR,
+) -> vk::Result {
+    let surface = Box::into_raw(Box::new(Surface::hidden()));
+    // SAFETY: valid according to the application.
+    unsafe { *output = vk::SurfaceKHR::from_raw(surface as u64) };
+    vk::Result::SUCCESS
+}
+
 unsafe extern "system" fn destroy_surface(
     _: vk::Instance,
     handle: vk::SurfaceKHR,
     _: *const vk::AllocationCallbacks<'_>,
 ) {
     if handle != vk::SurfaceKHR::null() {
-        // SAFETY: created by `create_wayland_surface`, destroyed once.
+        // SAFETY: created by one of the functions above, destroyed once.
         drop(unsafe { Box::from_raw(handle.as_raw() as *mut Surface) });
     }
 }
@@ -1548,6 +1560,10 @@ fn intercept_instance(name: &[u8]) -> Option<Interception> {
         b"vkCreateWaylandSurfaceKHR" => Ours(erase!(
             create_wayland_surface,
             vk::PFN_vkCreateWaylandSurfaceKHR
+        )),
+        b"vkCreateHeadlessSurfaceEXT" => Ours(erase!(
+            create_headless_surface,
+            vk::PFN_vkCreateHeadlessSurfaceEXT
         )),
         b"vkDestroySurfaceKHR" => Ours(erase!(destroy_surface, vk::PFN_vkDestroySurfaceKHR)),
         b"vkGetPhysicalDeviceSurfaceSupportKHR" => Ours(erase!(

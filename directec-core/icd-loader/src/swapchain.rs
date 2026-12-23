@@ -21,6 +21,10 @@ use wayland_client::protocol::wl_buffer::WlBuffer;
 /// How often a blocked game checks that the compositor is still there.
 const LIVENESS: Duration = Duration::from_millis(100);
 
+/// What a synchronised program waits for after each image that nobody sees: without a
+/// monitor, it would draw as fast as it can.
+const HIDDEN_PERIOD: Duration = Duration::from_micros(16_667);
+
 /// The part of a swapchain reached by the events of the compositor.
 pub struct Shared {
     images: Mutex<Images<OwnedFd>>,
@@ -77,7 +81,7 @@ impl Slot {
     pub unsafe fn fill(
         &mut self,
         device: &Device,
-        link: &Link,
+        link: Option<&Link>,
         create: vk::ImageCreateInfo<'_>,
         size: (i32, i32),
         (owner, index): (&Arc<Shared>, usize),
@@ -120,6 +124,9 @@ impl Slot {
                 None,
             )?;
         }
+        let Some(link) = link else {
+            return Ok(());
+        };
         let image = ImageRef {
             swapchain: Arc::downgrade(owner),
             index,
@@ -165,7 +172,8 @@ impl Slot {
 
 pub struct Swapchain {
     device: Arc<Device>,
-    link: Arc<Link>,
+    /// `None` if nobody sees the images.
+    link: Option<Arc<Link>>,
     shared: Arc<Shared>,
     slots: Vec<Slot>,
     size: (i32, i32),
@@ -181,7 +189,7 @@ impl Swapchain {
     /// `info` must be valid for `device`.
     pub unsafe fn new(
         device: Arc<Device>,
-        link: Arc<Link>,
+        link: Option<Arc<Link>>,
         info: &vk::SwapchainCreateInfoKHR<'_>,
     ) -> Result<Self, vk::Result> {
         let count = info.min_image_count.max(MIN_IMAGES) as usize;
@@ -225,8 +233,11 @@ impl Swapchain {
                 create = create.push_next(formats);
             }
         }
-        let is_finished = finishing::is_wanted() && Finishing::suits(&swapchain.device, &create);
-        if is_finished {
+        let shown = swapchain
+            .link
+            .clone()
+            .filter(|_| finishing::is_wanted() && Finishing::suits(&swapchain.device, &create));
+        if shown.is_some() {
             create.usage |= INPUT;
         }
         for index in 0..count {
@@ -237,15 +248,15 @@ impl Swapchain {
             unsafe {
                 swapchain.slots[index].fill(
                     &swapchain.device,
-                    &swapchain.link,
+                    swapchain.link.as_deref(),
                     create,
                     swapchain.size,
                     owner,
                 )
             }?;
         }
-        if is_finished {
-            let (device, link) = (swapchain.device.clone(), &swapchain.link);
+        if let Some(link) = &shown {
+            let device = swapchain.device.clone();
             // A game shown as it is is better than none.
             // SAFETY: `drop` ends it before the images.
             swapchain.finishing =
@@ -313,7 +324,7 @@ impl Swapchain {
             if timeout == 0 {
                 return Err(vk::Result::NOT_READY);
             }
-            if self.link.is_lost() {
+            if self.link.as_ref().is_some_and(|link| link.is_lost()) {
                 return Err(vk::Result::ERROR_SURFACE_LOST_KHR);
             }
             let left = deadline.map_or(LIVENESS, |deadline| {
@@ -398,13 +409,12 @@ impl Swapchain {
             .slots
             .get(index as usize)
             .ok_or(vk::Result::ERROR_OUT_OF_DATE_KHR)?;
-        if let Some(finishing) = &self.finishing {
+        if let (Some(finishing), Some(link)) = (&self.finishing, &self.link) {
             let mut finishing = finishing.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(family) = self.device.drawing_family(queue) {
                 // SAFETY: according to the caller.
-                let shown = unsafe {
-                    finishing.present(&self.link, (queue, family), slot, index, waits, done)
-                };
+                let shown =
+                    unsafe { finishing.present(link, (queue, family), slot, index, waits, done) };
                 if let Some(shown) = shown {
                     return self.hand_over_finished(&finishing, slot, index, shown?, present_id);
                 }
@@ -421,7 +431,22 @@ impl Swapchain {
             self.device.raw.queue_submit(queue, &[submit], done)?;
             slot.rendered(&self.device)?
         };
+        if self.link.is_none() {
+            return self.take_back(index, rendered);
+        }
         self.hand_over(slot, index, rendered, present_id, None)
+    }
+
+    /// Ends the turn of an image that nobody sees: it is free once drawn.
+    fn take_back(&self, index: u32, rendered: Option<OwnedFd>) -> Result<(), vk::Result> {
+        if !self.shared.images().present(index as usize) {
+            return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
+        }
+        self.shared.release(index as usize, rendered);
+        if self.is_paced() {
+            std::thread::sleep(HIDDEN_PERIOD);
+        }
+        Ok(())
     }
 
     fn hand_over_finished(
@@ -453,13 +478,16 @@ impl Swapchain {
         submission: Submission<'_>,
         plan: Option<PresentPlan>,
     ) -> Result<(), vk::Result> {
+        let Some(link) = &self.link else {
+            return Ok(());
+        };
         match plan {
             Some(plan) => {
-                let result = self.link.present_at(submission, plan);
-                self.link.wait_for_turn();
+                let result = link.present_at(submission, plan);
+                link.wait_for_turn();
                 result
             }
-            None => self.link.present(submission),
+            None => link.present(submission),
         }
         .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)
     }
@@ -490,9 +518,12 @@ impl Swapchain {
     }
 
     pub fn wait_for_present(&self, present_id: u64, timeout: u64) -> vk::Result {
+        let Some(link) = &self.link else {
+            return vk::Result::SUCCESS;
+        };
         // About a century: enough for the longest game.
         let timeout = Duration::from_nanos(timeout.min(u64::MAX / 4));
-        match self.link.wait_for_present(present_id, timeout) {
+        match link.wait_for_present(present_id, timeout) {
             Some(true) => vk::Result::SUCCESS,
             Some(false) => vk::Result::TIMEOUT,
             None => vk::Result::ERROR_SURFACE_LOST_KHR,
