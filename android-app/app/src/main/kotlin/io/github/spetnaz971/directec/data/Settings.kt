@@ -33,6 +33,11 @@ sealed interface Setting {
         override val keys = listOf(key)
     }
 
+    /** Which card or disk to use. */
+    class Volume(key: String, override val label: String, override val help: String) : Setting {
+        override val keys = listOf(key)
+    }
+
     class Text(key: String, override val label: String, override val help: String) : Setting {
         override val keys = listOf(key)
     }
@@ -254,6 +259,11 @@ val engineSettings get() = listOf(
                 tr("Fichier d'échange (pagefile.sys)"),
                 tr("Quand il reste moins d'un quart de la mémoire du téléphone, les gros blocs du jeu vont dans un fichier du stockage. Évite des fermetures sur les téléphones de 8 Go ou moins, mais peut ajouter des saccades et use un peu le stockage. Demande le Proton de DirectEC le plus récent."),
                 0 to tr("Désactivé"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 16384 to tr("16 Go"),
+            ),
+            Setting.Volume(
+                "pagefile_folder",
+                tr("Disque du fichier d'échange"),
+                tr("Un disque USB rapide ou une carte ménage le stockage du téléphone. Une clé USB lente ralentit le jeu. Ne la débranche jamais pendant une partie : le jeu se fermerait. En FAT32, chaque programme est limité à 4 Go."),
             ),
         ),
     ),

@@ -828,5 +828,13 @@
  "Nouveau : utilisé au prochain lancement de {0}.": "Novo: será usado na próxima inicialização de {0}.",
  "Nouveau : active-le dans « Moteur PC », « Modules Windows ».": "Novo: ative-o em “Motor de PC”, “Módulos do Windows”.",
  "Nouveau : choisis-le dans « Moteur PC » pour l'utiliser.": "Novo: escolha-o em “Motor de PC” para usá-lo.",
- "Nouveau : aucun jeu ne l'a encore utilisé.": "Novo: nenhum jogo o usou ainda."
+ "Nouveau : aucun jeu ne l'a encore utilisé.": "Novo: nenhum jogo o usou ainda.",
+ "Disque du fichier d'échange": "Disco do arquivo de paginação",
+ "Un disque USB rapide ou une carte ménage le stockage du téléphone. Une clé USB lente ralentit le jeu. Ne la débranche jamais pendant une partie : le jeu se fermerait. En FAT32, chaque programme est limité à 4 Go.": "Um disco USB rápido ou um cartão poupa o armazenamento do celular. Um pendrive lento deixa o jogo lento. Nunca o desconecte durante uma partida: o jogo fecharia. Em FAT32, cada programa é limitado a 4 GB.",
+ "{0} · {1} libres": "{0} · {1} livres",
+ "Disque débranché": "Disco desconectado",
+ "Branche un disque USB ou insère une carte, puis reviens ici.": "Conecte um disco USB ou insira um cartão e volte aqui.",
+ "{0} : Android demande d'autoriser DirectEC à accéder aux fichiers.": "{0}: o Android pede para autorizar o DirectEC a acessar os arquivos.",
+ "Autoriser": "Autorizar",
+ "{0} : impossible d'y écrire.": "{0}: não é possível gravar nele."
 }

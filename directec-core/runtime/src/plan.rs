@@ -348,7 +348,11 @@ pub fn plan(
     }
     environment::audio(settings, &mut env);
     if settings.pagefile_mb > 0 && *target != Target::Boot {
-        let (size, folder) = (settings.pagefile_mb, text(&layout.tmp()));
+        let size = settings.pagefile_mb;
+        let folder = match settings.pagefile_folder.as_str() {
+            "" => text(&layout.tmp()),
+            folder => folder.to_owned(),
+        };
         env.insert(
             "DIRECTEC_PAGEFILE".into(),
             format!("{PAGEFILE_THRESHOLD};{size};{folder}"),
@@ -807,6 +811,14 @@ mod tests {
         assert_eq!(
             plan.environment["DIRECTEC_PAGEFILE"],
             format!("25;4096;{}", plan.environment["TMPDIR"])
+        );
+        let settings = Settings {
+            pagefile_folder: "/storage/1A2B-3C4D/DirectEC".into(),
+            ..settings
+        };
+        assert_eq!(
+            launch(&settings, &dmc4()).environment["DIRECTEC_PAGEFILE"],
+            "25;4096;/storage/1A2B-3C4D/DirectEC"
         );
         // The environment that new games start from does not depend on one game.
         let boot = launch(&settings, &Target::Boot);

@@ -12,7 +12,7 @@ diff --git a/dlls/ntdll/unix/pagefile_android.h b/dlls/ntdll/unix/pagefile_andro
 new file mode 100644
 --- /dev/null
 +++ b/dlls/ntdll/unix/pagefile_android.h
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,327 @@
 +/*
 + * Page file: large blocks of memory kept in a file, which the system can write to the
 + * storage when a phone lacks memory.
@@ -42,7 +42,8 @@ new file mode 100644
 + *
 + * DIRECTEC_PAGEFILE is "<percent>;<megabytes>;<folder>". Blocks go to the file while less
 + * than that percentage of the memory is available: before that, it would only cost writes.
-+ * Each process has a file of its own, already deleted, so that nothing is ever left behind.
++ * Each process has a file of its own, already deleted where that is possible, so that nothing
++ * is left behind.
 + *
 + * Nothing here takes a lock: callers hold virtual_mutex. */
 +
@@ -53,6 +54,7 @@ new file mode 100644
 +#include <stdlib.h>
 +#include <string.h>
 +#include <sys/mman.h>
++#include <sys/stat.h>
 +#include <time.h>
 +#include <unistd.h>
 +
@@ -74,8 +76,10 @@ new file mode 100644
 +    unsigned int           percent;
 +    size_t                 limit;
 +    size_t                 used;
-+    off_t                  end;     /* offsets are not used twice: the file has holes instead */
++    off_t                  end;     /* of the file */
++    int                    has_holes; /* offsets are not used twice: holes give the room back */
 +    struct pagefile_block *blocks;
++    struct pagefile_block *gaps;    /* without holes: what can be used again, by offset, never two in a row */
 +} pagefile = { 0, -1 };
 +
 +static inline int pagefile_open( const char *folder )
@@ -87,7 +91,120 @@ new file mode 100644
 +    unlink( path );
 +    if ((fd = open( path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600 )) == -1) return -1;
 +    unlink( path );
-+    return fd;
++    if (!ftruncate( fd, 1 ) && !ftruncate( fd, 0 )) return fd;
++    /* Cards and disks are behind a program, that may not find a deleted file any more. This
++     * one keeps its name: DirectEC deletes it before the next game. */
++    close( fd );
++    return open( path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600 );
++}
++
++/* exFAT and FAT32, those of the cards and of the USB disks, know no holes. */
++static inline int pagefile_knows_holes( int fd )
++{
++    size_t page = sysconf( _SC_PAGESIZE );
++    int ret = !fallocate( fd, 0, 0, page ) &&
++              !fallocate( fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 0, page );
++
++    return !ftruncate( fd, 0 ) && ret;
++}
++
++static inline int pagefile_clear( off_t offset, size_t size )
++{
++    static const char zeros[0x10000];
++    ssize_t count;
++
++    while (size)
++    {
++        count = pwrite( pagefile.fd, zeros, size < sizeof(zeros) ? size : sizeof(zeros), offset );
++        if (count == -1 && errno == EINTR) continue;
++        if (count <= 0) return 0;
++        offset += count;
++        size -= count;
++    }
++    return 1;
++}
++
++/* Takes room in the file, that reads as zeros. It is really taken: a write without room, later,
++ * would end the game. */
++static inline int pagefile_take( size_t size, off_t *offset )
++{
++    struct pagefile_block **link, *gap;
++    struct stat st;
++
++    *offset = pagefile.end;
++    if (pagefile.has_holes)
++    {
++        if (fallocate( pagefile.fd, 0, pagefile.end, size ))
++        {
++            fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, pagefile.end, size );
++            return 0;
++        }
++    }
++    else
++    {
++        for (link = &pagefile.gaps; (gap = *link); link = &gap->next)
++        {
++            if (gap->size < size) continue;
++            if (!pagefile_clear( gap->offset, size )) return 0;
++            *offset = gap->offset;
++            gap->offset += size;
++            if (!(gap->size -= size))
++            {
++                *link = gap->next;
++                free( gap );
++            }
++            pagefile.used += size;
++            return 1;
++        }
++        /* A longer file takes its room at once there. Where it does not, zeros do. */
++        if ((ftruncate( pagefile.fd, pagefile.end + size ) || fstat( pagefile.fd, &st ) ||
++             (off_t)st.st_blocks * 512 < pagefile.end + (off_t)size) &&
++            !pagefile_clear( pagefile.end, size ))
++        {
++            if (ftruncate( pagefile.fd, pagefile.end )) pagefile.state = -1;
++            return 0;
++        }
++    }
++    pagefile.end  += size;
++    pagefile.used += size;
++    return 1;
++}
++
++/* Gives room of the file back. */
++static inline void pagefile_give( off_t offset, size_t size )
++{
++    struct pagefile_block **link = &pagefile.gaps, *gap, *next;
++
++    pagefile.used -= size;
++    if (pagefile.has_holes)
++    {
++        fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, offset, size );
++        return;
++    }
++    while ((gap = *link) && gap->offset + (off_t)gap->size < offset) link = &gap->next;
++    if (gap && gap->offset + (off_t)gap->size == offset) gap->size += size;
++    else
++    {
++        /* Without memory for it, this room is only given back with the process. */
++        if (!(next = malloc( sizeof(*next) ))) return;
++        next->start  = NULL;
++        next->offset = offset;
++        next->size   = size;
++        next->next   = gap;
++        *link = gap = next;
++    }
++    if ((next = gap->next) && gap->offset + (off_t)gap->size == next->offset)
++    {
++        gap->size += next->size;
++        gap->next = next->next;
++        free( next );
++    }
++    if (gap->offset + (off_t)gap->size == pagefile.end && !ftruncate( pagefile.fd, gap->offset ))
++    {
++        pagefile.end = gap->offset;
++        *link = NULL;
++        free( gap );
++    }
 +}
 +
 +/* Size chosen by the player, without creating the file. */
@@ -111,7 +228,10 @@ new file mode 100644
 +        pagefile.limit = pagefile_size();
 +        if (pagefile.limit && sscanf( value, "%u;%*u;%n", &pagefile.percent, &length ) == 1 && length &&
 +            (pagefile.fd = pagefile_open( value + length )) != -1)
++        {
++            pagefile.has_holes = pagefile_knows_holes( pagefile.fd );
 +            pagefile.state = 1;
++        }
 +    }
 +    return pagefile.state == 1;
 +}
@@ -148,32 +268,29 @@ new file mode 100644
 +{
 +    struct pagefile_block *block;
 +    size_t mask = sysconf( _SC_PAGESIZE ) - 1;
++    off_t offset;
 +
 +    if (size < PAGEFILE_SMALLEST_BLOCK || ((size_t)start | size) & mask || prot & PROT_EXEC) return 0;
 +    if (!pagefile_ready() || size > pagefile.limit - pagefile.used || !pagefile_is_wanted()) return 0;
 +    if (!(block = malloc( sizeof(*block) ))) return 0;
 +
-+    /* The room is taken now: a write without room would end the game. */
-+    if (fallocate( pagefile.fd, 0, pagefile.end, size ))
++    if (!pagefile_take( size, &offset ))
 +    {
-+        fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, pagefile.end, size );
 +        free( block );
 +        return 0;
 +    }
-+    if (mmap( start, size, prot, MAP_SHARED | MAP_FIXED, pagefile.fd, pagefile.end ) == MAP_FAILED)
++    if (mmap( start, size, prot, MAP_SHARED | MAP_FIXED, pagefile.fd, offset ) == MAP_FAILED)
 +    {
 +        mmap( start, size, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0 );
-+        fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, pagefile.end, size );
++        pagefile_give( offset, size );
 +        free( block );
 +        return 0;
 +    }
 +    block->start  = start;
 +    block->size   = size;
-+    block->offset = pagefile.end;
++    block->offset = offset;
 +    block->next   = pagefile.blocks;
 +    pagefile.blocks = block;
-+    pagefile.end  += size;
-+    pagefile.used += size;
 +    return 1;
 +}
 +
@@ -204,9 +321,7 @@ new file mode 100644
 +            block->next  = rest;
 +            block->size  = to - block->start;
 +        }
-+        fallocate( pagefile.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
-+                   block->offset + (from - block->start), to - from );
-+        pagefile.used -= to - from;
++        pagefile_give( block->offset + (from - block->start), to - from );
 +        if (from == block->start && to == block->start + block->size)
 +        {
 +            *link = block->next;
@@ -221,7 +336,7 @@ new file mode 100644
 +        block->size -= to - from;
 +        link = &block->next;
 +    }
-+    if (!pagefile.blocks) pagefile.end = 0;
++    if (!pagefile.blocks && pagefile.has_holes) pagefile.end = 0;
 +}
 +
 +#endif /* __WINE_PAGEFILE_ANDROID_H */

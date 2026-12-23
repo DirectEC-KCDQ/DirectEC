@@ -30,9 +30,9 @@ import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.Usage
+import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.messageOf
-import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.core.trCore
 import io.github.spetnaz971.directec.data.Capture
@@ -51,12 +51,13 @@ import io.github.spetnaz971.directec.data.ShaderLibrary
 import io.github.spetnaz971.directec.data.Shelf
 import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
-import io.github.spetnaz971.directec.data.StoreGame
-import io.github.spetnaz971.directec.data.copyTree
 import io.github.spetnaz971.directec.data.Storage
+import io.github.spetnaz971.directec.data.StoreGame
 import io.github.spetnaz971.directec.data.Update
 import io.github.spetnaz971.directec.data.Updates
+import io.github.spetnaz971.directec.data.Volume
 import io.github.spetnaz971.directec.data.clearCaches
+import io.github.spetnaz971.directec.data.copyTree
 import io.github.spetnaz971.directec.data.decodePicture
 import io.github.spetnaz971.directec.data.describePhone
 import io.github.spetnaz971.directec.data.download
@@ -69,6 +70,7 @@ import io.github.spetnaz971.directec.data.readPicture
 import io.github.spetnaz971.directec.data.readableName
 import io.github.spetnaz971.directec.data.roomOf
 import io.github.spetnaz971.directec.data.valueOf
+import io.github.spetnaz971.directec.data.volumesOf
 import io.github.spetnaz971.directec.session.SessionLaunch
 import io.github.spetnaz971.directec.session.SessionOutcome
 import java.io.File
@@ -716,6 +718,8 @@ class AppModel @JvmOverloads constructor(
 
     /** What the graphics driver of the system can do. */
     suspend fun probe(): Probe = core.probe()
+
+    suspend fun volumes(): List<Volume> = volumesOf(context)
 
     suspend fun room(): Pair<Long, Long> = roomOf(context)
 

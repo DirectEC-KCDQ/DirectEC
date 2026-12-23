@@ -161,6 +161,8 @@ pub struct Settings {
 
     /// Largest size of the page file of each program in MiB, 0 to disable.
     pub pagefile_mb: u32,
+    /// Where it goes on a card or on a disk, empty for the storage of the phone.
+    pub pagefile_folder: String,
     pub direct_debug: bool,
 
     /// Libraries of Microsoft used instead of those of Wine, by the names of
@@ -211,6 +213,7 @@ impl Default for Settings {
             audio_buffer_ms: 0,
             media_codecs: true,
             pagefile_mb: 0,
+            pagefile_folder: String::new(),
             direct_debug: false,
             modules: BTreeMap::new(),
             dll_overrides: BTreeMap::new(),

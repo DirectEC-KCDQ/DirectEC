@@ -828,5 +828,13 @@
  "Nouveau : utilisé au prochain lancement de {0}.": "Новое: заработает при следующем запуске {0}.",
  "Nouveau : active-le dans « Moteur PC », « Modules Windows ».": "Новое: включи в «Движок ПК», «Модули Windows».",
  "Nouveau : choisis-le dans « Moteur PC » pour l'utiliser.": "Новое: выбери в «Движок ПК», чтобы использовать.",
- "Nouveau : aucun jeu ne l'a encore utilisé.": "Новое: ни одна игра его ещё не использовала."
+ "Nouveau : aucun jeu ne l'a encore utilisé.": "Новое: ни одна игра его ещё не использовала.",
+ "Disque du fichier d'échange": "Диск для файла подкачки",
+ "Un disque USB rapide ou une carte ménage le stockage du téléphone. Une clé USB lente ralentit le jeu. Ne la débranche jamais pendant une partie : le jeu se fermerait. En FAT32, chaque programme est limité à 4 Go.": "Быстрый USB-диск или карта бережёт память телефона. Медленная флешка замедлит игру. Никогда не отключай её во время игры: игра закроется. В FAT32 каждой программе доступно не больше 4 ГБ.",
+ "{0} · {1} libres": "{0} · свободно {1}",
+ "Disque débranché": "Диск отключён",
+ "Branche un disque USB ou insère une carte, puis reviens ici.": "Подключи USB-диск или вставь карту и вернись сюда.",
+ "{0} : Android demande d'autoriser DirectEC à accéder aux fichiers.": "{0}: Android просит разрешить DirectEC доступ к файлам.",
+ "Autoriser": "Разрешить",
+ "{0} : impossible d'y écrire.": "{0}: запись невозможна."
 }
