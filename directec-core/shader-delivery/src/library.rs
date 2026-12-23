@@ -14,25 +14,40 @@ use crate::foz::{Archive, Key, Writer};
 use crate::manifest::{Offer, Pack};
 use crate::profile::Device;
 use crate::recipes::Collection;
-use crate::{is_plain, packs, sha256, Error, Result};
+use crate::{is_plain, packs, replace, sha256, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 /// Beyond this size, what a game adds is not kept: caches are limited to 1 GB per game.
 const LARGEST: u64 = 384 << 20;
 
+/// Recipes of an older version of DXVK are kept this long after their last use: the player
+/// may come back to it.
+const FORGOTTEN: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// One process writes at a time, the one that has the [`Editor`]. Reading needs nothing:
+/// files are replaced whole, and each recipe has its checksum.
 pub struct Library {
     shaders: PathBuf,
     prepared: PathBuf,
+    lock: PathBuf,
+    /// Instead of what was received, for tests.
+    replacement: Option<PathBuf>,
 }
+
+/// The right to change the shaders of a game, until it is dropped or its process ends.
+#[must_use]
+pub struct Editor(#[expect(dead_code, reason = "closing the file gives the lock back")] File);
 
 /// Recipes made by one version of what translates Direct3D.
 pub struct Stack {
     pub name: String,
     folder: PathBuf,
+    received: PathBuf,
     state: PathBuf,
 }
 
@@ -83,17 +98,6 @@ fn files(folder: &Path) -> Result<Vec<PathBuf>> {
     }
 }
 
-/// Written aside first, to never leave half a file.
-fn replace(path: &Path, content: &[u8]) -> Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let new = path.with_extension("new");
-    fs::write(&new, content)?;
-    fs::rename(&new, path)?;
-    Ok(())
-}
-
 impl State {
     pub fn is_known(&self, key: &Key) -> bool {
         [&self.compiled, &self.refused, &self.blocked]
@@ -108,6 +112,29 @@ impl Library {
         Self {
             shaders: cache.join("shaders"),
             prepared: cache.join("gpu").join("prepared"),
+            lock: cache.join("shaders.lock"),
+            replacement: None,
+        }
+    }
+
+    /// Uses `<folder>/<stack>/*.foz` instead of what the shared library gave.
+    pub fn replaced_by(self, folder: Option<&Path>) -> Self {
+        Self {
+            replacement: folder.map(Path::to_owned),
+            ..self
+        }
+    }
+
+    /// [`Error::Busy`] while another process writes.
+    pub fn editor(&self) -> Result<Editor> {
+        if let Some(folder) = self.lock.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let file = File::create(&self.lock)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Editor(file)),
+            Err(TryLockError::WouldBlock) => Err(Error::Busy),
+            Err(TryLockError::Error(error)) => Err(error.into()),
         }
     }
 
@@ -116,6 +143,10 @@ impl Library {
         is_plain(name).then(|| Stack {
             name: name.into(),
             folder: self.shaders.join(name),
+            received: match &self.replacement {
+                Some(folder) => folder.join(name),
+                None => self.shaders.join(name).join("shared"),
+            },
             state: self.prepared.join(format!("{name}.json")),
         })
     }
@@ -148,14 +179,31 @@ impl Library {
         Ok(stacks)
     }
 
-    pub fn delete(&self) -> Result<()> {
-        for folder in [&self.shaders, &self.prepared] {
-            match fs::remove_dir_all(folder) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-                _ => {}
+    /// Deletes what `current` does not have, once it was not used for a long time.
+    pub fn forget(&self, current: &[Stack], now: SystemTime, _: &Editor) -> Result<()> {
+        for stack in self.stacks()? {
+            let is_current = current.iter().any(|other| other.name == stack.name);
+            let age = stack
+                .last_use()
+                .and_then(|time| now.duration_since(time).ok());
+            if !is_current && age.is_some_and(|age| age > FORGOTTEN) {
+                remove(&stack.folder)?;
+                let _ = fs::remove_file(&stack.state);
             }
         }
         Ok(())
+    }
+
+    pub fn delete(&self, _: &Editor) -> Result<()> {
+        remove(&self.shaders)?;
+        remove(&self.prepared)
+    }
+}
+
+fn remove(folder: &Path) -> Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
     }
 }
 
@@ -164,7 +212,7 @@ impl Stack {
         self.folder.join("recorded.foz")
     }
 
-    fn last_use(&self) -> Option<std::time::SystemTime> {
+    fn last_use(&self) -> Option<SystemTime> {
         let file = fs::metadata(self.folder.join("device.txt")).ok()?;
         file.modified().ok()
     }
@@ -175,8 +223,8 @@ impl Stack {
         Some(Device::parse(&text))
     }
 
-    /// Gathers what the last sessions recorded. No game may be running.
-    pub fn merge(&self) -> Result<()> {
+    /// Gathers what the last sessions recorded.
+    pub fn merge(&self, _: &Editor) -> Result<()> {
         let mut sessions: Vec<_> = files(&self.folder)?
             .into_iter()
             .filter_map(|path| Some((numbered(&path)?, path)))
@@ -213,7 +261,7 @@ impl Stack {
     }
 
     fn shared(&self) -> Result<Vec<PathBuf>> {
-        let paths = files(&self.folder.join("shared"))?;
+        let paths = files(&self.received)?;
         let is_archive = |path: &PathBuf| path.extension().is_some_and(|it| it == "foz");
         Ok(paths.into_iter().filter(is_archive).collect())
     }
@@ -281,12 +329,23 @@ impl Stack {
 
     fn place(&self, index: usize, pack: &Pack) -> PathBuf {
         let name = format!("{index:04}-{}.foz", &pack.sha256[..16]);
-        self.folder.join("shared").join(name)
+        self.received.join(name)
+    }
+
+    /// Of the last manifest that was taken.
+    pub fn revision(&self) -> u64 {
+        let text = fs::read_to_string(self.folder.join("revision"));
+        text.ok().and_then(|text| text.parse().ok()).unwrap_or(0)
+    }
+
+    /// Whole: the phone may have stopped while it was written.
+    fn has(&self, index: usize, pack: &Pack) -> bool {
+        fs::metadata(self.place(index, pack)).is_ok_and(|file| file.len() == pack.bytes)
     }
 
     /// The packs of the offer that are not here yet, with their number.
     pub fn missing<'a>(&self, offer: &'a Offer) -> Vec<(usize, &'a Pack)> {
-        let is_missing = |(index, pack): &(usize, &Pack)| !self.place(*index, pack).exists();
+        let is_missing = |(index, pack): &(usize, &Pack)| !self.has(*index, pack);
         offer.packs.iter().enumerate().filter(is_missing).collect()
     }
 
@@ -295,15 +354,17 @@ impl Stack {
     pub fn receive(
         &self,
         offer: &Offer,
+        revision: u64,
+        _: &Editor,
         mut content: impl FnMut(&Pack) -> Result<Vec<u8>>,
     ) -> Result<()> {
-        let folder = self.folder.join("shared");
-        fs::create_dir_all(&folder)?;
+        let folder = &self.received;
+        fs::create_dir_all(folder)?;
         let mut paths = Vec::new();
         let mut added = Vec::new();
         for (index, pack) in offer.packs.iter().enumerate() {
             let path = self.place(index, pack);
-            if path.exists() {
+            if self.has(index, pack) {
                 paths.push(path);
                 continue;
             }
@@ -325,14 +386,17 @@ impl Stack {
         for (new, path) in added {
             fs::rename(new, path)?;
         }
-        for path in files(&folder)? {
+        for path in files(folder)? {
             let is_offered = (offer.packs.iter().enumerate())
                 .any(|(index, pack)| self.place(index, pack) == path);
             if !is_offered {
                 fs::remove_file(path)?;
             }
         }
-        Ok(())
+        replace(
+            &self.folder.join("revision"),
+            revision.to_string().as_bytes(),
+        )
     }
 }
 
@@ -355,8 +419,10 @@ mod tests {
         archive(stack.folder.join("recorded.10.foz"), [3]);
         archive(stack.folder.join("recorded.2.foz"), [2, 1]);
         fs::write(stack.folder.join("recorded.11.foz"), "").unwrap();
+        let library = Library::new(folder.path());
+        let editor = library.editor().unwrap();
         for _ in 0..2 {
-            stack.merge().unwrap();
+            stack.merge(&editor).unwrap();
             let recipes = stack.recorded_recipes().unwrap();
             let order: Vec<u64> = recipes.pipelines().iter().map(|key| key.hash).collect();
             assert_eq!(order, [2, 1, 3]);
@@ -365,12 +431,11 @@ mod tests {
         // A damaged archive must not prevent the next ones from being kept.
         fs::write(stack.recorded(), "damaged").unwrap();
         archive(stack.folder.join("recorded.1.foz"), [4]);
-        stack.merge().unwrap();
+        stack.merge(&editor).unwrap();
         assert_eq!(stack.recorded_recipes().unwrap().pipelines().len(), 1);
-        let library = Library::new(folder.path());
         assert_eq!(library.stacks().unwrap().len(), 1);
-        library.delete().unwrap();
-        library.delete().unwrap();
+        library.delete(&editor).unwrap();
+        library.delete(&editor).unwrap();
         assert!(library.stacks().unwrap().is_empty());
         assert!(library.stack("../x").is_none());
     }
@@ -397,6 +462,55 @@ mod tests {
             names(&["dxvk-3.3.0", "vkd3d-3.2.0"]),
             ["dxvk-3.3.0", "vkd3d-3.2.0"]
         );
+    }
+
+    #[test]
+    fn one_process_writes_at_a_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = Library::new(folder.path());
+        let editor = library.editor().unwrap();
+        assert!(matches!(library.editor(), Err(Error::Busy)));
+        // Reading is always possible.
+        assert!(library.stacks().unwrap().is_empty());
+        drop(editor);
+        library.editor().map(drop).unwrap();
+    }
+
+    #[test]
+    fn old_versions_are_forgotten_after_a_month() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = Library::new(folder.path());
+        for name in ["dxvk-3.1.0", "dxvk-3.2.1"] {
+            let stack = library.stack(name).unwrap();
+            fs::create_dir_all(&stack.folder).unwrap();
+            fs::write(stack.folder.join("device.txt"), "").unwrap();
+            stack.save(&State::default()).unwrap();
+        }
+        let current = library.current(&["dxvk-3.2.1".into()]).unwrap();
+        let editor = library.editor().unwrap();
+        let names = |age: Duration| {
+            let now = SystemTime::now() + age;
+            library.forget(&current, now, &editor).unwrap();
+            let stacks = library.stacks().unwrap().into_iter();
+            stacks.map(|stack| stack.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(FORGOTTEN / 2).len(), 2);
+        assert_eq!(names(FORGOTTEN * 2), ["dxvk-3.2.1"]);
+        assert_eq!(files(&library.prepared).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_test_brings_its_own_shaders() {
+        let folder = tempfile::tempdir().unwrap();
+        let mine = folder.path().join("mine");
+        fs::create_dir_all(mine.join("dxvk-3.2.1")).unwrap();
+        archive(mine.join("dxvk-3.2.1/a.foz"), [7]);
+        let count = |replacement: Option<&Path>| {
+            let library = Library::new(folder.path()).replaced_by(replacement);
+            let stack = library.stack("dxvk-3.2.1").unwrap();
+            stack.archives().unwrap().len()
+        };
+        assert_eq!((count(None), count(Some(&mine))), (0, 1));
     }
 
     #[test]
@@ -438,6 +552,7 @@ mod tests {
                 family: "f".into(),
                 driver: "d".into(),
             },
+            systems: BTreeSet::new(),
             packs: packs
                 .iter()
                 .map(|pack| Pack {
@@ -454,15 +569,22 @@ mod tests {
             found.cloned().ok_or(Error::UnknownFormat)
         };
         // One of the packs is not what was announced.
-        assert!(stack.receive(&both, |_| Ok(packs[0].clone())).is_err());
+        let editor = Library::new(folder.path()).editor().unwrap();
+        assert!((stack.receive(&both, 4, &editor, |_| Ok(packs[0].clone()))).is_err());
         assert!(stack.shared().unwrap().is_empty());
-        stack.receive(&both, give).unwrap();
+        assert_eq!(stack.revision(), 0);
+        stack.receive(&both, 4, &editor, give).unwrap();
         assert!(stack.missing(&both).is_empty());
+        assert_eq!(stack.revision(), 4);
+        // The phone stopped before the file was whole.
+        fs::write(stack.place(1, &both.packs[1]), "").unwrap();
+        assert_eq!(stack.missing(&both), [(1, &both.packs[1])]);
+        stack.receive(&both, 4, &editor, give).unwrap();
         let summary = stack.summary("x").unwrap();
         assert_eq!((summary.recorded, summary.shared), (1, 2));
 
         stack
-            .receive(&offer(&packs[..1]), |_| unreachable!())
+            .receive(&offer(&packs[..1]), 5, &editor, |_| unreachable!())
             .unwrap();
         assert_eq!(stack.shared().unwrap().len(), 1);
         assert_eq!(stack.archives().unwrap().len(), 2);

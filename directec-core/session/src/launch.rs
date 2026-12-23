@@ -195,7 +195,7 @@ impl Launch {
         if host.is_cancelled() {
             return Ok(None);
         }
-        crate::shaders::prepare(self, &plan, host);
+        let _shaders = crate::shaders::prepare(self, &plan, host);
         if host.is_cancelled() {
             return Ok(None);
         }

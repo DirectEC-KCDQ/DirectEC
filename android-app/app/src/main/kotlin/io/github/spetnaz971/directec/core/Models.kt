@@ -218,7 +218,12 @@ data class ShaderStack(
     /** Where the shared library describes what it has, from its root. */
     val manifest: String,
     val summary: ShaderSummary,
+    val profile: ShaderProfile? = null,
 )
+
+/** The generation of a graphics processor, as "adreno-8xx", and its driver, as "turnip-26.3.3". */
+@Serializable
+data class ShaderProfile(val family: String, val driver: String)
 
 @Serializable
 data class ShaderSummary(
@@ -233,7 +238,14 @@ data class ShaderSummary(
 )
 
 @Serializable
-data class ShaderOffer(val pipelines: Int, val missing: List<ShaderPack>)
+data class ShaderOffer(
+    val pipelines: Int,
+    val missing: List<ShaderPack>,
+    /** "same" as this phone, or "close": the same chips or the same driver. */
+    val fit: String? = null,
+    /** When nothing suits this phone: those the library has something for. */
+    val others: List<ShaderProfile> = emptyList(),
+)
 
 @Serializable
 data class ShaderPack(val path: String, val sha256: String, val bytes: Long)

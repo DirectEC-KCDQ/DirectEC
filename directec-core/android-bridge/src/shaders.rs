@@ -6,8 +6,9 @@
 use crate::core::{answer, check_name, Core, Failure, SessionRequest};
 use directec_runtime::Target;
 use directec_shader_delivery::contribution::{self, Game};
+use directec_shader_delivery::keyring::{self, Keyring};
 use directec_shader_delivery::library::{Library, Stack};
-use directec_shader_delivery::manifest::{public_key, Manifest, Offer, Subject};
+use directec_shader_delivery::manifest::{Manifest, Subject};
 use directec_shader_delivery::profile::{Device, Profile};
 use directec_shader_delivery::Error;
 use directec_steam::app_of;
@@ -77,14 +78,34 @@ impl Request {
         device.profile()
     }
 
-    fn open(&self, core: &Core) -> Result<(Stack, Option<Offer>), Failure> {
+    fn open(&self, core: &Core) -> Result<(Stack, Manifest), Failure> {
         let stack = self.library(core)?.stack(&self.stack);
         let stack = stack.ok_or_else(|| Failure::new("bad-request", &self.stack))?;
         let subject = self.subject(&self.stack);
-        let manifest = Manifest::open(&self.manifest, &public_key(), &subject)?;
-        let offer = manifest.best(&self.profile(&stack)).cloned();
-        Ok((stack, offer))
+        let keys = Keyring::kept(&list_of_keys(core), &keyring::root());
+        let manifest = Manifest::open(&self.manifest, &keys.trusted(), &subject)?;
+        // Otherwise something that was withdrawn could be given again.
+        if manifest.revision < stack.revision() {
+            let reason = "older than what was already received";
+            return Err(Error::BadManifest(reason.into()).into());
+        }
+        Ok((stack, manifest))
     }
+}
+
+fn list_of_keys(core: &Core) -> PathBuf {
+    core.layout().files.join("shader-keys.json")
+}
+
+/// The list of the keys to trust, as it was downloaded.
+#[derive(Deserialize)]
+pub struct Keys {
+    text: String,
+}
+
+pub fn keys(core: &Core, request: &Keys) -> Result<Value, Failure> {
+    let list = Keyring::receive(&list_of_keys(core), &request.text, &keyring::root())?;
+    Ok(json!({ "revision": list.revision }))
 }
 
 /// What is known of the shaders of a game, and where the library would have more.
@@ -107,29 +128,38 @@ pub fn status(core: &Core, request: &Request) -> Result<Value, Failure> {
 
 /// The packs to download for this phone.
 pub fn offer(core: &Core, request: &Request) -> Result<Value, Failure> {
-    let (stack, offer) = request.open(core)?;
-    let subject = request.subject(&stack.name);
-    let Some(offer) = offer else {
-        return Ok(json!({ "pipelines": 0, "missing": [] }));
+    let (stack, manifest) = request.open(core)?;
+    let subject = &manifest.subject;
+    let own = request.profile(&stack);
+    let Some(offer) = manifest.best(&own) else {
+        let others: Vec<_> = manifest.offers.iter().map(|offer| &offer.profile).collect();
+        return Ok(json!({ "pipelines": 0, "missing": [], "others": others }));
     };
-    let missing: Vec<Value> = (stack.missing(&offer).iter())
+    let missing: Vec<Value> = (stack.missing(offer).iter())
         .map(|(_, pack)| {
             json!({
-                "path": pack.path(&subject),
+                "path": pack.path(subject),
                 "sha256": pack.sha256,
                 "bytes": pack.bytes,
             })
         })
         .collect();
     let pipelines = offer.packs.last().map_or(0, |pack| pack.pipelines);
-    Ok(json!({ "pipelines": pipelines, "profile": offer.profile, "missing": missing }))
+    Ok(json!({
+        "pipelines": pipelines,
+        "fit": offer.fit(&own),
+        "profile": offer.profile,
+        "systems": offer.systems,
+        "missing": missing,
+    }))
 }
 
 /// Takes the packs, downloaded as `<folder>/<sha256>.foz`.
 pub fn receive(core: &Core, request: &Request) -> Result<Value, Failure> {
-    let (stack, offer) = request.open(core)?;
-    if let Some(offer) = offer {
-        stack.receive(&offer, |pack| {
+    let (stack, manifest) = request.open(core)?;
+    if let Some(offer) = manifest.best(&request.profile(&stack)) {
+        let editor = request.library(core)?.editor()?;
+        stack.receive(offer, manifest.revision, &editor, |pack| {
             let path = request.folder.join(format!("{}.foz", pack.sha256));
             std::fs::read(path).map_err(Error::from)
         })?;
@@ -155,7 +185,8 @@ pub fn export(core: &Core, request: &Request) -> Result<Value, Failure> {
 }
 
 pub fn delete(core: &Core, request: &Request) -> Result<Value, Failure> {
-    request.library(core)?.delete()?;
+    let library = request.library(core)?;
+    library.delete(&library.editor()?)?;
     Ok(Value::Null)
 }
 
@@ -214,6 +245,19 @@ mod tests {
     }
 
     #[test]
+    fn the_shaders_of_a_running_game_are_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let core = core(folder.path());
+        let game = Library::new(&core.layout().cache("0123abcd"));
+        let editor = game.editor().unwrap();
+        let answer = call(&core, "shaders/delete", &request());
+        assert_eq!(answer["error"]["code"], "shaders-in-use");
+        assert!(call(&core, "shaders/status", &request())["ok"].is_object());
+        drop(editor);
+        assert_eq!(call(&core, "shaders/delete", &request())["ok"], Value::Null);
+    }
+
+    #[test]
     fn a_manifest_somebody_else_wrote_is_refused() {
         let folder = tempfile::tempdir().unwrap();
         let core = core(folder.path());
@@ -224,6 +268,9 @@ mod tests {
             let answer = call(&core, method, &request);
             assert_eq!(answer["error"]["code"], "bad-signature");
         }
+        let keys = json!({ "text": request["manifest"] });
+        let answer = call(&core, "shaders/keys", &keys);
+        assert_eq!(answer["error"]["code"], "bad-signature");
         request["stack"] = json!("../..");
         let answer = call(&core, "shaders/offer", &request);
         assert_eq!(answer["error"]["code"], "bad-request");

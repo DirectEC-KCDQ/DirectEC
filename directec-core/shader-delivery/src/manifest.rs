@@ -8,14 +8,15 @@
 use crate::profile::Profile;
 use crate::{hex, is_plain, Error, Result};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use std::collections::BTreeSet;
 
 pub const SCHEMA: u32 = 1;
 /// A manifest is read whole in memory.
 pub const LARGEST: usize = 4 << 20;
 const PREFIX: &str = "ed25519 ";
-/// Its other half is a secret of the repository.
-const PUBLIC_KEY: &str = "50a968a4ea0760dcdd78ca915ebd42228c0b4867554dd3e9605275fa5ff6ce8d";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pack {
@@ -29,8 +30,23 @@ pub struct Pack {
 pub struct Offer {
     #[serde(flatten)]
     pub profile: Profile,
+    /// Versions of Android they were met on. Only told to the player: what counts is the
+    /// driver, which changes with the system.
+    #[serde(default)]
+    pub systems: BTreeSet<u32>,
     /// In the order of use in the game: each one only needs those before it.
     pub packs: Vec<Pack>,
+}
+
+/// How close to this phone the ones an offer comes from are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    /// Another chip and another driver: most would be refused, or never used.
+    Other,
+    /// The same generation of chips, or the same driver.
+    Close,
+    Same,
 }
 
 /// Which recipes these are.
@@ -47,6 +63,9 @@ pub struct Subject {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
     pub schema: u32,
+    /// Only grows: an older manifest is not taken after a newer one.
+    #[serde(default)]
+    pub revision: u64,
     #[serde(flatten)]
     pub subject: Subject,
     pub offers: Vec<Offer>,
@@ -75,35 +94,48 @@ impl Pack {
     }
 }
 
+/// `content` as text, after its signature.
+pub(crate) fn seal(content: &impl Serialize, key: &SigningKey) -> Result<String> {
+    let json = serde_json::to_string_pretty(content)
+        .map_err(|error| Error::BadManifest(error.to_string()))?;
+    let signature = key.sign(json.as_bytes());
+    Ok(format!("{PREFIX}{}\n{json}", hex(&signature.to_bytes())))
+}
+
+/// Reads what [`seal`] wrote, if one of `keys` signed it.
+pub(crate) fn unseal<T: DeserializeOwned>(text: &str, keys: &[VerifyingKey]) -> Result<T> {
+    let (signature, json) = text.split_once('\n').ok_or(Error::BadSignature)?;
+    let signature = signature
+        .trim_end()
+        .strip_prefix(PREFIX)
+        .and_then(unhex::<64>)
+        .ok_or(Error::BadSignature)?;
+    let signature = Signature::from_bytes(&signature);
+    let is_right = |key: &VerifyingKey| key.verify_strict(json.as_bytes(), &signature).is_ok();
+    if !keys.iter().any(is_right) {
+        return Err(Error::BadSignature);
+    }
+    serde_json::from_str(json).map_err(|error| Error::BadManifest(error.to_string()))
+}
+
 impl Manifest {
     pub fn new(subject: Subject) -> Self {
         Self {
             schema: SCHEMA,
+            revision: 0,
             subject,
             offers: Vec::new(),
         }
     }
 
     pub fn sign(&self, key: &SigningKey) -> Result<String> {
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|error| Error::BadManifest(error.to_string()))?;
-        let signature = key.sign(json.as_bytes());
-        Ok(format!("{PREFIX}{}\n{json}", hex(&signature.to_bytes())))
+        seal(self, key)
     }
 
-    /// Reads the manifest of `subject`, if it was signed with `key`.
-    pub fn open(text: &str, key: &VerifyingKey, subject: &Subject) -> Result<Self> {
-        let (signature, json) = text.split_once('\n').ok_or(Error::BadSignature)?;
-        let signature = signature
-            .trim_end()
-            .strip_prefix(PREFIX)
-            .and_then(unhex::<64>)
-            .ok_or(Error::BadSignature)?;
-        key.verify_strict(json.as_bytes(), &Signature::from_bytes(&signature))
-            .map_err(|_| Error::BadSignature)?;
+    /// Reads the manifest of `subject`, if it was signed with one of `keys`.
+    pub fn open(text: &str, keys: &[VerifyingKey], subject: &Subject) -> Result<Self> {
         let bad = |reason: &str| Error::BadManifest(reason.into());
-        let manifest: Self =
-            serde_json::from_str(json).map_err(|error| Error::BadManifest(error.to_string()))?;
+        let manifest: Self = unseal(text, keys)?;
         if manifest.schema != SCHEMA {
             return Err(bad("made for another version of DirectEC"));
         }
@@ -118,34 +150,42 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// The best offer for this phone: same driver, or same generation of chips, or any.
-    /// The recipes are compiled here in any case; what others validated only makes it less
-    /// likely that the driver refuses them.
+    /// The best offer for this phone: same driver, or same generation of chips. The recipes
+    /// are compiled here in any case; what others validated only makes it less likely that
+    /// the driver refuses them.
     pub fn best(&self, profile: &Profile) -> Option<&Offer> {
         let count = |offer: &Offer| offer.packs.last().map_or(0, |pack| pack.pipelines);
-        let driver = |name: &str| name.split('-').next().map(str::to_owned);
         self.offers
             .iter()
-            .filter(|offer| count(offer) > 0)
+            .filter(|offer| count(offer) > 0 && offer.fit(profile) > Fit::Other)
             .max_by_key(|offer| {
                 (
                     offer.profile == *profile,
                     offer.profile.family == profile.family,
-                    driver(&offer.profile.driver) == driver(&profile.driver),
+                    name(&offer.profile.driver) == name(&profile.driver),
                     count(offer),
                 )
             })
     }
 }
 
-/// The key of the shared library of DirectEC.
-///
-/// # Panics
-/// Never: a test reads it.
-pub fn public_key() -> VerifyingKey {
-    unhex(PUBLIC_KEY)
-        .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
-        .expect("the key above is valid")
+/// Of a driver, without its version.
+fn name(driver: &str) -> &str {
+    driver.split('-').next().unwrap_or_default()
+}
+
+impl Offer {
+    pub fn fit(&self, profile: &Profile) -> Fit {
+        if self.profile == *profile {
+            Fit::Same
+        } else if self.profile.family == profile.family
+            || name(&self.profile.driver) == name(&profile.driver)
+        {
+            Fit::Close
+        } else {
+            Fit::Other
+        }
+    }
 }
 
 /// Exactly `N` bytes.
@@ -178,6 +218,7 @@ mod tests {
                 family: family.into(),
                 driver: driver.into(),
             },
+            systems: BTreeSet::new(),
             packs: vec![Pack {
                 sha256: "ab".repeat(32),
                 bytes: 10,
@@ -193,14 +234,14 @@ mod tests {
         manifest.offers.push(offer("adreno-8xx", "qualcomm-1", 3));
         let text = manifest.sign(&key).unwrap();
         let public = key.verifying_key();
-        assert_eq!(
-            Manifest::open(&text, &public, &subject()).unwrap(),
-            manifest
-        );
+        let other = SigningKey::from_bytes(&[8; 32]).verifying_key();
+        for keys in [&[public][..], &[other, public]] {
+            assert_eq!(Manifest::open(&text, keys, &subject()).unwrap(), manifest);
+        }
 
         let is_refused = |text: &str, key: &VerifyingKey| {
             matches!(
-                Manifest::open(text, key, &subject()),
+                Manifest::open(text, &[*key], &subject()),
                 Err(Error::BadSignature)
             )
         };
@@ -210,25 +251,20 @@ mod tests {
         ));
         assert!(is_refused(text.split_once('\n').unwrap().1, &public));
         assert!(is_refused("", &public));
-        let other = SigningKey::from_bytes(&[8; 32]).verifying_key();
         assert!(is_refused(&text, &other));
+        assert!(Manifest::open(&text, &[], &subject()).is_err());
 
         let another = Subject {
             app: "steam-1".into(),
             ..subject()
         };
         assert!(matches!(
-            Manifest::open(&text, &public, &another),
+            Manifest::open(&text, &[public], &another),
             Err(Error::BadManifest(_))
         ));
         manifest.offers[0].packs[0].sha256 = "../../x".into();
         let text = manifest.sign(&key).unwrap();
-        assert!(Manifest::open(&text, &public, &subject()).is_err());
-    }
-
-    #[test]
-    fn the_key_of_the_library_is_one() {
-        assert!(!public_key().is_weak());
+        assert!(Manifest::open(&text, &[public], &subject()).is_err());
     }
 
     #[test]
@@ -250,7 +286,10 @@ mod tests {
         for (index, offer) in closer.iter().enumerate() {
             manifest.offers.insert(0, offer.clone());
             let best = manifest.best(&mine);
-            assert_eq!(best, (index > 0).then_some(offer));
+            // Neither what is empty, nor what comes from another chip and another driver.
+            assert_eq!(best, (index > 1).then_some(offer));
         }
+        let fits: Vec<Fit> = closer.iter().map(|offer| offer.fit(&mine)).collect();
+        assert_eq!(fits[..3], [Fit::Same, Fit::Other, Fit::Close]);
     }
 }

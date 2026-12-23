@@ -5,25 +5,34 @@
 //! - `dsd check <zip> <folder>`: checks it, and writes its shaders there as `.spv` files;
 //! - `dsd add <zip> <library> <contributor>`: counts it, and publishes what is ready;
 //! - `dsd verify <library>`: checks everything that is published;
-//! - `dsd public`: the public half of the key.
+//! - `dsd public`: the public half of the key;
+//! - `dsd renew <library> <old public key>`: signs everything again after a change of key;
+//! - `dsd keys <revision> <public key>...`: the list of the keys to trust, for `keys.json`.
 //!
-//! The key is in `DSD_SIGNING_KEY`, as 64 hexadecimal digits. `check` does not need it.
+//! The key is in `DSD_SIGNING_KEY`, as 64 hexadecimal digits. `check` does not need it, and
+//! `keys` needs the root in `DSD_ROOT_KEY` instead.
 
 use directec_shader_delivery::contribution::Contribution;
 use directec_shader_delivery::foz::{Key, Kind};
+use directec_shader_delivery::keyring::Keyring;
 use directec_shader_delivery::manifest::unhex;
 use directec_shader_delivery::pool::Pool;
 use directec_shader_delivery::recipes::shader_code;
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: dsd check <zip> <folder> | dsd add <zip> <library> <contributor> | \
-                     dsd verify <library> | dsd public";
+                     dsd verify <library> | dsd public | dsd renew <library> <old public key> | \
+                     dsd keys <revision> <public key>...";
 
 fn key() -> Result<SigningKey, Box<dyn Error>> {
-    let text = std::env::var("DSD_SIGNING_KEY").map_err(|_| "DSD_SIGNING_KEY is not set")?;
-    let bytes = unhex::<32>(text.trim()).ok_or("DSD_SIGNING_KEY is not a key")?;
+    secret("DSD_SIGNING_KEY")
+}
+
+fn secret(name: &str) -> Result<SigningKey, Box<dyn Error>> {
+    let text = std::env::var(name).map_err(|_| format!("{name} is not set"))?;
+    let bytes = unhex::<32>(text.trim()).ok_or_else(|| format!("{name} is not a key"))?;
     Ok(SigningKey::from_bytes(&bytes))
 }
 
@@ -90,6 +99,19 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .map(|byte| format!("{byte:02x}"))
                 .collect();
             println!("{digits}");
+            Ok(())
+        }
+        ["renew", library, old] => {
+            let old = unhex::<32>(old).ok_or("not a public key")?;
+            let old = VerifyingKey::from_bytes(&old)?;
+            let count = Pool::new(library.as_ref(), key()?).renew(old)?;
+            println!("{count} manifests");
+            Ok(())
+        }
+        ["keys", revision, ref keys @ ..] => {
+            let keys = keys.iter().map(|key| (*key).to_owned()).collect();
+            let list = Keyring::new(revision.parse()?, keys)?;
+            print!("{}", list.sign(&secret("DSD_ROOT_KEY")?)?);
             Ok(())
         }
         _ => Err(USAGE.into()),

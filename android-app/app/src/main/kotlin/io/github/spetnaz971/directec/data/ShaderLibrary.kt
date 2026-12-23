@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.data
 
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.SessionRequest
+import io.github.spetnaz971.directec.core.ShaderProfile
 import io.github.spetnaz971.directec.core.json
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -25,6 +26,9 @@ private const val TIMEOUT_MS = 15_000
 
 /** As in `manifest.rs`. */
 private const val LARGEST_MANIFEST = 4 shl 20
+
+/** As in `keyring.rs`: who may sign the manifests. */
+private const val KEYS = "keys.json"
 private val period: Duration = Duration.ofDays(1)
 
 /** What the shared library answered. */
@@ -33,6 +37,10 @@ data class Fetched(
     val isKnown: Boolean,
     /** Shaders this phone did not have. */
     val added: Int,
+    /** Whether they come from the same chips and driver as those of this phone. */
+    val isExact: Boolean = true,
+    /** The phones it has something for, when nothing suits this one. */
+    val others: List<ShaderProfile> = emptyList(),
 )
 
 /** Bytes received so far, of all that is missing. */
@@ -63,17 +71,26 @@ class ShaderLibrary(
         val checked = read().toMutableMap()
         val time = now().toEpochMilli()
         var isKnown = false
+        var isExact = true
+        val others = mutableSetOf<ShaderProfile>()
         var after = before
+        val isFresh = { path: String -> (checked[path] ?: 0) in (time - period.toMillis())..time }
         try {
             for (stack in before.stacks) {
-                val isFresh = (checked[stack.manifest] ?: 0) in (time - period.toMillis())..time
-                if (isFresh && !isAsked) continue
-                val manifest = withContext(Dispatchers.IO) { manifest(stack.manifest) }
+                if (isFresh(stack.manifest) && !isAsked) continue
+                val manifest = withContext(Dispatchers.IO) { text(stack.manifest) }
+                if (manifest != null && !isFresh(KEYS)) {
+                    // A key may have been withdrawn since. Without a list, the core has one.
+                    withContext(Dispatchers.IO) { text(KEYS) }?.let { core.trustShaderKeys(it) }
+                    checked[KEYS] = time
+                }
                 checked[stack.manifest] = time
                 if (manifest == null) continue
                 val offer = core.shaderOffer(session, stack.name, manifest)
+                others += offer.others
                 if (offer.pipelines == 0) continue
                 isKnown = true
+                isExact = isExact && offer.fit != "close"
                 val total = offer.missing.sumOf { it.bytes }
                 var received = 0L
                 for (pack in offer.missing) {
@@ -92,7 +109,7 @@ class ShaderLibrary(
                 write(checked)
             }
         }
-        Fetched(isKnown, maxOf(0, after.total.shared - before.total.shared))
+        Fetched(isKnown, maxOf(0, after.total.shared - before.total.shared), isExact, others.toList())
     }
 
     /** What was deleted may be asked for again. */
@@ -101,8 +118,8 @@ class ShaderLibrary(
         withContext(Dispatchers.IO) { write(read() - manifests) }
     }
 
-    /** Null when nobody shared this game yet. */
-    private fun manifest(path: String): String? {
+    /** Null when it does not exist: nobody shared this game yet. */
+    private fun text(path: String): String? {
         val connection = URI(source + path).toURL().openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = TIMEOUT_MS

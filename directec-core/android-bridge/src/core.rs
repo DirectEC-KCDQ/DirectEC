@@ -88,6 +88,7 @@ impl From<ShaderError> for Failure {
             ShaderError::Io(error) => return error.into(),
             ShaderError::NothingToShare => "nothing-to-share",
             ShaderError::BadSignature => "bad-signature",
+            ShaderError::Busy => "shaders-in-use",
             _ => "bad-shaders",
         };
         Self::new(code, error)
@@ -451,6 +452,7 @@ impl Core {
             }
             "storage/clear-caches" => answer(remove_folder(&self.layout.caches())?),
             "shaders/status" => shaders::status(self, &read(request)?),
+            "shaders/keys" => shaders::keys(self, &read(request)?),
             "shaders/offer" => shaders::offer(self, &read(request)?),
             "shaders/receive" => shaders::receive(self, &read(request)?),
             "shaders/export" => shaders::export(self, &read(request)?),

@@ -322,3 +322,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   d'échange »). exFAT and FAT32 have no holes in their files: room is used again instead,
   and taken before it is given to a game. The 32 programs of the bench pass for x86-64 and
   x86 with the file on a FAT32 disk. exFAT could only be tried with the test of the patch.
+- 2026-12-23: Direct Shader Delivery after a review of its design. The keys can be replaced:
+  a root key, kept offline, signs the list of those to trust. An older manifest is refused,
+  and so is what comes from another chip with another driver, with a message. One process
+  writes at a time: sharing during a game used to take files the game was writing. Packs of
+  512 KiB, files sent to the storage before they are renamed, old versions forgotten after a
+  month. Still to do: the library has to leave this repository for `DirectEC-API`, and
+  nothing counts yet how many shaders of a game were ready in time.

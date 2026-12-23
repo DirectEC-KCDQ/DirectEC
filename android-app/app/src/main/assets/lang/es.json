@@ -836,5 +836,10 @@
  "Branche un disque USB ou insère une carte, puis reviens ici.": "Conecta un disco USB o inserta una tarjeta y vuelve aquí.",
  "{0} : Android demande d'autoriser DirectEC à accéder aux fichiers.": "{0}: Android pide autorizar a DirectEC a acceder a los archivos.",
  "Autoriser": "Autorizar",
- "{0} : impossible d'y écrire.": "{0}: no se puede escribir en él."
+ "{0} : impossible d'y écrire.": "{0}: no se puede escribir en él.",
+ "Ce jeu est en cours et se sert de ses shaders. Réessaie quand il sera fermé.": "Este juego está en marcha y usa sus shaders. Vuelve a intentarlo cuando esté cerrado.",
+ "La bibliothèque connaît ce jeu, mais pas pour ton téléphone. Elle a : {0}. Rien n'a été téléchargé, le jeu se lance comme d'habitude.": "La biblioteca conoce este juego, pero no para tu teléfono. Tiene: {0}. No se ha descargado nada, el juego se inicia como siempre.",
+ "{0} en plus, rencontrés avec une puce ou un pilote proches des tiens. Ton pilote peut en refuser quelques-uns, sans risque pour le jeu.": "{0} más, encontrados con un chip o un controlador parecidos a los tuyos. Tu controlador puede rechazar algunos, sin riesgo para el juego.",
+ "{0}, pilote {1}": "{0}, controlador {1}",
+ "Ton téléphone : {0}. Seuls sont téléchargés les shaders de la même génération de puce ou du même pilote.": "Tu teléfono: {0}. Solo se descargan los shaders de la misma generación de chip o del mismo controlador."
 }

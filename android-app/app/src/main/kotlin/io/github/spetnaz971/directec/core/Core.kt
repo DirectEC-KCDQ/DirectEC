@@ -229,6 +229,11 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         put("manifest", manifest)
     }
 
+    /** Gives the list of the keys to trust, which has a signature of its own. */
+    suspend fun trustShaderKeys(list: String) {
+        request("shaders/keys", buildJsonObject { put("text", list) })
+    }
+
     /** Takes the packs downloaded to [folder] under the name of their SHA-256. */
     suspend fun receiveShaders(session: SessionRequest, stack: String, manifest: String, folder: String): ShaderStatus =
         ask("shaders/receive") {

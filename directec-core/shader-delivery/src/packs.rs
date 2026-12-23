@@ -12,8 +12,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Wanted size of a pack.
-pub const SIZE: u64 = 2 << 20;
+/// Wanted size of a pack: about one scene, so that little is downloaded again when one grows.
+pub const SIZE: u64 = 512 << 10;
 /// A single pipeline may be larger than a pack.
 pub const LARGEST: u64 = 8 << 20;
 

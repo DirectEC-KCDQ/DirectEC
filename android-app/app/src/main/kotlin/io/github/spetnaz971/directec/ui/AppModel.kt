@@ -640,8 +640,16 @@ class AppModel @JvmOverloads constructor(
         val fetched = shaderLibrary.fetch(sessionOf(game), isAsked = true)
         then(
             when {
+                !fetched.isKnown && fetched.others.isNotEmpty() -> {
+                    val others = fetched.others.joinToString(", ") { describe(it) }
+                    tr("La bibliothèque connaît ce jeu, mais pas pour ton téléphone. Elle a : {0}. Rien n'a été téléchargé, le jeu se lance comme d'habitude.", others)
+                }
                 !fetched.isKnown -> tr("La bibliothèque n'a encore rien pour ce jeu. Partage les tiens pour la lancer !")
                 fetched.added == 0 -> tr("Tu as déjà tout ce que la bibliothèque propose pour ce téléphone.")
+                !fetched.isExact -> {
+                    val added = tr(fetched.added, "{0} shader|{0} shaders")
+                    tr("{0} en plus, rencontrés avec une puce ou un pilote proches des tiens. Ton pilote peut en refuser quelques-uns, sans risque pour le jeu.", added)
+                }
                 else -> tr("{0} en plus. DirectEC les prépare au prochain lancement.", tr(fetched.added, "{0} shader|{0} shaders"))
             },
         )

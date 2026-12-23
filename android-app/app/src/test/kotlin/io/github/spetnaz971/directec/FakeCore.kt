@@ -48,6 +48,13 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
     override fun init(files: String, nativeLibs: String): String = """{"ok":null}"""
 
+    /** The list of keys it was given. */
+    var keys: String? = null
+
+    /** A profile the library has shaders for, when it has none for this phone. */
+    var others: String? = null
+    var fit = "same"
+
     @Synchronized
     override fun call(method: String, request: String): String {
         calls += method
@@ -108,8 +115,13 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         "saves/restore" -> save(5_000, "before-restore").let { JsonNull }
         "saves/forget" -> saves.clear().let { JsonNull }
         "shaders/status" -> shaders()
-        "shaders/offer" -> buildJsonObject {
+        "shaders/keys" -> {
+            keys = body.getValue("text").jsonPrimitive.content
+            parse("{\"revision\":1}")
+        }
+        "shaders/offer" -> if (others != null) parse("{\"pipelines\":0,\"missing\":[],\"others\":[$others]}") else buildJsonObject {
             put("pipelines", packs.values.sum())
+            put("fit", fit)
             put(
                 "missing",
                 JsonArray(
@@ -141,7 +153,8 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         val (recorded, shared, compiled) = shaders
         return parse(
             """{"app":"exe-0123","stacks":[{"name":"dxvk-3.2.1","manifest":"exe-0123/0123/dxvk-3.2.1.json","summary":
-                {"recorded":$recorded,"shared":$shared,"compiled":$compiled,"refused":0,"bytes":${recorded * 2_900}}}]}""",
+                {"recorded":$recorded,"shared":$shared,"compiled":$compiled,"refused":0,"bytes":${recorded * 2_900}},
+                "profile":{"family":"adreno-8xx","driver":"turnip-26.3.3"}}]}""",
         )
     }
 

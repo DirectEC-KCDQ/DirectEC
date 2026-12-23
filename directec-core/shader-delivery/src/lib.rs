@@ -12,7 +12,8 @@
 //! - [`contribution`]: the `.zip` a player shares;
 //! - [`packs`]: recipes cut in small files, those used first in the first ones;
 //! - [`pool`]: what the community shared, checked by the workflow of the repository;
-//! - [`manifest`]: what is published, signed.
+//! - [`manifest`]: what is published, signed;
+//! - [`keyring`]: who may sign it.
 //!
 //! Everything that comes from someone else is treated as hostile. See docs/adr/0005.
 
@@ -20,6 +21,7 @@
 
 pub mod contribution;
 pub mod foz;
+pub mod keyring;
 pub mod library;
 pub mod manifest;
 pub mod packs;
@@ -29,7 +31,8 @@ pub mod recipes;
 pub mod runner;
 pub mod spirv;
 
-use std::path::PathBuf;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub enum Error {
@@ -49,6 +52,8 @@ pub enum Error {
     /// The driver cannot be used, or the program that compiles is missing.
     NoDriver(String),
     NothingToShare,
+    /// Another process works on the shaders of this game.
+    Busy,
     File(PathBuf),
 }
 
@@ -65,6 +70,7 @@ impl std::fmt::Display for Error {
             Self::BadArchive(reason) => write!(f, "invalid contribution: {reason}"),
             Self::NoDriver(reason) => write!(f, "nothing can be compiled: {reason}"),
             Self::NothingToShare => f.write_str("nothing to share"),
+            Self::Busy => f.write_str("the game is using its shaders"),
             Self::File(path) => write!(f, "missing file: {}", path.display()),
         }
     }
@@ -96,6 +102,19 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     hex(&Sha256::digest(bytes))
+}
+
+/// Written aside first, to never leave half a file, even if the phone stops.
+pub(crate) fn replace(path: &Path, content: &[u8]) -> Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let new = path.with_extension("new");
+    let mut file = std::fs::File::create(&new)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    std::fs::rename(&new, path)?;
+    Ok(())
 }
 
 /// Names become folders, files and parts of URLs.
