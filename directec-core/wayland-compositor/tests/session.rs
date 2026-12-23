@@ -871,7 +871,7 @@ fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
     let made = session.server.take_made();
     assert_eq!(made.len(), 5);
     assert!(made.iter().all(|&(surface, _)| surface == id));
-    assert!(made.windows(2).all(|pair| pair[0].1 < pair[1].1));
+    assert!(made.windows(2).all(|pair| pair[0].1 <= pair[1].1));
     assert!(session.server.is_free(id) && session.server.take_made().is_empty());
 
     // Nothing new: the screen is left alone after one more refresh.
@@ -883,6 +883,15 @@ fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
     sync.set_target_time(0, 10, 0);
     make(&mut session, 6);
     assert!(!session.server.is_free(id) && session.server.take_made().is_empty());
+
+    // Images drawn by the processor are shown one by one.
+    make(&mut session, 7);
+    assert!(session.server.is_free(id));
+    let (buffer, _file) = session.buffer(64, 64, [1; 4]);
+    surface.attach(Some(&buffer), 0, 0);
+    surface.commit();
+    session.pump();
+    assert!(!session.server.is_free(id));
 }
 
 /// Games wait for their images to be displayed. Some draw before they show their

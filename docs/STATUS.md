@@ -65,7 +65,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   for the screen, even if it asks for vertical synchronisation: the screen shows its newest
   image at each refresh, and the HUD counts all those it makes. A game whose speed depends on
   vertical synchronisation then runs too fast: it needs a limit. With a limit the screen can
-  show, or with Opti'FrameGen, every image is paced on the real rate of the screen.
+  show, or when Opti'FrameGen generates images, every image is paced on the real rate of the
+  screen. Enlarging alone paces nothing.
 - The temperatures of the CPU and of the GPU are refused to applications by the policy of
   the Redmagic 11 Pro, read on 2026-12-22. The HUD then shows the thermal headroom of
   Android. The CPU figure is the share of DirectEC and its game: Android hides the rest.

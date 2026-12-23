@@ -377,6 +377,7 @@ impl<P: Presenter> Compositor<P> {
         if let Some(state) = self.surfaces.get_mut(&id) {
             state.buffer_size = size;
             state.is_view = false;
+            state.is_free = false;
         }
     }
 }
