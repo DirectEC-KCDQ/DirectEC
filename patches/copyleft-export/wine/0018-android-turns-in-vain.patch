@@ -1,0 +1,133 @@
+Let the threads that turn in circles rest
+
+A thread that waits with a loop of Sleep(0) or SwitchToThread() keeps a processor of the phone at
+its highest frequency for nothing when no other thread wants it. After 100 microseconds of such
+turns in a row, each one lasts DIRECTEC_REST microseconds, 50 by default. A thread that works
+between its turns, or that lets another one run, sees no change.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -143,6 +143,22 @@ static inline int futex_wake_one( const LONG *addr )
+ /* What the entry of a thread that waits for an alert contains, other than 0 and 1. */
+ #define ALERT_ASLEEP (-1)
+ 
++#include "wine/turns_android.h"
++
++/* In nanoseconds. */
++static long turns_rest(void)
++{
++    static int microseconds = -1;
++
++    if (microseconds == -1)
++    {
++        const char *text = getenv( "DIRECTEC_REST" );
++        int value = text ? atoi( text ) : TURNS_REST;
++        microseconds = value < 0 ? 0 : value > 900 ? 900 : value;
++    }
++    return microseconds * 1000;
++}
++
+ /* Waits for an alert, but not for long if the last ones did not come soon. */
+ static int wait_for_alert( LONG *futex, struct timespec *timeout )
+ {
+@@ -2463,6 +2479,10 @@ NTSTATUS WINAPI NtSignalAndWaitForSingleObject( HANDLE signal, HANDLE wait,
+ NTSTATUS WINAPI NtYieldExecution(void)
+ {
+ #ifdef HAVE_SCHED_YIELD
++#ifdef __ANDROID__
++    struct turns *turns = (struct turns *)ntdll_get_thread_data()->turns;
++    const uint64_t before = fsync_ticks();
++#endif
+ #ifdef RUSAGE_THREAD
+     struct rusage u1, u2;
+     int ret;
+@@ -2472,7 +2492,22 @@ NTSTATUS WINAPI NtYieldExecution(void)
+     sched_yield();
+ #ifdef RUSAGE_THREAD
+     if (!ret) ret = getrusage( RUSAGE_THREAD, &u2 );
+-    if (!ret && u1.ru_nvcsw == u2.ru_nvcsw && u1.ru_nivcsw == u2.ru_nivcsw) return STATUS_NO_YIELD_PERFORMED;
++    if (!ret && u1.ru_nvcsw == u2.ru_nvcsw && u1.ru_nivcsw == u2.ru_nivcsw)
++    {
++#ifdef __ANDROID__
++        if (turns_count( turns, before, fsync_ticks(), 0, fsync_ticks_per_second() ) && turns_rest())
++        {
++            const struct timespec rest = { 0, turns_rest() };
++            nanosleep( &rest, NULL );
++            turns_rested( turns, fsync_ticks() );
++            return STATUS_SUCCESS;
++        }
++#endif
++        return STATUS_NO_YIELD_PERFORMED;
++    }
++#ifdef __ANDROID__
++    turns_count( turns, before, fsync_ticks(), 1, fsync_ticks_per_second() );
++#endif
+ #endif
+     return STATUS_SUCCESS;
+ #else
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -118,6 +118,7 @@ struct ntdll_thread_data
+     void                     *jmp_buf;       /* setjmp buffer for exception handling */
+     int                      *fsync_apc_futex;
+     unsigned int              patience[2];   /* on objects and alerts, see wine/fsync_android.h */
++    ULONGLONG                 turns[2];      /* struct turns, see wine/turns_android.h */
+ };
+ 
+ C_ASSERT( sizeof(struct ntdll_thread_data) <= sizeof(((TEB *)0)->GdiTebBatch) );
+diff --git b/include/wine/turns_android.h b/include/wine/turns_android.h
+new file mode 100644
+--- /dev/null
++++ b/include/wine/turns_android.h
+@@ -0,0 +1,46 @@
++/*
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ * Copyright (c) 2026 Spetnaz971
++ *
++ * Threads that give up their turn over and over
++ *
++ * Some games wait for an image, or for the right time, with a loop of Sleep(0). When no other
++ * thread wants the processor, each turn comes back at once: the loop keeps the fastest processor
++ * of the phone at its highest frequency, heats it up and does nothing.
++ */
++
++#ifndef __WINE_TURNS_ANDROID_H
++#define __WINE_TURNS_ANDROID_H
++
++#include <stdint.h>
++
++/* In microseconds. */
++#define TURNS_IN_VAIN   100     /* before the thread rests */
++#define TURNS_TOGETHER  50      /* longer than that between two turns, the thread was working */
++#define TURNS_REST      50      /* unless DIRECTEC_REST tells otherwise; 0: never */
++
++struct turns
++{
++    uint64_t since;     /* start of the turns in vain, 0 without any */
++    uint64_t last;      /* end of the last turn */
++};
++
++/* Called with the time before and after a turn. Returns 1 if the thread should rest. */
++static inline int turns_count( struct turns *turns, uint64_t before, uint64_t after,
++                               int was_useful, uint64_t per_second )
++{
++    const uint64_t microsecond = per_second / 1000000;
++
++    if (!turns->since || before - turns->last > TURNS_TOGETHER * microsecond) turns->since = before;
++    if (was_useful) turns->since = 0;
++    turns->last = after;
++    return turns->since && after - turns->since >= TURNS_IN_VAIN * microsecond;
++}
++
++/* After a rest: the next one comes at once if the thread still has nothing to do. */
++static inline void turns_rested( struct turns *turns, uint64_t now )
++{
++    turns->last = now;
++}
++
++#endif
