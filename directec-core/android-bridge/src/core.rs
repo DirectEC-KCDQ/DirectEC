@@ -378,6 +378,17 @@ impl Core {
                 remove_folder(&prefix)?;
                 answer(remove_folder(&cache)?)
             }
+            "storage/usage" => {
+                let environments =
+                    folder_size(&self.layout.prefixes()) + folder_size(&self.layout.models());
+                Ok(json!({
+                    "components": folder_size(&self.layout.components()),
+                    "environments": environments,
+                    "saves": folder_size(&self.all_saves()),
+                    "caches": folder_size(&self.layout.caches()),
+                }))
+            }
+            "storage/clear-caches" => answer(remove_folder(&self.layout.caches())?),
             "shaders/status" => shaders::status(self, &read(request)?),
             "shaders/offer" => shaders::offer(self, &read(request)?),
             "shaders/receive" => shaders::receive(self, &read(request)?),
@@ -457,7 +468,11 @@ impl Core {
     }
 
     fn saves(&self, prefix: &str) -> Result<PathBuf, Failure> {
-        Ok(self.layout.files.join("saves").join(check_name(prefix)?))
+        Ok(self.all_saves().join(check_name(prefix)?))
+    }
+
+    fn all_saves(&self) -> PathBuf {
+        self.layout.files.join("saves")
     }
 
     pub fn vault(&self, prefix: &str) -> Result<Vault, Failure> {
@@ -709,6 +724,35 @@ mod tests {
             );
         }
         assert!(outside.exists());
+    }
+
+    #[test]
+    fn caches_are_cleared_without_touching_the_rest() {
+        let f = Fixture::new();
+        let files = f.directory.path().join("files");
+        let usage = || f.call("storage/usage", json!({})).unwrap();
+        let empty = json!({ "components": 0, "environments": 0, "saves": 0, "caches": 0 });
+        assert_eq!(usage(), empty);
+        for (file, size) in [
+            ("components/dxvk/a/d3d11.dll", 1),
+            ("prefixes/dmc4/drive_c/save.dat", 10),
+            ("windows/proton-11/system.reg", 100),
+            ("saves/dmc4/1/a.sav", 1_000),
+            ("cache/0123/gpu/a.bin", 10_000),
+            ("cache/4567/dxvk/b.bin", 10_000),
+        ] {
+            let path = files.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, vec![0; size]).unwrap();
+        }
+        let mut expected =
+            json!({ "components": 1, "environments": 110, "saves": 1_000, "caches": 20_000 });
+        assert_eq!(usage(), expected);
+        f.call("storage/clear-caches", json!({})).unwrap();
+        expected["caches"] = json!(0);
+        assert_eq!(usage(), expected);
+        // Twice does no harm.
+        f.call("storage/clear-caches", json!({})).unwrap();
     }
 
     #[test]

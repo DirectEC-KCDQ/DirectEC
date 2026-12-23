@@ -65,5 +65,33 @@
     "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/components",
     "body": "",
     "assets": []
+  },
+  {
+    "tag_name": "update",
+    "name": "Mises à jour",
+    "draft": false,
+    "published_at": "2030-01-03T18:00:00Z",
+    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/update",
+    "body": "",
+    "assets": [
+      {
+        "name": "DirectEC-9.10.0.apk",
+        "size": 31457280,
+        "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.10.0.apk"
+      },
+      {
+        "name": "DirectEC-9.9.0.apk",
+        "size": 31457280,
+        "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.9.0.apk"
+      },
+      {
+        "name": "DirectEC-9.11.0.apk",
+        "size": 31457280,
+        "digest": null,
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.11.0.apk"
+      }
+    ]
   }
 ]

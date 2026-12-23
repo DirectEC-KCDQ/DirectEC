@@ -24,6 +24,8 @@ PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", "
 KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver", "windows-modules"}
 # Components are hosted here, see host_components.py. This release is not an update.
 HOSTED_TAG = "components"
+# Holds the application itself, as DirectEC-<version>.apk: phones are offered the newest.
+UPDATE_TAG = "update"
 HOST = f"https://github.com/DirectEC-KCDQ/DirectEC/releases/download/{HOSTED_TAG}/"
 # Who may provide components: their authors, DirectEC, and two publishers chosen by the
 # owner of the project. Arihany builds from the sources of the authors with public
@@ -82,6 +84,18 @@ def read_release(release: dict) -> dict:
     return article
 
 
+def read_update(releases: list[dict]) -> dict | None:
+    """The newest application of the channel of updates, if its content can be checked."""
+    found = []
+    for asset in (a for r in releases if r["tag_name"] == UPDATE_TAG for a in r["assets"]):
+        match = re.fullmatch(r"DirectEC-(\d+(?:\.\d+)*)\.apk", asset["name"])
+        sha256 = (asset.get("digest") or "").removeprefix("sha256:")
+        if match and SHA256.fullmatch(sha256):
+            file = {"version": match[1], "url": asset["browser_download_url"], "sha256": sha256, "bytes": asset["size"]}
+            found.append(([int(part) for part in match[1].split(".")], file))
+    return max(found, key=lambda f: f[0])[1] if found else None
+
+
 def is_copyleft(entry: dict) -> bool:
     return "GPL" in entry["license"]
 
@@ -119,11 +133,13 @@ def build(releases: list[dict], news: Path) -> dict:
     check_catalog(catalog)
     articles = [read_article(path) for path in sorted(news.glob("*.md"))]
     published = [r for r in releases if not r.get("draft") and r.get("published_at")]
-    articles += [read_release(r) for r in published if r["tag_name"] != HOSTED_TAG]
+    articles += [read_release(r) for r in published if r["tag_name"] not in (HOSTED_TAG, UPDATE_TAG)]
     ids = [article["id"] for article in articles]
     require(len(ids) == len(set(ids)), "news: identifier used twice")
     articles.sort(key=lambda a: (a["date"], a["id"]), reverse=True)
-    return {"schema": SCHEMA, "news": articles[:LONGEST_NEWS], "catalog": catalog}
+    feed = {"schema": SCHEMA, "news": articles[:LONGEST_NEWS], "catalog": catalog}
+    update = read_update(published)
+    return {**feed, "update": update} if update else feed
 
 
 def text_of(value: dict) -> str:

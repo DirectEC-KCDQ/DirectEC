@@ -54,5 +54,11 @@
         "required": true
       }
     ]
+  },
+  "update": {
+    "version": "9.10.0",
+    "url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.10.0.apk",
+    "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "bytes": 31457280
   }
 }

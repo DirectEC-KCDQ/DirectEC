@@ -6,6 +6,10 @@
 //! ways. Only the inputs and the window have functions of their own.
 
 mod core;
+#[cfg(any(target_os = "android", test))]
+mod direct3d;
+#[cfg(any(target_os = "android", test))]
+mod graphics;
 #[cfg(target_os = "android")]
 mod hardware;
 #[cfg(target_os = "android")]

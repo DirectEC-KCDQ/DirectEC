@@ -23,13 +23,19 @@ LIBRARIES = {
     "directec_trampoline",
     "directec_vulkan",
 }
-ASSETS = {"assets/runtime/catalog.json", "assets/runtime/runtime-libs.zip"}
+ASSETS = {
+    "assets/legal/privacy.txt",
+    "assets/legal/terms.txt",
+    "assets/runtime/catalog.json",
+    "assets/runtime/runtime-libs.zip",
+}
 PERMISSIONS = {
     "INTERNET",
     "ACCESS_NETWORK_STATE",
     "FOREGROUND_SERVICE",
     "FOREGROUND_SERVICE_SPECIAL_USE",
     "MANAGE_EXTERNAL_STORAGE",
+    "REQUEST_INSTALL_PACKAGES",
     "VIBRATE",
 }
 # Packages of analytics, advertising, push messages and crash reports.

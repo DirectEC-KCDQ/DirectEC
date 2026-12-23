@@ -4,16 +4,12 @@ package io.github.spetnaz971.directec.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,13 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.spetnaz971.directec.BuildConfig
-import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.KeyboardLayout
+import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,10 +33,21 @@ private const val SHOWN_LINES = 400
 @Composable
 fun OptionsScreen(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
-    val hardware by model.hardware.collectAsStateWithLifecycle()
     val change = model.preferences::change
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Réglages", onBack = null, emoji = Emoji.Settings) }
+        item { ScreenTitle("Paramètres", onBack = null, emoji = Emoji.Settings) }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Mode de rotation") {
+                Choice(Rotation.entries.map { it to it.label }, options.rotation, { change { old -> old.copy(rotation = it) } })
+                Help(
+                    when (options.rotation) {
+                        Rotation.System -> "Les menus suivent l'orientation du téléphone."
+                        Rotation.Vertical -> "Les menus restent debout. Les jeux se jouent toujours à l'horizontale."
+                        Rotation.Console -> "Les menus restent à l'horizontale, comme sur une console."
+                    },
+                )
+            }
+        }
         item {
             Panel(Modifier.fillMaxWidth(), "Apparence") {
                 Choice(Theme.entries.map { it to it.label }, options.theme, { change { old -> old.copy(theme = it) } })
@@ -53,10 +58,27 @@ fun OptionsScreen(model: AppModel) {
             }
         }
         item {
+            Panel(Modifier.fillMaxWidth(), "Sons") {
+                SwitchRow(
+                    "Sons des touches", options.playsSounds, { change { old -> old.copy(playsSounds = it) } },
+                    "Effets sonores des déplacements à la manette et des alertes.",
+                )
+                SwitchRow(
+                    "Touches de la manette", options.playsPadSounds, { change { old -> old.copy(playsPadSounds = it) } },
+                    "Son et léger retour haptique à l'appui sur les joysticks, A, B et les autres touches.",
+                )
+                SwitchRow(
+                    "Téléchargement terminé", options.playsDownloadSound, { change { old -> old.copy(playsDownloadSound = it) } },
+                    "Un son quand un jeu ou une ressource est prêt.",
+                )
+                Help("Dans les menus seulement : pendant une partie, seul le jeu se fait entendre.")
+            }
+        }
+        item {
             Panel(Modifier.fillMaxWidth(), "En jeu") {
                 SwitchRow(
                     "Boutons virtuels", options.showsTouchPad,
-                    { change { old -> old.copy(showsTouchPad = it) } }, "Affichée quand aucune manette n'est branchée.",
+                    { change { old -> old.copy(showsTouchPad = it) } }, "Affichés quand aucune manette n'est branchée.",
                 )
                 SwitchRow(
                     "Manettes vues comme des Xbox", options.actsAsXbox,
@@ -74,7 +96,7 @@ fun OptionsScreen(model: AppModel) {
             }
         }
         item {
-            Panel(Modifier.fillMaxWidth(), "Aide et confidentialité") {
+            Panel(Modifier.fillMaxWidth(), "En ligne") {
                 SwitchRow(
                     "Pochettes en ligne", options.looksForCovers == true, { model.lookForCovers(it) },
                     "Le nom des jeux sans pochette est envoyé à la boutique Steam, sans compte.",
@@ -83,29 +105,13 @@ fun OptionsScreen(model: AppModel) {
                     "Shaders des autres joueurs", options.receivesShaders == true, { model.receiveShaders(it) },
                     "Demandés à GitHub en Wi-Fi, une fois par jour et par jeu, sans compte.",
                 )
-                ActionButton("Revoir les info-bulles", { model.preferences.changeSeenTips(emptySet()) })
-            }
-        }
-        hardware?.let {
-            item {
-                Panel(Modifier.fillMaxWidth(), "Ce téléphone") {
-                    Text("Processeur : ${it.soc}")
-                    Text("Graphismes : ${it.gpu.ifEmpty { "aucun pilote Vulkan" }}")
-                    Text("Mémoire : ${readableSize(it.ramMb.toLong() shl 20)}")
-                    Text("Écran : ${it.displayWidth} × ${it.displayHeight}, ${it.refreshHz.toInt()} Hz${if (it.hdr) ", HDR" else ""}")
-                }
             }
         }
         item {
-            Panel(Modifier.fillMaxWidth(), "À propos") {
-                // On white: a part of its name is dark.
-                Surface(shape = MaterialTheme.shapes.medium, color = Color.White) {
-                    Image(painterResource(R.drawable.logo), "Logo de DirectEC", Modifier.padding(16.dp).height(120.dp))
-                }
-                Text("DirectEC ${BuildConfig.VERSION_NAME}")
-                Help("Aucun compte, aucune publicité, aucun pisteur. DirectEC ne se connecte que pour télécharger un composant, afficher les actualités, chercher une pochette ou recevoir des shaders, et seulement avec ton accord.")
-                ActionButton("Journal Direct Debug", { model.open(Screen.Log) })
-                ActionButton("Licences des composants", { model.open(Screen.About) })
+            Panel(Modifier.fillMaxWidth()) {
+                LinkRow("Stockage", "Place prise par DirectEC et par les jeux, composants, cache", { model.open(Screen.Storage) })
+                LinkRow("Aide", "Signaler un problème, journal, info-bulles", { model.open(Screen.Feedback) })
+                LinkRow("À propos", "Appareil, mises à jour, contrat, confidentialité, licences", { model.open(Screen.About) })
             }
         }
     }
@@ -131,12 +137,12 @@ fun LogScreen(model: AppModel) {
 }
 
 @Composable
-fun AboutScreen(model: AppModel) {
+fun ComponentLicencesScreen(model: AppModel) {
     val links = LocalUriHandler.current
     val catalog by model.setup.catalog.collectAsStateWithLifecycle()
     val (modules, components) = catalog.components.partition { it.kind == "windows-modules" }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenTitle("Licences", model::back) }
+        item { ScreenTitle("Licences et mentions légales", model::back) }
         item {
             Panel(Modifier.fillMaxWidth(), "Dans l'application") {
                 Text("DirectEC contient des bibliothèques libres. Merci à leurs auteurs.")

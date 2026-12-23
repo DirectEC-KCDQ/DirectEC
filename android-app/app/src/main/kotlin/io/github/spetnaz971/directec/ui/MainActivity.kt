@@ -3,7 +3,11 @@
 package io.github.spetnaz971.directec.ui
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.session.PlayGame
 import io.github.spetnaz971.directec.session.SessionLaunch
 
@@ -53,6 +58,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Before anything is drawn: the screen would turn during the opening.
+        turn(model.preferences.options.value.rotation)
         // Not when the screen was only turned, nor for those who switched the animations of Android off.
         val opens = savedInstanceState == null && ValueAnimator.areAnimatorsEnabled() && model.preferences.options.value.playsOpening
         setContent {
@@ -62,6 +69,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(options.playsOpening) {
                 splashScreen.setSplashScreenTheme(if (options.playsOpening) R.style.DirectEC else R.style.DirectEC_Plain)
             }
+            LaunchedEffect(options.rotation) { turn(options.rotation) }
             DirectEcTheme(options.theme) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     App(model, isCovered = isOpening)
@@ -69,6 +77,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun turn(rotation: Rotation) {
+        requestedOrientation = when (rotation) {
+            Rotation.System -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            Rotation.Vertical -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            Rotation.Console -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    // Public in Android, wrongly reported in the class of AndroidX.
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        model.sounds.soundOf(event)?.let {
+            model.sounds.play(it)
+            // Felt as much as heard.
+            if (it == Sound.Press && model.preferences.options.value.playsPadSounds) {
+                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 }
 
@@ -93,6 +122,7 @@ fun App(model: AppModel, isCovered: Boolean = false) {
         if (screen == Screen.AddGame) model.cancelImport()
         model.back()
     }
+    LaunchedEffect(notice) { if (notice != null) model.sounds.play(Sound.Alert) }
     val states = rememberSaveableStateHolder()
     Ambient(model, screen)
     CompositionLocalProvider(LocalTipAnchors provides anchors) {
@@ -138,7 +168,13 @@ private fun Content(
         Screen.AddGame -> AddGameScreen(model)
         Screen.Log -> LogScreen(model)
         Screen.About -> AboutScreen(model)
+        Screen.ComponentLicences -> ComponentLicencesScreen(model)
         Screen.Licences -> LicencesScreen(model)
+        Screen.Device -> DeviceScreen(model)
+        Screen.Storage -> StorageScreen(model)
+        Screen.Feedback -> FeedbackScreen(model)
+        Screen.Updates -> UpdatesScreen(model)
+        is Screen.Legal -> LegalScreen(model, screen.text)
     }
 }
 

@@ -57,6 +57,21 @@ data class Probe(
     val gpu: String,
     val vulkan: String,
     @SerialName("bc_textures") val bcTextures: Boolean,
+    /** Name and version of the graphics driver of the system. */
+    val driver: String = "",
+    val direct3d: List<DirectX> = emptyList(),
+)
+
+/** What a version of DirectX does with the graphics driver of the system. */
+@Serializable
+data class DirectX(
+    val version: String,
+    /** Whether its games can start. */
+    val works: Boolean,
+    /** Highest feature level given to a game. */
+    val level: String,
+    /** What the driver lacks for that version to start, or to be complete. */
+    val missing: List<String> = emptyList(),
 )
 
 @Serializable
@@ -79,6 +94,16 @@ data class Progress(val stage: String, val bytes: Long)
 
 @Serializable
 data class Usage(val prefix: Long, val cache: Long)
+
+/** Sizes of the folders of DirectEC. */
+@Serializable
+data class StorageUsage(
+    val components: Long,
+    /** Windows and what is installed in it, as the games of Steam. */
+    val environments: Long,
+    val saves: Long,
+    val caches: Long,
+)
 
 /** What the files of a game say about it. */
 @Serializable

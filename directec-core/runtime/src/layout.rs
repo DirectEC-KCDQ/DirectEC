@@ -28,7 +28,11 @@ impl Layout {
 
     /// A Windows environment as this Wine makes it, that new games start from.
     pub fn model(&self, wine: &str) -> PathBuf {
-        self.files.join("windows").join(wine)
+        self.models().join(wine)
+    }
+
+    pub fn models(&self) -> PathBuf {
+        self.files.join("windows")
     }
 
     /// Sockets live here. Kept short: a Unix socket path is limited to 107 bytes.
@@ -51,7 +55,12 @@ impl Layout {
 
     /// Shader and translated-code caches of one game.
     pub fn cache(&self, fingerprint: &str) -> PathBuf {
-        self.files.join("cache").join(fingerprint)
+        self.caches().join(fingerprint)
+    }
+
+    /// Those of all the games.
+    pub fn caches(&self) -> PathBuf {
+        self.files.join("cache")
     }
 
     /// `(name expected by Wine, library shipped in the APK)`.

@@ -191,3 +191,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: at 95 % of the heat Android allows, a game goes to 30 images per second at
   once, never under, instead of going down step by step. The screen goes to 60 Hz
   meanwhile: at 144 Hz, 30 would be 28.8. The switch is in the side bar.
+- 2026-12-23: the tab "Réglages" became "Paramètres": rotation, sounds of the menus, storage
+  (sizes, components, cache), help (a comment prepared for the issues of GitHub, sent by the
+  player) and about (phone, updates, terms, privacy, licences). The table of DirectX is
+  computed from the real driver with the conditions of DXVK 3.2.1 and VKD3D-Proton 3.2
+  (`android-bridge/src/direct3d.rs`). Updates come from the release `update`, which does not
+  exist yet. Never tried on a phone: the installation of an update, the copy of a picture,
+  the sounds. The two legal texts were not read by a lawyer.

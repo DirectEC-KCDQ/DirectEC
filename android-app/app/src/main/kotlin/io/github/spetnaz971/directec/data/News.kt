@@ -55,8 +55,12 @@ data class Article(
     val files: List<NewsFile> = emptyList(),
 )
 
+/** The application itself, in the channel of updates. */
 @Serializable
-data class Feed(val schema: Int, val news: List<Article>, val catalog: Catalog? = null)
+data class Update(val version: String, val url: String, val sha256: String, val bytes: Long)
+
+@Serializable
+data class Feed(val schema: Int, val news: List<Article>, val catalog: Catalog? = null, val update: Update? = null)
 
 @Serializable
 private data class Kept(
@@ -89,6 +93,9 @@ class News(private val file: File, private val url: String = FEED, private val n
 
     /** The last published catalogue, null if there is none. */
     val catalog: Catalog? get() = kept.feed?.catalog?.takeIf { it.schema == Catalog.SCHEMA }
+
+    /** The last published application, null if there is none. */
+    val update: Update? get() = kept.feed?.update
 
     /** [isAsked] when the player pressed the button, rather than opened the page. */
     suspend fun refresh(isAsked: Boolean) = mutex.withLock {

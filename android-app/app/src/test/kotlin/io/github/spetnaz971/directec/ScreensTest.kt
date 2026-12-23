@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec
 
 import android.app.Application
+import android.app.usage.StorageStatsManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -10,6 +11,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import android.os.storage.StorageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOn
@@ -34,6 +38,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -52,6 +57,7 @@ import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Place
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
@@ -72,6 +78,7 @@ import io.github.spetnaz971.directec.session.TouchPadView
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
+import io.github.spetnaz971.directec.ui.LegalText
 import io.github.spetnaz971.directec.ui.Screen
 import io.github.spetnaz971.directec.ui.Tab
 import io.github.spetnaz971.directec.ui.Tip
@@ -91,6 +98,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -750,7 +758,7 @@ class ScreensTest {
     @Test
     fun `the licences tell what is inside and what is not free`() {
         val model = show(FakeCore.ready(), Theme.Night)
-        model.open(Screen.About)
+        model.open(Screen.ComponentLicences)
         waitFor("Dans l'application")
         picture("licences-night")
         val list = compose.onNode(hasScrollToNodeAction())
@@ -764,19 +772,92 @@ class ScreensTest {
         for (name in listOf("androidx.compose", "libgnutls", "Fossilize")) text.performScrollToNode(hasText(name, substring = true))
     }
 
+    private fun scrollTo(text: String) = compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+
     @Test
-    fun `options are listed`() {
+    fun `the settings are listed`() {
         val model = show(FakeCore.ready(), Theme.Day)
         model.open(Screen.Main(Tab.Options))
-        waitFor("Apparence")
-        picture("options-day")
-        val list = compose.onNode(hasScrollToNodeAction())
-        list.performScrollToNode(hasText("Licences des composants"))
-        compose.onNodeWithContentDescription("Logo de DirectEC").assertIsDisplayed()
-        picture("about-day")
-        list.performScrollToNode(hasText("Animation d'ouverture"))
+        waitFor("Mode de rotation")
+        click("Console")
+        waitFor("comme sur une console")
+        picture("settings-day")
+        scrollTo("Animation d'ouverture")
         click("Animation d'ouverture")
-        waitUntil { !model.preferences.options.value.playsOpening }
-        assertFalse(Preferences(ApplicationProvider.getApplicationContext()).options.value.playsOpening)
+        for (sound in listOf("Sons des touches", "Touches de la manette", "Téléchargement terminé")) {
+            scrollTo(sound)
+            click(sound)
+        }
+        waitUntil { !model.preferences.options.value.playsDownloadSound }
+        picture("settings-sounds-day")
+        val kept = Preferences(ApplicationProvider.getApplicationContext()).options.value
+        assertEquals(Rotation.Console, kept.rotation)
+        assertFalse(kept.playsOpening || kept.playsSounds || kept.playsPadSounds || kept.playsDownloadSound)
+        for (link in listOf("Stockage", "Aide", "À propos")) scrollTo(link)
+        picture("settings-links-day")
+    }
+
+    @Test
+    fun `about leads to the phone, the updates and the texts`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.About)
+        compose.onNodeWithContentDescription("Logo de DirectEC").assertIsDisplayed()
+        picture("about-night")
+        scrollTo("Infos de l'appareil")
+        click("Infos de l'appareil")
+        waitFor("Adreno (TM) 840")
+        picture("device-night")
+        scrollTo("Compatibilité DirectX")
+        scrollTo("DirectX 12.2")
+        waitFor("sparseResidencyAliased, shaderResourceResidency")
+        picture("device-directx-night")
+        for ((text, words) in listOf(LegalText.Terms to "7. Marques", LegalText.Privacy to "Autorisations d'Android")) {
+            model.open(Screen.Legal(text))
+            waitFor("Version du")
+            scrollTo(words)
+        }
+        picture("privacy-night")
+        model.open(Screen.Updates)
+        waitFor("Vérifier maintenant")
+        picture("updates-night")
+    }
+
+    @Test
+    fun `the room is told, and can be made`() {
+        val core = FakeCore.ready()
+        val folder = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "Hollow").apply { mkdirs() }
+        File(folder.parentFile, "leftover.zip").writeBytes(ByteArray(10))
+        shadowOf(ApplicationProvider.getApplicationContext<Application>().getSystemService(StorageStatsManager::class.java))
+            .setStorageDeviceFreeAndTotalBytes(StorageManager.UUID_DEFAULT, 612_000_000_000, 1_024_000_000_000)
+        val model = show(core, Theme.Night, listOf(games[1].copy(folder = folder.path, isCopied = true)))
+        model.open(Screen.Storage)
+        waitFor("libres sur 1,0 To")
+        waitFor("DirectEC et ses jeux")
+        picture("storage-night")
+        scrollTo("Vider le cache")
+        click("Vider le cache")
+        waitFor("Les shaders appris")
+        compose.onAllNodes(hasText("Vider le cache"))[1].performClick()
+        waitUntil { core.caches == 0L && !File(folder.parentFile, "leftover.zip").exists() }
+        scrollTo("dxvk-3.2.1")
+        picture("storage-components-night")
+        compose.onNodeWithContentDescription("Supprimer dxvk-3.2.1").performClick()
+        waitFor("Supprimer dxvk-3.2.1 ?")
+        compose.onNode(hasText("Supprimer")).performClick()
+        waitUntil { "components/remove" in core.calls }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `a problem can be told`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.Feedback)
+        waitFor("Commentaires")
+        compose.onNode(hasText("Continuer sur GitHub")).assertIsNotEnabled()
+        compose.onNode(hasText("Description du problème")).performTextInput("L'image devient noire après la vidéo.")
+        compose.onNode(hasText("Continuer sur GitHub")).assertIsEnabled()
+        picture("feedback-portrait-night")
+        click("Revoir les info-bulles")
+        waitUntil { model.preferences.seenTips.value.isEmpty() && model.screens.value.last() == Screen.Main(Tab.Games) }
     }
 }

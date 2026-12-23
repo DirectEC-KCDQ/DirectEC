@@ -35,6 +35,23 @@ fun readableDuration(seconds: Long): String {
     }
 }
 
+/** The name players know a processor by, null for the others. */
+fun chipName(model: String): String? = when (model.uppercase()) {
+    "SM8850" -> "Snapdragon 8 Elite Gen 5"
+    "SM8750" -> "Snapdragon 8 Elite"
+    "SM8650" -> "Snapdragon 8 Gen 3"
+    "SM8550" -> "Snapdragon 8 Gen 2"
+    "SM8475" -> "Snapdragon 8+ Gen 1"
+    "SM8450" -> "Snapdragon 8 Gen 1"
+    "SM8350" -> "Snapdragon 888"
+    "MT6991" -> "Dimensity 9400"
+    "MT6989" -> "Dimensity 9300"
+    "MT6985" -> "Dimensity 9200"
+    "S5E9955" -> "Exynos 2500"
+    "S5E9945" -> "Exynos 2400"
+    else -> null
+}
+
 /** Initials shown when a game has no picture. */
 fun initials(name: String): String =
     name.split(' ').filter { it.isNotEmpty() }.take(3).joinToString("") { it.take(1).uppercase() }

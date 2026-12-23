@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Rumble of the controllers. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Updates of DirectEC itself, when the player asks for them. Android asks each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Only asked to play a game from its own folder instead of copying it. -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"

@@ -18,6 +18,7 @@ import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Executable
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.NativeBackend
+import io.github.spetnaz971.directec.core.Probe
 import io.github.spetnaz971.directec.core.Remedy
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.SaveCopy
@@ -28,6 +29,7 @@ import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.WindowsModule
+import io.github.spetnaz971.directec.data.Capture
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Covers
@@ -42,14 +44,21 @@ import io.github.spetnaz971.directec.data.Shelf
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StoreGame
 import io.github.spetnaz971.directec.data.copyTree
+import io.github.spetnaz971.directec.data.Storage
+import io.github.spetnaz971.directec.data.Update
+import io.github.spetnaz971.directec.data.Updates
+import io.github.spetnaz971.directec.data.clearCaches
 import io.github.spetnaz971.directec.data.decodePicture
 import io.github.spetnaz971.directec.data.describePhone
 import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.gameId
+import io.github.spetnaz971.directec.data.importCapture
 import io.github.spetnaz971.directec.data.isPlainName
+import io.github.spetnaz971.directec.data.measureStorage
 import io.github.spetnaz971.directec.data.pathOfTree
 import io.github.spetnaz971.directec.data.readPicture
 import io.github.spetnaz971.directec.data.readableName
+import io.github.spetnaz971.directec.data.roomOf
 import io.github.spetnaz971.directec.data.valueOf
 import io.github.spetnaz971.directec.session.SessionLaunch
 import io.github.spetnaz971.directec.session.SessionOutcome
@@ -78,7 +87,7 @@ enum class Tab(val label: String) {
     Steam("Steam"),
     Components("Composants"),
     News("Actualités"),
-    Options("Réglages"),
+    Options("Paramètres"),
 }
 
 /** Always the last version, from Valve itself. Never part of DirectEC. */
@@ -104,7 +113,19 @@ sealed interface Screen {
 
     data object About : Screen
 
+    data object ComponentLicences : Screen
+
     data object Licences : Screen
+
+    data object Device : Screen
+
+    data object Storage : Screen
+
+    data object Feedback : Screen
+
+    data object Updates : Screen
+
+    data class Legal(val text: LegalText) : Screen
 }
 
 /** Steps of the import of a game. */
@@ -140,6 +161,8 @@ class AppModel @JvmOverloads constructor(
     val covers = Covers(File(application.filesDir, "covers"), decode)
     private val shelf = Shelf(application, core, library, covers, store) { preferences.options.value.looksForCovers == true }
     val news = News(File(application.filesDir, "news.json"))
+    val updates = Updates(application, news)
+    val sounds = Sounds(application) { preferences.options.value }
     val shaderLibrary = ShaderLibrary(core, File(application.filesDir, "shaders.json"), File(application.cacheDir, "shaders"), shaderSource)
 
     private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
@@ -201,7 +224,8 @@ class AppModel @JvmOverloads constructor(
     fun install(entries: List<CatalogEntry>) {
         viewModelScope.launch {
             // One after the other: the first failure is enough to understand.
-            for (entry in entries) if (!setup.install(entry)) break
+            for (entry in entries) if (!setup.install(entry)) return@launch
+            sounds.play(Sound.Done)
         }
     }
 
@@ -259,6 +283,7 @@ class AppModel @JvmOverloads constructor(
             copyTree(context.contentResolver, located.tree, target) { copied, total ->
                 mutableImport.value = Import.Copying(copied, total)
             }
+            sounds.play(Sound.Done)
             search(target, isCopied = true)
         }
         importJob?.invokeOnCompletion { if (mutableImport.value is Import.Copying) mutableImport.value = Import.Picking }
@@ -411,6 +436,7 @@ class AppModel @JvmOverloads constructor(
             // Yesterday's version may be gone from the servers it would ask.
             installer.delete()
             download(STEAM_SETUP, installer) { mutableSteamDownload.value = it }
+            sounds.play(Sound.Done)
         } finally {
             mutableSteamDownload.value = null
         }
@@ -602,6 +628,38 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
+    // Settings
+
+    /** What the graphics driver of the system can do. */
+    suspend fun probe(): Probe = core.probe()
+
+    suspend fun room(): Pair<Long, Long> = roomOf(context)
+
+    suspend fun storage(): Storage = measureStorage(context, core, library.games.value)
+
+    fun clearCaches() = attempt("Cache non vidé") { clearCaches(context, core) }
+
+    fun searchUpdate() = attempt { updates.search() }
+
+    fun update(update: Update) = attempt {
+        if (updates.fetch(update)) {
+            sounds.play(Sound.Done)
+            updates.install(update)
+        }
+    }
+
+    fun importCapture(picture: Uri, then: (Capture) -> Unit) = attempt("Image refusée") { then(importCapture(context, picture)) }
+
+    /** Writes [text] where the player wants. */
+    fun export(text: String, target: Uri) = attempt("Export impossible") {
+        withContext(Dispatchers.IO) {
+            val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
+            output.bufferedWriter().use { it.write(text) }
+        }
+    }
+
+    override fun onCleared() = sounds.release()
+
     // Log
 
     suspend fun lastLog(): String = withContext(Dispatchers.IO) {
@@ -609,13 +667,7 @@ class AppModel @JvmOverloads constructor(
         if (file.exists()) file.readText() else ""
     }
 
-    fun exportLog(target: Uri) = attempt("Export impossible") {
-        val text = lastLog()
-        withContext(Dispatchers.IO) {
-            val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
-            output.bufferedWriter().use { it.write(text) }
-        }
-    }
+    fun exportLog(target: Uri) = viewModelScope.launch { export(lastLog(), target) }
 
     companion object {
         /** What the button of a [Notice] does, null without a button. */

@@ -31,6 +31,9 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
   - `version`: present when the publication holds the application itself.
   - `files[]`: packages to install, with `name`, `url`, `sha256` and `bytes`. A client
     must check `sha256` before using a file.
+- `update`: the newest application of the channel of updates, with `version`, `url`,
+  `sha256` and `bytes`. Absent when there is none. Android refuses it unless it has the
+  same signature as the installed one.
 - `catalog`: same format as
   [`third_party/manifests/catalog.json`](../third_party/manifests/catalog.json). A client
   uses the highest `revision` it knows. For each component:
@@ -44,7 +47,11 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
 
 - **An announcement**: add `api/news/<year>-<month>-<day>-<name>.md` to `main`, with a
   title (`# …`) and a text, in French: players read it.
-- **An update**: publish a GitHub release. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz`, `.tar.gz` and
+- **An update of the application**: add `DirectEC-<version>.apk`, signed with the key of the
+  project, to the release `update`, then run the workflow `API` by hand: GitHub does not
+  tell it about files added to a release. Phones are offered the highest version when the
+  player looks for updates.
+- **Other files**: publish a GitHub release. Its `.zip`, `.wcp`, `.tar.zst`, `.tar.xz`, `.tar.gz` and
   `.so` files can then be installed from the application, and an `.apk` is announced as
   a new version. GitHub computes the digests.
 - **A component of the catalogue**: change the manifest and increase its `revision`. Only

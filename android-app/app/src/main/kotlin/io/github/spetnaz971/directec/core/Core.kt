@@ -164,6 +164,13 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         request("games/forget", buildJsonObject { data(prefix, fingerprint) })
     }
 
+    suspend fun storage(): StorageUsage = ask("storage/usage")
+
+    /** The caches of all the games. */
+    suspend fun clearCaches() {
+        request("storage/clear-caches", buildJsonObject {})
+    }
+
     suspend fun probe(): Probe = ask("hardware/probe")
 
     suspend fun shaders(session: SessionRequest): ShaderStatus = ask("shaders/status") { session(session) }

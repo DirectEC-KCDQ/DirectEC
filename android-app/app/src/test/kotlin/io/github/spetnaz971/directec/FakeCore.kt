@@ -23,6 +23,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     var picture: File? = null
     var steam = """{"is_installed":false,"apps":[]}"""
     var hasNewSaves = false
+    var caches = 1_350_000_000L
     val saves = mutableListOf<JsonElement>()
 
     /** Recorded by the player, only met by others, compiled. */
@@ -61,8 +62,18 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         "components/remove" -> parts.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
         "jobs/progress", "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
         "hardware/probe" -> parse(
-            """{"page_size":4096,"cpu_features":["asimd"],"gpu":"Adreno (TM) 840","vulkan":"1.4.0","bc_textures":true}""",
+            """{"page_size":4096,"cpu_features":["asimd"],"gpu":"Adreno (TM) 840","vulkan":"1.4.295","bc_textures":true,"driver":"Qualcomm Technologies Inc. Adreno Vulkan Driver 0.842.44",
+                "direct3d":[{"version":"10","works":true,"level":"10_1","missing":[]},{"version":"11","works":true,"level":"11_1","missing":[]},
+                {"version":"12","works":true,"level":"11_1","missing":["sparseResidencyAliased","shaderResourceResidency","shaderResourceMinLod"]},
+                {"version":"12.2","works":false,"level":"","missing":["sparseResidencyAliased","fragmentShaderPixelInterlock"]}]}""",
         )
+        "storage/usage" -> parse(
+            """{"components":2140000000,"environments":31200000000,"saves":48000000,"caches":$caches}""",
+        )
+        "storage/clear-caches" -> {
+            caches = 0
+            JsonNull
+        }
         "games/find" -> parse(
             """[{"path":"DevilMayCry4SpecialEdition.exe","bytes":28311552,"is_tool":false},
                 {"path":"_CommonRedist/vcredist_x86.exe","bytes":6500000,"is_tool":true}]""",

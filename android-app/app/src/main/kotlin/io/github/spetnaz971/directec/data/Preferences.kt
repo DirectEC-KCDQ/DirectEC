@@ -23,6 +23,13 @@ enum class KeyboardLayout(val code: String, val label: String) {
     American("us", "QWERTY (États-Unis)"),
 }
 
+/** How the menus are held. Games are always played in landscape. */
+enum class Rotation(val label: String) {
+    System("Automatique"),
+    Vertical("Vertical"),
+    Console("Console"),
+}
+
 @Serializable
 data class Options(
     val theme: Theme = Theme.System,
@@ -37,6 +44,13 @@ data class Options(
     val receivesShaders: Boolean? = null,
     /** The animation of the logo, when the application starts. */
     val playsOpening: Boolean = true,
+    val rotation: Rotation = Rotation.System,
+    /** Moves in the menus, and alerts. */
+    val playsSounds: Boolean = true,
+    /** Buttons of the controller, in the menus. */
+    val playsPadSounds: Boolean = true,
+    /** The end of a download. */
+    val playsDownloadSound: Boolean = true,
 )
 
 /** Preferences of the player. Sessions receive a copy, their process being another one. */
@@ -63,6 +77,10 @@ class Preferences(context: Context) {
             putBoolean("touch-pad", options.showsTouchPad)
             putBoolean("xbox", options.actsAsXbox)
             putBoolean("opening", options.playsOpening)
+            putString("rotation", options.rotation.name)
+            putBoolean("sounds", options.playsSounds)
+            putBoolean("pad-sounds", options.playsPadSounds)
+            putBoolean("download-sound", options.playsDownloadSound)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
             options.receivesShaders?.let { putBoolean("online-shaders", it) }
         }
@@ -79,6 +97,10 @@ class Preferences(context: Context) {
             looksForCovers = if (store.contains("online-covers")) store.getBoolean("online-covers", false) else null,
             receivesShaders = if (store.contains("online-shaders")) store.getBoolean("online-shaders", false) else null,
             playsOpening = store.getBoolean("opening", default.playsOpening),
+            rotation = Rotation.entries.find { it.name == store.getString("rotation", null) } ?: default.rotation,
+            playsSounds = store.getBoolean("sounds", default.playsSounds),
+            playsPadSounds = store.getBoolean("pad-sounds", default.playsPadSounds),
+            playsDownloadSound = store.getBoolean("download-sound", default.playsDownloadSound),
         )
     }
 }
