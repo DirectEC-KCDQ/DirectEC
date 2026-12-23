@@ -3,8 +3,11 @@
 use crate::environment::{self, Env};
 use crate::layout::Layout;
 use crate::prefix::HOME;
-use directec_auto_profiler::{PowerMode, Settings, TranslationPreset, Translator, Tristate};
+use directec_auto_profiler::{
+    GpuFamily, PowerMode, Settings, TranslationPreset, Translator, Tristate,
+};
 use directec_components::{Component, Kind};
+use directec_cores::variables::{self, Graphics};
 use directec_direct_debug::Verbosity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -20,6 +23,7 @@ pub struct Stack {
     pub wowbox64: Option<Component>,
     pub box64ec: Option<Component>,
     pub gpu_driver: Option<Component>,
+    pub gpu: GpuFamily,
     pub runtime_libs: Option<Component>,
     pub modules: Vec<Component>,
     pub mono: Option<Component>,
@@ -258,7 +262,6 @@ pub fn plan(
         ("WINESERVER", text(&wine_root.join("bin/wineserver"))),
         ("WINEDEBUG", verbosity.winedebug().into()),
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
-        ("WINEFSYNC", "1".into()),
         ("WINE_DISABLE_FULLSCREEN_HACK", "1".into()),
     ];
     env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
@@ -312,6 +315,13 @@ pub fn plan(
     };
     env.insert("HODLL".into(), translator32.into());
 
+    let is_mesa = stack.gpu_driver.is_some();
+    let graphics = Graphics {
+        is_mesa,
+        is_turnip: is_mesa && stack.gpu.is_adreno(),
+        has_one_queue: !matches!(stack.gpu, GpuFamily::Xclipse | GpuFamily::Other),
+    };
+    env.extend(variables::for_phone(graphics).map(|(k, v)| (k.to_owned(), v.to_owned())));
     environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
     if settings.shader_delivery {
         env.insert("DIRECTEC_SHADERS".into(), text(&cache.join("shaders")));
@@ -529,6 +539,7 @@ mod tests {
             upscaler: None,
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
+            gpu: GpuFamily::Adreno8xx,
             runtime_libs: None,
         }
     }
@@ -644,6 +655,19 @@ mod tests {
     }
 
     #[test]
+    fn the_libraries_get_the_variables_of_the_phone() {
+        let settings = Settings::default();
+        let environment = launch(&settings, &dmc4()).environment;
+        assert_eq!(environment["MESA_DISK_CACHE_SINGLE_FILE"], "1");
+        assert_eq!(environment["VKD3D_CONFIG"], "no_staggered_submit");
+        assert_eq!(environment["DXVK_CONFIG"], "dxvk.tilerMode = False");
+
+        let mut own = Settings::default();
+        own.env.insert("VKD3D_CONFIG".into(), "dxr".into());
+        assert_eq!(launch(&own, &dmc4()).environment["VKD3D_CONFIG"], "dxr");
+    }
+
+    #[test]
     fn windows_speaks_the_chosen_language() {
         let mut settings = Settings::default();
         assert!(!launch(&settings, &dmc4())
@@ -719,7 +743,7 @@ mod tests {
     fn a_frame_rate_limit_can_be_changed_during_the_game() {
         let plan = launch(&Settings::default(), &dmc4());
         assert!(!plan.environment.contains_key("DIRECTEC_FPS_CAP"));
-        assert!(!plan.environment.contains_key("DXVK_CONFIG"));
+        assert!(!plan.environment["DXVK_CONFIG"].contains("FrameRate"));
         let settings = Settings {
             fps_cap: 60,
             ..Default::default()
@@ -727,7 +751,7 @@ mod tests {
         let plan = launch(&settings, &dmc4());
         assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "60");
         assert!(!plan.environment.contains_key("VKD3D_FRAME_RATE"));
-        assert!(!plan.environment.contains_key("DXVK_CONFIG"));
+        assert!(!plan.environment["DXVK_CONFIG"].contains("FrameRate"));
     }
 
     #[test]
@@ -836,7 +860,7 @@ mod tests {
         assert_eq!(plan.environment["DIRECTEC_VRAM_MB"], "8192");
         assert_eq!(
             plan.environment["DXVK_CONFIG"],
-            "dxgi.maxDeviceMemory=8192;d3d9.maxAvailableMemory=4096"
+            "dxvk.tilerMode = False;dxgi.maxDeviceMemory=8192;d3d9.maxAvailableMemory=4096"
         );
     }
 

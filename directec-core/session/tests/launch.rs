@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 #![cfg(target_os = "linux")]
 
-use directec_auto_profiler::{Dlss, Settings};
+use directec_auto_profiler::{Dlss, GpuFamily, Settings};
 use directec_components::{Component, FileMapping, Kind, PackageInfo};
 use directec_direct_debug::Capture;
 use directec_runtime::{EpicGame, LaunchPlan, Layout, Stack, Target};
@@ -145,6 +145,7 @@ fn launch(root: &Path) -> Launch {
             wowbox64: None,
             box64ec: None,
             gpu_driver: None,
+            gpu: GpuFamily::Adreno8xx,
             runtime_libs: None,
             modules: Vec::new(),
             mono: None,

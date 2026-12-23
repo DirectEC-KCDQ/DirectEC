@@ -36,6 +36,12 @@ pub enum GpuFamily {
     Other,
 }
 
+impl GpuFamily {
+    pub fn is_adreno(self) -> bool {
+        matches!(self, Self::Adreno6xx | Self::Adreno7xx | Self::Adreno8xx)
+    }
+}
+
 impl Hardware {
     pub fn gpu_family(&self) -> GpuFamily {
         let gpu = self.gpu.to_ascii_lowercase();

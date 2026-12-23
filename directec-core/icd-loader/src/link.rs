@@ -80,6 +80,10 @@ fn suits_screen(config: &PacerConfig) -> bool {
     config.target_fps.is_some_and(is_shown)
 }
 
+fn waits_for_screen(mode: Option<&str>) -> bool {
+    matches!(mode.map(str::trim), Some("fifo" | "relaxed"))
+}
+
 fn time_for(refresh_period: Nanos, target_fps: Option<f64>, images: u32) -> Nanos {
     let limit = target_fps.map_or(0, |rate| (1e9 / rate) as Nanos);
     limit.max(refresh_period * Nanos::from(images))
@@ -151,6 +155,7 @@ pub struct Link {
     common: Arc<Common>,
     stop: Arc<OwnedFd>,
     thread: Option<JoinHandle<()>>,
+    waits: bool,
 }
 
 fn now() -> Nanos {
@@ -221,6 +226,7 @@ impl Link {
             common,
             stop,
             thread: Some(thread),
+            waits: waits_for_screen(std::env::var("MESA_VK_WSI_PRESENT_MODE").ok().as_deref()),
         })
     }
 
@@ -250,7 +256,7 @@ impl Link {
         let mut timeline = self.common.timeline();
         let time = now();
         timeline.made(time, frame.rendered.as_ref());
-        if suits_screen(timeline.pacer.config()) {
+        if self.waits || suits_screen(timeline.pacer.config()) {
             let plan = timeline.pacer.plan(time);
             self.commit(timeline, frame, Some(plan))?;
         } else {
@@ -529,7 +535,20 @@ wayland_client::delegate_noop!(Events: DirectecBufferManagerV1);
 
 #[cfg(test)]
 mod tests {
-    use super::time_for;
+    use super::{time_for, waits_for_screen};
+
+    #[test]
+    fn a_game_only_waits_for_the_screen_if_asked_to() {
+        for (mode, waits) in [
+            (None, false),
+            (Some("mailbox"), false),
+            (Some("immediate"), false),
+            (Some("fifo"), true),
+            (Some("relaxed"), true),
+        ] {
+            assert_eq!(waits_for_screen(mode), waits, "{mode:?}");
+        }
+    }
 
     #[test]
     fn an_image_may_take_until_the_next_is_wanted() {
