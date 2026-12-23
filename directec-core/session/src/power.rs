@@ -89,8 +89,16 @@ mod tests {
     #[test]
     fn enough_processors_are_left() {
         // Four fast ones and three slow ones, then a computer where all are the same.
-        let phone: Vec<_> = (0..7).map(|cpu| (cpu, 100 + cpu as u64 / 3)).collect();
-        assert_eq!(without_fastest(&phone[2..]), None);
+        let phone = [
+            (0, 400),
+            (1, 400),
+            (2, 400),
+            (3, 1024),
+            (4, 1024),
+            (5, 1024),
+            (6, 1024),
+        ];
+        assert_eq!(without_fastest(&phone), None);
         assert_eq!(without_fastest(&[(0, 5), (1, 5), (2, 5), (3, 5)]), None);
         assert_eq!(without_fastest(&[]), None);
     }
