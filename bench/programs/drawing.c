@@ -73,6 +73,8 @@ static void check_direct_write(void)
     CHECK(SUCCEEDED(IDWriteFactory_GetSystemFontCollection(factory, &fonts, FALSE)));
     say("  DirectWrite knows %u families", IDWriteFontCollection_GetFontFamilyCount(fonts));
     CHECK(SUCCEEDED(IDWriteFontCollection_FindFamilyName(fonts, L"Arial", &index, &is_there)) && is_there);
+    // The font of the messages of Windows. Chromium stops without it.
+    CHECK(SUCCEEDED(IDWriteFontCollection_FindFamilyName(fonts, L"Tahoma", &index, &is_there)) && is_there);
     CHECK(SUCCEEDED(IDWriteFactory_CreateTextFormat(factory, L"Segoe UI", NULL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                                     DWRITE_FONT_STRETCH_NORMAL, 20, L"fr-FR", &format)));
     CHECK(SUCCEEDED(IDWriteFactory_CreateTextLayout(factory, L"Appuyez sur Entr\u00e9e", 17, format, 1000, 100, &layout)));
