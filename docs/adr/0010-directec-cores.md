@@ -20,19 +20,23 @@ and the menus are three processes, and Android only lets a process speak of its 
   their aims, it does not stop them.
 - **The Nano Engine never makes the game wait.** The game hands over the times of an image and a
   copy of its fence; a thread of ours waits for the graphics processor and speaks to Android.
-- **Each interface of Android is looked up when it runs.** Nothing below Android 14; the total
-  time there; processor and graphics processor apart from Android 15; warnings from Android 16,
-  at most one every 500 ms.
+  Closing a window waits for that thread, 50 ms at most when a drawing hangs.
+- **The advice on speed is looked up when it runs.** Nothing below Android 14, which only hears
+  of the time of the processor, as its sessions only follow threads; processor, graphics
+  processor and total time from Android 15; warnings from Android 16, at most one every 500 ms.
 - **SSBS is always allowed**, as GHLP Cores does, and left « Moteur PC ». It is asked for by the
   trampoline at the start of every program of Windows, whose threads inherit it. GHLP Cores only
   asked with an Adreno: it is a matter of processor, so DirectEC lets the kernel answer.
 - **A thread is given its priority once**, and only a higher one. The process manager of the side
   bar has the last word. The first refusal of the system ends it.
 - **The Pico Engine holds the highest frequency only when it is worth its heat**: all the time
-  with « GPU Turbo » or in « Performances », for two seconds after a late image in « Équilibré »,
-  never in « Batterie ». Not behind the side bar, not in the background, and not once Android says
-  the phone is severely hot. The kernel forgets the wish by itself if DirectEC dies.
-- **Nothing needs root** (ADR 7): a refusal of the kernel only leaves the frequency to the phone.
+  with « GPU Turbo », whatever the mode, or in « Performances »; for two seconds after a late
+  image in « Équilibré »; never in « Batterie » alone. Not behind the side bar, not in the
+  background, and not once Android says the phone is severely hot. The kernel forgets the wish
+  by itself if DirectEC dies.
+- **Nothing needs root** (ADR 7): after five refusals in a row, the frequency is left to the phone.
+- **The log of the session says what works**: whether Android follows the threads of the game, and
+  whether the graphics processor is held.
 
 ## Left out of GHLP Cores
 

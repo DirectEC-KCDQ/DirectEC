@@ -12,9 +12,9 @@ use crate::{adpf, Power};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,8 @@ const LEAST_SHARE: u64 = 5;
 const MOST_THREADS: usize = 8;
 /// Longer than any image: the game was loading, or behind another application.
 const LONGEST_WORK: Nanos = 500_000_000;
+/// How long the end of the game may wait for the engine.
+const PATIENCE: Duration = Duration::from_millis(50);
 /// Shaders compiled in less time are found in a cache.
 const COMPILATION: Duration = Duration::from_millis(3);
 /// Android ignores a program that warns it all the time.
@@ -103,6 +105,7 @@ pub struct Nano {
     number: u64,
     news: Option<SyncSender<News>>,
     thread: Option<JoinHandle<()>>,
+    is_closing: Arc<AtomicBool>,
     /// When the game last went on, or handed an image over.
     since: Option<Nanos>,
 }
@@ -116,11 +119,13 @@ impl Nano {
     fn with<S: System>(prepare: fn(), open: impl FnOnce() -> Option<S> + Send + 'static) -> Self {
         // A few images wait at most: a late report is of no use.
         let (news, received) = sync_channel(4);
+        let is_closing = Arc::new(AtomicBool::new(false));
+        let closing = is_closing.clone();
         let thread = std::thread::Builder::new()
             .name("directec-nano".into())
             .spawn(move || {
                 prepare();
-                run(open(), &received, usage);
+                run(open(), &received, &closing);
             })
             .ok();
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -129,6 +134,7 @@ impl Nano {
             number,
             news: Some(news),
             thread,
+            is_closing,
             since: None,
         }
     }
@@ -161,6 +167,7 @@ impl Nano {
 impl Drop for Nano {
     fn drop(&mut self) {
         // The thread ends once nobody can tell it anything.
+        self.is_closing.store(true, Ordering::Relaxed);
         running().retain(|(number, _)| *number != self.number);
         self.news = None;
         if let Some(thread) = self.thread.take() {
@@ -184,7 +191,10 @@ struct Engine<S> {
     may_place: bool,
 }
 
-fn run<S: System>(system: Option<S>, news: &Receiver<News>, usage: impl Fn() -> Usage) {
+fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicBool) {
+    if system.is_none() {
+        eprintln!("directec-cores: this phone takes no advice on its speed");
+    }
     let mut engine = Engine {
         system,
         followed: Vec::new(),
@@ -216,7 +226,8 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, usage: impl Fn() -> 
             before = after;
             looked = Instant::now();
         }
-        engine.report(&image);
+        let drawn = (image.drawn.as_ref()).and_then(|drawn| wait_for(drawn, is_closing));
+        engine.report(&image, drawn);
     }
 }
 
@@ -240,14 +251,17 @@ impl<S: System> Engine<S> {
             return;
         };
         if threads != self.followed && system.follow(&threads, target) {
+            if self.followed.is_empty() {
+                let count = threads.len();
+                eprintln!("directec-cores: Android follows {count} threads of the game");
+            }
             self.followed = threads;
             self.target = target;
         }
     }
 
-    fn report(&mut self, image: &Image) {
+    fn report(&mut self, image: &Image, drawn: Option<Nanos>) {
         let cpu = image.end - image.start;
-        let drawn = image.drawn.as_ref().and_then(wait_for);
         let former = std::mem::replace(&mut self.drawn, drawn.unwrap_or(image.end));
         if self.followed.is_empty() {
             return;
@@ -291,16 +305,22 @@ impl<S: System> Engine<S> {
     }
 }
 
-/// When the graphics processor signalled the end of an image. `None` if it takes too long.
-fn wait_for(drawn: &OwnedFd) -> Option<Nanos> {
+/// When the graphics processor signalled the end of an image. `None` if it takes too long, or
+/// if the game ends.
+fn wait_for(drawn: &OwnedFd, is_closing: &AtomicBool) -> Option<Nanos> {
     let mut wait = libc::pollfd {
         fd: drawn.as_raw_fd(),
         events: libc::POLLIN,
         revents: 0,
     };
-    // SAFETY: one descriptor, open during the call.
-    let count = unsafe { libc::poll(&mut wait, 1, (LONGEST_WORK / 1_000_000) as i32) };
-    (count == 1).then(now)
+    let limit = now() + LONGEST_WORK;
+    while !is_closing.load(Ordering::Relaxed) && now() < limit {
+        // SAFETY: one descriptor, open during the call.
+        if unsafe { libc::poll(&mut wait, 1, PATIENCE.as_millis() as i32) } == 1 {
+            return Some(now());
+        }
+    }
+    None
 }
 
 fn now() -> Nanos {
@@ -381,7 +401,6 @@ mod tests {
     use std::cell::RefCell;
     use std::io::Write;
     use std::os::unix::net::UnixStream;
-    use std::sync::Arc;
 
     #[test]
     fn the_name_of_a_thread_may_hold_anything() {
@@ -499,16 +518,16 @@ mod tests {
         let fake = Fake::default();
         let mut engine = engine(&fake);
         // The game was loading.
-        engine.report(&image(1, 1 + LONGEST_WORK, 16));
+        engine.report(&image(1, 1 + LONGEST_WORK, 16), None);
         assert_eq!(fake.take(), ["warn Other"]);
         // The player wants more images, but a warning was just given.
-        engine.report(&image(10, 15, 8));
+        engine.report(&image(10, 15, 8), None);
         assert_eq!(fake.take(), ["aim 8", "report 5 5 None"]);
         engine.warned = None;
-        engine.report(&image(20, 25, 4));
+        engine.report(&image(20, 25, 4), None);
         assert_eq!(fake.take(), ["warn More", "aim 4", "report 5 5 None"]);
         engine.warned = None;
-        engine.report(&image(30, 35, 16));
+        engine.report(&image(30, 35, 16), None);
         assert_eq!(fake.take(), ["aim 16", "report 5 5 None"]);
         engine.warn(Change::Once);
         engine.warn(Change::Once);
@@ -519,29 +538,43 @@ mod tests {
     fn the_graphics_processor_is_measured_apart() {
         let fake = Fake::default();
         let mut engine = engine(&fake);
+        // The last image kept the graphics processor until 30.
+        engine.drawn = 30;
+        engine.report(&image(20, 25, 16), Some(50));
+        // This one had the graphics processor for itself.
+        engine.report(&image(60, 65, 16), Some(90));
+        // Nobody knows when this one was drawn.
+        engine.report(&image(100, 105, 16), None);
+        assert_eq!(
+            fake.take(),
+            [
+                "report 30 5 Some(20)",
+                "report 30 5 Some(30)",
+                "report 5 5 None"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_drawing_is_waited_for_unless_the_game_ends() {
+        let is_closing = AtomicBool::new(false);
         let (drawn, mut signal) = UnixStream::pair().unwrap();
+        let drawn = OwnedFd::from(drawn);
         let start = now();
         let drawing = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(30));
+            std::thread::sleep(Duration::from_millis(80));
             signal.write_all(&[1]).unwrap();
+            signal
         });
-        // The last image kept the graphics processor for the first ten milliseconds.
-        engine.drawn = start + 10_000_000;
-        let mut image = image(start, start + 5_000_000, 16);
-        image.drawn = Some(drawn.into());
-        engine.target = 16;
-        engine.report(&image);
-        drawing.join().unwrap();
-        let log = fake.take();
-        let numbers: Vec<Nanos> = log[0]
-            .split(|character: char| !character.is_ascii_digit())
-            .filter_map(|number| number.parse().ok())
-            .collect();
-        let [total, cpu, gpu] = numbers[..] else {
-            panic!("{log:?}");
-        };
-        assert_eq!((cpu, total - gpu), (5_000_000, 10_000_000));
-        assert!(total >= 30_000_000);
+        let end = wait_for(&drawn, &is_closing).unwrap();
+        assert!((80_000_000..LONGEST_WORK).contains(&(end - start)));
+        drop(drawing.join().unwrap());
+
+        let (hung, _signal) = UnixStream::pair().unwrap();
+        is_closing.store(true, Ordering::Relaxed);
+        let start = Instant::now();
+        assert_eq!(wait_for(&hung.into(), &is_closing), None);
+        assert!(start.elapsed() < PATIENCE);
     }
 
     #[test]

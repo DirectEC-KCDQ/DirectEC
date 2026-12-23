@@ -93,7 +93,6 @@ struct Context {
     number: u32,
     is_constrained: bool,
     timestamp: u32,
-    refusals: u32,
 }
 
 impl Context {
@@ -117,7 +116,6 @@ impl Context {
             number: create.context,
             is_constrained: false,
             timestamp: 0,
-            refusals: 0,
         })
     }
 
@@ -191,7 +189,12 @@ fn call<T>(device: &File, request: u32, argument: &mut T) -> io::Result<()> {
 
 /// The graphics processor of a phone with an Adreno.
 #[derive(Default)]
-pub struct Adreno(Option<Context>);
+pub struct Adreno {
+    context: Option<Context>,
+    /// In a row.
+    refusals: u32,
+    was_held: bool,
+}
 
 impl Adreno {
     /// `None` on the other phones.
@@ -200,44 +203,55 @@ impl Adreno {
     }
 
     fn try_hold(&mut self) -> io::Result<()> {
-        let context = match &mut self.0 {
+        let context = match &mut self.context {
             Some(context) => context,
-            None => self.0.insert(Context::open()?),
+            None => self.context.insert(Context::open()?),
         };
         if !context.is_constrained {
             context.constrain(true)?;
         }
-        match context.renew() {
-            Ok(()) => context.refusals = 0,
-            Err(error) => {
-                context.refusals += 1;
-                if context.refusals >= MOST_REFUSALS {
-                    return Err(error);
-                }
-            }
-        }
-        Ok(())
+        context.renew()
     }
 }
 
 impl Gpu for Adreno {
     fn hold(&mut self) -> bool {
-        let result = self.try_hold();
-        if let Err(error) = &result {
+        let Err(error) = self.try_hold() else {
+            self.refusals = 0;
+            if !std::mem::replace(&mut self.was_held, true) {
+                eprintln!(
+                    "directec-cores: the graphics processor is held at its highest frequency"
+                );
+            }
+            return true;
+        };
+        self.refusals += 1;
+        let is_final = self.refusals >= MOST_REFUSALS;
+        if is_final {
             eprintln!("directec-cores: the graphics processor keeps its own pace: {error}");
-            self.0 = None;
+            self.context = None;
         }
-        result.is_ok()
+        !is_final
     }
 
     fn release(&mut self) {
-        self.0 = None;
+        self.context = None;
     }
 }
 
 #[cfg(all(test, target_pointer_width = "64"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kernel_that_keeps_refusing_is_left_alone() {
+        if Adreno::find().is_some() {
+            return;
+        }
+        let mut gpu = Adreno::default();
+        let held = (0..MOST_REFUSALS).map(|_| gpu.hold());
+        assert_eq!(held.collect::<Vec<_>>(), [true, true, true, true, false]);
+    }
 
     /// Sizes and numbers of `msm_kgsl.h` on 64 bits.
     #[test]
