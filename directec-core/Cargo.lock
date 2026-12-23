@@ -246,6 +246,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "lzma-rust2",
+ "lzxd",
  "ruzstd",
  "serde",
  "serde_json",
@@ -639,6 +640,12 @@ checksum = "e20f57f9918e5bd7bc58c22cdd70a6afc7375d4dd9683af5f2b34bd3d2bba619"
 dependencies = [
  "sha2",
 ]
+
+[[package]]
+name = "lzxd"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c17f346186eccb574ba5581acefc514f0c70a642db4f96e245034a0a158a7168"
 
 [[package]]
 name = "memchr"

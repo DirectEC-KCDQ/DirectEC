@@ -16,7 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** Answers like the core of a Redmagic 11 Pro would. */
-class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf()) : Backend {
+class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
 
     /** What the folder of any game holds. */
@@ -52,12 +52,13 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
     }
 
     private fun answer(method: String, body: JsonObject): JsonElement? = when (method) {
-        "components/list" -> JsonArray(installed.toList())
+        "components/list" -> JsonArray(parts.toList())
+        "modules/list" -> parse(File("../../third_party/manifests/windows-modules.json").readText()).jsonObject["modules"]
         "components/install" -> {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
-            component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { installed += it }
+            component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
         }
-        "components/remove" -> installed.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
+        "components/remove" -> parts.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
         "jobs/progress", "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
         "hardware/probe" -> parse(
             """{"page_size":4096,"cpu_features":["asimd"],"gpu":"Adreno (TM) 840","vulkan":"1.4.0","bc_textures":true}""",
@@ -104,7 +105,7 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
             JsonNull
         }
         "games/usage" -> parse("""{"prefix":734003200,"cache":52428800}""")
-        "games/resolve" -> resolve(body.getValue("player").jsonObject)
+        "games/resolve" -> resolve(body.getValue("game").jsonObject, body.getValue("player").jsonObject)
         else -> null
     }
 
@@ -116,7 +117,9 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
         )
     }
 
-    private fun resolve(player: JsonObject): JsonElement {
+    private fun resolve(game: JsonObject, player: JsonObject): JsonElement {
+        val needed = (game["needed_modules"] as? JsonArray).orEmpty()
+        val modules = JsonObject(needed.associate { it.jsonPrimitive.content to JsonPrimitive(true) } + player["modules"]?.jsonObject.orEmpty())
         val chosen = parse(
             """{"power_mode":"balanced","fps_cap":0,"width":0,"height":0,"render_scale":100,"vram_limit_mb":8192,
                 "ubwc":"auto","shader_delivery":true,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
@@ -137,7 +140,7 @@ class FakeCore(private val installed: MutableList<JsonObject> = mutableListOf())
             }
         }
         return buildJsonObject {
-            put("settings", JsonObject(chosen + player))
+            put("settings", JsonObject(chosen + player + ("modules" to modules)))
             put("decisions", JsonArray(decisions))
         }
     }

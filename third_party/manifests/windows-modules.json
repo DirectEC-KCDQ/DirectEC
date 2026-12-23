@@ -1,0 +1,374 @@
+{
+  "schema": 1,
+  "modules": [
+    {
+      "id": "vcrun2022",
+      "name": "Visual C++ 2015 à 2022",
+      "note": "Pour les jeux récents qui se ferment dès le lancement.",
+      "packages": [
+        "vcrun2022-x86",
+        "vcrun2022-x64"
+      ],
+      "detect": [
+        "vcrun2022"
+      ],
+      "files": [
+        "concrt140.dll",
+        "mfc140.dll",
+        "mfc140chs.dll",
+        "mfc140cht.dll",
+        "mfc140deu.dll",
+        "mfc140enu.dll",
+        "mfc140esn.dll",
+        "mfc140fra.dll",
+        "mfc140ita.dll",
+        "mfc140jpn.dll",
+        "mfc140kor.dll",
+        "mfc140rus.dll",
+        "mfc140u.dll",
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "msvcp140_2.dll",
+        "msvcp140_atomic_wait.dll",
+        "msvcp140_codecvt_ids.dll",
+        "vcamp140.dll",
+        "vccorlib140.dll",
+        "vcomp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "vcruntime140_threads.dll"
+      ]
+    },
+    {
+      "id": "vcrun2013",
+      "name": "Visual C++ 2013",
+      "note": "Bibliothèques d'origine de Microsoft, avec MFC.",
+      "packages": [
+        "vcrun2013-x86",
+        "vcrun2013-x64"
+      ],
+      "detect": [
+        "vcrun2013"
+      ],
+      "files": [
+        "mfc120.dll",
+        "mfc120chs.dll",
+        "mfc120cht.dll",
+        "mfc120deu.dll",
+        "mfc120enu.dll",
+        "mfc120esn.dll",
+        "mfc120fra.dll",
+        "mfc120ita.dll",
+        "mfc120jpn.dll",
+        "mfc120kor.dll",
+        "mfc120rus.dll",
+        "mfc120u.dll",
+        "msvcp120.dll",
+        "msvcr120.dll",
+        "vcamp120.dll",
+        "vccorlib120.dll",
+        "vcomp120.dll"
+      ]
+    },
+    {
+      "id": "vcrun2012",
+      "name": "Visual C++ 2012",
+      "note": "Bibliothèques d'origine de Microsoft, avec MFC.",
+      "packages": [
+        "vcrun2012-x86",
+        "vcrun2012-x64"
+      ],
+      "detect": [
+        "vcrun2012"
+      ],
+      "files": [
+        "atl110.dll",
+        "mfc110.dll",
+        "mfc110chs.dll",
+        "mfc110cht.dll",
+        "mfc110deu.dll",
+        "mfc110enu.dll",
+        "mfc110esn.dll",
+        "mfc110fra.dll",
+        "mfc110ita.dll",
+        "mfc110jpn.dll",
+        "mfc110kor.dll",
+        "mfc110rus.dll",
+        "mfc110u.dll",
+        "msvcp110.dll",
+        "msvcr110.dll",
+        "vcamp110.dll",
+        "vccorlib110.dll",
+        "vcomp110.dll"
+      ]
+    },
+    {
+      "id": "vcrun2010",
+      "name": "Visual C++ 2010",
+      "note": "Bibliothèques d'origine de Microsoft, avec MFC.",
+      "packages": [
+        "vcrun2010-x86",
+        "vcrun2010-x64"
+      ],
+      "detect": [
+        "vcrun2010"
+      ],
+      "files": [
+        "atl100.dll",
+        "mfc100.dll",
+        "mfc100chs.dll",
+        "mfc100cht.dll",
+        "mfc100deu.dll",
+        "mfc100enu.dll",
+        "mfc100esn.dll",
+        "mfc100fra.dll",
+        "mfc100ita.dll",
+        "mfc100jpn.dll",
+        "mfc100kor.dll",
+        "mfc100rus.dll",
+        "mfc100u.dll",
+        "msvcp100.dll",
+        "msvcr100.dll",
+        "vcomp100.dll"
+      ]
+    },
+    {
+      "id": "vcrun2008",
+      "name": "Visual C++ 2008",
+      "note": "MFC et ATL. Le reste est déjà inclus.",
+      "packages": [
+        "vcrun2008-x86",
+        "vcrun2008-x64"
+      ],
+      "detect": [
+        "vcrun2008"
+      ],
+      "files": [
+        "atl90.dll",
+        "mfc90.dll",
+        "mfc90chs.dll",
+        "mfc90cht.dll",
+        "mfc90deu.dll",
+        "mfc90enu.dll",
+        "mfc90esn.dll",
+        "mfc90esp.dll",
+        "mfc90fra.dll",
+        "mfc90ita.dll",
+        "mfc90jpn.dll",
+        "mfc90kor.dll",
+        "mfc90rus.dll",
+        "mfc90u.dll"
+      ]
+    },
+    {
+      "id": "vcrun2005",
+      "name": "Visual C++ 2005",
+      "note": "MFC et ATL. Le reste est déjà inclus.",
+      "packages": [
+        "vcrun2005-x86",
+        "vcrun2005-x64"
+      ],
+      "detect": [
+        "vcrun2005"
+      ],
+      "files": [
+        "atl80.dll",
+        "mfc80.dll",
+        "mfc80chs.dll",
+        "mfc80cht.dll",
+        "mfc80deu.dll",
+        "mfc80enu.dll",
+        "mfc80esp.dll",
+        "mfc80fra.dll",
+        "mfc80ita.dll",
+        "mfc80jpn.dll",
+        "mfc80kor.dll",
+        "mfc80u.dll"
+      ]
+    },
+    {
+      "id": "vcrun6",
+      "name": "Visual C++ 6",
+      "note": "MFC 4.2, pour les jeux des années 2000.",
+      "packages": [
+        "vcrun6"
+      ],
+      "detect": [
+        "vcrun6"
+      ],
+      "files": [
+        "mfc42.dll",
+        "mfc42u.dll",
+        "msvcirt.dll",
+        "msvcp60.dll"
+      ]
+    },
+    {
+      "id": "d3dx9",
+      "name": "DirectX 9 (D3DX9)",
+      "note": "À essayer si des effets ou des textures manquent.",
+      "packages": [
+        "directx-june-2010"
+      ],
+      "detect": [
+        "d3dx9_"
+      ],
+      "files": [
+        "d3dx9_24.dll",
+        "d3dx9_25.dll",
+        "d3dx9_26.dll",
+        "d3dx9_27.dll",
+        "d3dx9_28.dll",
+        "d3dx9_29.dll",
+        "d3dx9_30.dll",
+        "d3dx9_31.dll",
+        "d3dx9_32.dll",
+        "d3dx9_33.dll",
+        "d3dx9_34.dll",
+        "d3dx9_35.dll",
+        "d3dx9_36.dll",
+        "d3dx9_37.dll",
+        "d3dx9_38.dll",
+        "d3dx9_39.dll",
+        "d3dx9_40.dll",
+        "d3dx9_41.dll",
+        "d3dx9_42.dll",
+        "d3dx9_43.dll"
+      ]
+    },
+    {
+      "id": "d3dx10",
+      "name": "DirectX 10 (D3DX10)",
+      "note": "À essayer si des effets ou des textures manquent.",
+      "packages": [
+        "directx-june-2010"
+      ],
+      "detect": [
+        "d3dx10_"
+      ],
+      "files": [
+        "d3dx10.dll",
+        "d3dx10_33.dll",
+        "d3dx10_34.dll",
+        "d3dx10_35.dll",
+        "d3dx10_36.dll",
+        "d3dx10_37.dll",
+        "d3dx10_38.dll",
+        "d3dx10_39.dll",
+        "d3dx10_40.dll",
+        "d3dx10_41.dll",
+        "d3dx10_42.dll",
+        "d3dx10_43.dll"
+      ]
+    },
+    {
+      "id": "d3dx11",
+      "name": "DirectX 11 (D3DX11)",
+      "note": "Avec D3DCSX, que Windows n'a pas ici.",
+      "packages": [
+        "directx-june-2010"
+      ],
+      "detect": [
+        "d3dx11_",
+        "d3dcsx_"
+      ],
+      "files": [
+        "d3dcsx_42.dll",
+        "d3dcsx_43.dll",
+        "d3dx11_42.dll",
+        "d3dx11_43.dll"
+      ]
+    },
+    {
+      "id": "d3dcompiler",
+      "name": "Compilateur de shaders (33 à 43)",
+      "note": "À essayer si l'image est fausse ou si un shader est refusé.",
+      "packages": [
+        "directx-june-2010"
+      ],
+      "detect": [
+        "d3dcompiler_"
+      ],
+      "files": [
+        "d3dcompiler_33.dll",
+        "d3dcompiler_34.dll",
+        "d3dcompiler_35.dll",
+        "d3dcompiler_36.dll",
+        "d3dcompiler_37.dll",
+        "d3dcompiler_38.dll",
+        "d3dcompiler_39.dll",
+        "d3dcompiler_40.dll",
+        "d3dcompiler_41.dll",
+        "d3dcompiler_42.dll",
+        "d3dcompiler_43.dll"
+      ]
+    },
+    {
+      "id": "xaudio2",
+      "name": "XAudio 2.0 à 2.7",
+      "note": "À essayer si le son manque ou grésille.",
+      "packages": [
+        "directx-june-2010"
+      ],
+      "detect": [
+        "xaudio"
+      ],
+      "files": [
+        "x3daudio1_0.dll",
+        "x3daudio1_1.dll",
+        "x3daudio1_2.dll",
+        "x3daudio1_3.dll",
+        "x3daudio1_4.dll",
+        "x3daudio1_5.dll",
+        "x3daudio1_6.dll",
+        "x3daudio1_7.dll",
+        "xapofx1_0.dll",
+        "xapofx1_1.dll",
+        "xapofx1_2.dll",
+        "xapofx1_3.dll",
+        "xapofx1_4.dll",
+        "xapofx1_5.dll",
+        "xaudio2_0.dll",
+        "xaudio2_1.dll",
+        "xaudio2_2.dll",
+        "xaudio2_3.dll",
+        "xaudio2_4.dll",
+        "xaudio2_5.dll",
+        "xaudio2_6.dll",
+        "xaudio2_7.dll"
+      ]
+    },
+    {
+      "id": "xact",
+      "name": "XACT 2 et 3",
+      "note": "À essayer si la musique ou les bruitages manquent.",
+      "packages": [
+        "directx-june-2010"
+      ],
+      "detect": [
+        "xact"
+      ],
+      "files": [
+        "xactengine2_0.dll",
+        "xactengine2_1.dll",
+        "xactengine2_2.dll",
+        "xactengine2_3.dll",
+        "xactengine2_4.dll",
+        "xactengine2_5.dll",
+        "xactengine2_6.dll",
+        "xactengine2_7.dll",
+        "xactengine2_8.dll",
+        "xactengine2_9.dll",
+        "xactengine2_10.dll",
+        "xactengine3_0.dll",
+        "xactengine3_1.dll",
+        "xactengine3_2.dll",
+        "xactengine3_3.dll",
+        "xactengine3_4.dll",
+        "xactengine3_5.dll",
+        "xactengine3_6.dll",
+        "xactengine3_7.dll"
+      ]
+    }
+  ]
+}

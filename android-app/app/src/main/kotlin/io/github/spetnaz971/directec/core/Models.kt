@@ -215,6 +215,22 @@ data class Finding(
     val occurrences: Int = 1,
 )
 
+/** Libraries of Microsoft a game can use instead of those of Wine. */
+@Serializable
+data class WindowsModule(
+    val id: String,
+    val name: String,
+    /** When it helps. */
+    val note: String,
+    /** Entries of the catalogue. */
+    val packages: List<String>,
+    /** Beginnings of the `redistributables` of a game report. */
+    val detect: List<String>,
+) {
+    /** 32-bit games have no use for the other half, nor the other way round. */
+    fun packagesFor(is32Bit: Boolean): List<String> = packages.filterNot { it.endsWith(if (is32Bit) "-x64" else "-x86") }
+}
+
 /** `type` is install-redistributable, change-setting, change-driver or free-storage. */
 @Serializable
 data class Remedy(

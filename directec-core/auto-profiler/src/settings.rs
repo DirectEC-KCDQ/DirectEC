@@ -169,6 +169,9 @@ pub struct Settings {
     pub pagefile_mb: u32,
     pub direct_debug: bool,
 
+    /// Libraries of Microsoft used instead of those of Wine, by the names of
+    /// `windows-modules.json`. `false` refuses one that DirectEC would choose.
+    pub modules: BTreeMap<String, bool>,
     /// `WINEDLLOVERRIDES` entries, for example `"d3d9": "n,b"`.
     pub dll_overrides: BTreeMap<String, String>,
     pub arguments: String,
@@ -217,6 +220,7 @@ impl Default for Settings {
             media_codecs: true,
             pagefile_mb: 0,
             direct_debug: false,
+            modules: BTreeMap::new(),
             dll_overrides: BTreeMap::new(),
             arguments: String::new(),
             env: BTreeMap::new(),

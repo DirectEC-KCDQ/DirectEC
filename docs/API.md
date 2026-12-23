@@ -54,5 +54,8 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
   downloads the file, checks it and adds it to the release `components`. A hosted file is
   never replaced: another content needs another name. Files without a licence that allows
   copies, such as DXVK-GPLAsync, stay at their publisher: their `url` is its address.
+  The installers of Microsoft (`windows-modules`) are never hosted either: the phone takes
+  them from Microsoft, and only keeps the libraries named by
+  [`windows-modules.json`](../third_party/manifests/windows-modules.json).
 
 The workflow `API` then rebuilds the branch `api`, which must not be edited by hand.

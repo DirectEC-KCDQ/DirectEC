@@ -21,13 +21,14 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = 1
 LONGEST_NEWS = 30
 PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".so")
-KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver"}
+KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver", "windows-modules"}
 # Components are hosted here, see host_components.py. This release is not an update.
 HOSTED_TAG = "components"
 HOST = f"https://github.com/DirectEC-KCDQ/DirectEC/releases/download/{HOSTED_TAG}/"
 # Who may provide components: their authors, DirectEC, and two publishers chosen by the
 # owner of the project. Arihany builds from the sources of the authors with public
 # workflows, K11MCH1 builds Turnip for Adreno. Anybody else is refused.
+# The files of Microsoft may not be hosted here: phones take them from its own servers.
 PUBLISHERS = (
     "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/",
     "https://github.com/doitsujin/dxvk/releases/download/",
@@ -35,6 +36,8 @@ PUBLISHERS = (
     "https://github.com/WinterSnowfall/d7vk/releases/download/",
     "https://github.com/Arihany/WinlatorWCPHub/releases/download/",
     "https://github.com/K11MCH1/AdrenoToolsDrivers/releases/download/",
+    "https://download.microsoft.com/download/",
+    "https://download.visualstudio.microsoft.com/download/",
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
 

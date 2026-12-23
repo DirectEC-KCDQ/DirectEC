@@ -33,6 +33,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
+private const val COMPONENTS = "Composants"
+
 /** Everything that can be changed. What the player leaves alone follows the profiles. */
 @Composable
 fun EngineScreen(model: AppModel, id: String) {
@@ -48,6 +50,11 @@ fun EngineScreen(model: AppModel, id: String) {
                 Panel(Modifier.fillMaxWidth(), group.title) {
                     for (setting in group.settings) {
                         SettingRow(setting, game, resolved, installed.orEmpty()) { model.change(game, it) }
+                    }
+                    if (group.title == COMPONENTS) {
+                        Line("Modules Windows", "DirectX, Visual C++ et XAudio de Microsoft.") {
+                            ActionButton("Choisir", { model.open(Screen.Modules(game.id)) })
+                        }
                     }
                 }
             }

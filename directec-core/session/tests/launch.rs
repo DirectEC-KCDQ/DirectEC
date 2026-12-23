@@ -149,6 +149,7 @@ fn launch(root: &Path) -> Launch {
             box64ec: None,
             gpu_driver: None,
             runtime_libs: None,
+            modules: Vec::new(),
         },
         settings: Settings::default(),
         prefix: root.join("prefixes/game"),

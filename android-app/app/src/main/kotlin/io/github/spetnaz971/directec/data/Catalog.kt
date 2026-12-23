@@ -74,5 +74,6 @@ val componentKinds = linkedMapOf(
     "vkd3d" to "Direct3D 12 (VKD3D-Proton)",
     "d7vk" to "Direct3D 1 à 7 (D7VK)",
     "gpu-driver" to "Pilote graphique",
+    "windows-modules" to "Modules Windows (Microsoft)",
     "runtime-libs" to "Bibliothèques système",
 )

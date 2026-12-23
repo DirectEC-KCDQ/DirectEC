@@ -14,12 +14,15 @@
 
 pub mod archive;
 mod authors;
+mod cabinet;
 mod kind;
+mod modules;
 mod profile;
 mod store;
 
 pub use archive::{sha256_file, Format, Limits};
 pub use kind::Kind;
+pub use modules::{modules, Module};
 pub use profile::{FileMapping, PackageInfo, Target, WineLayout};
 pub use store::{Component, InstallRequest, Progress, Store};
 

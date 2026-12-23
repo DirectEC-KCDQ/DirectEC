@@ -91,7 +91,7 @@ class CatalogTest {
         }
     }
 
-    private val publishers = Regex("\"(https://github\\.com/[^\"]+/releases/download/)\"")
+    private val publishers = Regex("\"(https://[^\"]+/download/)\"")
         .findAll(File(repository, "tools/build_api.py").readText()).map { it.groupValues[1] }.toList()
 
     @Test

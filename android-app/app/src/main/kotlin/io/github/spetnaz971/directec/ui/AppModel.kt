@@ -27,6 +27,7 @@ import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.messageOf
+import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Covers
@@ -54,8 +55,10 @@ import io.github.spetnaz971.directec.session.SessionLaunch
 import io.github.spetnaz971.directec.session.SessionOutcome
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,6 +91,8 @@ sealed interface Screen {
     data class GamePage(val id: String) : Screen
 
     data class Engine(val id: String) : Screen
+
+    data class Modules(val id: String) : Screen
 
     data class Saves(val id: String) : Screen
 
@@ -300,6 +305,21 @@ class AppModel @JvmOverloads constructor(
         back()
         open(Screen.GamePage(game.id))
         shelf.dress(game)
+    }
+
+    // Windows modules
+
+    private val modules = viewModelScope.async(start = CoroutineStart.LAZY) { core.modules() }
+
+    /** What the player may add to Windows, in the order of the screen. */
+    suspend fun modules(): List<WindowsModule> = modules.await()
+
+    fun useModule(game: Game, module: WindowsModule, isOn: Boolean) = attempt {
+        library.update(game.id) { current ->
+            val chosen = current.player["modules"] as? JsonObject ?: JsonObject(emptyMap())
+            val modules = JsonObject(chosen + (module.id to JsonPrimitive(isOn)))
+            current.copy(player = JsonObject(current.player + ("modules" to modules)))
+        }
     }
 
     // One game
@@ -576,6 +596,7 @@ class AppModel @JvmOverloads constructor(
         when {
             remedy.type == "change-setting" && key != null && value != null -> change(game, mapOf(key to valueOf(value)))
             remedy.type == "change-driver" -> open(Screen.Engine(game.id))
+            remedy.type == "install-redistributable" -> open(Screen.Modules(game.id))
         }
     }
 
@@ -599,6 +620,7 @@ class AppModel @JvmOverloads constructor(
         fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
             "change-setting" -> "Appliquer"
             "change-driver" -> "Changer de pilote"
+            "install-redistributable" -> "Modules Windows"
             else -> null
         }
     }

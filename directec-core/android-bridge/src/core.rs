@@ -278,6 +278,7 @@ impl Core {
         match method {
             "components/list" => answer(self.store.list()?),
             "components/install" => self.install(read(request)?),
+            "modules/list" => answer(directec_components::modules()),
             "components/remove" => {
                 let ComponentId { kind, id } = read(request)?;
                 answer(self.store.remove(kind, &id)?)
@@ -620,6 +621,24 @@ mod tests {
             "fingerprint": "0123abcd",
             "gpu": "Adreno (TM) 840",
         })
+    }
+
+    #[test]
+    fn every_module_comes_from_the_catalogue() {
+        let modules = Fixture::new().call("modules/list", json!({})).unwrap();
+        let catalog = include_str!("../../../third_party/manifests/catalog.json");
+        let catalog: Value = serde_json::from_str(catalog).unwrap();
+        let entries = catalog["components"].as_array().unwrap();
+        let modules = modules.as_array().unwrap();
+        assert!(!modules.is_empty());
+        for package in modules
+            .iter()
+            .flat_map(|m| m["packages"].as_array().unwrap())
+        {
+            let entry = entries.iter().find(|entry| &entry["id"] == package);
+            let entry = entry.unwrap_or_else(|| panic!("{package} is not in the catalogue"));
+            assert_eq!(entry["kind"], "windows-modules");
+        }
     }
 
     #[test]

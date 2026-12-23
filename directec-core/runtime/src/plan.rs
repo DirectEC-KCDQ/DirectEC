@@ -7,6 +7,7 @@ use directec_auto_profiler::{Settings, TranslationPreset, Translator, Tristate};
 use directec_components::Component;
 use directec_direct_debug::Verbosity;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Installed components selected for a launch.
@@ -22,6 +23,8 @@ pub struct Stack {
     /// `None` uses the driver of the phone.
     pub gpu_driver: Option<Component>,
     pub runtime_libs: Option<Component>,
+    /// Only with the files of the modules that were chosen.
+    pub modules: Vec<Component>,
 }
 
 impl Stack {
@@ -33,6 +36,7 @@ impl Stack {
             .into_iter()
             .chain(direct3d.into_iter().filter(|_| !settings.use_wined3d))
             .flatten()
+            .chain(&self.modules)
             .collect()
     }
 }
@@ -362,6 +366,12 @@ fn overrides(stack: &Stack, settings: &Settings) -> String {
             }
         }
     }
+    // Wine prefers its own libraries to those of its system folders.
+    let names: BTreeSet<&str> = (stack.modules.iter())
+        .flat_map(|package| &package.info.files)
+        .map(|file| file.name.trim_end_matches(".dll"))
+        .collect();
+    entries.extend(names.into_iter().map(|name| (name.into(), "n,b".into())));
     // Wine would otherwise offer to download Mono and Gecko in a dialog.
     entries.push(("winemenubuilder.exe".into(), "d".into()));
     entries.push(("mshtml".into(), "d".into()));
@@ -428,6 +438,7 @@ mod tests {
                 &["libarm64ecfex.dll", "libwow64fex.dll"],
             )),
             wowbox64: Some(component(Kind::Wowbox64, "0.4.5", &["wowbox64.dll"])),
+            modules: Vec::new(),
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
             runtime_libs: None,

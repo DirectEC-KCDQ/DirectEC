@@ -21,8 +21,8 @@ No account, no telemetry, no tracker: see
 bash tools/verify.sh
 ```
 
-It checks licence headers, tracked secrets, formatting, lints, tests and the Android
-application, up to the APK. It needs:
+It checks licence headers, tracked secrets, the public API, the shared shader library,
+formatting, lints, tests and the Android application, up to the APK. It needs:
 
 - Rust with the `aarch64-linux-android` target, and
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` pointing at the clang of the Android NDK;

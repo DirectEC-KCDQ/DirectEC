@@ -26,6 +26,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -75,6 +76,7 @@ import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -221,6 +223,48 @@ class ScreensTest {
         waitUntil { player()["render_scale"].toString() == "75" }
         click("Auto")
         waitUntil { player().isEmpty() }
+    }
+
+    @Test
+    fun `a game asks for the Windows modules it cannot start without`() {
+        val report = FakeCore.parse("""{"needed_modules":["vcrun2010"],"redistributables":["vcrun2010","d3dx9_43"]}""")
+        val game = dmc.copy(inspection = report.jsonObject)
+        val backend = FakeCore.ready()
+        val model = show(backend, Theme.Night, listOf(game))
+        model.open(Screen.GamePage(game.id))
+        waitFor("ce jeu ne démarre pas sans")
+        // Only the half of a 32-bit game.
+        waitFor("Installer · 9,0 Mo")
+        picture("game-module-night")
+        model.open(Screen.Modules(game.id))
+        waitFor("Indispensable à ce jeu")
+        waitFor("Installer · 100 Mo")
+        picture("modules-night")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Déjà inclus"))
+        picture("modules-included-night")
+    }
+
+    @Test
+    fun `an installed Windows module is one switch away`() {
+        val backend = FakeCore(
+            (FakeCore.ready().parts + FakeCore.component("directx-june-2010", "windows-modules")).toMutableList(),
+        )
+        val model = show(backend, Theme.Day, games)
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shader Delivery")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Modules Windows"))
+        picture("engine-modules-day")
+        click("Choisir")
+        waitFor("DirectX 9 (D3DX9)")
+        picture("modules-day")
+        val chosen = { model.library.games.value.first { it.id == dmc.id }.player["modules"].toString() }
+        click("DirectX 9 (D3DX9)")
+        waitUntil { chosen() == """{"d3dx9":true}""" }
+        click("XACT 2 et 3")
+        waitUntil { chosen() == """{"d3dx9":true,"xact":true}""" }
+        waitUntil { compose.onAllNodes(hasText("DirectX 9 (D3DX9)") and isOn()).fetchSemanticsNodes().isNotEmpty() }
+        click("DirectX 9 (D3DX9)")
+        waitUntil { chosen() == """{"d3dx9":false,"xact":true}""" }
     }
 
     @Test

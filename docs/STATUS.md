@@ -10,14 +10,14 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Part | State | Proof |
 |---|---|---|
 | `frame-pacer` | tested | unit tests |
-| `components` | tested | unit tests, import of the 17 real packages of the catalogue without its Wine |
+| `components` | tested | unit tests, import of the real packages of the catalogue, without a Wine, which it does not have |
 | `auto-profiler` | tested | unit tests; not run on a commercial game yet |
 | `direct-debug` | tested | unit tests |
 | `runtime` | tested on the bench | unit tests; starts Wine and test programs for x86, x86-64 and ARM64 |
 | `trampoline` | builds for Android | unit tests of the decisions; refused system calls tested on Linux with a real seccomp filter |
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
-| `wayland-compositor` | tested on Linux | a real client over a socket; no Android output yet |
-| `buffer-protocol` | tested on Linux | used by the compositor; no Vulkan client yet |
+| `wayland-compositor` | tested on Linux | a real client over a socket; the output to Android, in `session`, only builds |
+| `buffer-protocol` | tested on Linux | used by the compositor and by `icd-loader` |
 | `hardware-buffer` | builds for Android | none yet; needs a phone |
 | `gamepad-hub`, `sdl-shim` | tested on Linux | a controller from plug to unplug, used as `winebus.sys` does; exports the 56 functions it loads |
 | `icd-loader` | tested on the bench | real compositor and `libwayland`; Direct3D programs drawn with a software driver; no driver of a phone opened yet |
@@ -25,6 +25,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow only runs on GitHub once it is on `main` |
 | Side bar in game, live frame limit | tested on a computer | screen tests; the limit through a real Wayland connection on Linux; never seen over a running game |
 | Vibrations, controls of the side bar | tested on a computer | unit tests of the routing, of the exchange of buttons, of the sticks, of the gyroscope and of the layout; pictures of the screens. No motor, no gyroscope and no controller tried on a phone yet |
+| Windows modules on demand | tested on a computer | unit tests; the 14 installers of Microsoft unpacked, every library of the manifest found; pictures of the screens. No library loaded by a game yet |
 | Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
 | Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white; no figure read on a phone by DirectEC yet |
 | `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
@@ -51,8 +52,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - The temperatures of the CPU and of the GPU are refused to applications by the policy of
   the Redmagic 11 Pro, read on 2026-12-22. The HUD then shows the thermal headroom of
   Android. The CPU figure is the share of DirectEC and its game: Android hides the rest.
-- The settings GPU turbo, resource type, BCn, HDR and page file are not
-  applied yet. The application does not show them.
+- The settings GPU turbo, resource type, BCn, HDR, page file, frame generation, upscaler,
+  sharpness and multimedia codecs are not applied yet. The application does not show them.
+- Windows modules: XNA needs Mono, which has no package yet. Microsoft no longer publishes
+  the runtime of Visual Basic 6 at an address that answers. Games that look for Visual C++
+  in the registry, not by its libraries, do not find it.
 - Videos inside games: GStreamer and FFmpeg are in the package of Wine, never tried yet.
 - CodeQL only runs while the repository is public, see ADR 2.
 
@@ -143,3 +147,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: the arrows and the right stick of the screen had formulas of their own, and
   stood at different heights and distances. Both halves now mirror each other, which a
   test checks on three sizes of screens.
+- 2026-12-23: libraries of Microsoft are taken out of its installers instead of running
+  these in each game: nothing to wait for, no window, and the same files everywhere.
+  Three facts to remember. Wine prefers its own library to one found in `system32`, so
+  each needs `n,b` in `WINEDLLOVERRIDES`. Visual C++ 2012 to 2022 pack their files with
+  MSZIP around LZX. Those of 2005 and 2008 refuse to start outside of a side-by-side
+  assembly: only MFC and ATL are taken from them, on top of the C library of Wine.
+- 2026-12-23: Direct Debug advised a setting for videos that does not exist, and named
+  modules that nothing could install. Both corrected.

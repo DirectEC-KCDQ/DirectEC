@@ -132,6 +132,7 @@ private fun Content(
         }
         is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)
         is Screen.Engine -> EngineScreen(model, screen.id)
+        is Screen.Modules -> ModulesScreen(model, screen.id)
         is Screen.Saves -> SavesScreen(model, screen.id)
         is Screen.Shaders -> ShadersScreen(model, screen.id)
         Screen.AddGame -> AddGameScreen(model)

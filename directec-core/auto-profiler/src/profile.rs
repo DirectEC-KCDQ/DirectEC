@@ -165,6 +165,7 @@ impl std::error::Error for ProfileError {}
 
 const SCHEMA: u32 = 1;
 const PLAYER_REASON: &str = "Choix du joueur";
+const NEEDED_REASON: &str = "Le jeu demande une bibliothèque de Microsoft absente de Wine.";
 
 impl ProfileDb {
     /// The database shipped inside the APK, covered by the APK signature.
@@ -206,12 +207,21 @@ impl ProfileDb {
     ) -> Result<Resolved, ProfileError> {
         let mut combined = Map::new();
         let mut decisions: Vec<Decision> = Vec::new();
+        let mut needed = Map::new();
+        if !game.needed_modules.is_empty() {
+            let modules = game.needed_modules.iter();
+            let modules: Map<_, _> = modules.map(|id| (id.clone(), true.into())).collect();
+            needed.insert("modules".into(), modules.into());
+        }
         let sources = self
             .rules
             .iter()
             .filter(|rule| rule.when.holds(game, hardware))
             .map(|rule| (&rule.set, rule.reason.as_str(), false))
-            .chain(std::iter::once((player, PLAYER_REASON, true)));
+            .chain([
+                (&needed, NEEDED_REASON, false),
+                (player, PLAYER_REASON, true),
+            ]);
         for (set, reason, by_player) in sources {
             for (key, value) in set {
                 match (combined.get_mut(key), value) {
@@ -277,6 +287,7 @@ mod tests {
             uses_steam: false,
             uses_wmv: false,
             redistributables: BTreeSet::new(),
+            needed_modules: BTreeSet::new(),
         }
     }
 
@@ -293,6 +304,28 @@ mod tests {
 
     fn object(json: &str) -> Map<String, Value> {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn what_a_game_cannot_start_without_is_chosen_and_can_be_refused() {
+        let db = ProfileDb::builtin().unwrap();
+        let mut game = game(Arch::X86, &[GraphicsApi::D3d9], Engine::Unknown);
+        let resolve = |game: &GameReport, player: &str| {
+            db.resolve(game, &redmagic(), &object(player)).unwrap()
+        };
+        assert!(resolve(&game, "{}").settings.modules.is_empty());
+        game.needed_modules.insert("vcrun2010".into());
+        let resolved = resolve(&game, "{}");
+        assert!(resolved.settings.modules["vcrun2010"]);
+        assert!(resolved
+            .decisions
+            .iter()
+            .any(|d| d.key == "modules" && !d.by_player));
+        // Adding another one does not remove it.
+        let resolved = resolve(&game, r#"{"modules":{"d3dx9":true}}"#);
+        assert_eq!(resolved.settings.modules.len(), 2);
+        let resolved = resolve(&game, r#"{"modules":{"vcrun2010":false}}"#);
+        assert!(!resolved.settings.modules["vcrun2010"]);
     }
 
     #[test]

@@ -29,6 +29,18 @@ const HOME_FOLDERS: [&str; 6] = [
 
 const STAMP: &str = "directec-prefix.json";
 
+/// Versions of XACT that Wine does not have, and the classes games ask Windows for. Their
+/// installer would register them.
+const CLASSES: [(&str, &str); 7] = [
+    ("xactengine2_1.dll", "1f1b577e-5e5a-4e8a-ba73-c657ea8e8598"),
+    ("xactengine2_2.dll", "c60fae90-4183-4a3f-b2f7-ac1dc49b0e5c"),
+    ("xactengine2_3.dll", "1138472b-d187-44e9-81f2-ae1b0e7785f1"),
+    ("xactengine2_5.dll", "54b68bc7-3a45-416b-a8c9-19bf19ec1df5"),
+    ("xactengine2_6.dll", "3a2495ce-31d0-435b-8ccf-e9f0843fd960"),
+    ("xactengine2_8.dll", "77c56bf4-18a1-42b0-88af-5072ce814949"),
+    ("xactengine2_10.dll", "65d822a4-4799-42c6-9b18-d26cf66dd320"),
+];
+
 #[derive(Debug)]
 pub enum PrefixError {
     Io(io::Error),
@@ -260,6 +272,39 @@ impl Prefix {
         })
     }
 
+    /// Makes the classes of the modules known to Windows. To call once it has started, and
+    /// while nothing runs.
+    pub fn register_modules(&self, stack: &Stack) -> io::Result<()> {
+        let files = stack.modules.iter().flat_map(|package| &package.info.files);
+        let classes: Vec<_> = files
+            .filter_map(|file| {
+                let (_, class) = CLASSES.iter().find(|(name, _)| *name == file.name)?;
+                Some((file, class))
+            })
+            .collect();
+        if classes.is_empty() {
+            return Ok(());
+        }
+        let path = self.path.join("system.reg");
+        let mut registry = RegistryFile::load(&path)?;
+        let before = registry.to_text();
+        for (file, class) in classes {
+            let view = match file.target {
+                FileTarget::Syswow64 => "Wow6432Node\\",
+                FileTarget::System32 | FileTarget::WineUnix => "",
+            };
+            let key = format!("Software\\Classes\\{view}CLSID\\{{{class}}}\\InprocServer32");
+            // 32-bit programs see their own folder under this name.
+            let library = format!("C:\\windows\\system32\\{}", file.name);
+            registry.set(&key, "", &Value::String(library));
+            registry.set(&key, "ThreadingModel", &Value::String("Both".into()));
+        }
+        if registry.to_text() != before {
+            registry.save(&path)?;
+        }
+        Ok(())
+    }
+
     fn windows<'a>(&self, wine: &'a Component) -> Windows<'a> {
         Windows {
             drive: self.path.join("drive_c"),
@@ -386,7 +431,7 @@ mod tests {
     use super::*;
     use crate::{plan, Layout, Target};
     use directec_auto_profiler::Translator;
-    use directec_components::{InstallRequest, Store};
+    use directec_components::{FileMapping, InstallRequest, Kind, Store};
     use std::io::Write;
 
     fn package(dir: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
@@ -514,6 +559,7 @@ mod tests {
             box64ec: Some(install(&store, &box64ec)),
             gpu_driver: None,
             runtime_libs: None,
+            modules: Vec::new(),
         };
         Fixture {
             layout: Layout::new(root, root.join("lib")),
@@ -642,6 +688,54 @@ mod tests {
         assert_eq!(fs::read(&d3d9).unwrap(), b"wined3d");
         let only_ours = f.prefix.path().join("drive_c/windows/system32/d3d9.dll");
         assert!(!only_ours.exists());
+    }
+
+    #[test]
+    fn modules_are_placed_preferred_and_registered() {
+        let mut f = fixture();
+        create(&f);
+        let mut package = f.stack.dxvk.clone().unwrap();
+        package.info.kind = Kind::WindowsModules;
+        package.path = f.layout.files.join("package");
+        package.info.files = [FileTarget::System32, FileTarget::Syswow64]
+            .map(|target| FileMapping {
+                source: "file".into(),
+                target,
+                name: "xactengine2_10.dll".into(),
+            })
+            .into();
+        fs::create_dir_all(&package.path).unwrap();
+        fs::write(package.path.join("file"), b"microsoft").unwrap();
+        f.stack.modules.push(package);
+        let settings = Settings::default();
+        update(&f, &settings);
+        let path = f.prefix.path();
+        for folder in ["system32", "syswow64"] {
+            let library = path.join("drive_c/windows").join(folder);
+            let library = fs::read(library.join("xactengine2_10.dll")).unwrap();
+            assert_eq!(library, b"microsoft");
+        }
+        let launch = plan(&f.layout, &f.stack, &settings, path, "id", &Target::Boot);
+        let overrides = &launch.environment["WINEDLLOVERRIDES"];
+        assert!(overrides.contains("xactengine2_10=n,b"), "{overrides}");
+
+        f.prefix.register_modules(&f.stack).unwrap();
+        let system = fs::read_to_string(path.join("system.reg")).unwrap();
+        let class = "CLSID\\\\{65d822a4-4799-42c6-9b18-d26cf66dd320}\\\\InprocServer32]";
+        for view in ["", "Wow6432Node\\\\"] {
+            assert!(system.contains(&format!("[Software\\\\Classes\\\\{view}{class}")));
+        }
+        assert!(system.contains(r#"@="C:\\windows\\system32\\xactengine2_10.dll""#));
+
+        f.stack.modules.clear();
+        update(&f, &settings);
+        assert!(!path
+            .join("drive_c/windows/system32/xactengine2_10.dll")
+            .exists());
+        // Nothing to register: the registry is not even read.
+        fs::remove_file(path.join("system.reg")).unwrap();
+        f.prefix.register_modules(&f.stack).unwrap();
+        assert!(!path.join("system.reg").exists());
     }
 
     #[test]

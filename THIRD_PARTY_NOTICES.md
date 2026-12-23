@@ -22,6 +22,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | volk | https://github.com/zeux/volk | `8a2387afabdf1336f132e0a8bf38701df9838130` | MIT | Compiled with Fossilize | `licenses/MIT-volk.txt` |
 | SPIRV-Headers | https://github.com/KhronosGroup/SPIRV-Headers | `496543121ce6419f23d6fa5d7194ba66c36212d2` | MIT | Headers compiled with Fossilize | `licenses/MIT-SPIRV-Headers.txt` |
 | ed25519-dalek | https://github.com/dalek-cryptography/curve25519-dalek | see `directec-core/Cargo.lock` | BSD-3-Clause | Linked into `libdirectec.so` | `licenses/BSD-ed25519-dalek.txt` |
+| lzxd | https://github.com/Lonami/lzxd | see `directec-core/Cargo.lock` | MIT OR Apache-2.0 | Linked into `libdirectec.so` | `licenses/MIT-lzxd.txt` |
 | Outfit (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Outfit.txt` |
 | Noto Animated Emoji (thermometer, hourglass, rocket, books, gear) | https://googlefonts.github.io/noto-emoji-animation/ | GIF files compared with fonts.gstatic.com on 2026-12-22 | CC BY 4.0, Google | Pictures of the application, made smaller and converted to WebP | `licenses/CC-BY-4.0.txt` |
 | Animated processor and pointing hand | *supplied by the owner of the project* | *(TBD)* | *(TBD: to be confirmed before a public release)* | `emoji_setup.webp`, `emoji_blocked.webp` | |
@@ -44,6 +45,7 @@ via the public mirror repository or accompanying source archive.
 | :--- | :--- |
 | Proton 11 - ARM64 fork | Multi-license assembly. Audit exact fork commit line by line before importing any component; export all LGPL/GPL modifications to `patches/copyleft-export/proton/`. |
 | Steam Client / Big Picture | **PROPRIETARY (Valve).** DO NOT commit into this repository or bundle inside the APK. Download strictly client-side from official Valve endpoints. |
+| Microsoft DirectX (June 2010) and Visual C++ redistributables | **PROPRIETARY (Microsoft).** DO NOT commit into this repository, host, or bundle inside the APK. Downloaded by the phone from the servers of Microsoft, at the request of the player. |
 | ACE / EAC & EOS syscall emulation patches | **[AUDIT JURIDIQUE & LICENCE OBLIGATOIRE.]** Verify exact upstream license of every patch (no GPL code linked into proprietary core) and assess publisher ToS / TPM risks before inclusion. |
 
 ## 4. Modification Notice (Zlib / LGPL / GPL Compliance)

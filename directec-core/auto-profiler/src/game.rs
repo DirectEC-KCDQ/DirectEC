@@ -82,6 +82,10 @@ pub struct GameReport {
     pub uses_wmv: bool,
     /// Redistributables found through the import tables, for example `vcrun2010`.
     pub redistributables: BTreeSet<String>,
+    /// Those with a library that Wine does not have and the game does not bring: it
+    /// cannot start without them.
+    #[serde(default)]
+    pub needed_modules: BTreeSet<String>,
 }
 
 const MAX_DEPTH: usize = 4;
@@ -204,6 +208,7 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
         uses_steam: listing.file("steam_api.dll") || listing.file("steam_api64.dll"),
         uses_wmv: listing.file_ending(".wmv") || listing.file_ending(".asf"),
         redistributables: detect_redistributables(&modules),
+        needed_modules: detect_needed_modules(&listing, &modules),
         executable: name,
         engine,
         apis,
@@ -352,6 +357,43 @@ fn detect_anti_cheats(listing: &Listing, modules: &BTreeSet<String>) -> BTreeSet
     found
 }
 
+/// MFC, for texts of one or two bytes: `mfc100` and `mfc100u`.
+fn mfc_version(name: &str) -> Option<&str> {
+    let version = name.strip_prefix("mfc")?.trim_end_matches('u');
+    let is_number = !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit());
+    is_number.then_some(version)
+}
+
+fn visual_cpp(version: &str) -> &'static str {
+    match version {
+        "60" | "42" => "vcrun6",
+        "70" | "71" => "vcrun2003",
+        "80" => "vcrun2005",
+        "90" => "vcrun2008",
+        "100" => "vcrun2010",
+        "110" => "vcrun2012",
+        "120" => "vcrun2013",
+        _ => "vcrun2022",
+    }
+}
+
+fn detect_needed_modules(listing: &Listing, modules: &BTreeSet<String>) -> BTreeSet<String> {
+    let absent = modules.iter().filter(|module| !listing.file(module));
+    absent
+        .filter_map(|module| {
+            let name = module.strip_suffix(".dll")?;
+            if name.starts_with("d3dcsx_") {
+                return Some("d3dx11");
+            }
+            // Microsoft never gave those of 2002 and 2003 apart from its tools.
+            mfc_version(name)
+                .filter(|version| !version.starts_with('7'))
+                .map(visual_cpp)
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 fn detect_redistributables(modules: &BTreeSet<String>) -> BTreeSet<String> {
     modules
         .iter()
@@ -363,23 +405,14 @@ fn detect_redistributables(modules: &BTreeSet<String>) -> BTreeSet<String> {
             };
             if let Some(version) = digits("msvcr")
                 .or_else(|| digits("msvcp"))
-                .or_else(|| digits("mfc"))
+                .or_else(|| mfc_version(name))
             {
-                return Some(match version {
-                    "60" | "42" => "vcrun6".to_owned(),
-                    "70" | "71" => "vcrun2003".to_owned(),
-                    "80" => "vcrun2005".to_owned(),
-                    "90" => "vcrun2008".to_owned(),
-                    "100" => "vcrun2010".to_owned(),
-                    "110" => "vcrun2012".to_owned(),
-                    "120" => "vcrun2013".to_owned(),
-                    _ => "vcrun2022".to_owned(),
-                });
+                return Some(visual_cpp(version).to_owned());
             }
             if name.starts_with("vcruntime14") {
                 return Some("vcrun2022".to_owned());
             }
-            let direct = ["d3dx9_", "d3dx10_", "d3dx11_", "d3dcompiler_"]
+            let direct = ["d3dx9_", "d3dx10_", "d3dx11_", "d3dcsx_", "d3dcompiler_"]
                 .iter()
                 .any(|p| name.starts_with(p));
             if direct {
@@ -455,6 +488,26 @@ mod tests {
             ["d3dx9_43", "vcrun2010", "xinput"]
         );
         assert!(report.anti_cheats.is_empty());
+    }
+
+    #[test]
+    fn libraries_that_wine_lacks_are_needed_unless_the_game_has_them() {
+        let imports = [
+            "mfc100u.dll",
+            "mfc42.dll",
+            "mfc71.dll",
+            "msvcr120.dll",
+            "d3dcsx_43.dll",
+            "mfcgame.dll",
+        ];
+        let exe = synthetic(Arch::X86, &imports, b".idata\0\0");
+        let dir = folder(&[("game.exe", &exe), ("mfc42.dll", b"")]);
+        let report = inspect(&dir.path().join("game.exe")).unwrap();
+        let needed: Vec<_> = report.needed_modules.iter().collect();
+        assert_eq!(needed, ["d3dx11", "vcrun2010"]);
+        for name in ["vcrun6", "vcrun2003", "vcrun2013", "d3dcsx_43"] {
+            assert!(report.redistributables.contains(name), "{name}");
+        }
     }
 
     #[test]

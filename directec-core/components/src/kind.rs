@@ -25,10 +25,12 @@ pub enum Kind {
     GpuDriver,
     /// Shared libraries Wine loads at run time (FreeType, FFmpeg…).
     RuntimeLibs,
+    /// Libraries of Microsoft that Wine lacks, or that some games prefer to its own.
+    WindowsModules,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [
+    pub const ALL: [Kind; 10] = [
         Kind::Wine,
         Kind::Dxvk,
         Kind::Vkd3d,
@@ -38,6 +40,7 @@ impl Kind {
         Kind::Box64ec,
         Kind::GpuDriver,
         Kind::RuntimeLibs,
+        Kind::WindowsModules,
     ];
 
     /// Directory name, also used as the stable identifier in JSON.
@@ -52,6 +55,7 @@ impl Kind {
             Kind::Box64ec => "box64ec",
             Kind::GpuDriver => "gpu-driver",
             Kind::RuntimeLibs => "runtime-libs",
+            Kind::WindowsModules => "windows-modules",
         }
     }
 

@@ -125,7 +125,7 @@ private fun InstalledRow(component: Component, canRemove: Boolean, onRemove: () 
 }
 
 @Composable
-private fun Line(title: String, detail: String, action: @Composable () -> Unit) {
+fun Line(title: String, detail: String, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)

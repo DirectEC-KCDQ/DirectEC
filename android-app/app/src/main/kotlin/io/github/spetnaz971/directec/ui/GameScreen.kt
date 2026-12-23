@@ -121,6 +121,7 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
             }
         }
     }
+    if (resolved != null) MissingModules(model, game, resolved)
     ActionButton(
         "Jouer",
         { play(game) },

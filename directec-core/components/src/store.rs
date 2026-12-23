@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use crate::archive::{extract, sha256_file, Limits};
-use crate::{authors, Error, Kind, PackageInfo, Result};
+use crate::{authors, modules, Error, Kind, PackageInfo, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Read;
@@ -110,29 +110,41 @@ impl Store {
     ) -> Result<Component> {
         let mut unpacked = 0;
         let mut reported = 0;
-        let is_library = is_elf(request.archive)?;
-        if is_library {
-            unpacked = fs::copy(request.archive, staging.join(BARE_DRIVER))?;
-        } else {
-            extract(request.archive, staging, self.limits, &mut |bytes| {
-                unpacked = bytes;
-                // One callback per 4 MiB is plenty for a progress bar.
-                if bytes - reported >= 4 << 20 {
-                    reported = bytes;
-                    progress(Progress::Unpacking { bytes })
-                } else {
-                    true
-                }
-            })?;
-        }
+        let mut on_bytes = |bytes| {
+            unpacked = bytes;
+            // One callback per 4 MiB is plenty for a progress bar.
+            if bytes - reported >= 4 << 20 {
+                reported = bytes;
+                progress(Progress::Unpacking { bytes })
+            } else {
+                true
+            }
+        };
+        let info = match magic(request.archive)? {
+            [0x7F, b'E', b'L', b'F'] => {
+                unpacked = fs::copy(request.archive, staging.join(BARE_DRIVER))?;
+                Some(bare_driver(&staging.join(BARE_DRIVER), sha256)?)
+            }
+            [b'M', b'Z', ..] => {
+                let info = modules::unpack(request.archive, staging, self.limits, &mut on_bytes)?;
+                // Most of what was read is not kept.
+                unpacked = info.files.iter().try_fold(0, |sum, file| {
+                    fs::metadata(staging.join(&file.source)).map(|m| sum + m.len())
+                })?;
+                Some(info)
+            }
+            _ => {
+                extract(request.archive, staging, self.limits, &mut on_bytes)?;
+                None
+            }
+        };
         if !progress(Progress::Finishing) {
             return Err(Error::Cancelled);
         }
 
-        let mut info = if is_library {
-            bare_driver(&staging.join(BARE_DRIVER), sha256)?
-        } else {
-            read_metadata(staging, request.kind_hint)?
+        let mut info = match info {
+            Some(info) => info,
+            None => read_metadata(staging, request.kind_hint)?,
         };
         if let Some(label) = request.label {
             info.version = label.to_owned();
@@ -203,10 +215,12 @@ fn read_receipt(directory: &Path) -> Option<Component> {
     Some(component)
 }
 
-fn is_elf(path: &Path) -> Result<bool> {
+/// The first bytes of a file, which tell what it is.
+fn magic(path: &Path) -> Result<[u8; 4]> {
     let mut magic = Vec::new();
     fs::File::open(path)?.take(4).read_to_end(&mut magic)?;
-    Ok(magic == b"\x7fELF")
+    magic.resize(4, 0);
+    Ok([magic[0], magic[1], magic[2], magic[3]])
 }
 
 /// The only libraries that mean something alone are the Vulkan drivers, which

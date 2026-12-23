@@ -4,7 +4,7 @@
 
 use crate::plan::Stack;
 use directec_auto_profiler::{GpuFamily, Settings};
-use directec_components::{Component, Kind};
+use directec_components::{modules, Component, Kind, Module};
 use std::cmp::Ordering;
 
 /// Value of `Settings::gpu_driver` for the driver of the phone.
@@ -52,7 +52,42 @@ fn suits(driver: &Component, gpu: GpuFamily) -> bool {
     names.iter().any(|name| library.contains(name))
 }
 
+/// The modules this game uses. Names of a more recent DirectEC are left out.
+fn chosen_modules(settings: &Settings) -> impl Iterator<Item = &'static Module> + '_ {
+    let is_chosen = |module: &&Module| settings.modules.get(&module.id) == Some(&true);
+    modules().iter().filter(is_chosen)
+}
+
+/// The packages the chosen modules come from, without the files of the others.
+fn select_modules(installed: &[Component], settings: &Settings) -> Vec<Component> {
+    let packages = installed
+        .iter()
+        .filter(|component| component.info.kind == Kind::WindowsModules);
+    let mut packages: Vec<_> = packages.cloned().collect();
+    for package in &mut packages {
+        package.info.files.retain(|file| {
+            chosen_modules(settings).any(|module| module.files.contains(&file.name))
+        });
+    }
+    packages.retain(|package| !package.info.files.is_empty());
+    // The files of the player go last, where they replace those of the catalogue.
+    packages.sort_by_key(|package| package.imported);
+    packages
+}
+
 impl Stack {
+    /// Modules that were chosen but not downloaded. The game starts without them.
+    pub fn missing_modules(&self, settings: &Settings) -> Vec<&'static str> {
+        let is_missing = |module: &&Module| {
+            let mut files = self.modules.iter().flat_map(|package| &package.info.files);
+            !files.any(|file| module.files.contains(&file.name))
+        };
+        chosen_modules(settings)
+            .filter(is_missing)
+            .map(|module| module.name.as_str())
+            .collect()
+    }
+
     /// An explicit choice is never replaced by something else: the player would
     /// not understand why nothing changes.
     pub fn select(
@@ -99,6 +134,7 @@ impl Stack {
             box64ec: choose(Kind::Box64ec, &settings.box64ec)?,
             gpu_driver,
             runtime_libs: default(Kind::RuntimeLibs, &|_| true),
+            modules: select_modules(installed, settings),
         })
     }
 }
@@ -106,7 +142,7 @@ impl Stack {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use directec_components::PackageInfo;
+    use directec_components::{FileMapping, PackageInfo, Target};
 
     fn component(kind: Kind, id: &str, imported: bool) -> Component {
         Component {
@@ -135,6 +171,33 @@ mod tests {
 
     fn select(installed: &[Component], settings: &Settings) -> Result<Stack, Missing> {
         Stack::select(installed, settings, GpuFamily::Adreno8xx)
+    }
+
+    #[test]
+    fn only_the_files_of_the_chosen_modules_are_used() {
+        let mut package = component(Kind::WindowsModules, "directx-june-2010", false);
+        let files = ["d3dx9_43.dll", "xaudio2_7.dll"];
+        package.info.files = files
+            .map(|name| FileMapping {
+                source: format!("system32/{name}"),
+                target: Target::System32,
+                name: name.into(),
+            })
+            .into();
+        let wine = component(Kind::Wine, "11", false);
+        let installed = [package, wine];
+        let mut settings = Settings::default();
+        assert!(select(&installed, &settings).unwrap().modules.is_empty());
+
+        for (module, is_chosen) in [("d3dx9", true), ("xaudio2", false), ("vcrun6", true)] {
+            settings.modules.insert(module.into(), is_chosen);
+        }
+        settings.modules.insert("from the future".into(), true);
+        let stack = select(&installed, &settings).unwrap();
+        assert_eq!(stack.modules.len(), 1);
+        assert_eq!(stack.modules[0].info.files.len(), 1);
+        assert_eq!(stack.modules[0].info.files[0].name, "d3dx9_43.dll");
+        assert_eq!(stack.missing_modules(&settings), ["Visual C++ 6"]);
     }
 
     #[test]

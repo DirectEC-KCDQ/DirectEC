@@ -128,11 +128,8 @@ pub(crate) fn diagnose(line: &Line<'_>) -> Option<Finding> {
             "codec",
             Severity::Degraded,
             "Cinématique illisible",
-            "Le décodeur vidéo manque. Active « Codecs multimédias » dans les réglages du jeu.",
-            Some(Action::ChangeSetting {
-                key: "media_codecs",
-                value: "true",
-            }),
+            "Windows n'a pas de décodeur pour cette vidéo. Le reste du jeu n'en dépend pas.",
+            None,
         );
     }
     if line.source == Source::Vkd3d && text.contains("feature level") {
@@ -160,13 +157,15 @@ fn missing_library(text: &str) -> Option<String> {
 fn missing_library_finding(name: &str) -> Option<Finding> {
     let stem = name.trim_end_matches(".dll");
     let versioned = |prefix: &str| stem.strip_prefix(prefix).map(str::to_owned);
+    // The names of `windows-modules.json`.
     let redistributable = if let Some(version) = versioned("msvcr")
         .or_else(|| versioned("msvcp"))
         .or_else(|| versioned("mfc"))
     {
-        let package = match version.as_str() {
+        let package = match version.trim_end_matches('u') {
             "60" | "42" => "vcrun6",
-            "70" | "71" => "vcrun2003",
+            // Those of 2002 and 2003 only come with the games.
+            "70" | "71" => return game_file_finding(name),
             "80" => "vcrun2005",
             "90" => "vcrun2008",
             "100" => "vcrun2010",
@@ -177,33 +176,43 @@ fn missing_library_finding(name: &str) -> Option<Finding> {
         Some(package)
     } else if stem.starts_with("vcruntime") {
         Some("vcrun2022")
-    } else if stem.starts_with("d3dx9_") || stem.starts_with("d3dcompiler_") {
-        Some("directx9")
-    } else if stem.starts_with("xaudio2_") || stem.starts_with("x3daudio") {
-        Some("xaudio")
-    } else if stem == "physxloader" {
-        Some("physx")
     } else {
-        None
+        [
+            ("d3dx9_", "d3dx9"),
+            ("d3dx10", "d3dx10"),
+            ("d3dx11_", "d3dx11"),
+            ("d3dcsx_", "d3dx11"),
+            ("d3dcompiler_", "d3dcompiler"),
+            ("xaudio2_", "xaudio2"),
+            ("x3daudio", "xaudio2"),
+            ("xapofx", "xaudio2"),
+            ("xactengine", "xact"),
+        ]
+        .into_iter()
+        .find_map(|(prefix, module)| stem.starts_with(prefix).then_some(module))
     };
     match redistributable {
         Some(package) => finding(
             format!("missing-{name}"),
             Severity::Fatal,
             format!("Bibliothèque manquante : {name}"),
-            "DirectEC peut installer ce composant Windows pour ce jeu.",
+            "Microsoft la fournit : installe-la depuis les modules Windows de ce jeu.",
             Some(Action::InstallRedistributable {
                 name: package.to_owned(),
             }),
         ),
-        None => finding(
-            format!("missing-{name}"),
-            Severity::Fatal,
-            format!("Bibliothèque manquante : {name}"),
-            "Ce fichier fait normalement partie du jeu. Vérifie que tout le dossier a été importé.",
-            None,
-        ),
+        None => game_file_finding(name),
     }
+}
+
+fn game_file_finding(name: &str) -> Option<Finding> {
+    finding(
+        format!("missing-{name}"),
+        Severity::Fatal,
+        format!("Bibliothèque manquante : {name}"),
+        "Ce fichier fait normalement partie du jeu. Vérifie que tout le dossier a été importé.",
+        None,
+    )
 }
 
 #[cfg(test)]

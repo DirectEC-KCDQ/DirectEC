@@ -70,6 +70,8 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun components(): List<Component> = ask("components/list")
 
+    suspend fun modules(): List<WindowsModule> = ask("modules/list")
+
     suspend fun install(job: String, archive: String, sha256: String?, label: String?): Component =
         ask("components/install") {
             put("job", job)

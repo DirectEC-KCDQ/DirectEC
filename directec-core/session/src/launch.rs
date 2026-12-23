@@ -171,6 +171,10 @@ impl Launch {
                 exit => return Err(LaunchError::Boot(exit)),
             }
         }
+        prefix.register_modules(&self.stack)?;
+        for module in self.stack.missing_modules(&self.settings) {
+            host.note(&format!("module chosen but not installed: {module}"));
+        }
         if was_missing || update.is_new {
             host.created();
         }
