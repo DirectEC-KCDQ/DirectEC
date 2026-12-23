@@ -198,3 +198,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   (`android-bridge/src/direct3d.rs`). Updates come from the release `update`, which does not
   exist yet. Never tried on a phone: the installation of an update, the copy of a picture,
   the sounds. The two legal texts were not read by a lawyer.
+- 2026-12-23: the application speaks French (by default), Spanish, Portuguese of Brazil and
+  Russian, or follows the phone. French stays in the sources and is the key of the tables of
+  `assets/lang`; `tools/check_texts.py`, part of VERIFY, refuses a text without a translation,
+  those of the core and of the manifests included. The interface stays in Jetpack Compose.
+  The translations were not read by native speakers. Not translated: names of Vulkan
+  functions, `licences.txt`, the headings of the comments sent to GitHub, and the name of a
+  component published after the application.

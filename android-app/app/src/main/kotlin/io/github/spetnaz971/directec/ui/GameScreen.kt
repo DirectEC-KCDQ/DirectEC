@@ -40,6 +40,7 @@ import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.Usage
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.frameRateCaps
 import io.github.spetnaz971.directec.data.powerEffects
@@ -92,7 +93,7 @@ private fun Presentation(model: AppModel, game: Game, modifier: Modifier) {
         Surface(
             { isChanging = true },
             Modifier.widthIn(max = 240.dp).fillMaxWidth().tip(Tip.Cover).focusFrame(source, shape)
-                .semantics { contentDescription = "Changer la pochette" },
+                .semantics { contentDescription = tr("Changer la pochette") },
             shape = shape,
             interactionSource = source,
         ) {
@@ -100,8 +101,8 @@ private fun Presentation(model: AppModel, game: Game, modifier: Modifier) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             apiName(game.api)?.let { Badge(it) }
-            Badge(if (game.is32Bit) "32 bits" else "64 bits")
-            if (game.playedSeconds > 0) Badge("Joué ${readableDuration(game.playedSeconds)}")
+            Badge(if (game.is32Bit) tr("32 bits") else tr("64 bits"))
+            if (game.playedSeconds > 0) Badge(tr("Joué {0}", readableDuration(game.playedSeconds)))
         }
         Help(game.executable)
     }
@@ -115,32 +116,32 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     LaunchedEffect(Unit) { first.requestFocus() }
 
     antiCheatNotice(game)?.let { notice ->
-        Panel(Modifier.fillMaxWidth(), "Multijoueur bloqué") {
+        Panel(Modifier.fillMaxWidth(), tr("Multijoueur bloqué")) {
             EmojiRow(Emoji.Blocked) { Text(notice) }
-            Help("DirectEC ne contourne aucun anti-triche : ton compte pourrait être banni.")
+            Help(tr("DirectEC ne contourne aucun anti-triche : ton compte pourrait être banni."))
         }
     }
     if (resolved != null) MissingModules(model, game, resolved)
     ActionButton(
-        "Jouer",
+        tr("Jouer"),
         { play(game) },
         Modifier.fillMaxWidth().heightIn(min = 72.dp).focusRequester(first).tip(Tip.Play),
         isMain = true,
         icon = R.drawable.ic_play,
     )
     Panel(Modifier.fillMaxWidth().tip(Tip.Power)) {
-        Text("Énergie", style = MaterialTheme.typography.titleMedium)
+        Text(tr("Énergie"), style = MaterialTheme.typography.titleMedium)
         val power = resolved?.value("power_mode")?.contentOrNull
         Choice(powerModes, power, { model.change(game, mapOf("power_mode" to JsonPrimitive(it))) })
         powerEffects[power]?.let { Help(it) }
-        Text("Images par seconde", style = MaterialTheme.typography.titleMedium)
+        Text(tr("Images par seconde"), style = MaterialTheme.typography.titleMedium)
         Choice(frameRateCaps, resolved?.value("fps_cap")?.intOrNull, {
             model.change(game, mapOf("fps_cap" to JsonPrimitive(it)))
         })
-        ActionButton("Moteur PC", { model.open(Screen.Engine(game.id)) }, icon = R.drawable.ic_options)
+        ActionButton(tr("Moteur PC"), { model.open(Screen.Engine(game.id)) }, icon = R.drawable.ic_options)
     }
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
-        Panel(Modifier.fillMaxWidth(), "Choisi pour ce téléphone") { for (reason in it) Text("•  $reason") }
+        Panel(Modifier.fillMaxWidth(), tr("Choisi pour ce téléphone")) { for (reason in it) Text("•  ${tr(reason)}") }
     }
     ShadersPanel(model, game)
     Management(model, game)
@@ -158,48 +159,48 @@ private fun Management(model: AppModel, game: Game) {
             null
         }
     }
-    Panel(Modifier.fillMaxWidth(), "Gestion") {
-        usage?.let { Help("Windows et sauvegardes : ${readableSize(it.prefix)}  ·  Caches : ${readableSize(it.cache)}") }
+    Panel(Modifier.fillMaxWidth(), tr("Gestion")) {
+        usage?.let { Help(tr("Windows et sauvegardes : {0}  ·  Caches : {1}", readableSize(it.prefix), readableSize(it.cache))) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton("Renommer", { isRenaming = true })
-            ActionButton("Vider les caches", { model.clearCache(game).invokeOnCompletion { refresh++ } })
-            ActionButton("Sauvegardes", { model.open(Screen.Saves(game.id)) })
+            ActionButton(tr("Renommer"), { isRenaming = true })
+            ActionButton(tr("Vider les caches"), { model.clearCache(game).invokeOnCompletion { refresh++ } })
+            ActionButton(tr("Sauvegardes"), { model.open(Screen.Saves(game.id)) })
             ActionButton("Direct Debug", { model.open(Screen.Log) })
-            if (!game.isFromSteam) ActionButton("Retirer", { isRemoving = true }, icon = R.drawable.ic_delete)
+            if (!game.isFromSteam) ActionButton(tr("Retirer"), { isRemoving = true }, icon = R.drawable.ic_delete)
         }
     }
     if (isRenaming) {
         var name by remember { mutableStateOf(game.name) }
         AlertDialog(
             onDismissRequest = { isRenaming = false },
-            title = { Text("Renommer") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nom du jeu") }) },
+            title = { Text(tr("Renommer")) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Nom du jeu")) }) },
             confirmButton = {
-                ActionButton("Enregistrer", {
+                ActionButton(tr("Enregistrer"), {
                     model.rename(game, name)
                     isRenaming = false
                 }, isMain = true)
             },
-            dismissButton = { ActionButton("Annuler", { isRenaming = false }) },
+            dismissButton = { ActionButton(tr("Annuler"), { isRenaming = false }) },
         )
     }
     if (isRemoving) {
         var keepsSaves by remember { mutableStateOf(true) }
-        val files = if (game.isCopied) "Les fichiers copiés dans DirectEC seront supprimés." else "Le dossier du jeu ne sera pas touché."
+        val files = if (game.isCopied) tr("Les fichiers copiés dans DirectEC seront supprimés.") else tr("Le dossier du jeu ne sera pas touché.")
         AlertDialog(
             onDismissRequest = { isRemoving = false },
-            title = { Text("Retirer ${game.name} ?") },
+            title = { Text(tr("Retirer {0} ?", game.name)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(files)
                     SwitchRow(
-                        "Garder une copie des sauvegardes", keepsSaves, { keepsSaves = it },
-                        "Elles reviendront si tu ajoutes à nouveau ce jeu.",
+                        tr("Garder une copie des sauvegardes"), keepsSaves, { keepsSaves = it },
+                        tr("Elles reviendront si tu ajoutes à nouveau ce jeu."),
                     )
                 }
             },
-            confirmButton = { ActionButton("Retirer", { model.remove(game, keepsSaves) }, isMain = true) },
-            dismissButton = { ActionButton("Annuler", { isRemoving = false }) },
+            confirmButton = { ActionButton(tr("Retirer"), { model.remove(game, keepsSaves) }, isMain = true) },
+            dismissButton = { ActionButton(tr("Annuler"), { isRemoving = false }) },
         )
     }
 }

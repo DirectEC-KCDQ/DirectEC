@@ -42,6 +42,10 @@ data class NewsFile(val name: String, val url: String, val sha256: String, val b
         )
 }
 
+/** The words of an article in another language. */
+@Serializable
+data class Words(val title: String, val text: String)
+
 @Serializable
 data class Article(
     val id: String,
@@ -53,7 +57,12 @@ data class Article(
     /** Present when the article presents the application itself. */
     val version: String? = null,
     val files: List<NewsFile> = emptyList(),
-)
+    /** By code of language. */
+    val translations: Map<String, Words> = emptyMap(),
+) {
+    /** What it says in a [language], in French by default. */
+    fun words(language: String): Words = translations[language] ?: Words(title, text)
+}
 
 /** The application itself, in the channel of updates. */
 @Serializable

@@ -6,6 +6,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import io.github.spetnaz971.directec.core.ShaderSummary
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.messageOf
 import io.github.spetnaz971.directec.ui.DayColors
@@ -13,7 +14,6 @@ import io.github.spetnaz971.directec.ui.DayLight
 import io.github.spetnaz971.directec.ui.Light
 import io.github.spetnaz971.directec.ui.NightColors
 import io.github.spetnaz971.directec.ui.NightLight
-import io.github.spetnaz971.directec.ui.counted
 import io.github.spetnaz971.directec.ui.describe
 import io.github.spetnaz971.directec.ui.initials
 import io.github.spetnaz971.directec.ui.readableDate
@@ -73,9 +73,9 @@ class UiTest {
         assertEquals("24 décembre 2026", readableDate("2026-12-24"))
         assertEquals("bientôt", readableDate("bientôt"))
         assertEquals("DMC", initials("Devil May Cry 4"))
-        assertEquals("1 composant", counted(1, "composant"))
-        assertEquals("5 composants", counted(5, "composant"))
-        assertEquals("1\u202f240 shaders", counted(1_240, "shader"))
+        assertEquals("1 composant", tr(1, "{0} composant|{0} composants"))
+        assertEquals("5 composants", tr(5, "{0} composant|{0} composants"))
+        assertEquals("1\u202f240 shaders", tr(1_240, "{0} shader|{0} shaders"))
     }
 
     @Test

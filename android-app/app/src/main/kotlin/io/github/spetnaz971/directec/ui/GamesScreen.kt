@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Need
@@ -63,7 +64,7 @@ fun GamesScreen(model: AppModel) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             ScreenTitle("DirectEC", onBack = null, isHome = true) {
-                ActionButton("Ajouter un jeu", model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
+                ActionButton(tr("Ajouter un jeu"), model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
             }
         }
         if (!missing.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SetupPanel(model, missing) }
@@ -74,9 +75,9 @@ fun GamesScreen(model: AppModel) {
 }
 
 @Composable
-private fun Welcome() = Panel(Modifier.fillMaxWidth(), "Bienvenue") {
-    Text("Ajoute le dossier d'un jeu Windows : DirectEC trouve son programme et choisit les bons réglages.")
-    Help("Tous les jeux fournis avec un fichier .exe et leurs données sont acceptés, sans compte ni publicité.")
+private fun Welcome() = Panel(Modifier.fillMaxWidth(), tr("Bienvenue")) {
+    Text(tr("Ajoute le dossier d'un jeu Windows : DirectEC trouve son programme et choisit les bons réglages."))
+    Help(tr("Tous les jeux fournis avec un fichier .exe et leurs données sont acceptés, sans compte ni publicité."))
 }
 
 /** First steps: what games need, in one button when it can be downloaded. */
@@ -87,21 +88,21 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
     val offered = missing.mapNotNull { it.entry }
     val others = missing.filter { it.entry == null }
     val isBusy = offered.any { states[it.id].isBusy }
-    Panel(Modifier.fillMaxWidth(), "Préparer DirectEC") {
+    Panel(Modifier.fillMaxWidth(), tr("Préparer DirectEC")) {
         if (offered.isNotEmpty()) {
-            Text("Il manque ${counted(offered.size, "composant")}, soit ${readableSize(offered.sumOf { it.bytes })} à télécharger.")
+            Text(tr("Il manque {0}, soit {1} à télécharger.", tr(offered.size, "{0} composant|{0} composants"), readableSize(offered.sumOf { it.bytes })))
             for (entry in offered) states[entry.id]?.let { InstallProgress(entry.name, it) }
             ActionButton(
-                if (isBusy) "Installation en cours…" else "Tout installer",
+                if (isBusy) tr("Installation en cours…") else tr("Tout installer"),
                 { model.install(offered) },
                 isMain = true,
                 isEnabled = !isBusy,
             )
-            Help("Chaque fichier vient de son éditeur ou de DirectEC, et son empreinte est vérifiée avant l'installation.")
+            Help(tr("Chaque fichier vient de son éditeur ou de DirectEC, et son empreinte est vérifiée avant l'installation."))
         }
         if (others.isNotEmpty()) {
-            Text("À importer toi-même : ${others.joinToString(", ") { it.name }}.")
-            ActionButton("Importer un composant", { picker.launch(arrayOf("*/*")) }, isMain = offered.isEmpty(), icon = R.drawable.ic_add)
+            Text(tr("À importer toi-même : {0}.", others.joinToString(", ") { it.name }))
+            ActionButton(tr("Importer un composant"), { picker.launch(arrayOf("*/*")) }, isMain = offered.isEmpty(), icon = R.drawable.ic_add)
         }
     }
 }
@@ -125,7 +126,7 @@ private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
             Row(Modifier.padding(10.dp), Arrangement.spacedBy(6.dp)) {
                 if (game.isFromSteam) CoverBadge("Steam")
                 if (antiCheatNotice(game) != null) {
-                    Badge("Anti-triche", isWarning = true)
+                    Badge(tr("Anti-triche"), isWarning = true)
                 } else {
                     apiName(game.api)?.let { CoverBadge(it) }
                 }

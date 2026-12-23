@@ -24,8 +24,8 @@ LIBRARIES = {
     "directec_vulkan",
 }
 ASSETS = {
-    "assets/legal/privacy.txt",
-    "assets/legal/terms.txt",
+    *(f"assets/lang/{language}.json" for language in ("es", "pt", "ru")),
+    *(f"assets/legal/{name}.{language}.txt" for name in ("privacy", "terms") for language in ("fr", "es", "pt", "ru")),
     "assets/runtime/catalog.json",
     "assets/runtime/runtime-libs.zip",
 }

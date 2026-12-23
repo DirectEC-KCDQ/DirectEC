@@ -5,13 +5,14 @@ package io.github.spetnaz971.directec.data
 import android.content.Context
 import androidx.core.content.edit
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.json
-import java.util.Locale
+import io.github.spetnaz971.directec.core.tr
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 
 /** What can be read over a game. */
-enum class Measure(val label: String) {
+enum class Measure(private val french: String) {
     Frames("IPS, images par seconde"),
     Lows("1 % des images les plus lentes"),
     Cpu("CPU, part prise par le jeu"),
@@ -20,13 +21,19 @@ enum class Measure(val label: String) {
     BatteryHeat("Température de la batterie"),
     ChipHeat("Température CPU et GPU"),
     Power("Consommation"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
-enum class Corner(val label: String) {
+enum class Corner(private val french: String) {
     TopStart("Haut gauche"),
     TopEnd("Haut droite"),
     BottomStart("Bas gauche"),
     BottomEnd("Bas droite"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
 /** The figures over the game and what they decide, as the player wants them. */
@@ -44,10 +51,10 @@ data class Hud(
 val essentialMeasures = setOf(Measure.Frames, Measure.Cpu, Measure.Gpu, Measure.BatteryHeat)
 
 /** Sets of measures with a name. Any other choice is the one of the player. */
-val hudPresets = listOf(
-    setOf(Measure.Frames) to "IPS seules",
-    essentialMeasures to "Essentiel",
-    Measure.entries.toSet() to "Complet",
+val hudPresets: List<Pair<Set<Measure>, String>> get() = listOf(
+    setOf(Measure.Frames) to tr("IPS seules"),
+    essentialMeasures to tr("Essentiel"),
+    Measure.entries.toSet() to tr("Complet"),
 )
 
 /** Belongs to the process of the games: two processes must not write the same preferences. */
@@ -86,28 +93,28 @@ fun hudLines(measures: Set<Measure>, smoothness: Smoothness, readings: Readings)
     Measure.entries.filter { it in measures }.flatMap { linesOf(it, smoothness, readings) }
 
 private fun linesOf(measure: Measure, smoothness: Smoothness, readings: Readings): List<Pair<String, String?>> = when (measure) {
-    Measure.Frames -> listOf("IPS" to "%.0f".format(Locale.FRENCH, smoothness.fps))
-    Measure.Lows -> listOf("1 % bas" to "%.0f".format(Locale.FRENCH, smoothness.onePercentLow))
+    Measure.Frames -> listOf(tr("IPS") to "%.0f".format(Texts.locale, smoothness.fps))
+    Measure.Lows -> listOf(tr("1 % bas") to "%.0f".format(Texts.locale, smoothness.onePercentLow))
     Measure.Cpu -> listOf("CPU" to readings.cpu?.let { "$it %" })
     Measure.Gpu -> listOf("GPU" to readings.gpu?.let { "$it %" })
     Measure.Ram -> listOf("RAM" to readings.ram?.let { "$it %" })
-    Measure.BatteryHeat -> listOf("Batterie" to degrees(readings.battery))
+    Measure.BatteryHeat -> listOf(tr("Batterie") to degrees(readings.battery))
     Measure.ChipHeat -> when {
         readings.cpuHeat != null || readings.gpuHeat != null ->
-            listOf("T° CPU" to degrees(readings.cpuHeat), "T° GPU" to degrees(readings.gpuHeat))
-        else -> listOf("Chauffe" to (readings.heat?.let { "$it %" } ?: heatName(readings.heatStatus)))
+            listOf(tr("T° CPU") to degrees(readings.cpuHeat), tr("T° GPU") to degrees(readings.gpuHeat))
+        else -> listOf(tr("Chauffe") to (readings.heat?.let { "$it %" } ?: heatName(readings.heatStatus)))
     }
     Measure.Power -> listOf(
-        "Conso" to if (readings.isPlugged) "secteur" else readings.watts?.let { "%.1f W".format(Locale.FRENCH, it) },
+        tr("Conso") to if (readings.isPlugged) tr("secteur") else readings.watts?.let { tr("{0} W", "%.1f".format(Texts.locale, it)) },
     )
 }
 
 private fun heatName(status: Int): String = when (status) {
-    0 -> "normale"
-    1 -> "légère"
-    2 -> "modérée"
-    3 -> "forte"
-    else -> "critique"
+    0 -> tr("normale")
+    1 -> tr("légère")
+    2 -> tr("modérée")
+    3 -> tr("forte")
+    else -> tr("critique")
 }
 
-private fun degrees(value: Double?): String? = value?.let { "%.1f °C".format(Locale.FRENCH, it) }
+private fun degrees(value: Double?): String? = value?.let { "%.1f °C".format(Texts.locale, it) }

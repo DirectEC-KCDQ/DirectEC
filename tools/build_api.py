@@ -26,6 +26,8 @@ KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-dri
 HOSTED_TAG = "components"
 # Holds the application itself, as DirectEC-<version>.apk: phones are offered the newest.
 UPDATE_TAG = "update"
+# Of the application, besides French.
+LANGUAGES = ("es", "pt", "ru")
 HOST = f"https://github.com/DirectEC-KCDQ/DirectEC/releases/download/{HOSTED_TAG}/"
 # Who may provide components: their authors, DirectEC, and two publishers chosen by the
 # owner of the project. Arihany builds from the sources of the authors with public
@@ -56,9 +58,19 @@ def require(condition: bool, message: str) -> None:
 def read_article(path: Path) -> dict:
     match = re.fullmatch(r"(\d{4}-\d{2}-\d{2})-[a-z0-9-]+", path.stem)
     require(match is not None, f"{path.name}: expected <year>-<month>-<day>-<name>.md")
+    translations = {
+        language: read_words(other)
+        for language in LANGUAGES
+        if (other := path.with_suffix(f".{language}.md")).exists()
+    }
+    article = {"id": path.stem, "date": match[1], **read_words(path), "files": []}
+    return {**article, "translations": translations} if translations else article
+
+
+def read_words(path: Path) -> dict:
     title, _, text = path.read_text(encoding="utf-8").partition("\n")
     require(title.startswith("# ") and bool(text.strip()), f"{path.name}: expected a title, then a text")
-    return {"id": path.stem, "date": match[1], "title": title[2:].strip(), "text": text.strip(), "files": []}
+    return {"title": title[2:].strip(), "text": text.strip()}
 
 
 def read_file(asset: dict) -> dict | None:
@@ -131,7 +143,7 @@ def check_catalog(catalog: dict) -> None:
 def build(releases: list[dict], news: Path) -> dict:
     catalog = json.loads((ROOT / "third_party/manifests/catalog.json").read_text(encoding="utf-8"))
     check_catalog(catalog)
-    articles = [read_article(path) for path in sorted(news.glob("*.md"))]
+    articles = [read_article(path) for path in sorted(news.glob("*.md")) if path.stem.count(".") == 0]
     published = [r for r in releases if not r.get("draft") and r.get("published_at")]
     articles += [read_release(r) for r in published if r["tag_name"] not in (HOSTED_TAG, UPDATE_TAG)]
     ids = [article["id"] for article in articles]

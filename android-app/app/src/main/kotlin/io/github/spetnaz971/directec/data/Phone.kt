@@ -9,6 +9,7 @@ import android.os.Build
 import android.view.Display
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.Hardware
+import io.github.spetnaz971.directec.core.tr
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -41,7 +42,7 @@ fun refreshFor(rates: List<Float>, limit: Int, savesPower: Boolean): Float? {
  */
 fun liveLimits(refresh: Int, atStart: Int): List<Pair<Int, String>> {
     val rates = (1..4).map { refresh / it }.filter { it >= LOWEST_LIMIT && (atStart == 0 || it < atStart) }
-    val first = atStart to if (atStart == 0) "Sans limite" else "$atStart"
+    val first = atStart to if (atStart == 0) tr("Sans limite") else "$atStart"
     return listOf(first) + rates.map { it to "$it" }
 }
 

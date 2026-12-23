@@ -16,6 +16,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import io.github.spetnaz971.directec.core.NativeCore
+import io.github.spetnaz971.directec.core.tr
 
 /** Android scrolls by notches, Wayland by pixels. */
 private const val NOTCH = 15f
@@ -58,7 +59,7 @@ class GameView(context: Context) : SurfaceView(context) {
         isFocusableInTouchMode = true
         // The game draws everything: no highlight around it.
         defaultFocusHighlightEnabled = false
-        contentDescription = "Jeu"
+        contentDescription = tr("Jeu")
     }
 
     fun setPointer(pointer: Pointer) {

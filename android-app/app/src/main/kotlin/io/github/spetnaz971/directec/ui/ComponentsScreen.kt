@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.Component
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.InstallState
 import io.github.spetnaz971.directec.data.componentKinds
 
@@ -36,11 +37,11 @@ fun InstallProgress(name: String, state: InstallState) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
         when (state) {
             is InstallState.Downloading -> {
-                Text("$name : ${readableSize(state.bytes)} sur ${readableSize(state.total)}")
+                Text(tr("{0} : {1} sur {2}", tr(name), readableSize(state.bytes), readableSize(state.total)))
                 LinearProgressIndicator({ state.bytes.toFloat() / state.total }, Modifier.fillMaxWidth())
             }
             InstallState.Installing -> {
-                Text("$name : installation…")
+                Text(tr("{0} : installation…", tr(name)))
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             is InstallState.Failed -> Text("$name : ${state.message}", color = MaterialTheme.colorScheme.error)
@@ -66,16 +67,16 @@ fun ComponentsScreen(model: AppModel) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            ScreenTitle("Composants", onBack = null) {
-                ActionButton("Importer", { picker.launch(arrayOf("*/*")) }, Modifier.tip(Tip.Components), icon = R.drawable.ic_add)
+            ScreenTitle(tr("Composants"), onBack = null) {
+                ActionButton(tr("Importer"), { picker.launch(arrayOf("*/*")) }, Modifier.tip(Tip.Components), icon = R.drawable.ic_add)
             }
-            Help("Fichiers acceptés : .wcp, .zip (AdrenoTools), .so pour un pilote graphique, et les archives officielles de DXVK, VKD3D-Proton et D7VK.")
+            Help(tr("Fichiers acceptés : .wcp, .zip (AdrenoTools), .so pour un pilote graphique, et les archives officielles de DXVK, VKD3D-Proton et D7VK."))
         }
         if (!missing.isNullOrEmpty()) item { SetupPanel(model, missing) }
         items(states.entries.filter { it.key !in known }, key = { "file-${it.key}" }) { (name, state) ->
             Panel(Modifier.fillMaxWidth()) {
                 InstallProgress(name, state)
-                if (state is InstallState.Failed) ActionButton("Fermer", { model.setup.dismiss(name) })
+                if (state is InstallState.Failed) ActionButton(tr("Fermer"), { model.setup.dismiss(name) })
             }
         }
         for ((kind, title) in componentKinds) {
@@ -89,10 +90,10 @@ fun ComponentsScreen(model: AppModel) {
                     }
                     for (entry in available) {
                         val state = states[entry.id]
-                        Line(entry.name, "${readableSize(entry.bytes)} · licence ${entry.license}") {
-                            if (!state.isBusy) ActionButton("Installer", { model.install(listOf(entry)) })
+                        Line(tr(entry.name), tr("{0} · licence {1}", readableSize(entry.bytes), entry.license)) {
+                            if (!state.isBusy) ActionButton(tr("Installer"), { model.install(listOf(entry)) })
                         }
-                        entry.note?.let { Help(it) }
+                        entry.note?.let { Help(tr(it)) }
                         state?.let { InstallProgress(entry.name, it) }
                     }
                 }
@@ -103,24 +104,24 @@ fun ComponentsScreen(model: AppModel) {
     removed?.let { component ->
         AlertDialog(
             onDismissRequest = { removed = null },
-            title = { Text("Supprimer ${component.version} ?") },
-            text = { Text("Les jeux qui l'utilisent demanderont une autre version.") },
+            title = { Text(tr("Supprimer {0} ?", tr(component.version))) },
+            text = { Text(tr("Les jeux qui l'utilisent demanderont une autre version.")) },
             confirmButton = {
-                ActionButton("Supprimer", {
+                ActionButton(tr("Supprimer"), {
                     model.remove(component)
                     removed = null
                 }, isMain = true)
             },
-            dismissButton = { ActionButton("Annuler", { removed = null }) },
+            dismissButton = { ActionButton(tr("Annuler"), { removed = null }) },
         )
     }
 }
 
 @Composable
 private fun InstalledRow(component: Component, canRemove: Boolean, onRemove: () -> Unit) {
-    val origin = if (component.imported) "importé" else "installé"
-    Line(component.version, "$origin · ${readableSize(component.unpackedBytes)}") {
-        if (canRemove) IconAction(R.drawable.ic_delete, "Supprimer ${component.version}", onRemove)
+    val origin = if (component.imported) tr("importé") else tr("installé")
+    Line(tr(component.version), "$origin · ${readableSize(component.unpackedBytes)}") {
+        if (canRemove) IconAction(R.drawable.ic_delete, tr("Supprimer {0}", tr(component.version)), onRemove)
     }
 }
 

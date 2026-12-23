@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.KeyboardLayout
@@ -227,7 +228,7 @@ class TouchPadView(
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     init {
-        contentDescription = "Boutons virtuels"
+        contentDescription = tr("Boutons virtuels")
         alpha = settings.padOpacity / 100f
     }
 

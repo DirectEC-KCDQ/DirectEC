@@ -38,7 +38,9 @@ import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.NativeCore
 import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.core.phoneLocales
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.ControlsStore
@@ -129,6 +131,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             return
         }
         this.launch = launch
+        Texts.speak(assets, launch.options.language, phoneLocales())
         hud = HudStore(this).read()
         controls = ControlsStore(this, launch.gameId).read()
         startedAt = savedInstanceState?.getLong(STARTED_AT) ?: SystemClock.elapsedRealtime()

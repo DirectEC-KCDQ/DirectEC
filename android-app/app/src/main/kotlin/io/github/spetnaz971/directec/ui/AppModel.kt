@@ -29,6 +29,8 @@ import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.WindowsModule
+import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.core.trCore
 import io.github.spetnaz971.directec.data.Capture
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
@@ -82,12 +84,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-enum class Tab(val label: String) {
+enum class Tab(private val french: String) {
     Games("Jeux"),
     Steam("Steam"),
     Components("Composants"),
     News("Actualités"),
     Options("Paramètres"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
 /** Always the last version, from Valve itself. Never part of DirectEC. */
@@ -208,7 +213,7 @@ class AppModel @JvmOverloads constructor(
     }
 
     /** Errors the player can understand are shown; the others are bugs. */
-    private fun attempt(title: String = "Un problème est survenu", work: suspend () -> Unit): Job =
+    private fun attempt(title: String = tr("Un problème est survenu"), work: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
                 work()
@@ -261,7 +266,7 @@ class AppModel @JvmOverloads constructor(
             val document = android.provider.DocumentsContract.buildDocumentUriUsingTree(
                 tree, android.provider.DocumentsContract.getTreeDocumentId(tree),
             )
-            val name = nameOf(document)?.takeIf(::isPlainName) ?: "Jeu"
+            val name = nameOf(document)?.takeIf(::isPlainName) ?: tr("Jeu")
             mutableImport.value = Import.Located(tree, name, pathOfTree(tree))
         }
     }
@@ -274,7 +279,7 @@ class AppModel @JvmOverloads constructor(
     }
 
     fun copy(located: Import.Located) {
-        importJob = attempt("Copie interrompue") {
+        importJob = attempt(tr("Copie interrompue")) {
             val root = dropFolder ?: throw IOException("no storage")
             var target = File(root, located.name)
             var number = 2
@@ -300,7 +305,7 @@ class AppModel @JvmOverloads constructor(
         try {
             val executables = core.executables(folder.path)
             if (executables.isEmpty()) {
-                mutableNotice.value = Notice("Aucun jeu trouvé", "Ce dossier ne contient aucun fichier .exe.")
+                mutableNotice.value = Notice(tr("Aucun jeu trouvé"), tr("Ce dossier ne contient aucun fichier .exe."))
                 mutableImport.value = Import.Picking
             } else {
                 mutableImport.value = Import.Choosing(folder, isCopied, executables)
@@ -311,7 +316,7 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    fun add(choice: Import.Choosing, executable: Executable) = attempt("Jeu non ajouté") {
+    fun add(choice: Import.Choosing, executable: Executable) = attempt(tr("Jeu non ajouté")) {
         val inspection = core.inspect(File(choice.folder, executable.path).path)
         val fingerprint = inspection.game.getValue("fingerprint").jsonPrimitive.content
         val name = shelf.nameOf(choice.folder.path, executable.path) ?: readableName(executable.path)
@@ -372,7 +377,7 @@ class AppModel @JvmOverloads constructor(
     fun clearCache(game: Game) = attempt { core.clearCache(game.prefix, game.fingerprint) }
 
     /** Not for the games of Steam, whose environment is shared. */
-    fun remove(game: Game, keepsSaves: Boolean) = attempt("Suppression incomplète") {
+    fun remove(game: Game, keepsSaves: Boolean) = attempt(tr("Suppression incomplète")) {
         check(!game.isFromSteam) { "Steam removes its own games" }
         open(Screen.Main(Tab.Games))
         if (keepsSaves) core.keepSaves(game.prefix, game.folder) else core.forgetSaves(game.prefix)
@@ -387,7 +392,7 @@ class AppModel @JvmOverloads constructor(
     }
 
     /** Calls [start] once everything is ready, or explains what is missing. */
-    fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt("Lancement impossible") {
+    fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
             library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
             start(it)
@@ -417,7 +422,7 @@ class AppModel @JvmOverloads constructor(
         val missing = setup.missing(core.components(), phone.gpu)
         if (missing.isNotEmpty()) {
             val names = missing.joinToString(", ") { it.name }
-            mutableNotice.value = Notice("Composants manquants", "Installe ou importe d'abord : $names.")
+            mutableNotice.value = Notice(tr("Composants manquants"), tr("Installe ou importe d'abord : {0}.", names))
             open(Screen.Main(Tab.Components))
             return
         }
@@ -429,7 +434,7 @@ class AppModel @JvmOverloads constructor(
     fun refreshSteam() = attempt { mutableSteam.value = shelf.syncSteam() }
 
     /** Downloads the installer from Valve, then runs it without a question. */
-    fun installSteam(start: (SessionLaunch) -> Unit) = attempt("Steam non installé") {
+    fun installSteam(start: (SessionLaunch) -> Unit) = attempt(tr("Steam non installé")) {
         val installer = File(context.cacheDir, "steam/SteamSetup.exe")
         try {
             mutableSteamDownload.value = 0
@@ -444,10 +449,10 @@ class AppModel @JvmOverloads constructor(
             put("type", "installer")
             put("path", installer.path)
         }
-        startSteam("Installation de Steam", target, installer.path, mapOf("arguments" to JsonPrimitive("/S")), start)
+        startSteam(tr("Installation de Steam"), target, installer.path, mapOf("arguments" to JsonPrimitive("/S")), start)
     }
 
-    fun openSteam(isBigPicture: Boolean, start: (SessionLaunch) -> Unit) = attempt("Lancement impossible") {
+    fun openSteam(isBigPicture: Boolean, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         val program = mutableSteam.value?.program ?: return@attempt
         val target = buildJsonObject {
             put("type", "steam")
@@ -476,7 +481,7 @@ class AppModel @JvmOverloads constructor(
         shelf.dressAll()
     }
 
-    fun chooseCover(game: Game, picture: Uri) = attempt("Image refusée") {
+    fun chooseCover(game: Game, picture: Uri) = attempt(tr("Image refusée")) {
         val bytes = withContext(Dispatchers.IO) {
             val input = context.contentResolver.openInputStream(picture) ?: throw IOException("unreadable picture")
             input.use(::readPicture)
@@ -484,12 +489,12 @@ class AppModel @JvmOverloads constructor(
         shelf.choose(game, bytes)
     }
 
-    fun chooseCover(game: Game, from: StoreGame) = attempt("Pochette introuvable") {
-        if (!shelf.choose(game, from)) mutableNotice.value = Notice("Pochette introuvable", "Steam n'a pas d'image pour ce jeu.")
+    fun chooseCover(game: Game, from: StoreGame) = attempt(tr("Pochette introuvable")) {
+        if (!shelf.choose(game, from)) mutableNotice.value = Notice(tr("Pochette introuvable"), tr("Steam n'a pas d'image pour ce jeu."))
     }
 
     /** Forgets the choice of the player. */
-    fun findCover(game: Game) = attempt("Pochette introuvable") { shelf.dress(game, isAsked = true) }
+    fun findCover(game: Game) = attempt(tr("Pochette introuvable")) { shelf.dress(game, isAsked = true) }
 
     suspend fun searchStore(name: String): List<StoreGame>? = try {
         store.search(name)
@@ -502,16 +507,16 @@ class AppModel @JvmOverloads constructor(
     suspend fun saves(game: Game): List<SaveCopy> = core.saves(game.prefix)
 
     /** Copies the current saves; tells if there was something new. */
-    fun keepSaves(game: Game, then: (Boolean) -> Unit) = attempt("Copie impossible") {
+    fun keepSaves(game: Game, then: (Boolean) -> Unit) = attempt(tr("Copie impossible")) {
         then(core.keepSaves(game.prefix, game.ownFolder) != null)
     }
 
-    fun restoreSaves(game: Game, copy: SaveCopy) = attempt("Sauvegardes inchangées") {
+    fun restoreSaves(game: Game, copy: SaveCopy) = attempt(tr("Sauvegardes inchangées")) {
         core.restoreSaves(game.prefix, game.ownFolder, copy.id)
-        mutableNotice.value = Notice("Sauvegardes remises en place", "L'état précédent a été gardé dans la liste.")
+        mutableNotice.value = Notice(tr("Sauvegardes remises en place"), tr("L'état précédent a été gardé dans la liste."))
     }
 
-    fun exportSaves(game: Game, copy: SaveCopy, target: Uri) = attempt("Export impossible") {
+    fun exportSaves(game: Game, copy: SaveCopy, target: Uri) = attempt(tr("Export impossible")) {
         withArchive { archive ->
             core.exportSaves(game.prefix, copy.id, archive.path)
             withContext(Dispatchers.IO) {
@@ -521,7 +526,7 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    fun importSaves(game: Game, source: Uri) = attempt("Import impossible") {
+    fun importSaves(game: Game, source: Uri) = attempt(tr("Import impossible")) {
         withArchive { archive ->
             withContext(Dispatchers.IO) {
                 val input = context.contentResolver.openInputStream(source) ?: throw IOException("unreadable file")
@@ -552,18 +557,18 @@ class AppModel @JvmOverloads constructor(
     }
 
     /** Asks now; [then] is given a sentence for the player. */
-    fun downloadShaders(game: Game, then: (String) -> Unit) = attempt("Shaders non reçus") {
+    fun downloadShaders(game: Game, then: (String) -> Unit) = attempt(tr("Shaders non reçus")) {
         val fetched = shaderLibrary.fetch(sessionOf(game), isAsked = true)
         then(
             when {
-                !fetched.isKnown -> "La bibliothèque n'a encore rien pour ce jeu. Partage les tiens pour la lancer !"
-                fetched.added == 0 -> "Tu as déjà tout ce que la bibliothèque propose pour ce téléphone."
-                else -> "${counted(fetched.added, "shader")} en plus. DirectEC les prépare au prochain lancement."
+                !fetched.isKnown -> tr("La bibliothèque n'a encore rien pour ce jeu. Partage les tiens pour la lancer !")
+                fetched.added == 0 -> tr("Tu as déjà tout ce que la bibliothèque propose pour ce téléphone.")
+                else -> tr("{0} en plus. DirectEC les prépare au prochain lancement.", tr(fetched.added, "{0} shader|{0} shaders"))
             },
         )
     }
 
-    fun exportShaders(game: Game, target: Uri, then: (ShaderExport) -> Unit) = attempt("Export impossible") {
+    fun exportShaders(game: Game, target: Uri, then: (ShaderExport) -> Unit) = attempt(tr("Export impossible")) {
         withArchive { archive ->
             val work = File(context.cacheDir, "shader-export")
             val exported = core.exportShaders(
@@ -577,7 +582,7 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    fun deleteShaders(game: Game) = attempt("Suppression incomplète") {
+    fun deleteShaders(game: Game) = attempt(tr("Suppression incomplète")) {
         val session = sessionOf(game)
         core.deleteShaders(session)
         shaderLibrary.forget(session)
@@ -600,8 +605,8 @@ class AppModel @JvmOverloads constructor(
         if (played?.isFromSteam == true || outcome?.gameId == STEAM_CLIENT) refreshSteam()
         if (outcome == null) {
             mutableNotice.value = Notice(
-                "Le jeu s'est arrêté brutalement",
-                "Le journal Direct Debug contient peut-être la raison.",
+                tr("Le jeu s'est arrêté brutalement"),
+                tr("Le journal Direct Debug contient peut-être la raison."),
             )
             return@attempt
         }
@@ -609,8 +614,8 @@ class AppModel @JvmOverloads constructor(
         val worst = outcome.findings.firstOrNull { it.severity == "fatal" }
         val failure = outcome.failure
         mutableNotice.value = when {
-            worst != null -> Notice(worst.title, worst.advice, worst.action, outcome.gameId)
-            failure != null -> Notice("Le jeu n'a pas démarré", messageOf(failure))
+            worst != null -> Notice(trCore(worst.title), tr(worst.advice), worst.action, outcome.gameId)
+            failure != null -> Notice(tr("Le jeu n'a pas démarré"), messageOf(failure))
             else -> null
         }
     }
@@ -637,7 +642,7 @@ class AppModel @JvmOverloads constructor(
 
     suspend fun storage(): Storage = measureStorage(context, core, library.games.value)
 
-    fun clearCaches() = attempt("Cache non vidé") { clearCaches(context, core) }
+    fun clearCaches() = attempt(tr("Cache non vidé")) { clearCaches(context, core) }
 
     fun searchUpdate() = attempt { updates.search() }
 
@@ -648,10 +653,10 @@ class AppModel @JvmOverloads constructor(
         }
     }
 
-    fun importCapture(picture: Uri, then: (Capture) -> Unit) = attempt("Image refusée") { then(importCapture(context, picture)) }
+    fun importCapture(picture: Uri, then: (Capture) -> Unit) = attempt(tr("Image refusée")) { then(importCapture(context, picture)) }
 
     /** Writes [text] where the player wants. */
-    fun export(text: String, target: Uri) = attempt("Export impossible") {
+    fun export(text: String, target: Uri) = attempt(tr("Export impossible")) {
         withContext(Dispatchers.IO) {
             val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
             output.bufferedWriter().use { it.write(text) }
@@ -672,9 +677,9 @@ class AppModel @JvmOverloads constructor(
     companion object {
         /** What the button of a [Notice] does, null without a button. */
         fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
-            "change-setting" -> "Appliquer"
-            "change-driver" -> "Changer de pilote"
-            "install-redistributable" -> "Modules Windows"
+            "change-setting" -> tr("Appliquer")
+            "change-driver" -> tr("Changer de pilote")
+            "install-redistributable" -> tr("Modules Windows")
             else -> null
         }
     }

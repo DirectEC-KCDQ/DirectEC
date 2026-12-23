@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec.data
 
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.core.tr
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,7 +99,7 @@ fun readableName(executable: String): String {
         .replace(Regex("(?<=[a-zà-ÿ])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Z][a-z])|(?<=[A-Z])(?=[A-Z][a-z])"), " ")
         .replace(Regex("\\s+"), " ")
         .trim()
-        .ifEmpty { stem.ifEmpty { "Jeu" } }
+        .ifEmpty { stem.ifEmpty { tr("Jeu") } }
         .replaceFirstChar(Char::uppercase)
 }
 

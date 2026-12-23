@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Resolved
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Setting
 import io.github.spetnaz971.directec.data.engineSettings
@@ -43,17 +44,17 @@ fun EngineScreen(model: AppModel, id: String) {
     val game = games.find { it.id == id } ?: return
     val resolved = resolvedSettings(model, game)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Moteur PC", model::back, emoji = Emoji.Settings) }
-        item { Help("${game.name}. Pris en compte au prochain lancement. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.") }
+        item { ScreenTitle(tr("Moteur PC"), model::back, emoji = Emoji.Settings) }
+        item { Help(tr("{0}. Pris en compte au prochain lancement. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.", game.name)) }
         if (resolved != null) {
             items(engineSettings, key = { it.title }) { group ->
                 Panel(Modifier.fillMaxWidth(), group.title) {
                     for (setting in group.settings) {
                         SettingRow(setting, game, resolved, installed.orEmpty()) { model.change(game, it) }
                     }
-                    if (group.title == COMPONENTS) {
-                        Line("Modules Windows", "DirectX, Visual C++ et XAudio de Microsoft.") {
-                            ActionButton("Choisir", { model.open(Screen.Modules(game.id)) })
+                    if (group.title == tr(COMPONENTS)) {
+                        Line(tr("Modules Windows"), tr("DirectX, Visual C++ et XAudio de Microsoft.")) {
+                            ActionButton(tr("Choisir"), { model.open(Screen.Modules(game.id)) })
                         }
                     }
                 }
@@ -83,7 +84,7 @@ private fun SettingRow(
                 }
             }
             if (setting.keys.any { it in game.player }) {
-                ActionButton("Auto", { change(setting.keys.associateWith { null }) })
+                ActionButton(tr("Auto"), { change(setting.keys.associateWith { null }) })
             }
         }
         when (setting) {
@@ -103,9 +104,9 @@ private fun SettingRow(
 }
 
 private fun versions(kind: String, installed: List<Component>): List<Pair<String, String>> = buildList {
-    add("" to "Automatique")
-    if (kind == "gpu-driver") add("system" to "Pilote du téléphone")
-    installed.filter { it.kind == kind }.mapTo(this) { it.id to it.version }
+    add("" to tr("Automatique"))
+    if (kind == "gpu-driver") add("system" to tr("Pilote du téléphone"))
+    installed.filter { it.kind == kind }.mapTo(this) { it.id to tr(it.version) }
 }
 
 @Composable

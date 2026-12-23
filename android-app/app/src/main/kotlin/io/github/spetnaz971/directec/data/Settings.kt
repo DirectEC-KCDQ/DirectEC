@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.data
 
+import io.github.spetnaz971.directec.core.tr
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,176 +59,176 @@ private fun primitive(value: Any): JsonPrimitive = when (value) {
 }
 
 private fun resolution(width: Int, height: Int) =
-    listOf(JsonPrimitive(width), JsonPrimitive(height)) to if (width == 0) "Écran" else "$width × $height"
+    listOf(JsonPrimitive(width), JsonPrimitive(height)) to if (width == 0) tr("Écran") else tr("{0} × {1}", width, height)
 
-val powerModes = listOf("battery" to "Batterie", "balanced" to "Équilibré", "performance" to "Performances")
+val powerModes get() = listOf("battery" to tr("Batterie"), "balanced" to tr("Équilibré"), "performance" to tr("Performances"))
 
 /** What each mode really does. */
-val powerEffects = mapOf(
-    "battery" to "Écran plus lent, et le jeu évite les cœurs les plus gourmands du processeur.",
-    "balanced" to "Android répartit le travail.",
-    "performance" to "Le jeu passe avant les autres applications.",
+val powerEffects get() = mapOf(
+    "battery" to tr("Écran plus lent, et le jeu évite les cœurs les plus gourmands du processeur."),
+    "balanced" to tr("Android répartit le travail."),
+    "performance" to tr("Le jeu passe avant les autres applications."),
 )
 
-val frameRateCaps = listOf(0 to "Sans limite", 30 to "30", 40 to "40", 60 to "60", 90 to "90", 120 to "120", 144 to "144")
+val frameRateCaps get() = listOf(0 to tr("Sans limite"), 30 to "30", 40 to "40", 60 to "60", 90 to "90", 120 to "120", 144 to "144")
 
 /** The menu "Moteur PC" of a game: its shaders, its components, then everything else. */
-val engineSettings = listOf(
+val engineSettings get() = listOf(
     SettingGroup(
-        "Shaders",
+        tr("Shaders"),
         listOf(
             Setting.Toggle(
                 "shader_delivery",
                 "Direct Shader Delivery",
-                "Retient les shaders du jeu et les prépare avant de jouer. Supprime la plupart des saccades.",
+                tr("Retient les shaders du jeu et les prépare avant de jouer. Supprime la plupart des saccades."),
             ),
         ),
     ),
     SettingGroup(
-        "Composants",
+        tr("Composants"),
         listOf(
-            Setting.Component("gpu_driver", "gpu-driver", "Pilote graphique", "Le pilote du téléphone, ou un pilote Turnip."),
-            Setting.Component("wine", "wine", "Windows", "Version de Proton."),
-            Setting.Component("dxvk", "dxvk", "DXVK", "Direct3D 8 à 11."),
-            Setting.Component("vkd3d", "vkd3d", "VKD3D-Proton", "Direct3D 12."),
-            Setting.Component("d7vk", "d7vk", "D7VK", "Direct3D 1 à 7."),
-            Setting.Component("fex", "fex", "FEX", "Traduction du processeur."),
-            Setting.Component("wowbox64", "wowbox64", "WowBox64", "Traduction 32 bits."),
-            Setting.Component("box64ec", "box64ec", "Box64EC", "Traduction 64 bits."),
+            Setting.Component("gpu_driver", "gpu-driver", tr("Pilote graphique"), tr("Le pilote du téléphone, ou un pilote Turnip.")),
+            Setting.Component("wine", "wine", tr("Windows"), tr("Version de Proton.")),
+            Setting.Component("dxvk", "dxvk", "DXVK", tr("Direct3D 8 à 11.")),
+            Setting.Component("vkd3d", "vkd3d", "VKD3D-Proton", tr("Direct3D 12.")),
+            Setting.Component("d7vk", "d7vk", "D7VK", tr("Direct3D 1 à 7.")),
+            Setting.Component("fex", "fex", "FEX", tr("Traduction du processeur.")),
+            Setting.Component("wowbox64", "wowbox64", "WowBox64", tr("Traduction 32 bits.")),
+            Setting.Component("box64ec", "box64ec", "Box64EC", tr("Traduction 64 bits.")),
         ),
     ),
     SettingGroup(
-        "Image",
+        tr("Image"),
         listOf(
             Setting.Choice(
                 listOf("width", "height"),
-                "Résolution vue par le jeu",
-                "« Écran » donne l'image la plus nette. Une valeur plus basse soulage le GPU.",
+                tr("Résolution vue par le jeu"),
+                tr("« Écran » donne l'image la plus nette. Une valeur plus basse soulage le GPU."),
                 listOf(resolution(0, 0), resolution(1280, 720), resolution(1600, 900), resolution(1920, 1080), resolution(2560, 1440)),
             ),
             choice(
                 "render_scale",
-                "Échelle de rendu",
-                "Part de la résolution calculée par le jeu. L'écran agrandit l'image sans coût.",
+                tr("Échelle de rendu"),
+                tr("Part de la résolution calculée par le jeu. L'écran agrandit l'image sans coût."),
                 50 to "50 %", 67 to "67 %", 75 to "75 %", 85 to "85 %", 100 to "100 %",
             ),
             choice(
                 "upscaler",
-                "Agrandissement de l'image",
-                "« Net » redessine les contours quand le jeu calcule moins de pixels que l'écran, pour un coût très faible. « Simple » laisse l'écran étirer l'image.",
-                "off" to "Simple", "spatial" to "Net",
+                tr("Agrandissement de l'image"),
+                tr("« Net » redessine les contours quand le jeu calcule moins de pixels que l'écran, pour un coût très faible. « Simple » laisse l'écran étirer l'image."),
+                "off" to tr("Simple"), "spatial" to tr("Net"),
             ),
             choice(
                 "sharpness",
-                "Netteté",
-                "Avec l'agrandissement « Net ». Trop haut, l'image devient dure et le grain ressort.",
-                0 to "Aucune", 30 to "Légère", 60 to "Forte", 100 to "Maximale",
+                tr("Netteté"),
+                tr("Avec l'agrandissement « Net ». Trop haut, l'image devient dure et le grain ressort."),
+                0 to tr("Aucune"), 30 to tr("Légère"), 60 to tr("Forte"), 100 to tr("Maximale"),
             ),
             choice(
                 "vram_limit_mb",
-                "Mémoire vidéo annoncée",
-                "Certains jeux refusent de démarrer sous un seuil, d'autres remplissent tout ce qu'ils voient.",
-                0 to "Automatique", 2048 to "2 Go", 4096 to "4 Go", 8192 to "8 Go", 12288 to "12 Go",
+                tr("Mémoire vidéo annoncée"),
+                tr("Certains jeux refusent de démarrer sous un seuil, d'autres remplissent tout ce qu'ils voient."),
+                0 to tr("Automatique"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 12288 to tr("12 Go"),
             ),
             choice(
                 "ubwc",
-                "Compression UBWC (Adreno)",
-                "Économise la mémoire et la batterie. À désactiver si l'image est corrompue.",
-                "auto" to "Automatique", "off" to "Désactivée",
+                tr("Compression UBWC (Adreno)"),
+                tr("Économise la mémoire et la batterie. À désactiver si l'image est corrompue."),
+                "auto" to tr("Automatique"), "off" to tr("Désactivée"),
             ),
             choice(
                 "frame_gen",
                 "Opti'FrameGen",
-                "Dessine des images entre celles du jeu : les mouvements sont plus fluides, avec un léger retard des commandes. Idéal quand le jeu tourne déjà à 40 images par seconde ou plus. La limite d'images par seconde compte aussi ces images.",
-                "off" to "Désactivé", "x2" to "× 2", "x3" to "× 3", "x4" to "× 4",
+                tr("Dessine des images entre celles du jeu : les mouvements sont plus fluides, avec un léger retard des commandes. Idéal quand le jeu tourne déjà à 40 images par seconde ou plus. La limite d'images par seconde compte aussi ces images."),
+                "off" to tr("Désactivé"), "x2" to tr("× 2"), "x3" to tr("× 3"), "x4" to tr("× 4"),
             ),
             Setting.Toggle(
                 "gpu_turbo",
-                "GPU Turbo (Adreno)",
-                "Demande au pilote de Qualcomm de garder le GPU à sa vitesse maximale. Le téléphone chauffe plus et la batterie fond : à réserver aux jeux qui ralentissent. Sans effet avec un pilote Turnip.",
+                tr("GPU Turbo (Adreno)"),
+                tr("Demande au pilote de Qualcomm de garder le GPU à sa vitesse maximale. Le téléphone chauffe plus et la batterie fond : à réserver aux jeux qui ralentissent. Sans effet avec un pilote Turnip."),
             ),
             Setting.Toggle(
                 "async_cache",
-                "Compilation asynchrone",
-                "Réduit les saccades avec DXVK GPLAsync ; des objets peuvent apparaître un instant en retard.",
+                tr("Compilation asynchrone"),
+                tr("Réduit les saccades avec DXVK GPLAsync ; des objets peuvent apparaître un instant en retard."),
             ),
             Setting.Toggle(
                 "use_wined3d",
-                "Direct3D de Wine (OpenGL)",
-                "À essayer si un vieux jeu reste noir avec DXVK.",
+                tr("Direct3D de Wine (OpenGL)"),
+                tr("À essayer si un vieux jeu reste noir avec DXVK."),
             ),
         ),
     ),
     SettingGroup(
-        "Traduction du processeur",
+        tr("Traduction du processeur"),
         listOf(
             choice(
                 "translation_preset",
-                "Préréglage",
-                "Extrême est le plus rapide mais peut planter ; Compatible est le plus fidèle.",
-                "extreme" to "Extrême", "performance" to "Performance", "stable" to "Stable",
-                "compatible" to "Compatible", "custom" to "Personnalisé",
+                tr("Préréglage"),
+                tr("Extrême est le plus rapide mais peut planter ; Compatible est le plus fidèle."),
+                "extreme" to tr("Extrême"), "performance" to tr("Performance"), "stable" to tr("Stable"),
+                "compatible" to tr("Compatible"), "custom" to tr("Personnalisé"),
             ),
             choice(
                 "translator32",
-                "Moteur 32 bits",
-                "Traduit les jeux 32 bits (x86).",
-                "auto" to "Automatique", "fex" to "FEX", "box64" to "WowBox64",
+                tr("Moteur 32 bits"),
+                tr("Traduit les jeux 32 bits (x86)."),
+                "auto" to tr("Automatique"), "fex" to "FEX", "box64" to "WowBox64",
             ),
             choice(
                 "translator64",
-                "Moteur 64 bits",
-                "Traduit les jeux 64 bits (x86-64).",
-                "auto" to "Automatique", "fex" to "FEX", "box64" to "Box64EC",
+                tr("Moteur 64 bits"),
+                tr("Traduit les jeux 64 bits (x86-64)."),
+                "auto" to tr("Automatique"), "fex" to "FEX", "box64" to "Box64EC",
             ),
             choice(
                 "force_ssbs",
                 "Force SSBS",
-                "Laisse le processeur anticiper ses lectures. Plus rapide si le processeur le permet.",
-                "auto" to "Automatique", "on" to "Activé", "off" to "Désactivé",
+                tr("Laisse le processeur anticiper ses lectures. Plus rapide si le processeur le permet."),
+                "auto" to tr("Automatique"), "on" to tr("Activé"), "off" to tr("Désactivé"),
             ),
             Setting.Variables(
                 "translation_env",
-                "Variables du moteur",
-                "Options de FEX ou de Box64, utilisées par le préréglage Personnalisé.",
+                tr("Variables du moteur"),
+                tr("Options de FEX ou de Box64, utilisées par le préréglage Personnalisé."),
             ),
         ),
     ),
     SettingGroup(
-        "Son",
+        tr("Son"),
         listOf(
             choice(
                 "audio",
-                "Sortie audio",
-                "Le pont AAudio a la plus faible latence. DirectAudio est le pilote fourni avec Proton.",
-                "auto" to "Automatique", "alsa-bridge" to "AAudio", "direct-audio" to "DirectAudio", "disabled" to "Aucune",
+                tr("Sortie audio"),
+                tr("Le pont AAudio a la plus faible latence. DirectAudio est le pilote fourni avec Proton."),
+                "auto" to tr("Automatique"), "alsa-bridge" to "AAudio", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
             ),
             choice(
                 "audio_buffer_ms",
-                "Tampon audio",
-                "À augmenter si le son craque.",
-                0 to "Automatique", 10 to "10 ms", 20 to "20 ms", 40 to "40 ms", 80 to "80 ms",
+                tr("Tampon audio"),
+                tr("À augmenter si le son craque."),
+                0 to tr("Automatique"), 10 to "10 ms", 20 to "20 ms", 40 to "40 ms", 80 to "80 ms",
             ),
         ),
     ),
     SettingGroup(
-        "Lancement",
+        tr("Lancement"),
         listOf(
             choice(
                 "language",
-                "Langue de Windows",
-                "Beaucoup de jeux la choisissent au premier lancement. Le japonais aide aussi les vieux jeux du Japon.",
-                "" to "Celle du téléphone", "fr-FR" to "Français", "en-US" to "Anglais", "de-DE" to "Allemand",
-                "es-ES" to "Espagnol", "it-IT" to "Italien", "pt-BR" to "Portugais", "ja-JP" to "Japonais",
-                "ko-KR" to "Coréen", "zh-CN" to "Chinois", "ru-RU" to "Russe",
+                tr("Langue de Windows"),
+                tr("Beaucoup de jeux la choisissent au premier lancement. Le japonais aide aussi les vieux jeux du Japon."),
+                "" to tr("Celle du téléphone"), "fr-FR" to tr("Français"), "en-US" to tr("Anglais"), "de-DE" to tr("Allemand"),
+                "es-ES" to tr("Espagnol"), "it-IT" to tr("Italien"), "pt-BR" to tr("Portugais"), "ja-JP" to tr("Japonais"),
+                "ko-KR" to tr("Coréen"), "zh-CN" to tr("Chinois"), "ru-RU" to tr("Russe"),
             ),
-            Setting.Text("arguments", "Arguments du jeu", "Par exemple : -windowed -nointro"),
-            Setting.Variables("env", "Variables d'environnement", "Une par ligne : NOM=valeur"),
-            Setting.Variables("dll_overrides", "Bibliothèques remplacées", "Une par ligne : d3d9=n,b"),
+            Setting.Text("arguments", tr("Arguments du jeu"), tr("Par exemple : -windowed -nointro")),
+            Setting.Variables("env", tr("Variables d'environnement"), tr("Une par ligne : NOM=valeur")),
+            Setting.Variables("dll_overrides", tr("Bibliothèques remplacées"), tr("Une par ligne : d3d9=n,b")),
             Setting.Toggle(
                 "direct_debug",
-                "Direct Debug détaillé",
-                "Enregistre tout ce que disent Windows et les pilotes. Ralentit le jeu.",
+                tr("Direct Debug détaillé"),
+                tr("Enregistre tout ce que disent Windows et les pilotes. Ralentit le jeu."),
             ),
         ),
     ),

@@ -4,34 +4,46 @@ package io.github.spetnaz971.directec.data
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.spetnaz971.directec.core.Language
+import io.github.spetnaz971.directec.core.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 
-enum class Theme(val label: String) {
+enum class Theme(private val french: String) {
     System("Automatique"),
     Night("Mode nuit"),
     Day("Mode jour"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
-enum class KeyboardLayout(val code: String, val label: String) {
+enum class KeyboardLayout(val code: String, private val french: String) {
     French("fr", "AZERTY (France)"),
     Belgian("be", "AZERTY (Belgique)"),
     Swiss("ch(fr)", "QWERTZ (Suisse)"),
     Canadian("ca", "QWERTY (Canada)"),
     American("us", "QWERTY (États-Unis)"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
 /** How the menus are held. Games are always played in landscape. */
-enum class Rotation(val label: String) {
+enum class Rotation(private val french: String) {
     System("Automatique"),
     Vertical("Vertical"),
     Console("Console"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
 @Serializable
 data class Options(
+    val language: Language = Language.French,
     val theme: Theme = Theme.System,
     val keyboard: KeyboardLayout = KeyboardLayout.French,
     /** Buttons drawn on the screen when no controller is connected. */
@@ -72,6 +84,7 @@ class Preferences(context: Context) {
         val options = transform(mutableOptions.value)
         mutableOptions.value = options
         store.edit {
+            putString("language", options.language.name)
             putString("theme", options.theme.name)
             putString("keyboard", options.keyboard.name)
             putBoolean("touch-pad", options.showsTouchPad)
@@ -89,6 +102,7 @@ class Preferences(context: Context) {
     private fun read(): Options {
         val default = Options()
         return Options(
+            language = Language.entries.find { it.name == store.getString("language", null) } ?: default.language,
             theme = Theme.entries.find { it.name == store.getString("theme", null) } ?: default.theme,
             keyboard = KeyboardLayout.entries.find { it.name == store.getString("keyboard", null) }
                 ?: default.keyboard,

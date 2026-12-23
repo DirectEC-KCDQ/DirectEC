@@ -26,12 +26,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.SaveCopy
+import io.github.spetnaz971.directec.core.tr
 import java.time.Instant
 
 private fun reasonOf(copy: SaveCopy): String = when (copy.reason) {
-    "session" -> "Après une partie"
-    "before-restore" -> "Avant un retour en arrière"
-    "imported" -> "Importée"
+    "session" -> tr("Après une partie")
+    "before-restore" -> tr("Avant un retour en arrière")
+    "imported" -> tr("Importée")
     else -> copy.reason
 }
 
@@ -61,31 +62,31 @@ fun SavesScreen(model: AppModel, id: String) {
         if (it != null) model.importSaves(game, it).invokeOnCompletion { refresh++ }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Sauvegardes", model::back) }
+        item { ScreenTitle(tr("Sauvegardes"), model::back) }
         item {
-            Panel(Modifier.fillMaxWidth(), if (game.isFromSteam) "Jeux de Steam" else game.name) {
-                Text("DirectEC copie les sauvegardes après chaque partie, et garde les douze derniers états différents.")
-                if (game.isFromSteam) Help("Steam envoie déjà les siennes dans son cloud. Ces copies concernent tous les jeux de Steam à la fois.")
+            Panel(Modifier.fillMaxWidth(), if (game.isFromSteam) tr("Jeux de Steam") else game.name) {
+                Text(tr("DirectEC copie les sauvegardes après chaque partie, et garde les douze derniers états différents."))
+                if (game.isFromSteam) Help(tr("Steam envoie déjà les siennes dans son cloud. Ces copies concernent tous les jeux de Steam à la fois."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton("Copier maintenant", {
+                    ActionButton(tr("Copier maintenant"), {
                         model.keepSaves(game) {
-                            answer = if (it) "Copie faite." else "Rien de nouveau à copier."
+                            answer = if (it) tr("Copie faite.") else tr("Rien de nouveau à copier.")
                             refresh++
                         }
                     }, isMain = true)
-                    ActionButton("Importer", { import.launch(arrayOf("application/zip")) })
+                    ActionButton(tr("Importer"), { import.launch(arrayOf("application/zip")) })
                 }
                 answer?.let { Help(it) }
             }
         }
-        if (copies?.isEmpty() == true) item { Text("Aucune copie pour l'instant : joue une première partie.") }
+        if (copies?.isEmpty() == true) item { Text(tr("Aucune copie pour l'instant : joue une première partie.")) }
         items(copies.orEmpty(), key = { it.id }) { copy ->
             Panel(Modifier.fillMaxWidth()) {
                 Text(date(copy.modified), style = MaterialTheme.typography.titleMedium)
-                Help("${reasonOf(copy)}  ·  ${counted(copy.files, "fichier")}  ·  ${readableSize(copy.bytes)}")
+                Help("${reasonOf(copy)}  ·  ${tr(copy.files, "{0} fichier|{0} fichiers")}  ·  ${readableSize(copy.bytes)}")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton("Revenir à cet état", { chosen = copy })
-                    ActionButton("Exporter", {
+                    ActionButton(tr("Revenir à cet état"), { chosen = copy })
+                    ActionButton(tr("Exporter"), {
                         exported = copy
                         export.launch("${game.name}.directec-saves.zip")
                     })
@@ -97,18 +98,18 @@ fun SavesScreen(model: AppModel, id: String) {
         val newest = copies.orEmpty().maxOf { it.modified }
         AlertDialog(
             onDismissRequest = { chosen = null },
-            title = { Text("Revenir à cet état ?") },
+            title = { Text(tr("Revenir à cet état ?")) },
             text = {
-                val older = if (copy.modified < newest) " Ta partie la plus récente date du ${date(newest)}." else ""
-                Text("Ces sauvegardes datent du ${date(copy.modified)}.$older L'état actuel sera gardé dans la liste.")
+                val older = if (copy.modified < newest) tr(" Ta partie la plus récente date du {0}.", date(newest)) else ""
+                Text(tr("Ces sauvegardes datent du {0}.{1} L'état actuel sera gardé dans la liste.", date(copy.modified), older))
             },
             confirmButton = {
-                ActionButton("Revenir", {
+                ActionButton(tr("Revenir"), {
                     chosen = null
                     model.restoreSaves(game, copy).invokeOnCompletion { refresh++ }
                 }, isMain = true)
             },
-            dismissButton = { ActionButton("Annuler", { chosen = null }) },
+            dismissButton = { ActionButton(tr("Annuler"), { chosen = null }) },
         )
     }
 }

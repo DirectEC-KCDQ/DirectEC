@@ -11,6 +11,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import io.github.spetnaz971.directec.core.tr
 import java.io.IOException
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +54,7 @@ data class Feedback(
             val start = "$NEW_ISSUE?title=${encoded(title)}&body="
             if (start.length + encoded(text).length <= LONGEST_ADDRESS) return start + encoded(text)
             // The longest beginning that fits: an accent or an emoji takes many signs.
-            val end = "\n\n(Message coupé : colle ici le texte complet, avec « Copier le message ».)"
+            val end = "\n\n(${tr("Message coupé : colle ici le texte complet, avec « Copier le message ».")})"
             val fits = { length: Int -> start.length + encoded(cut(text, length) + end).length <= LONGEST_ADDRESS }
             var (low, high) = 0 to text.length
             while (low < high) {

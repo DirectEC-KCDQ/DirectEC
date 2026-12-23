@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.StoreGame
@@ -141,28 +142,28 @@ fun CoverDialog(model: AppModel, game: Game, onClose: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Pochette") },
+        title = { Text(tr("Pochette")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionButton(
-                    "Image du téléphone",
+                    tr("Image du téléphone"),
                     { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                     Modifier.fillMaxWidth(),
                     icon = R.drawable.ic_folder,
                 )
-                ActionButton("Chercher sur Steam", { isSearching = true }, Modifier.fillMaxWidth(), icon = R.drawable.ic_steam)
+                ActionButton(tr("Chercher sur Steam"), { isSearching = true }, Modifier.fillMaxWidth(), icon = R.drawable.ic_steam)
                 ActionButton(
-                    "Détection automatique",
+                    tr("Détection automatique"),
                     {
                         model.findCover(game)
                         onClose()
                     },
                     Modifier.fillMaxWidth(),
                 )
-                Help("Une image nommée « cover.jpg » dans le dossier du jeu est utilisée automatiquement.")
+                Help(tr("Une image nommée « cover.jpg » dans le dossier du jeu est utilisée automatiquement."))
             }
         },
-        confirmButton = { ActionButton("Fermer", onClose) },
+        confirmButton = { ActionButton(tr("Fermer"), onClose) },
     )
 }
 
@@ -182,18 +183,18 @@ private fun StoreDialog(model: AppModel, game: Game, onClose: () -> Unit) {
     var search by remember { mutableStateOf<Search>(Search.Ready) }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Chercher sur Steam") },
+        title = { Text(tr("Chercher sur Steam")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nom du jeu") })
-                Help("Seul ce nom est envoyé à la boutique Steam, sans compte.")
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Nom du jeu")) })
+                Help(tr("Seul ce nom est envoyé à la boutique Steam, sans compte."))
                 when (val state = search) {
                     Search.Ready -> Unit
                     Search.Running -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     is Search.Done -> {
                         val games = state.games
-                        if (games == null) Text("Steam ne répond pas. Vérifie le réseau, puis réessaie.")
-                        if (games?.isEmpty() == true) Text("Aucun jeu de ce nom.")
+                        if (games == null) Text(tr("Steam ne répond pas. Vérifie le réseau, puis réessaie."))
+                        if (games?.isEmpty() == true) Text(tr("Aucun jeu de ce nom."))
                         for (found in games.orEmpty()) {
                             ActionButton(
                                 found.name,
@@ -210,7 +211,7 @@ private fun StoreDialog(model: AppModel, game: Game, onClose: () -> Unit) {
         },
         confirmButton = {
             ActionButton(
-                "Chercher",
+                tr("Chercher"),
                 {
                     search = Search.Running
                     scope.launch { search = Search.Done(model.searchStore(name.trim())) }
@@ -219,16 +220,16 @@ private fun StoreDialog(model: AppModel, game: Game, onClose: () -> Unit) {
                 isEnabled = name.isNotBlank() && search != Search.Running,
             )
         },
-        dismissButton = { ActionButton("Annuler", onClose) },
+        dismissButton = { ActionButton(tr("Annuler"), onClose) },
     )
 }
 
 /** Asked once, when it would be useful. */
 @Composable
-fun CoverQuestion(model: AppModel) = Panel(Modifier.fillMaxWidth(), "Des pochettes pour tes jeux ?") {
-    Text("DirectEC peut les chercher sur la boutique Steam. Seul le nom du jeu est envoyé, sans compte.")
+fun CoverQuestion(model: AppModel) = Panel(Modifier.fillMaxWidth(), tr("Des pochettes pour tes jeux ?")) {
+    Text(tr("DirectEC peut les chercher sur la boutique Steam. Seul le nom du jeu est envoyé, sans compte."))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ActionButton("Chercher automatiquement", { model.lookForCovers(true) }, isMain = true)
-        ActionButton("Non merci", { model.lookForCovers(false) })
+        ActionButton(tr("Chercher automatiquement"), { model.lookForCovers(true) }, isMain = true)
+        ActionButton(tr("Non merci"), { model.lookForCovers(false) })
     }
 }

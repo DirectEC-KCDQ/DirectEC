@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.Language
+import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.data.Theme
 
 /** Orange on black. */
@@ -124,15 +126,21 @@ val DayLight = Light(
 val LocalLight = staticCompositionLocalOf { NightLight }
 
 @OptIn(ExperimentalTextApi::class)
-private fun outfit(weight: FontWeight) =
-    Font(R.font.outfit, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+private fun drawn(font: Int, weight: FontWeight) =
+    Font(font, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+
+private fun family(font: Int) =
+    FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.Black).map { drawn(font, it) })
 
 /** For titles and buttons; long texts keep the font of the phone. */
-val Outfit = FontFamily(outfit(FontWeight.Medium), outfit(FontWeight.SemiBold), outfit(FontWeight.Bold), outfit(FontWeight.Black))
+val Outfit = family(R.font.outfit)
 
-private val typography = Typography().run {
+/** The same for Russian, whose letters [Outfit] does not have. */
+val Montserrat = family(R.font.montserrat)
+
+private fun typography(family: FontFamily) = Typography().run {
     fun TextStyle.titled(size: Int, weight: FontWeight, spacing: Double = 0.0) =
-        copy(fontFamily = Outfit, fontWeight = weight, fontSize = size.sp, letterSpacing = spacing.sp)
+        copy(fontFamily = family, fontWeight = weight, fontSize = size.sp, letterSpacing = spacing.sp)
     copy(
         headlineLarge = headlineLarge.titled(34, FontWeight.Bold, -0.5),
         headlineMedium = headlineMedium.titled(28, FontWeight.Bold, -0.4),
@@ -146,6 +154,9 @@ private val typography = Typography().run {
         bodySmall = bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.1.sp),
     )
 }
+
+private val latin = typography(Outfit)
+private val cyrillic = typography(Montserrat)
 
 private val shapes = Shapes(
     small = RoundedCornerShape(10.dp),
@@ -161,6 +172,6 @@ fun DirectEcTheme(theme: Theme, content: @Composable () -> Unit) {
         Theme.Day -> false
     }
     CompositionLocalProvider(LocalLight provides if (isNight) NightLight else DayLight) {
-        MaterialTheme(if (isNight) NightColors else DayColors, shapes, typography, content)
+        MaterialTheme(if (isNight) NightColors else DayColors, shapes, if (Texts.language == Language.Russian) cyrillic else latin, content)
     }
 }

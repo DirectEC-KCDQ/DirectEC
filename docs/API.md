@@ -27,6 +27,8 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
 - `schema`: always 1.
 - `news[]`: most recent first, at most 30.
   - `id`, `date` (`YYYY-MM-DD`), `title`, `text` (Markdown, may be empty).
+  - `translations`: `title` and `text` by language (`es`, `pt`, `ru`), absent when there
+    is none. The rest is in French.
   - `page`: publication on GitHub, absent for a simple announcement.
   - `version`: present when the publication holds the application itself.
   - `files[]`: packages to install, with `name`, `url`, `sha256` and `bytes`. A client
@@ -46,7 +48,8 @@ version 1; clients ignore those they do not know. Anything else gets a new versi
 ## Publishing
 
 - **An announcement**: add `api/news/<year>-<month>-<day>-<name>.md` to `main`, with a
-  title (`# …`) and a text, in French: players read it.
+  title (`# …`) and a text, in French: players read it. `<same name>.es.md`, `.pt.md` and
+  `.ru.md` translate it.
 - **An update of the application**: add `DirectEC-<version>.apk`, signed with the key of the
   project, to the release `update`, then run the workflow `API` by hand: GitHub does not
   tell it about files added to a release. Phones are offered the highest version when the

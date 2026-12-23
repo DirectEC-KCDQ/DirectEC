@@ -25,7 +25,7 @@ NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 # Code of others in the sources of DirectEC. The fonts and pictures have a text of their own.
 INCLUDED = (
     "MIT-Fossilize", "MIT-miniz", "MIT-RapidJSON", "MIT-volk", "MIT-SPIRV-Headers",
-    "OFL-Outfit",
+    "OFL-Outfit", "OFL-Montserrat",
 )
 # Packages of Termux only name the licences that are common, or of the GNU project.
 COMMON = {

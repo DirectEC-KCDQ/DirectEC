@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.Executable
+import io.github.spetnaz971.directec.core.tr
 import java.io.File
 
 @Composable
@@ -38,7 +39,7 @@ fun AddGameScreen(model: AppModel) {
     val state by model.import.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            ScreenTitle("Ajouter un jeu", {
+            ScreenTitle(tr("Ajouter un jeu"), {
                 model.cancelImport()
                 model.back()
             })
@@ -53,7 +54,7 @@ fun AddGameScreen(model: AppModel) {
             Import.Searching -> item {
                 Panel(Modifier.fillMaxWidth()) {
                     EmojiRow(Emoji.Setup) {
-                        Text("Recherche du programme…")
+                        Text(tr("Recherche du programme…"))
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
@@ -66,24 +67,24 @@ fun AddGameScreen(model: AppModel) {
 @Composable
 private fun PickFolder(model: AppModel) {
     val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { it?.let(model::locate) }
-    Panel(Modifier.fillMaxWidth(), "Dossier du jeu") {
-        Text("Choisis le dossier qui contient le fichier .exe et toutes les données du jeu.")
-        ActionButton("Parcourir", { picker.launch(null) }, Modifier.tip(Tip.Browse), isMain = true, icon = R.drawable.ic_folder)
+    Panel(Modifier.fillMaxWidth(), tr("Dossier du jeu")) {
+        Text(tr("Choisis le dossier qui contient le fichier .exe et toutes les données du jeu."))
+        ActionButton(tr("Parcourir"), { picker.launch(null) }, Modifier.tip(Tip.Browse), isMain = true, icon = R.drawable.ic_folder)
     }
 }
 
 @Composable
 private fun DroppedFolders(model: AppModel) {
     val folders by produceState(emptyList<File>()) { value = model.droppedFolders() }
-    Panel(Modifier.fillMaxWidth(), "Depuis un ordinateur") {
+    Panel(Modifier.fillMaxWidth(), tr("Depuis un ordinateur")) {
         for (folder in folders) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Text(folder.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                ActionButton("Utiliser", { model.useInPlace(folder) })
+                ActionButton(tr("Utiliser"), { model.useInPlace(folder) })
             }
         }
-        Text("Branche le téléphone en USB et copie le dossier du jeu ici, le plus rapide pour les gros jeux :")
-        Help(model.dropFolder?.path ?: "Stockage indisponible")
+        Text(tr("Branche le téléphone en USB et copie le dossier du jeu ici, le plus rapide pour les gros jeux :"))
+        Help(model.dropFolder?.path ?: tr("Stockage indisponible"))
     }
 }
 
@@ -98,10 +99,10 @@ private fun ChooseWay(model: AppModel, located: Import.Located) {
     }
     Panel(Modifier.fillMaxWidth(), located.name) {
         if (path != null) {
-            Text("Jouer sur place", style = MaterialTheme.typography.titleMedium)
-            Help("Rien n'est copié. Android demande d'autoriser DirectEC à accéder aux fichiers.")
+            Text(tr("Jouer sur place"), style = MaterialTheme.typography.titleMedium)
+            Help(tr("Rien n'est copié. Android demande d'autoriser DirectEC à accéder aux fichiers."))
             ActionButton(
-                if (canRead) "Jouer sur place" else "Autoriser et jouer sur place",
+                if (canRead) tr("Jouer sur place") else tr("Autoriser et jouer sur place"),
                 {
                     if (canRead) {
                         model.useInPlace(File(path))
@@ -113,24 +114,24 @@ private fun ChooseWay(model: AppModel, located: Import.Located) {
                 isMain = true,
             )
         }
-        Text("Copier dans DirectEC", style = MaterialTheme.typography.titleMedium)
-        Help("Aucune autorisation, et des chargements plus rapides. Il faut la place du jeu en plus.")
-        ActionButton("Copier", { model.copy(located) }, isMain = path == null)
+        Text(tr("Copier dans DirectEC"), style = MaterialTheme.typography.titleMedium)
+        Help(tr("Aucune autorisation, et des chargements plus rapides. Il faut la place du jeu en plus."))
+        ActionButton(tr("Copier"), { model.copy(located) }, isMain = path == null)
     }
 }
 
 @Composable
-private fun Copying(state: Import.Copying, onCancel: () -> Unit) = Panel(Modifier.fillMaxWidth(), "Copie du jeu") {
+private fun Copying(state: Import.Copying, onCancel: () -> Unit) = Panel(Modifier.fillMaxWidth(), tr("Copie du jeu")) {
     EmojiRow(Emoji.Loading) {
         if (state.total > 0) {
-            Text("${readableSize(state.copied)} sur ${readableSize(state.total)}")
+            Text(tr("{0} sur {1}", readableSize(state.copied), readableSize(state.total)))
             LinearProgressIndicator({ state.copied.toFloat() / state.total }, Modifier.fillMaxWidth())
         } else {
-            Text("Lecture du dossier…")
+            Text(tr("Lecture du dossier…"))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
-    ActionButton("Annuler", onCancel)
+    ActionButton(tr("Annuler"), onCancel)
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.executables(
@@ -139,12 +140,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.executables(
 ) {
     val (tools, games) = choice.executables.partition { it.isTool }
     item {
-        Text("Quel est le programme du jeu ?", style = MaterialTheme.typography.titleLarge)
-        Help("Le plus probable est en premier.")
+        Text(tr("Quel est le programme du jeu ?"), style = MaterialTheme.typography.titleLarge)
+        Help(tr("Le plus probable est en premier."))
     }
     items(games, key = { it.path }) { ExecutableRow(it, onPick) }
     if (tools.isNotEmpty()) {
-        item { Help("Installateurs et outils") }
+        item { Help(tr("Installateurs et outils")) }
         items(tools, key = { it.path }) { ExecutableRow(it, onPick) }
     }
 }
@@ -156,6 +157,6 @@ private fun ExecutableRow(executable: Executable, onPick: (Executable) -> Unit) 
             Text(executable.path.substringAfterLast('/'), style = MaterialTheme.typography.titleMedium)
             Help("${executable.path}  ·  ${readableSize(executable.bytes)}")
         }
-        ActionButton("Choisir", { onPick(executable) })
+        ActionButton(tr("Choisir"), { onPick(executable) })
     }
 }

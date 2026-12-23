@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.data
 
 import android.content.Context
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.core.tr
 import kotlinx.serialization.Serializable
 
 /** A component DirectEC can use. */
@@ -55,7 +56,7 @@ private val neededKinds = listOf("wine", "fex", "dxvk", "vkd3d")
 
 /** A component to install. Without an [entry], the player has to import one. */
 data class Need(val kind: String, val entry: CatalogEntry?) {
-    val name: String get() = entry?.name ?: componentKinds.getValue(kind)
+    val name: String get() = entry?.let { tr(it.name) } ?: componentKinds.getValue(kind)
 }
 
 /** What is still missing on a phone. The catalogue may add to it, for example a driver. */
@@ -65,15 +66,15 @@ fun Catalog.needs(installedKinds: Set<String>, gpu: String): List<Need> {
 }
 
 /** Names shown to the player, in the order of the screen. */
-val componentKinds = linkedMapOf(
-    "wine" to "Windows (Proton)",
-    "fex" to "Traduction CPU (FEX)",
-    "wowbox64" to "Traduction CPU 32 bits (Box64)",
-    "box64ec" to "Traduction CPU 64 bits (Box64)",
-    "dxvk" to "Direct3D 8 à 11 (DXVK)",
-    "vkd3d" to "Direct3D 12 (VKD3D-Proton)",
-    "d7vk" to "Direct3D 1 à 7 (D7VK)",
-    "gpu-driver" to "Pilote graphique",
-    "windows-modules" to "Modules Windows (Microsoft)",
-    "runtime-libs" to "Bibliothèques système",
+val componentKinds get() = linkedMapOf(
+    "wine" to tr("Windows (Proton)"),
+    "fex" to tr("Traduction CPU (FEX)"),
+    "wowbox64" to tr("Traduction CPU 32 bits (Box64)"),
+    "box64ec" to tr("Traduction CPU 64 bits (Box64)"),
+    "dxvk" to tr("Direct3D 8 à 11 (DXVK)"),
+    "vkd3d" to tr("Direct3D 12 (VKD3D-Proton)"),
+    "d7vk" to tr("Direct3D 1 à 7 (D7VK)"),
+    "gpu-driver" to tr("Pilote graphique"),
+    "windows-modules" to tr("Modules Windows (Microsoft)"),
+    "runtime-libs" to tr("Bibliothèques système"),
 )

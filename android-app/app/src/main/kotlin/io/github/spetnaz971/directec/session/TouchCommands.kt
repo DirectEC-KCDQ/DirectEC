@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.KeyboardLayout
@@ -33,20 +34,20 @@ fun keyNames(layout: KeyboardLayout): List<Pair<Int, String>> {
     }
     val letters = rows.zip(listOf(16, 30, 44)).flatMap { (row, first) -> row.mapIndexed { i, letter -> first + i to "$letter" } }
     return listOf(
-        57 to "Espace", 28 to "Entrée", 1 to "Échap", 15 to "Tab", 42 to "Maj", 29 to "Ctrl", 56 to "Alt", 14 to "Retour arrière",
+        57 to tr("Espace"), 28 to tr("Entrée"), 1 to tr("Échap"), 15 to "Tab", 42 to tr("Maj"), 29 to "Ctrl", 56 to "Alt", 14 to tr("Retour arrière"),
     ) + ARROW_KEYS.zip(listOf("↑", "↓", "←", "→")) + letters.sortedBy { it.second } +
         (1..10).map { it + 1 to "${it % 10}" } + (1..10).map { it + 58 to "F$it" } + listOf(87 to "F11", 88 to "F12")
 }
 
-private val CLICKS = listOf(
-    BUTTON_LEFT to "Clic gauche", BUTTON_RIGHT to "Clic droit", BUTTON_MIDDLE to "Clic du milieu",
-    BUTTON_SIDE to "Bouton 4", BUTTON_EXTRA to "Bouton 5",
+private val clicks get() = listOf(
+    BUTTON_LEFT to tr("Clic gauche"), BUTTON_RIGHT to tr("Clic droit"), BUTTON_MIDDLE to tr("Clic du milieu"),
+    BUTTON_SIDE to tr("Bouton 4"), BUTTON_EXTRA to tr("Bouton 5"),
 )
 
 fun choicesOf(kind: Command.Kind, layout: KeyboardLayout): List<Pair<Int, String>> = when (kind) {
     Command.Kind.Pad -> Pad.names
     Command.Kind.Key -> keyNames(layout)
-    Command.Kind.Mouse -> CLICKS
+    Command.Kind.Mouse -> clicks
 }
 
 fun nameOf(command: Command, layout: KeyboardLayout): String =
@@ -65,7 +66,7 @@ internal fun TouchCommands(controls: Controls, layout: KeyboardLayout, actions: 
     val change = actions.change
     var isOpen by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
-    ActionButton(if (isOpen) "Masquer les commandes" else "Changer les commandes", {
+    ActionButton(if (isOpen) tr("Masquer les commandes") else tr("Changer les commandes"), {
         isOpen = !isOpen
         chosen = null
     })
@@ -75,24 +76,24 @@ internal fun TouchCommands(controls: Controls, layout: KeyboardLayout, actions: 
         Assign(button, controls, layout, actions) { chosen = null }
         return
     }
-    Help("Touche un bouton pour choisir ce qu'il envoie à ce jeu : une autre commande de la manette, une touche ou un clic.")
+    Help(tr("Touche un bouton pour choisir ce qu'il envoie à ce jeu : une autre commande de la manette, une touche ou un clic."))
     Buttons(touchButtons) { (name, bit) ->
         val command = controls.touch[name]
         val title = titleOf(bit)
         ActionButton(if (command == null) title else "$title → ${nameOf(command, layout)}", { chosen = name }, isMain = command != null)
     }
-    for ((name, title) in listOf("left-stick" to "Le stick gauche envoie", "right-stick" to "Le stick droit envoie")) {
+    for ((name, title) in listOf("left-stick" to tr("Le stick gauche envoie"), "right-stick" to tr("Le stick droit envoie"))) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         // As players say it: ZQSD or WASD.
         val letters = LETTER_KEYS.sorted().joinToString("") { nameOf(Command(Command.Kind.Key, it), layout) }
         Choice(
-            listOf(StickUse.Stick to "Stick", StickUse.Letters to "Touches $letters", StickUse.Arrows to "Flèches"),
+            listOf(StickUse.Stick to tr("Stick"), StickUse.Letters to tr("Touches {0}", letters), StickUse.Arrows to tr("Flèches")),
             controls.sticks[name] ?: StickUse.Stick,
             { change(controls.copy(sticks = if (it == StickUse.Stick) controls.sticks - name else controls.sticks + (name to it))) },
         )
     }
     if (controls.touch.isNotEmpty() || controls.sticks.isNotEmpty()) {
-        ActionButton("Remettre les commandes d'origine", { change(controls.copy(touch = emptyMap(), sticks = emptyMap())) })
+        ActionButton(tr("Remettre les commandes d'origine"), { change(controls.copy(touch = emptyMap(), sticks = emptyMap())) })
     }
 }
 
@@ -104,8 +105,8 @@ private fun Assign(button: Pair<String, Int>, controls: Controls, layout: Keyboa
     val usual = Command(Command.Kind.Pad, bit)
     val current = controls.touch[name] ?: usual
     var kind by remember { mutableStateOf(current.kind) }
-    ActionButton("Le placer sur l'écran", { actions.arrange(name) })
-    Text("« ${titleOf(bit)} » envoie :", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+    ActionButton(tr("Le placer sur l'écran"), { actions.arrange(name) })
+    Text(tr("« {0} » envoie :", titleOf(bit)), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
     Choice(Command.Kind.entries.map { it to it.label }, kind, { kind = it })
     Buttons(choicesOf(kind, layout)) { (code, label) ->
         val command = Command(kind, code)
@@ -114,7 +115,7 @@ private fun Assign(button: Pair<String, Int>, controls: Controls, layout: Keyboa
             close()
         }, isMain = command == current)
     }
-    ActionButton("Annuler", close)
+    ActionButton(tr("Annuler"), close)
 }
 
 @Composable

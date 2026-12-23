@@ -34,6 +34,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.ui.ActionButton
@@ -110,12 +111,12 @@ fun SessionOverlay(
 
 /** What hides the game while there is nothing to see of it. */
 internal fun messageOf(state: SessionState): String? = when {
-    state !is SessionState.Active -> "Ouverture…"
-    state.phase == "closing" -> "Steam envoie tes sauvegardes…\nDirectEC se ferme juste après."
-    state.isClosing -> "Fermeture du jeu…"
-    state.phase == "preparing" -> "Préparation des composants…"
-    state.phase == "booting" -> "Premier démarrage de Windows…\nCela n'arrive qu'une fois par jeu."
-    state.phase == "shaders" -> "Préparation des shaders…\nAutant de saccades en moins pendant la partie."
+    state !is SessionState.Active -> tr("Ouverture…")
+    state.phase == "closing" -> tr("Steam envoie tes sauvegardes…\nDirectEC se ferme juste après.")
+    state.isClosing -> tr("Fermeture du jeu…")
+    state.phase == "preparing" -> tr("Préparation des composants…")
+    state.phase == "booting" -> tr("Premier démarrage de Windows…\nCela n'arrive qu'une fois par jeu.")
+    state.phase == "shaders" -> tr("Préparation des shaders…\nAutant de saccades en moins pendant la partie.")
     else -> null
 }
 
@@ -148,7 +149,7 @@ private fun Launching(name: String) = Column(
 ) {
     VividText(name, MaterialTheme.typography.headlineMedium)
     EmojiView(Emoji.Launch)
-    VividText("Lancement imminent…", MaterialTheme.typography.titleLarge)
+    VividText(tr("Lancement imminent…"), MaterialTheme.typography.titleLarge)
 }
 
 /**
@@ -177,7 +178,7 @@ private fun Shaders(progress: ShaderProgress?, isMenuOpen: Boolean, skip: () -> 
     }
     val button = remember { FocusRequester() }
     LaunchedEffect(isMenuOpen) { if (!isMenuOpen) button.requestFocus() }
-    ActionButton("Passer", skip, Modifier.focusRequester(button))
+    ActionButton(tr("Passer"), skip, Modifier.focusRequester(button))
 }
 
 /** Time the light takes to come back to the same letter. */

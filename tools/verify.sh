@@ -26,6 +26,8 @@ fi
 python=$(command -v python3 || command -v python)
 step "public API"
 "$python" tools/build_api.py --check
+step "languages"
+"$python" tools/check_texts.py
 step "shared library of shaders"
 (cd tools && "$python" -B -m unittest -q test_dsd_intake)
 

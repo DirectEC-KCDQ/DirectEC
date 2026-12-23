@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.WindowsModule
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.InstallState
@@ -27,10 +28,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /** What Wine already does by itself, for those who look for it. */
-private val included = listOf(
-    "DirectX 1 à 12", "DirectInput et XInput", "DirectSound, DirectMusic et DirectPlay",
-    "DirectShow et Media Foundation", "XAudio 2.8 et 2.9", "D3DCompiler 46 et 47", "GDI+", "WinHTTP et WinINet",
-    "MSXML 3, 4 et 6", "MSPatchA",
+private val included get() = listOf(
+    tr("DirectX 1 à 12"), tr("DirectInput et XInput"), tr("DirectSound, DirectMusic et DirectPlay"),
+    tr("DirectShow et Media Foundation"), tr("XAudio 2.8 et 2.9"), tr("D3DCompiler 46 et 47"), "GDI+", tr("WinHTTP et WinINet"),
+    tr("MSXML 3, 4 et 6"), "MSPatchA",
 )
 
 /** A module, as things are for a game. */
@@ -83,7 +84,7 @@ private fun InstallButton(model: AppModel, entries: List<CatalogEntry>, isMain: 
     val states by model.setup.states.collectAsStateWithLifecycle()
     val current = entries.mapNotNull { states[it.id] }
     if (current.any { it.isBusy }) return
-    val verb = if (current.any { it is InstallState.Failed }) "Réessayer" else "Installer"
+    val verb = if (current.any { it is InstallState.Failed }) tr("Réessayer") else tr("Installer")
     ActionButton("$verb · ${readableSize(entries.sumOf { it.bytes })}", {
         onStart()
         model.install(entries)
@@ -101,9 +102,9 @@ private fun Progress(model: AppModel, entries: List<CatalogEntry>) {
 fun MissingModules(model: AppModel, game: Game, resolved: Resolved) {
     val missing = offers(model, game, resolved)?.filter { it.isOn && it.missing.isNotEmpty() }
     if (missing.isNullOrEmpty()) return
-    Panel(Modifier.fillMaxWidth(), "Module Windows à installer") {
-        val names = missing.joinToString(", ") { it.module.name }
-        Text("$names : ${if (missing.any { it.isNeeded }) "ce jeu ne démarre pas sans." else "choisi pour ce jeu, mais pas encore installé."}")
+    Panel(Modifier.fillMaxWidth(), tr("Module Windows à installer")) {
+        val names = missing.joinToString(", ") { tr(it.module.name) }
+        Text("$names : ${if (missing.any { it.isNeeded }) tr("ce jeu ne démarre pas sans.") else tr("choisi pour ce jeu, mais pas encore installé.")}")
         val entries = missing.flatMap { it.missing }.distinct()
         Progress(model, entries)
         InstallButton(model, entries, isMain = true)
@@ -117,20 +118,19 @@ fun ModulesScreen(model: AppModel, id: String) {
     val game = games.find { it.id == id } ?: return
     val offers = offers(model, game, resolvedSettings(model, game))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Modules Windows", model::back) }
+        item { ScreenTitle(tr("Modules Windows"), model::back) }
         item {
             Help(
-                "${game.name}. Remplacent les bibliothèques de Wine par celles de Microsoft, pour ce jeu seulement. " +
-                    "Téléchargées chez Microsoft, dont elles suivent la licence. DirectX, XAudio et XACT partagent un seul téléchargement.",
+                tr("{0}. Remplacent les bibliothèques de Wine par celles de Microsoft, pour ce jeu seulement. Téléchargées chez Microsoft, dont elles suivent la licence. DirectX, XAudio et XACT partagent un seul téléchargement.", game.name),
             )
         }
         val (used, others) = offers.orEmpty().partition { it.isNeeded || it.isUsed }
-        if (used.isNotEmpty()) item(key = "used") { Modules(model, game, "Utilisés par ce jeu", used) }
-        if (others.isNotEmpty()) item(key = "others") { Modules(model, game, "Autres modules", others) }
+        if (used.isNotEmpty()) item(key = "used") { Modules(model, game, tr("Utilisés par ce jeu"), used) }
+        if (others.isNotEmpty()) item(key = "others") { Modules(model, game, tr("Autres modules"), others) }
         if (offers != null) {
             item(key = "included") {
-                Panel(Modifier.fillMaxWidth(), "Déjà inclus") {
-                    Help("Rien à installer pour ceux-ci :")
+                Panel(Modifier.fillMaxWidth(), tr("Déjà inclus")) {
+                    Help(tr("Rien à installer pour ceux-ci :"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (name in included) Badge(name)
                     }
@@ -146,11 +146,11 @@ private fun Modules(model: AppModel, game: Game, title: String, offers: List<Off
         for (offer in offers) {
             val module = offer.module
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                if (offer.isNeeded) Badge("Indispensable à ce jeu", isWarning = offer.missing.isNotEmpty())
+                if (offer.isNeeded) Badge(tr("Indispensable à ce jeu"), isWarning = offer.missing.isNotEmpty())
                 if (offer.missing.isEmpty()) {
-                    SwitchRow(module.name, offer.isOn, { model.useModule(game, module, it) }, module.note)
+                    SwitchRow(tr(module.name), offer.isOn, { model.useModule(game, module, it) }, tr(module.note))
                 } else {
-                    Line(module.name, module.note) {
+                    Line(tr(module.name), tr(module.note)) {
                         InstallButton(model, offer.missing) { model.useModule(game, module, true) }
                     }
                     Progress(model, offer.missing)

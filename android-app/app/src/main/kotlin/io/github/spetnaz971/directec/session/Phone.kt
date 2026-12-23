@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.os.BatteryManager
 import android.os.PowerManager
+import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -29,7 +31,7 @@ fun phoneForWindows(context: Context, keyboard: KeyboardLayout): Phone {
     )
 }
 
-private val clock = DateTimeFormatter.ofPattern("HH:mm", Locale.FRENCH)
+private val clock get() = DateTimeFormatter.ofPattern("HH:mm", Texts.locale)
 
 /** Time and battery, which the game hides: "21:45  ·  Batterie 78 %". */
 fun phoneState(context: Context): String {
@@ -37,7 +39,7 @@ fun phoneState(context: Context): String {
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
     val time = clock.format(LocalTime.now())
-    return if (level < 0 || scale <= 0) time else "$time  ·  Batterie ${level * 100 / scale} %"
+    return if (level < 0 || scale <= 0) time else tr("{0}  ·  Batterie {1} %", time, level * 100 / scale)
 }
 
 /** Whether Android already slows the phone down, or is about to. */

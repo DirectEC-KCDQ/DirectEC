@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,12 +46,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.phoneLocales
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.session.PlayGame
 import io.github.spetnaz971.directec.session.SessionLaunch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -58,6 +67,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // At once, then each time the player changes it.
+        lifecycleScope.launch {
+            model.preferences.options.map { it.language }.distinctUntilChanged().collect { Texts.speak(assets, it, phoneLocales()) }
+        }
         // Before anything is drawn: the screen would turn during the opening.
         turn(model.preferences.options.value.rotation)
         // Not when the screen was only turned, nor for those who switched the animations of Android off.
@@ -207,7 +220,8 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
                         selected = tab == current,
                         onClick = { onSelect(tab) },
                         icon = { Icon(painterResource(tab.icon), null) },
-                        label = { Text(tab.label) },
+                        // A fifth of the screen: smaller rather than on two lines.
+                        label = { Text(tab.label, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 12.sp, 0.5.sp)) },
                     )
                 }
             }
@@ -224,13 +238,13 @@ private fun NoticeDialog(notice: Notice, model: AppModel) {
         text = { Text(notice.text) },
         confirmButton = {
             if (action == null) {
-                ActionButton("Compris", model::dismissNotice, isMain = true)
+                ActionButton(tr("Compris"), model::dismissNotice, isMain = true)
             } else {
                 ActionButton(action, { model.apply(notice) }, isMain = true)
             }
         },
         dismissButton = {
-            if (action != null) ActionButton("Plus tard", model::dismissNotice)
+            if (action != null) ActionButton(tr("Plus tard"), model::dismissNotice)
         },
     )
 }

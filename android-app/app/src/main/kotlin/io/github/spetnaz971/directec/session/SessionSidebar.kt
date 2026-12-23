@@ -41,6 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.core.trCore
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Hud
@@ -57,7 +60,6 @@ import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
-import java.util.Locale
 
 /** What the side bar shows of the game being played. */
 data class SidebarState(
@@ -84,11 +86,14 @@ data class SidebarState(
     val awaited: Int? = null,
 )
 
-private enum class Page(val label: String) {
+private enum class Page(private val french: String) {
     Game("Jeu"),
     Hud("HUD"),
     Touch("Tactile et gyro"),
     Controls("Commandes"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
 /** Slides over the right side of the game, which stays visible. */
@@ -129,11 +134,11 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
                 Help(state.phone)
                 if (state.isHot) {
                     EmojiRow(Emoji.Hot) {
-                        Text("Le téléphone chauffe : une limite d'images plus basse le soulage.", color = MaterialTheme.colorScheme.primary)
+                        Text(tr("Le téléphone chauffe : une limite d'images plus basse le soulage."), color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
-            ActionButton("Reprendre", actions.resume, Modifier.fillMaxWidth().focusRequester(first), isMain = true)
+            ActionButton(tr("Reprendre"), actions.resume, Modifier.fillMaxWidth().focusRequester(first), isMain = true)
             Choice(Page.entries.map { it to it.label }, page, { page = it })
             when (page) {
                 Page.Game -> GamePage(state, actions)
@@ -142,47 +147,47 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
                 Page.Controls -> ControlsPage(state, actions)
             }
             Closing(actions.close)
-            Help("Manette : Select et Start ensemble ouvrent cette barre.")
+            Help(tr("Manette : Select et Start ensemble ouvrent cette barre."))
         }
     }
 }
 
 @Composable
 private fun GamePage(state: SidebarState, actions: SessionActions) {
-    Panel(Modifier.fillMaxWidth(), "Fluidité") {
+    Panel(Modifier.fillMaxWidth(), tr("Fluidité")) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Figure("%.0f".format(Locale.FRENCH, state.smoothness.fps), "images/s")
-            Figure("%.0f".format(Locale.FRENCH, state.smoothness.onePercentLow), "1 % les plus lentes")
-            Figure("%.1f ms".format(Locale.FRENCH, state.smoothness.worstMs), "pire image")
+            Figure("%.0f".format(Texts.locale, state.smoothness.fps), tr("images/s"))
+            Figure("%.0f".format(Texts.locale, state.smoothness.onePercentLow), tr("1 % les plus lentes"))
+            Figure("%.1f ms".format(Texts.locale, state.smoothness.worstMs), tr("pire image"))
         }
         if (state.limits.size > 1) {
-            Text("Limite pour cette partie", style = MaterialTheme.typography.titleMedium)
+            Text(tr("Limite pour cette partie"), style = MaterialTheme.typography.titleMedium)
             Choice(state.limits, state.limit, actions.limitFrameRate)
         }
         SwitchRow(
-            "Protection contre la surchauffe", state.hud.avoidsHeat,
+            tr("Protection contre la surchauffe"), state.hud.avoidsHeat,
             { actions.changeHud(state.hud.copy(avoidsHeat = it)) },
-            "À 95 % de chauffe, la limite descend à 30 images par seconde, jamais en dessous. Elle remonte par paliers quand le téléphone a refroidi.",
+            tr("À 95 % de chauffe, la limite descend à 30 images par seconde, jamais en dessous. Elle remonte par paliers quand le téléphone a refroidi."),
         )
         if (state.coolingLimit != null) {
-            Text("Limite baissée à ${state.coolingLimit} le temps de refroidir.", color = MaterialTheme.colorScheme.primary)
+            Text(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit), color = MaterialTheme.colorScheme.primary)
         }
     }
     Panel(Modifier.fillMaxWidth(), "Direct Shader Delivery") {
         Text(
             if (state.deliversShaders) {
-                "Activé. Les shaders rencontrés maintenant seront prêts au prochain lancement."
+                tr("Activé. Les shaders rencontrés maintenant seront prêts au prochain lancement.")
             } else {
-                "Désactivé pour ce jeu."
+                tr("Désactivé pour ce jeu.")
             },
         )
-        Help("Se règle avant de jouer, dans « Moteur PC ».")
+        Help(tr("Se règle avant de jouer, dans « Moteur PC »."))
     }
     if (state.findings.isNotEmpty()) {
         Panel(Modifier.fillMaxWidth(), "Direct Debug") {
             for (finding in state.findings) {
-                Text(finding.title, style = MaterialTheme.typography.titleMedium)
-                Help(finding.advice)
+                Text(trCore(finding.title), style = MaterialTheme.typography.titleMedium)
+                Help(tr(finding.advice))
             }
         }
     }
@@ -192,10 +197,10 @@ private fun GamePage(state: SidebarState, actions: SessionActions) {
 private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) = Panel(Modifier.fillMaxWidth(), "HUD") {
     val hud = state.hud
     var isChoosing by remember { mutableStateOf(false) }
-    SwitchRow("Afficher sur le jeu", hud.isShown, { change(hud.copy(isShown = it)) })
+    SwitchRow(tr("Afficher sur le jeu"), hud.isShown, { change(hud.copy(isShown = it)) })
     if (!hud.isShown) return@Panel
     Choice(hudPresets, hud.measures, { change(hud.copy(measures = it)) })
-    ActionButton(if (isChoosing) "Masquer les mesures" else "Choisir les mesures", { isChoosing = !isChoosing })
+    ActionButton(if (isChoosing) tr("Masquer les mesures") else tr("Choisir les mesures"), { isChoosing = !isChoosing })
     if (isChoosing) {
         for (measure in Measure.entries) {
             val lines = hudLines(setOf(measure), state.smoothness, state.readings)
@@ -204,8 +209,8 @@ private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) = Panel(Modifie
             }, helpFor(measure, lines))
         }
     }
-    SliderRow("Transparence", hud.transparency, 0..100, 10, { change(hud.copy(transparency = it)) }, "Transparence du HUD")
-    Text("Position", style = MaterialTheme.typography.titleMedium)
+    SliderRow(tr("Transparence"), hud.transparency, 0..100, 10, { change(hud.copy(transparency = it)) }, tr("Transparence du HUD"))
+    Text(tr("Position"), style = MaterialTheme.typography.titleMedium)
     Choice(Corner.entries.map { it to it.label }, hud.corner, { change(hud.copy(corner = it)) })
 }
 
@@ -213,10 +218,10 @@ private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) = Panel(Modifie
 private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): String {
     val known = lines.filter { it.second != null }
     return when {
-        known.isEmpty() -> "Ton téléphone ne donne pas cette mesure aux applications."
-        measure == Measure.ChipHeat && known.size == 1 && known[0].first == "Chauffe" ->
-            "Ton téléphone cache ces températures. À la place, la chauffe : ${known[0].second}. À 100 %, il se bride."
-        known.size == 1 -> "En ce moment : ${known[0].second}"
+        known.isEmpty() -> tr("Ton téléphone ne donne pas cette mesure aux applications.")
+        measure == Measure.ChipHeat && known.size == 1 && known[0].first == tr("Chauffe") ->
+            tr("Ton téléphone cache ces températures. À la place, la chauffe : {0}. À 100 %, il se bride.", known[0].second)
+        known.size == 1 -> tr("En ce moment : {0}", known[0].second)
         else -> known.joinToString("  ·  ") { (name, value) -> "$name $value" }
     }
 }
@@ -232,16 +237,16 @@ private fun Figure(value: String, label: String) = Column {
 private fun Closing(close: () -> Unit) {
     var isAsking by remember { mutableStateOf(false) }
     if (!isAsking) {
-        ActionButton("Fermer le jeu", { isAsking = true }, Modifier.fillMaxWidth())
+        ActionButton(tr("Fermer le jeu"), { isAsking = true }, Modifier.fillMaxWidth())
         return
     }
     val safest = remember { FocusRequester() }
     LaunchedEffect(Unit) { safest.requestFocus() }
-    Panel(Modifier.fillMaxWidth(), "Fermer le jeu ?") {
-        Text("Ce que le jeu n'a pas encore sauvegardé sera perdu.")
+    Panel(Modifier.fillMaxWidth(), tr("Fermer le jeu ?")) {
+        Text(tr("Ce que le jeu n'a pas encore sauvegardé sera perdu."))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ActionButton("Rester", { isAsking = false }, Modifier.focusRequester(safest))
-            ActionButton("Fermer", close, isMain = true)
+            ActionButton(tr("Rester"), { isAsking = false }, Modifier.focusRequester(safest))
+            ActionButton(tr("Fermer"), close, isMain = true)
         }
     }
 }

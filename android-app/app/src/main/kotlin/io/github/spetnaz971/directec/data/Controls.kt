@@ -5,16 +5,20 @@ package io.github.spetnaz971.directec.data
 import android.content.Context
 import androidx.core.content.edit
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.core.tr
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 
-enum class RumbleTarget(val label: String) {
+enum class RumbleTarget(private val french: String) {
     /** The controller when it can, the phone otherwise. */
     Auto("Automatique"),
     Controller("Manette"),
     Phone("Téléphone"),
     Both("Les deux"),
     Off("Aucune"),
+    ;
+
+    val label: String get() = tr(french)
 }
 
 /** Where the player put a control of the screen, from its usual place, in parts of the screen. */
@@ -24,7 +28,7 @@ data class Place(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f)
 /** What a button of the screen sends to the game. */
 @Serializable
 data class Command(val kind: Kind, val code: Int) {
-    enum class Kind(val label: String) {
+    enum class Kind(private val french: String) {
         /** [code] is a bit of the controller. */
         Pad("Manette"),
 
@@ -33,6 +37,9 @@ data class Command(val kind: Kind, val code: Int) {
 
         /** [code] comes from the same file. */
         Mouse("Souris"),
+        ;
+
+        val label: String get() = tr(french)
     }
 }
 

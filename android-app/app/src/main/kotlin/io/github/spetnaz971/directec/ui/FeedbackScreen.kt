@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.Probe
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Capture
 import io.github.spetnaz971.directec.data.Feedback
 import kotlinx.coroutines.launch
@@ -67,51 +68,51 @@ fun FeedbackScreen(model: AppModel) {
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(screenPadding),
         Arrangement.spacedBy(16.dp),
     ) {
-        ScreenTitle("Aide", model::back)
-        Panel(Modifier.fillMaxWidth(), "Commentaires") {
+        ScreenTitle(tr("Aide"), model::back)
+        Panel(Modifier.fillMaxWidth(), tr("Commentaires")) {
             OutlinedTextField(
                 contact, { contact = it }, Modifier.fillMaxWidth(),
-                label = { Text("Coordonnées (facultatif)") }, singleLine = true,
+                label = { Text(tr("Coordonnées (facultatif)")) }, singleLine = true,
             )
-            Help("Le message sera public : un pseudo suffit. N'écris ni adresse, ni téléphone, ni mot de passe.")
+            Help(tr("Le message sera public : un pseudo suffit. N'écris ni adresse, ni téléphone, ni mot de passe."))
             OutlinedTextField(
                 description, {
                     description = it
                     isCopied = false
                 },
-                Modifier.fillMaxWidth(), label = { Text("Description du problème") }, minLines = 4,
+                Modifier.fillMaxWidth(), label = { Text(tr("Description du problème")) }, minLines = 4,
             )
-            Help("Quel jeu, que s'est-il passé, et à quel moment ?")
+            Help(tr("Quel jeu, que s'est-il passé, et à quel moment ?"))
             SwitchRow(
-                "Joindre les infos de l'appareil", tellsDevice, { tellsDevice = it },
-                "Modèle, version d'Android, pilote graphique et compatibilité DirectX. Rien qui t'identifie.",
+                tr("Joindre les infos de l'appareil"), tellsDevice, { tellsDevice = it },
+                tr("Modèle, version d'Android, pilote graphique et compatibilité DirectX. Rien qui t'identifie."),
             )
             if (captures.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((index, capture) in captures.withIndex()) {
-                        Image(capture.preview, "Capture ${index + 1}", Modifier.height(96.dp).clip(MaterialTheme.shapes.small))
+                        Image(capture.preview, tr("Capture {0}", index + 1), Modifier.height(96.dp).clip(MaterialTheme.shapes.small))
                     }
                 }
-                Help("Copiées dans l'album « DirectEC », sans la position ni les données de l'appareil photo. Joins-les dans la page GitHub : elle ne peut pas les recevoir d'ici.")
+                Help(tr("Copiées dans l'album « DirectEC », sans la position ni les données de l'appareil photo. Joins-les dans la page GitHub : elle ne peut pas les recevoir d'ici."))
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(
-                    "Ajouter une capture", { pick.launch(PickVisualMediaRequest(ImageOnly)) },
+                    tr("Ajouter une capture"), { pick.launch(PickVisualMediaRequest(ImageOnly)) },
                     isEnabled = captures.size < MOST_CAPTURES,
                 )
-                ActionButton(if (isCopied) "Message copié" else "Copier le message", {
+                ActionButton(if (isCopied) tr("Message copié") else tr("Copier le message"), {
                     scope.launch {
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("DirectEC", feedback.text)))
                         isCopied = true
                     }
                 }, isEnabled = isReady)
-                ActionButton("Continuer sur GitHub", { links.openUri(feedback.address) }, isMain = true, isEnabled = isReady)
+                ActionButton(tr("Continuer sur GitHub"), { links.openUri(feedback.address) }, isMain = true, isEnabled = isReady)
             }
-            Help("Ton navigateur ouvre la page des problèmes de DirectEC, déjà remplie. Rien n'est publié avant que tu ne l'envoies, avec ton compte GitHub.")
+            Help(tr("Ton navigateur ouvre la page des problèmes de DirectEC, déjà remplie. Rien n'est publié avant que tu ne l'envoies, avec ton compte GitHub."))
         }
-        Panel(Modifier.fillMaxWidth(), "Comprendre un problème") {
-            LinkRow("Journal Direct Debug", "Ce qui s'est passé pendant la dernière partie", { model.open(Screen.Log) })
-            LinkRow("Revoir les info-bulles", "Le guide du premier lancement", {
+        Panel(Modifier.fillMaxWidth(), tr("Comprendre un problème")) {
+            LinkRow(tr("Journal Direct Debug"), tr("Ce qui s'est passé pendant la dernière partie"), { model.open(Screen.Log) })
+            LinkRow(tr("Revoir les info-bulles"), tr("Le guide du premier lancement"), {
                 model.preferences.changeSeenTips(emptySet())
                 model.open(Screen.Main(Tab.Games))
             })

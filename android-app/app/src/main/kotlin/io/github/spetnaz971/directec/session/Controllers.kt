@@ -7,6 +7,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import io.github.spetnaz971.directec.core.NativeCore
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Controls
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -25,7 +26,12 @@ data class Peripheral(
     val battery: Int? = null,
     val vibrates: Boolean = false,
 ) {
-    enum class Kind(val label: String) { Controller("Manette"), Mouse("Souris"), Keyboard("Clavier") }
+    enum class Kind(private val french: String) {
+        Controller("Manette"), Mouse("Souris"), Keyboard("Clavier"),
+        ;
+
+        val label: String get() = tr(french)
+    }
 }
 
 /** Where the state of the controllers goes. */

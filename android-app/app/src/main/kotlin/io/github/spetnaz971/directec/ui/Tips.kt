@@ -35,19 +35,22 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.spetnaz971.directec.core.tr
 
 /** Two short lessons, told as the player comes across what they are about. */
-enum class Lesson(val title: String) {
+enum class Lesson(private val french: String) {
     Launch("Lancer un jeu"),
     Discover("Découvrir DirectEC"),
+    ;
+
+    val title: String get() = tr(french)
 }
 
 /** Shown once, in this order when several are on the same screen. */
-enum class Tip(val lesson: Lesson, val text: String) {
+enum class Tip(val lesson: Lesson, private val french: String) {
     Navigate(
         Lesson.Discover,
-        "Tout est là : tes jeux, Steam, les composants, les actualités et les réglages. " +
-            "À la manette, la croix déplace le cadre orange, A valide et B revient.",
+        "Tout est là : tes jeux, Steam, les composants, les actualités et les réglages. À la manette, la croix déplace le cadre orange, A valide et B revient.",
     ),
     AddGame(Lesson.Launch, "Commence ici pour ajouter un jeu Windows, celui de ton choix, avec son fichier .exe."),
     Browse(
@@ -56,20 +59,20 @@ enum class Tip(val lesson: Lesson, val text: String) {
     ),
     Play(
         Lesson.Launch,
-        "Un bouton suffit. La première fois, Windows se prépare pendant quelques instants. " +
-            "En jeu, la barre latérale s'ouvre avec le geste Retour, ou Select et Start ensemble.",
+        "Un bouton suffit. La première fois, Windows se prépare pendant quelques instants. En jeu, la barre latérale s'ouvre avec le geste Retour, ou Select et Start ensemble.",
     ),
     Cover(Lesson.Discover, "La pochette est trouvée toute seule. Touche-la pour mettre la tienne."),
     Power(
         Lesson.Discover,
-        "Batterie, Équilibré ou Performances, et une limite d'images par seconde : " +
-            "le reste est déjà réglé pour ton téléphone et ce jeu.",
+        "Batterie, Équilibré ou Performances, et une limite d'images par seconde : le reste est déjà réglé pour ton téléphone et ce jeu.",
     ),
     Components(
         Lesson.Discover,
-        "Pilotes, traducteurs et DirectX : plusieurs versions peuvent cohabiter. " +
-            "Importe les tiennes en .zip, .wcp, .tar.zst ou .so.",
+        "Pilotes, traducteurs et DirectX : plusieurs versions peuvent cohabiter. Importe les tiennes en .zip, .wcp, .tar.zst ou .so.",
     ),
+    ;
+
+    val text: String get() = tr(french)
 }
 
 /** Where the tips point at, on the screen shown now. */
@@ -132,8 +135,8 @@ private fun Bubble(tip: Tip, onRead: () -> Unit, onSkip: () -> Unit) {
             )
             Text(tip.text, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionButton("Compris", onRead, Modifier.focusRequester(first), isMain = true)
-                ActionButton("Tout passer", onSkip)
+                ActionButton(tr("Compris"), onRead, Modifier.focusRequester(first), isMain = true)
+                ActionButton(tr("Tout passer"), onSkip)
             }
         }
     }

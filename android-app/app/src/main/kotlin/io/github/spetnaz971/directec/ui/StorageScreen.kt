@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.Component
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.InstallState
 import io.github.spetnaz971.directec.data.Storage
 import kotlinx.coroutines.delay
@@ -63,58 +64,58 @@ fun StorageScreen(model: AppModel) {
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Stockage", model::back) }
+        item { ScreenTitle(tr("Stockage"), model::back) }
         val known = storage
         val (total, free) = room ?: return@LazyColumn
         item {
-            Panel(Modifier.fillMaxWidth(), "Ce téléphone") {
+            Panel(Modifier.fillMaxWidth(), tr("Ce téléphone")) {
                 val used = known?.used ?: 0
                 val colors = MaterialTheme.colorScheme
-                Text("${readableSize(free)} libres sur ${readableSize(total)}", style = MaterialTheme.typography.titleMedium)
+                Text(tr("{0} libres sur {1}", readableSize(free), readableSize(total)), style = MaterialTheme.typography.titleMedium)
                 val parts = listOf(
-                    Triple("DirectEC et ses jeux", used, colors.primary),
-                    Triple("Autres applications et fichiers", (total - free - used).coerceAtLeast(0), colors.outline),
-                    Triple("Libre", free, colors.surfaceContainerHighest),
+                    Triple(tr("DirectEC et ses jeux"), used, colors.primary),
+                    Triple(tr("Autres applications et fichiers"), (total - free - used).coerceAtLeast(0), colors.outline),
+                    Triple(tr("Libre"), free, colors.surfaceContainerHighest),
                 )
                 Parts(parts.map { it.second to it.third })
                 for ((name, bytes, color) in parts) SizeRow(name, bytes, color)
             }
         }
         if (known == null) {
-            item { Text("Mesure en cours…") }
+            item { Text(tr("Mesure en cours…")) }
             return@LazyColumn
         }
         item {
             Panel(Modifier.fillMaxWidth(), "DirectEC") {
-                SizeRow("Application (APK)", known.application)
-                SizeRow("Composants", known.components)
-                SizeRow("Windows, et les jeux installés par Steam", known.environments)
-                SizeRow("Copies des sauvegardes", known.saves)
-                SizeRow("Cache", known.caches)
+                SizeRow(tr("Application (APK)"), known.application)
+                SizeRow(tr("Composants"), known.components)
+                SizeRow(tr("Windows, et les jeux installés par Steam"), known.environments)
+                SizeRow(tr("Copies des sauvegardes"), known.saves)
+                SizeRow(tr("Cache"), known.caches)
                 val isBusy = states.values.any { it is InstallState.Downloading || it == InstallState.Installing }
-                ActionButton("Vider le cache", { isClearing = true }, isEnabled = known.caches > 0 && !isBusy)
-                if (isBusy) Help("Possible dès la fin de l'installation en cours.")
+                ActionButton(tr("Vider le cache"), { isClearing = true }, isEnabled = known.caches > 0 && !isBusy)
+                if (isBusy) Help(tr("Possible dès la fin de l'installation en cours."))
             }
         }
         item {
-            Panel(Modifier.fillMaxWidth(), "Jeux copiés dans DirectEC") {
+            Panel(Modifier.fillMaxWidth(), tr("Jeux copiés dans DirectEC")) {
                 val copied = games.filter { it.id in known.games }
-                if (copied.isEmpty()) Text("Aucun.")
+                if (copied.isEmpty()) Text(tr("Aucun."))
                 for (game in copied.sortedByDescending { known.games.getValue(it.id) }) {
                     LinkRow(game.name, readableSize(known.games.getValue(game.id)), { model.open(Screen.GamePage(game.id)) })
                 }
-                Help("Un jeu joué depuis son propre dossier ne prend pas de place ici. La page d'un jeu permet de le supprimer.")
+                Help(tr("Un jeu joué depuis son propre dossier ne prend pas de place ici. La page d'un jeu permet de le supprimer."))
             }
         }
         item {
-            Panel(Modifier.fillMaxWidth(), "Composants additionnels") {
+            Panel(Modifier.fillMaxWidth(), tr("Composants additionnels")) {
                 val removable = installed.orEmpty().filter { it.kind != "runtime-libs" }.sortedByDescending { it.unpackedBytes }
-                if (removable.isEmpty()) Text("Aucun.")
+                if (removable.isEmpty()) Text(tr("Aucun."))
                 for (component in removable) {
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Text(component.version, Modifier.weight(1f))
+                        Text(tr(component.version), Modifier.weight(1f))
                         Help(readableSize(component.unpackedBytes))
-                        IconAction(R.drawable.ic_delete, "Supprimer ${component.version}", { removed = component })
+                        IconAction(R.drawable.ic_delete, tr("Supprimer {0}", tr(component.version)), { removed = component })
                     }
                 }
             }
@@ -122,16 +123,16 @@ fun StorageScreen(model: AppModel) {
     }
     removed?.let { component ->
         Question(
-            "Supprimer ${component.version} ?",
-            "Les jeux qui l'utilisent ne démarreront plus sans un autre. Tu pourras le réinstaller depuis « Composants ».",
-            "Supprimer", { removed = null },
+            tr("Supprimer {0} ?", tr(component.version)),
+            tr("Les jeux qui l'utilisent ne démarreront plus sans un autre. Tu pourras le réinstaller depuis « Composants »."),
+            tr("Supprimer"), { removed = null },
         ) { model.remove(component) }
     }
     if (isClearing) {
         Question(
-            "Vider le cache ?",
-            "Les shaders appris par tes jeux partent aussi : attends-toi à des saccades au prochain lancement. Les jeux, les sauvegardes et les composants restent.",
-            "Vider le cache", { isClearing = false },
+            tr("Vider le cache ?"),
+            tr("Les shaders appris par tes jeux partent aussi : attends-toi à des saccades au prochain lancement. Les jeux, les sauvegardes et les composants restent."),
+            tr("Vider le cache"), { isClearing = false },
         ) { model.clearCaches().invokeOnCompletion { refresh++ } }
     }
 }
@@ -147,7 +148,7 @@ private fun Question(title: String, text: String, action: String, onDismiss: () 
             onConfirm()
         }, isMain = true)
     },
-    dismissButton = { ActionButton("Annuler", onDismiss) },
+    dismissButton = { ActionButton(tr("Annuler"), onDismiss) },
 )
 
 /** Sizes side by side. The rows below say the same in words. */

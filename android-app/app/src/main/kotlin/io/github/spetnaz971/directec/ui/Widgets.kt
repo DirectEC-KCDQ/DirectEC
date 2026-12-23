@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,8 +57,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.tr
 import kotlin.math.roundToInt
 
 /** A surface that catches the light of the room, over a soft halo. */
@@ -245,6 +249,9 @@ fun <T> Choice(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Un
     }
 }
 
+/** They may be shown in any language: Russian calls itself by its own name. */
+private val cyrillicLetters = '\u0400'..'\u045F'
+
 @Composable
 private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
@@ -268,7 +275,8 @@ private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit) {
         border = border,
     ) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelLarge)
+            val family = if (label.any { it in cyrillicLetters }) Montserrat else null
+            Text(label, fontFamily = family, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -287,10 +295,14 @@ fun ScreenTitle(
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
-        if (onBack != null) IconAction(R.drawable.ic_back, "Retour", onBack)
+        if (onBack != null) IconAction(R.drawable.ic_back, tr("Retour"), onBack)
         if (isHome) Image(painterResource(R.drawable.logo_symbol), null, Modifier.height(44.dp))
         if (emoji != null) EmojiView(emoji, size = 36.dp)
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1)
+        // Smaller rather than cut, whatever the language.
+        Text(
+            title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(16.sp, 28.sp, 1.sp),
+        )
         actions()
     }
 }

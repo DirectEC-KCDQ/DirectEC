@@ -2,19 +2,20 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
-import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
 /** 1 536 000 becomes "1,5 Mo". */
 fun readableSize(bytes: Long): String {
-    val units = listOf("o", "Ko", "Mo", "Go", "To")
+    val units = listOf(tr("o"), tr("Ko"), tr("Mo"), tr("Go"), tr("To"))
     var size = bytes.toDouble()
     var unit = 0
     while (size >= 1000 && unit < units.lastIndex) {
@@ -22,16 +23,16 @@ fun readableSize(bytes: Long): String {
         unit++
     }
     val pattern = if (unit == 0 || size >= 100) "%.0f %s" else "%.1f %s"
-    return String.format(Locale.FRENCH, pattern, size, units[unit])
+    return String.format(Texts.locale, pattern, size, units[unit])
 }
 
 /** 5 400 becomes "1 h 30". */
 fun readableDuration(seconds: Long): String {
     val minutes = seconds / 60
     return when {
-        minutes < 1 -> "moins d'une minute"
-        minutes < 60 -> "$minutes min"
-        else -> String.format(Locale.FRENCH, "%d h %02d", minutes / 60, minutes % 60)
+        minutes < 1 -> tr("moins d'une minute")
+        minutes < 60 -> tr("{0} min", minutes)
+        else -> tr("{0} h {1}", minutes / 60, "%02d".format(minutes % 60))
     }
 }
 
@@ -81,13 +82,10 @@ fun antiCheatName(id: String): String = when (id) {
 }
 
 /** 1240 becomes "1 240", with a space that never breaks. */
-fun grouped(count: Int): String = String.format(Locale.FRENCH, "%,d", count)
+fun grouped(count: Int): String = String.format(Texts.locale, "%,d", count)
 
-/** "1 composant", "5 composants": nouns that take an "s". */
-fun counted(count: Int, noun: String): String = "${grouped(count)} $noun${if (count > 1) "s" else ""}"
-
-private val days = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)
-private val moments = DateTimeFormatter.ofPattern("d MMMM 'à' HH:mm", Locale.FRENCH)
+private val days get() = DateTimeFormatter.ofPattern(tr("d MMMM yyyy"), Texts.locale)
+private val moments get() = DateTimeFormatter.ofPattern(tr("d MMMM 'à' HH:mm"), Texts.locale)
 
 fun readableDate(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String = moments.format(moment.atZone(zone))
 
@@ -112,11 +110,11 @@ fun antiCheatNotice(game: Game): String? {
     val names = present.joinToString(", ") { antiCheatName(it) }
     return when {
         impossible.isNotEmpty() ->
-            "$impossible installe un pilote dans Windows, ce qu'Android ne permet pas. Seul le mode hors ligne peut fonctionner."
+            tr("{0} installe un pilote dans Windows, ce qu'Android ne permet pas. Seul le mode hors ligne peut fonctionner.", impossible)
         present.isEmpty() -> null
         enabled.containsAll(present) ->
-            "Le studio autorise $names sous Linux, mais son module est fait pour les processeurs de PC : DirectEC ne sait pas encore le lancer. Seul le mode hors ligne peut fonctionner."
+            tr("Le studio autorise {0} sous Linux, mais son module est fait pour les processeurs de PC : DirectEC ne sait pas encore le lancer. Seul le mode hors ligne peut fonctionner.", names)
         else ->
-            "$names n'accepte que les systèmes choisis par le studio du jeu, et DirectEC ne sait pas encore lancer son module officiel. Seul le mode hors ligne peut fonctionner."
+            tr("{0} n'accepte que les systèmes choisis par le studio du jeu, et DirectEC ne sait pas encore lancer son module officiel. Seul le mode hors ligne peut fonctionner.", names)
     }
 }

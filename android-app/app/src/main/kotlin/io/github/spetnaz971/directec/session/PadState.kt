@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.session
 
 import android.view.KeyEvent
 import android.view.MotionEvent
+import io.github.spetnaz971.directec.core.tr
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -40,11 +41,11 @@ object Pad {
     const val AXES = 6
 
     /** Buttons the player can exchange, by the names written on an Xbox controller. */
-    val names = listOf(
+    val names get() = listOf(
         A to "A", B to "B", X to "X", Y to "Y", LEFT_SHOULDER to "LB", RIGHT_SHOULDER to "RB",
         LEFT_TRIGGER_BIT to "LT", RIGHT_TRIGGER_BIT to "RT",
         LEFT_STICK to "L3", RIGHT_STICK to "R3", BACK to "Select", START to "Start",
-        UP to "Haut", DOWN to "Bas", LEFT to "Gauche", RIGHT to "Droite",
+        UP to tr("Haut"), DOWN to tr("Bas"), LEFT to tr("Gauche"), RIGHT to tr("Droite"),
     )
 
     /** For controllers whose letters are the other way round. */

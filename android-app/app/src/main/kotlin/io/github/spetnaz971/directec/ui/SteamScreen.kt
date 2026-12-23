@@ -25,17 +25,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.SteamEntry
+import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.session.SessionLaunch
 
 /** What the player should know about the saves of a game, and whether to worry. */
 fun cloudLabel(state: String): Pair<String, Boolean>? = when (state) {
-    "synchronized" -> "Sauvegardes à jour" to false
-    "in-progress" -> "Synchronisation inachevée" to true
-    "changes-in-cloud" -> "Plus récent dans le cloud" to false
-    "changes-locally" -> "Pas encore envoyé au cloud" to true
-    "conflict" -> "Conflit : Steam demandera laquelle garder" to true
-    "disabled" -> "Cloud désactivé" to false
+    "synchronized" -> tr("Sauvegardes à jour") to false
+    "in-progress" -> tr("Synchronisation inachevée") to true
+    "changes-in-cloud" -> tr("Plus récent dans le cloud") to false
+    "changes-locally" -> tr("Pas encore envoyé au cloud") to true
+    "conflict" -> tr("Conflit : Steam demandera laquelle garder") to true
+    "disabled" -> tr("Cloud désactivé") to false
     else -> null
 }
 
@@ -55,12 +56,12 @@ fun SteamScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
             Panel(Modifier.fillMaxWidth()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Big Picture", { model.openSteam(true, start) }, isMain = true, icon = R.drawable.ic_play)
-                    ActionButton("Fenêtre classique", { model.openSteam(false, start) })
+                    ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start) })
                 }
-                Help("La connexion se fait dans Steam : DirectEC ne voit ni ton compte, ni ton mot de passe.")
+                Help(tr("La connexion se fait dans Steam : DirectEC ne voit ni ton compte, ni ton mot de passe."))
             }
         }
-        if (status.apps.isEmpty()) item { Text("Installe un jeu depuis Big Picture : il apparaîtra ici et parmi tes jeux.") }
+        if (status.apps.isEmpty()) item { Text(tr("Installe un jeu depuis Big Picture : il apparaîtra ici et parmi tes jeux.")) }
         items(status.apps, key = { it.app.id }) { entry ->
             SteamRow(model, entry, games.find { it.isFromSteam && it.steamApp == entry.app.id })
         }
@@ -70,20 +71,20 @@ fun SteamScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
 @Composable
 private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
     val received by model.steamDownload.collectAsStateWithLifecycle()
-    Panel(Modifier.fillMaxWidth(), "Installer Steam") {
-        Text("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud.")
+    Panel(Modifier.fillMaxWidth(), tr("Installer Steam")) {
+        Text(tr("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud."))
         received?.let {
-            Text("${readableSize(it)} reçus")
+            Text(tr("{0} reçus", readableSize(it)))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         ActionButton(
-            if (received == null) "Installer" else "Téléchargement…",
+            if (received == null) tr("Installer") else tr("Téléchargement…"),
             { model.installSteam(start) },
             isMain = true,
             isEnabled = received == null,
             icon = R.drawable.ic_steam,
         )
-        Help("Facultatif : DirectEC n'a pas besoin de Steam, ni d'un compte, pour tes autres jeux.")
+        Help(tr("Facultatif : DirectEC n'a pas besoin de Steam, ni d'un compte, pour tes autres jeux."))
     }
 }
 
@@ -98,12 +99,12 @@ private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?) = Panel(Mo
                 cloudLabel(app.cloud)?.let { (label, isWarning) -> Badge(label, isWarning) }
                 Help(readableSize(app.bytes))
             } else if (app.bytesToDownload > 0) {
-                Help("${readableSize(app.bytesDownloaded)} sur ${readableSize(app.bytesToDownload)}, à finir dans Steam")
+                Help(tr("{0} sur {1}, à finir dans Steam", readableSize(app.bytesDownloaded), readableSize(app.bytesToDownload)))
                 LinearProgressIndicator({ app.bytesDownloaded.toFloat() / app.bytesToDownload }, Modifier.fillMaxWidth())
             } else {
-                Help("À finir d'installer dans Steam")
+                Help(tr("À finir d'installer dans Steam"))
             }
         }
-        if (game != null) ActionButton("Ouvrir", { model.open(Screen.GamePage(game.id)) })
+        if (game != null) ActionButton(tr("Ouvrir"), { model.open(Screen.GamePage(game.id)) })
     }
 }

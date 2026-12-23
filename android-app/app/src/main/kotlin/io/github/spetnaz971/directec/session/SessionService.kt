@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,7 +54,7 @@ class SessionService : Service() {
     private fun notification(name: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.session_channel), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, tr("Jeu en cours"), NotificationManager.IMPORTANCE_LOW),
         )
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -65,10 +66,10 @@ class SessionService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(name)
-            .setContentText(getString(R.string.session_running))
+            .setContentText(tr("Le jeu tourne. Touche pour y revenir."))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, getString(R.string.session_close), close).build())
+            .addAction(Notification.Action.Builder(null, tr("Fermer le jeu"), close).build())
             .build()
     }
 
