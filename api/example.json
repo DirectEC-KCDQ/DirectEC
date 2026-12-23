@@ -6,17 +6,17 @@
       "date": "2030-01-02",
       "title": "DirectEC 9.9",
       "text": "## Nouveautés\n\n- Démarrage **plus rapide**\n- Voir le [détail](https://github.com/DirectEC-KCDQ/DirectEC)",
-      "page": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v9.9.0",
+      "page": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/tag/v9.9.0",
       "files": [
         {
           "name": "turnip-28.tar.zst",
-          "url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v9.9.0/turnip-28.tar.zst",
+          "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/v9.9.0/turnip-28.tar.zst",
           "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "bytes": 3145728
         },
         {
           "name": "libvulkan_freedreno.so",
-          "url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v9.9.0/libvulkan_freedreno.so",
+          "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/v9.9.0/libvulkan_freedreno.so",
           "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
           "bytes": 13631488
         }
@@ -28,7 +28,7 @@
       "date": "2030-01-01",
       "title": "v9.8.0",
       "text": "",
-      "page": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v9.8.0",
+      "page": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/tag/v9.8.0",
       "files": []
     }
   ],
@@ -40,7 +40,7 @@
         "id": "dxvk-9.9",
         "kind": "dxvk",
         "name": "DXVK 9.9",
-        "url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/components/dxvk-9.9.tar.gz",
+        "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/dxvk-9.9.tar.gz",
         "origin": "https://github.com/doitsujin/dxvk/releases/download/v9.9/dxvk-9.9.tar.gz",
         "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "bytes": 18000000,
@@ -57,7 +57,7 @@
   },
   "update": {
     "version": "9.10.0",
-    "url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.10.0.apk",
+    "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/update/DirectEC-9.10.0.apk",
     "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     "bytes": 31457280
   }

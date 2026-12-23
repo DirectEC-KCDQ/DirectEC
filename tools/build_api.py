@@ -28,13 +28,13 @@ HOSTED_TAG = "components"
 UPDATE_TAG = "update"
 # Of the application, besides French.
 LANGUAGES = ("es", "pt", "ru")
-HOST = f"https://github.com/DirectEC-KCDQ/DirectEC/releases/download/{HOSTED_TAG}/"
+HOST = f"https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/{HOSTED_TAG}/"
 # Who may provide components: their authors, DirectEC, and two publishers chosen by the
 # owner of the project. Arihany builds from the sources of the authors with public
 # workflows, K11MCH1 builds Turnip for Adreno. Anybody else is refused.
 # The files of Microsoft may not be hosted here: phones take them from its own servers.
 PUBLISHERS = (
-    "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/",
+    "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/",
     "https://github.com/doitsujin/dxvk/releases/download/",
     "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/",
     "https://github.com/WinterSnowfall/d7vk/releases/download/",

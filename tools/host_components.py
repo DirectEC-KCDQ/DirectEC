@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-"""Hosts the components of the catalogue in the release `components` of DirectEC.
+"""Hosts the components of the catalogue in the release `components` of its API.
 
 usage: host_components.py [--dry-run] <work folder>
 
@@ -32,7 +32,7 @@ appartient à ses auteurs et garde sa licence.
 
 - Chaque fichier est identique à celui de son éditeur : le champ `origin` du catalogue
   donne son adresse d'origine, `sha256` son empreinte. Sans `origin`, il est construit par
-  DirectEC avec les outils et les correctifs de ce dépôt.
+  DirectEC : ses correctifs et ses outils sont dans son archive `*-source.tar.gz`.
 - Les fichiers `*-notices.txt` reprennent les licences des auteurs.
 - Les fichiers `*-source.tar.gz` sont le code source complet des composants sous LGPL ;
   `runtime-libs-1` est celui des bibliothèques contenues dans l'application.

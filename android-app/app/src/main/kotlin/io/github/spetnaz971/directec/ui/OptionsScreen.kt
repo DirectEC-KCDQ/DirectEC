@@ -164,6 +164,12 @@ fun ComponentLicencesScreen(model: AppModel) {
                 ActionButton(tr("Licence"), { links.openUri("https://creativecommons.org/licenses/by/4.0/deed.fr") })
             }
         }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Fluent Emoji") {
+                Text(tr("Dessin de Microsoft, sous licence MIT : la main. DirectEC l'a réduite et animée."))
+                ActionButton(tr("Page du projet"), { links.openUri("https://github.com/microsoft/fluentui-emoji") })
+            }
+        }
         item { Text(tr("Logiciels libres que DirectEC télécharge, chez leurs éditeurs ou dans son propre dépôt :")) }
         items(components, key = { it.id }) {
             Panel(Modifier.fillMaxWidth(), tr(it.name)) {

@@ -39,7 +39,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `bcn` | tested on the bench | textures BC1 to BC7 decoded by the GPU while the game copies them, for the drivers that do not read them. Compared with two real drivers, pixel by pixel: BC6 and BC7 are the same, BC1 to BC5 within 2 steps of 255 of Mesa. Programs for Direct3D 9, 11 and 12 draw a BC1 texture right on an ARM64 server through DXVK and VKD3D-Proton. Never seen on a Mali, nor with a game |
 | `cores`, `cores64`, `pagefile` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
-| Public API | published | read without an account; its example is checked by VERIFY and read by the tests of the application. Out of reach while the repository is private |
+| Public API | published | in its own public repository, DirectEC-API, with the components: read without an account, even while this repository is private. Its example is checked by VERIFY and read by the tests of the application |
 | Wine | tested on the bench | Proton 11 with fifteen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
 | FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
@@ -74,8 +74,6 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - Online games with an anti-cheat do not work. The official modules for Linux need a second
   engine, and the agreement of each studio, see ADR 6.
 
-- The phone finds Wine in the catalogue of the application. The public API will have it
-  after the merge into `main`.
 - Turnip for the Adreno 8xx is an experiment of its author: DirectEC uses the driver of
   the phone unless the player asks for it.
 
@@ -149,9 +147,14 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-22: the version of a protocol is also written in tests that only run on Linux:
   VERIFY passed on Windows and the CI failed. Changes of the protocol go through all the
   Linux tests before a push.
-- 2026-12-22: five of the seven emojis are the files of Google (Noto, CC BY 4.0). The
-  origin of the processor and of the pointing hand is not known yet: to settle before
-  any public release.
+- 2026-12-22: five of the seven emojis are the files of Google (Noto, CC BY 4.0).
+- 2026-12-23: the two others were replaced. The processor was a drawing of AnimatEmojis,
+  all rights reserved, and nobody knows the licence of the hand. The hand now comes from
+  Fluent (MIT), animated here, and the processor is drawn by `tools/brand/emojis.py`.
+  Emojis only come from Noto and Fluent from now on.
+- 2026-12-23: the API and the components moved to the public repository DirectEC-API, so
+  that phones reach them while this one is private. `tools/publish_api.sh` publishes them
+  by hand: a workflow would have needed a stored token for the other repository.
 - 2026-12-22: on the Redmagic 11 Pro, Android announces GPU headroom as supported, every
   second, and a severe skin temperature of 50 °C. The heat guard acts at 95 % of it.
 - 2026-12-23: Wine gives every vibration of a controller a second, while games expect it

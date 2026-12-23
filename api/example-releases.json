@@ -4,38 +4,38 @@
     "name": "DirectEC 9.9",
     "draft": false,
     "published_at": "2030-01-02T18:00:00Z",
-    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v9.9.0",
+    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/tag/v9.9.0",
     "body": "## Nouveautés\r\n\r\n- Démarrage **plus rapide**\r\n- Voir le [détail](https://github.com/DirectEC-KCDQ/DirectEC)",
     "assets": [
       {
         "name": "DirectEC-9.9.0.apk",
         "size": 9840830,
         "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v9.9.0/DirectEC-9.9.0.apk"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/v9.9.0/DirectEC-9.9.0.apk"
       },
       {
         "name": "turnip-28.tar.zst",
         "size": 3145728,
         "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v9.9.0/turnip-28.tar.zst"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/v9.9.0/turnip-28.tar.zst"
       },
       {
         "name": "libvulkan_freedreno.so",
         "size": 13631488,
         "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v9.9.0/libvulkan_freedreno.so"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/v9.9.0/libvulkan_freedreno.so"
       },
       {
         "name": "sans-empreinte.zip",
         "size": 1024,
         "digest": null,
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v9.9.0/sans-empreinte.zip"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/v9.9.0/sans-empreinte.zip"
       },
       {
         "name": "notes.txt",
         "size": 12,
         "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v9.9.0/notes.txt"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/v9.9.0/notes.txt"
       }
     ]
   },
@@ -44,7 +44,7 @@
     "name": null,
     "draft": false,
     "published_at": "2030-01-01T18:00:00Z",
-    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v9.8.0",
+    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/tag/v9.8.0",
     "body": null,
     "assets": []
   },
@@ -53,7 +53,7 @@
     "name": "Brouillon",
     "draft": true,
     "published_at": null,
-    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v10.0.0",
+    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/tag/v10.0.0",
     "body": "",
     "assets": []
   },
@@ -62,7 +62,7 @@
     "name": "Composants",
     "draft": false,
     "published_at": "2030-01-03T18:00:00Z",
-    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/components",
+    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/tag/components",
     "body": "",
     "assets": []
   },
@@ -71,26 +71,26 @@
     "name": "Mises à jour",
     "draft": false,
     "published_at": "2030-01-03T18:00:00Z",
-    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/update",
+    "html_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/tag/update",
     "body": "",
     "assets": [
       {
         "name": "DirectEC-9.10.0.apk",
         "size": 31457280,
         "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.10.0.apk"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/update/DirectEC-9.10.0.apk"
       },
       {
         "name": "DirectEC-9.9.0.apk",
         "size": 31457280,
         "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.9.0.apk"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/update/DirectEC-9.9.0.apk"
       },
       {
         "name": "DirectEC-9.11.0.apk",
         "size": 31457280,
         "digest": null,
-        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/update/DirectEC-9.11.0.apk"
+        "browser_download_url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/update/DirectEC-9.11.0.apk"
       }
     ]
   }
