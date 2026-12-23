@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Smoothness of what the player sees, measured on the display itself.
+//! Smoothness of the game: measured on the display itself, or on what the game makes when it
+//! does not follow the screen.
 
 use std::collections::VecDeque;
 
@@ -12,7 +13,7 @@ const USUAL_IMAGES: usize = 8;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Smoothness {
-    /// Images shown during the last second.
+    /// Images of the last second.
     pub fps: f64,
     /// Rate of the slowest hundredth of the images kept.
     pub one_percent_low: f64,

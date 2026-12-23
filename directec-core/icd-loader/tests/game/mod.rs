@@ -694,6 +694,8 @@ pub struct Recorder {
     pub frames: Vec<Frame<u8>>,
     /// Sizes of the images received, displayed or not.
     pub sizes: Vec<(i32, i32)>,
+    /// The screen never refreshes. Otherwise, it does as soon as someone waits for it.
+    pub is_still: bool,
 }
 
 impl Presenter for Recorder {
@@ -744,6 +746,9 @@ impl Session {
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
                 }
                 server.dispatch().unwrap();
+                if !server.presenter().is_still && server.wants_vsync() {
+                    server.vsync(1);
+                }
             }
         });
         is_ready.recv().unwrap();
@@ -870,6 +875,10 @@ pub(crate) use call;
 
 pub static SERIAL: Mutex<()> = Mutex::new(());
 
+/// How many images each window gets.
+#[allow(dead_code)]
+pub const IMAGES: u32 = 6;
+
 pub struct Game {
     // Dropped in this order.
     pub session: Session,
@@ -973,6 +982,16 @@ impl Game {
             _directory: directory,
             _serial: serial,
         }
+    }
+
+    /// With a limit chosen by the player, read when the window is first used. Other tests wait
+    /// for the end of this one.
+    #[allow(dead_code)]
+    pub fn limited_swapchain(&self, limit: &str, mode: vk::PresentModeKHR) -> vk::SwapchainKHR {
+        std::env::set_var("DIRECTEC_FPS_CAP", limit);
+        let swapchain = self.swapchain(mode, vk::SwapchainKHR::null());
+        std::env::remove_var("DIRECTEC_FPS_CAP");
+        swapchain
     }
 
     pub fn swapchain(&self, mode: vk::PresentModeKHR, old: vk::SwapchainKHR) -> vk::SwapchainKHR {

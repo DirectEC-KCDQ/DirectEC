@@ -304,6 +304,9 @@ impl Loop {
                     .name("directec-copy".into())
                     .spawn(move || read_copy(File::from(copied)).map(|text| on_copy(text)));
             }
+            for (surface, time) in self.server.take_made() {
+                self.count(surface, time);
+            }
             self.report()?;
             if self.server.wants_vsync() {
                 self.looper.request_vsync();
@@ -392,6 +395,13 @@ impl Loop {
     }
 
     fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) {
+        if !self.server.is_free(surface) {
+            self.count(surface, time);
+        }
+        self.server.presented(surface, commit, time);
+    }
+
+    fn count(&mut self, surface: SurfaceId, time: u64) {
         let frames = &self.status.frames;
         let mut frames = frames.lock().unwrap_or_else(PoisonError::into_inner);
         let is_late = frames.push(surface, time);
@@ -399,6 +409,5 @@ impl Loop {
         if is_late {
             self.pico.late();
         }
-        self.server.presented(surface, commit, time);
     }
 }

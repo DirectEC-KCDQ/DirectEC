@@ -186,6 +186,10 @@ struct SurfaceState<H> {
     buffer_size: Option<(i32, i32)>,
     /// Whether the last image was drawn by the graphics processor.
     is_view: bool,
+    /// The program does not follow the screen: only its newest image is shown, once per refresh.
+    is_free: bool,
+    /// Such an image was shown since the last refresh.
+    had_its_turn: bool,
     scale: i32,
     source: Option<Crop>,
     destination: Option<(i32, i32)>,
@@ -213,6 +217,8 @@ pub struct Compositor<P: Presenter> {
     /// Scratch space for reading images.
     pixels: Vec<u8>,
     dirty: bool,
+    /// Images of the programs that do not follow the screen, with their times.
+    made: Vec<(SurfaceId, u64)>,
     /// The image of the pointer is to be moved with the next picture. A mouse may
     /// report a thousand positions per second.
     cursor_moved: bool,
@@ -232,7 +238,7 @@ impl<P: Presenter> Compositor<P> {
 
     fn remove_surface(&mut self, id: SurfaceId) {
         if let Some(mut state) = self.surfaces.remove(&id) {
-            hardware::drop_unshown(&mut state.next);
+            hardware::drop_unshown(state.sync.as_ref(), &mut state.next);
             if let Some(parent) = state.parent.and_then(|p| self.surfaces.get_mut(&p)) {
                 parent.children.retain(|&child| child != id);
             }
@@ -348,9 +354,12 @@ impl<P: Presenter> Compositor<P> {
             self.present();
         }
         if let Some(state) = self.surfaces.get_mut(&id) {
-            hardware::drop_unshown(&mut state.next);
+            hardware::drop_unshown(state.sync.as_ref(), &mut state.next);
             if let Some(buffer) = &buffer {
                 if state.attach_hardware(id, buffer, acquire, target_time) {
+                    if state.is_free {
+                        self.made.push((id, now()));
+                    }
                     return;
                 }
             }
@@ -368,8 +377,14 @@ impl<P: Presenter> Compositor<P> {
         if let Some(state) = self.surfaces.get_mut(&id) {
             state.buffer_size = size;
             state.is_view = false;
+            state.is_free = false;
         }
     }
+}
+
+fn now() -> u64 {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
 }
 
 /// How many bytes wait for a program that does not read them. Only a program
@@ -449,6 +464,7 @@ impl<P: Presenter> Server<P> {
                 keymap: crate::input::keymap(layout),
                 pixels: Vec::new(),
                 dirty: false,
+                made: Vec::new(),
                 cursor_moved: false,
             },
         })
@@ -529,7 +545,7 @@ impl<P: Presenter> Server<P> {
             || self.is_behind
             || self.state.seat.has_movement()
             || !self.state.frame_callbacks.is_empty()
-            || (!self.is_paused && self.state.has_hidden_images())
+            || (!self.is_paused && self.state.has_waiting_images())
     }
 
     /// Tells clients that it is time to draw, with the next [`Self::dispatch`].
@@ -541,7 +557,7 @@ impl<P: Presenter> Server<P> {
             callback.done((time / 1_000_000) as u32);
         }
         if !self.is_paused {
-            self.state.pass_hidden_images(time);
+            self.state.pass_refresh(time);
         }
     }
 
@@ -603,6 +619,23 @@ impl<P: Presenter> Server<P> {
     pub fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) {
         self.state.report(surface, commit, time);
         self.flush();
+    }
+
+    /// Whether the program of `surface` does not follow the screen. [`Self::take_made`] then
+    /// tells of all its images, and [`Self::presented`] only of those that were shown.
+    pub fn is_free(&self, surface: SurfaceId) -> bool {
+        (self.state.surfaces.get(&surface)).is_some_and(|state| state.is_free)
+    }
+
+    /// The images that programs which do not follow the screen made in visible windows since
+    /// the last call, with times in nanoseconds of `CLOCK_MONOTONIC`.
+    pub fn take_made(&mut self) -> Vec<(SurfaceId, u64)> {
+        let mut made = std::mem::take(&mut self.state.made);
+        if !made.is_empty() {
+            let layers = self.state.scene.layers();
+            made.retain(|(surface, _)| layers.iter().any(|layer| layer.surface == *surface));
+        }
+        made
     }
 
     pub fn presenter(&mut self) -> &mut P {

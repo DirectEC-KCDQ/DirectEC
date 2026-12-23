@@ -17,7 +17,7 @@ use directec_buffer_protocol::client::{
 use directec_buffer_protocol::{join_time, split_time};
 use directec_cores::nano::Nano;
 use directec_frame_pacer::{Between, Nanos, Pacer, PacerConfig, PresentPlan};
-use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags};
+use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::net::{socketpair, AddressFamily, SocketFlags, SocketType};
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -43,9 +43,6 @@ pub struct Submission<'a> {
     pub size: (i32, i32),
     pub rendered: Option<OwnedFd>,
     pub present_id: u64,
-    /// Displays every frame, each for whole refresh periods. Always so when the
-    /// player limits the frame rate.
-    pub is_paced: bool,
 }
 
 /// What the player adds to the images of the game.
@@ -87,6 +84,24 @@ fn share_of(rate: u32, choice: Choice) -> Option<f64> {
     (rate > 0).then_some(f64::from(rate) / f64::from(choice.images))
 }
 
+/// Images that the graphics processor may still have to draw when a game goes on without waiting
+/// for the screen. More would only be older once shown.
+const MOST_UNDRAWN: usize = 2;
+/// A graphics processor that needs longer hangs.
+const HANG: Timespec = Timespec {
+    tv_sec: 1,
+    tv_nsec: 0,
+};
+
+/// Whether a screen can show every image that the player wants. A game without limit, or with a
+/// higher one, does not wait for the screen, even if it asked for vertical synchronisation: a
+/// phone may hold its screen at 60 Hz.
+fn suits_screen(config: &PacerConfig) -> bool {
+    // Screens at 59.94 Hz are said to be at 60.
+    let is_shown = |rate: f64| 1e9 / rate >= config.refresh_period as f64 * 0.98;
+    config.target_fps.is_some_and(is_shown)
+}
+
 /// How long the game may take for an image: until the screen, or the player, wants the next.
 fn time_for(refresh_period: Nanos, target_fps: Option<f64>, images: u32) -> Nanos {
     let limit = target_fps.map_or(0, |rate| (1e9 / rate) as Nanos);
@@ -107,6 +122,12 @@ struct Timeline {
     /// Wanted by the player, 0 for none.
     limit: u32,
     nano: Nano,
+    /// The last image was made without waiting for the screen.
+    is_free: bool,
+    /// When such a game may hand its next image over, if the player limits it.
+    turn: Option<Nanos>,
+    /// Signalled when such images are drawn, oldest first.
+    undrawn: VecDeque<OwnedFd>,
 }
 
 impl Timeline {
@@ -123,6 +144,17 @@ impl Timeline {
         let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
         let drawn = rendered.and_then(|fence| fence.try_clone().ok());
         self.nano.present(time, target, drawn);
+    }
+
+    /// A game that does not wait for the screen hands an image over at `time`. Returns an older
+    /// image that has to be drawn before it goes on.
+    fn pass(&mut self, time: Nanos, rendered: Option<&OwnedFd>) -> Option<OwnedFd> {
+        let step = (self.pacer.config().target_fps).map(|rate| (1e9 / rate) as Nanos);
+        self.turn = step.map(|step| (self.turn.unwrap_or(time) + step).max(time));
+        self.undrawn
+            .extend(rendered.and_then(|fence| fence.try_clone().ok()));
+        let is_full = self.undrawn.len() > MOST_UNDRAWN;
+        is_full.then(|| self.undrawn.pop_front()).flatten()
     }
 
     fn reconfigure(&mut self, change: impl FnOnce(&mut PacerConfig)) {
@@ -199,6 +231,9 @@ impl Link {
                 choice,
                 limit,
                 nano: Nano::new(block_signals),
+                is_free: false,
+                turn: None,
+                undrawn: VecDeque::new(),
             }),
             changed: Condvar::new(),
         });
@@ -258,11 +293,19 @@ impl Link {
     pub fn present(&self, frame: Submission<'_>) -> Result<(), WaylandError> {
         // Held until the commit, so that frames are numbered in order.
         let mut timeline = self.common.timeline();
-        let is_paced = frame.is_paced || timeline.pacer.config().target_fps.is_some();
         let time = now();
         timeline.made(time, frame.rendered.as_ref());
-        let plan = is_paced.then(|| timeline.pacer.plan(time));
-        self.commit(timeline, frame, plan)?;
+        if suits_screen(timeline.pacer.config()) {
+            let plan = timeline.pacer.plan(time);
+            self.commit(timeline, frame, Some(plan))?;
+        } else {
+            let undrawn = timeline.pass(time, frame.rendered.as_ref());
+            self.commit(timeline, frame, None)?;
+            if let Some(undrawn) = undrawn {
+                let _ = poll(&mut [PollFd::new(&undrawn, PollFlags::IN)], Some(&HANG));
+                self.resume();
+            }
+        }
         self.wait_for_turn();
         Ok(())
     }
@@ -290,7 +333,10 @@ impl Link {
         timeline.commits = timeline.commits.wrapping_add(1);
         let commit = timeline.commits;
         timeline.presented.expect(commit, frame.present_id);
+        timeline.is_free = plan.is_none();
         if let Some(plan) = plan {
+            timeline.turn = None;
+            timeline.undrawn.clear();
             timeline.planned.push_back((commit, plan.frame_id));
             let time = u64::try_from(plan.desired_present_time).unwrap_or(0);
             let (high, low, nanoseconds) = split_time(time);
@@ -312,7 +358,9 @@ impl Link {
 
     /// Without this, a game with many images would go over its limit.
     pub fn wait_for_turn(&self) {
-        let resumes = self.common.timeline().pacer.resume_at();
+        let timeline = self.common.timeline();
+        let resumes = timeline.turn.or_else(|| timeline.pacer.resume_at());
+        drop(timeline);
         let wait = resumes.map_or(0, |resumes| resumes - now());
         if wait > 0 {
             std::thread::sleep(Duration::from_nanos(wait as u64));
@@ -325,11 +373,12 @@ impl Link {
         self.common.timeline().resume();
     }
 
-    /// Waits until the frame carrying `present_id` was displayed. `None` if the
+    /// Waits until the frame carrying `present_id` was displayed, unless the game does not
+    /// follow the screen: [`Self::present`] already kept it from going too far. `None` if the
     /// compositor is gone.
     pub fn wait_for_present(&self, present_id: u64, timeout: Duration) -> Option<bool> {
         let is_waiting = |timeline: &mut Timeline| {
-            !timeline.is_lost && !timeline.presented.has_shown(present_id)
+            !timeline.is_lost && !timeline.is_free && !timeline.presented.has_shown(present_id)
         };
         let mut timeline = self.common.timeline();
         if is_waiting(&mut timeline) {
@@ -342,7 +391,7 @@ impl Link {
         if timeline.presented.has_shown(present_id) {
             return Some(true);
         }
-        (!timeline.is_lost).then_some(false)
+        (!timeline.is_lost).then_some(timeline.is_free)
     }
 
     /// Size of the monitor, as Windows sees it.

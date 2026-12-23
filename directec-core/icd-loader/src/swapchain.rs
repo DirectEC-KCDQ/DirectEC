@@ -21,6 +21,10 @@ use wayland_client::protocol::wl_buffer::WlBuffer;
 /// How often a blocked game checks that the compositor is still there.
 const LIVENESS: Duration = Duration::from_millis(100);
 
+/// For a game that does not wait for the screen: one is on the screen, two on their way, the
+/// newest waits for the next refresh, and the graphics processor draws two others.
+pub const FREE_IMAGES: u32 = 6;
+
 /// What a synchronised program waits for after each image that nobody sees: without a
 /// monitor, it would draw as fast as it can.
 const HIDDEN_PERIOD: Duration = Duration::from_micros(16_667);
@@ -196,7 +200,13 @@ impl Swapchain {
         link: Option<Arc<Link>>,
         info: &vk::SwapchainCreateInfoKHR<'_>,
     ) -> Result<Self, vk::Result> {
-        let count = info.min_image_count.max(MIN_IMAGES) as usize;
+        // Allowed by the specification, which only speaks of a minimum.
+        let least = if link.is_some() {
+            FREE_IMAGES
+        } else {
+            MIN_IMAGES
+        };
+        let count = info.min_image_count.max(least) as usize;
         let size = |length: u32| {
             i32::try_from(length)
                 .ok()
@@ -491,7 +501,7 @@ impl Swapchain {
         }
         // The game may use its own again as soon as it was read.
         self.shared.release(index as usize, shown.rendered);
-        let submission = finishing.submission(larger, present_id, self.is_paced())?;
+        let submission = finishing.submission(larger, present_id)?;
         self.send(submission, shown.plan)
     }
 
@@ -538,7 +548,6 @@ impl Swapchain {
             size: self.size,
             rendered,
             present_id,
-            is_paced: self.is_paced(),
         };
         self.send(submission, plan)
     }
