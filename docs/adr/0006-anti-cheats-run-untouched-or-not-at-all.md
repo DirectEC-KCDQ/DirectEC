@@ -13,7 +13,9 @@ get around them. What is known today:
   asks for `easyanticheat_x64.so` next to the library of Windows, or for a setting on the
   servers of Epic.
 - That client is a Linux library for **x86-64**. The Wine of DirectEC is made of ARM64
-  programs, which cannot load it. No version for ARM64 was found.
+  programs, which cannot load it. There is none for ARM64: Epic
+  [writes](https://dev.epicgames.com/docs/game-services/anti-cheat/using-anti-cheat) that its
+  client does not support Linux ARM64, Android or virtual machines.
 - [eac-arm64-emulation-poc](https://github.com/StonkGuy/eac-arm64-emulation-poc) reports that
   the genuine client works on ARM64 when *all* of Proton is x86-64 and runs under the Linux
   version of FEX, with a more faithful emulation of `ptrace`, signals and code that changes
@@ -43,3 +45,4 @@ get around them. What is known today:
 - The second engine costs memory and speed: it would only serve these games.
 - It has to be tried with a test account, and with the agreement of the studio when possible:
   an emulated processor on Android is not a platform that any of them supports today.
+  [EAC-TEST.md](../EAC-TEST.md) says how, with a product of our own instead of a game.

@@ -60,9 +60,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   yet. The application does not show them.
 - Generated images: the frame of the game waits for those before it, so commands answer
   up to one frame later. What appears behind something that moves is guessed.
-- Windows modules: XNA needs Mono, which has no package yet. Microsoft no longer publishes
-  the runtime of Visual Basic 6 at an address that answers. Games that look for Visual C++
-  in the registry, not by its libraries, do not find it.
+- Windows modules: Wine Mono brings its own XNA 4, but no XNA game was tried. Microsoft no
+  longer publishes the runtime of Visual Basic 6 at an address that answers. Games that look
+  for Visual C++ in the registry, not by its libraries, do not find it.
+- Easy Anti-Cheat: [EAC-TEST.md](EAC-TEST.md) says how to try the genuine one with a product
+  of our own. It needs an account that only the owner can open, and the second engine.
 - Videos inside games: GStreamer and FFmpeg are in the package of Wine, never tried yet.
 - CodeQL only runs while the repository is public, see ADR 2.
 - Online games with an anti-cheat do not work. The official modules for Linux need a second
