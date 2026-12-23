@@ -39,7 +39,7 @@ mod android {
     use rustix::time::{clock_gettime, ClockId};
     use serde::Deserialize;
     use serde_json::json;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::collections::{HashMap, VecDeque};
     use std::error::Error;
     use std::io::{self, Write};
@@ -63,6 +63,9 @@ mod android {
         /// How long it is kept without program nor window.
         #[serde(default)]
         patience: u64,
+        /// For the programs that give none: seconds since the start, then the order. In order.
+        #[serde(default)]
+        orders: VecDeque<(u64, String)>,
     }
 
     pub fn run(arguments: &[String]) -> Result<ExitCode, Box<dyn Error>> {
@@ -129,6 +132,7 @@ mod android {
             limit: Duration::from_secs(session.seconds),
             patience: Duration::from_secs(session.patience),
             read: Cell::new(0),
+            orders: RefCell::new(session.orders),
         };
         let result = launch.run(&bench);
         // What the last processes wrote may still be on its way.
@@ -163,6 +167,7 @@ mod android {
         patience: Duration,
         /// Last event printed.
         read: Cell<u64>,
+        orders: RefCell<VecDeque<(u64, String)>>,
     }
 
     impl Bench {
@@ -182,6 +187,8 @@ mod android {
                     count => writeln!(output, " (x{count})"),
                 };
                 if let Some(order) = event.text.strip_prefix('@') {
+                    // Its number only makes each line different.
+                    let order = order.split_once(' ').map_or("", |(_, order)| order);
                     if self.obey(order).is_none() {
                         let _ = writeln!(output, "bench: order not understood");
                     }
@@ -190,7 +197,7 @@ mod android {
         }
 
         fn obey(&self, order: &str) -> Option<()> {
-            let mut words = order.split_whitespace().skip(1);
+            let mut words = order.split_whitespace();
             let name = words.next()?;
             if name == "picture" {
                 self.screen.send(Command::Picture(words.next()?.to_owned()));
@@ -266,6 +273,14 @@ mod android {
         /// Asked ten times a second while a program runs.
         fn is_cancelled(&self) -> bool {
             self.follow();
+            let now = self.start.elapsed().as_secs();
+            let mut orders = self.orders.borrow_mut();
+            while orders.front().is_some_and(|(at, _)| *at <= now) {
+                let order = orders.pop_front().map(|(_, order)| order);
+                if order.and_then(|order| self.obey(&order)).is_none() {
+                    println!("bench: order not understood");
+                }
+            }
             self.start.elapsed() > self.limit
         }
 

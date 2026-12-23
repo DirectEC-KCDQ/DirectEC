@@ -104,10 +104,12 @@ fn detached_processes_are_stopped_too() {
     let loop_forever = "while :; do sleep 0.05; done";
     let parent = start(&format!("({loop_forever}) & echo ready"));
     assert_eq!(parent.wait(LONG), Some(Exit::Code(0)));
-    let running = start(&format!("echo ready; {loop_forever}"));
+    let running = start(&format!("echo ready; {loop_forever} # /bin/true/"));
     assert_eq!(running.wait(Duration::from_millis(20)), None);
     assert!(is_running(is_ours, "READY; While"));
     assert!(!is_running(is_ours, "steam.exe"));
+    // As a launcher that writes slashes.
+    assert!(is_running(is_ours, "\\bin\\true\\"));
     assert!(stop_all(is_ours, LONG));
     assert!(!is_running(is_ours, "ready"));
     assert_eq!(running.wait(LONG), Some(Exit::Signal(15)));

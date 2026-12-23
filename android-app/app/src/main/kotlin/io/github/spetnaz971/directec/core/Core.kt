@@ -120,6 +120,8 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun steam(): SteamStatus = ask("steam/status")
 
+    suspend fun epic(): EpicStatus = ask("epic/status")
+
     /** Before the client is started: it would write its own settings again. */
     suspend fun setSteamSpeed(speed: SteamSpeed) {
         request("steam/speed", buildJsonObject { put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed)) })

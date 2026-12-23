@@ -9,6 +9,7 @@ members = [
     "buffer-protocol",
     "components",
     "direct-debug",
+    "epic",
     "frame-pacer",
     "gamepad-hub",
     "hardware-buffer",

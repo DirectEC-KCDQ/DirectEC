@@ -22,7 +22,11 @@ fn parts(first: u8) -> &'static [(&'static [u8], Name)] {
             (b"authorization", Name::Secret),
         ],
         b'c' => &[(b"cookie", Name::Secret), (b"credential", Name::Secret)],
-        b'e' => &[(b"exchangecode", Name::Secret)],
+        b'e' => &[
+            (b"epicaccount", Name::Secret),
+            (b"epicuser", Name::Secret),
+            (b"exchangecode", Name::Secret),
+        ],
         b'g' => &[(b"guardcode", Name::Secret)],
         b'j' => &[(b"jwt", Name::Token)],
         b'm' => &[(b"machineauth", Name::Secret)],
@@ -44,6 +48,7 @@ fn parts(first: u8) -> &'static [(&'static [u8], Name)] {
             (b"token", Name::Token),
             (b"twofactor", Name::Secret),
         ],
+        b'u' => &[(b"userid", Name::Secret)],
         _ => &[],
     }
 }
@@ -299,6 +304,20 @@ fn steam_id(bytes: &[u8], word: &Range<usize>) -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How the Epic Games launcher starts a game.
+    #[test]
+    fn the_account_of_epic_is_hidden() {
+        let line = "Otter.exe -AUTH_LOGIN=unused -AUTH_PASSWORD=0a1b2c -AUTH_TYPE=exchangecode \
+                    -epicapp=Otter -epicenv=Prod -epicusername=\"Some One\" -epicuserid=9f8e7d -x";
+        let kept = "Otter.exe -AUTH_LOGIN=unused -AUTH_PASSWORD=[hidden] -AUTH_TYPE=exchangecode \
+                    -epicapp=Otter -epicenv=Prod -epicusername=\"[hidden]\" -epicuserid=[hidden] -x";
+        assert_eq!(redact(line), kept);
+        let address = "https://example.com/data?AppID=Launcher&UserID=6c1a%7C9f8e&Next=1";
+        let kept = "https://example.com/data?AppID=Launcher&UserID=[hidden]&Next=1";
+        assert_eq!(redact(address), kept);
+        assert_eq!(redact("EpicAccountId: 9f8e7d"), "EpicAccountId: [hidden]");
+    }
 
     /// Made up, with the header Steam uses.
     const JWT: &str = "eyAidHlwIjogIkpXVCIsICJhbGciOiAiRWREU0EiIH0.eyAiaXNzIjogInN0ZWFtIiB9.c2lnbmF0dXJlLXNpZ25hdHVyZQ";

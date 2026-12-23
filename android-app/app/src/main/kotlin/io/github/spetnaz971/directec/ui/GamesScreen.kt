@@ -125,6 +125,7 @@ private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
             Box(Modifier.fillMaxSize().background(Shade))
             Row(Modifier.padding(10.dp), Arrangement.spacedBy(6.dp)) {
                 if (game.isFromSteam) CoverBadge("Steam")
+                if (game.epic != null) CoverBadge("Epic Games")
                 if (antiCheatNotice(game) != null) {
                     Badge(tr("Anti-triche"), isWarning = true)
                 } else {

@@ -418,7 +418,7 @@ class ScreensTest {
     fun `Steam is offered, then shows its games`() {
         val core = FakeCore.ready()
         val model = show(core, Theme.Night)
-        model.open(Screen.Main(Tab.Steam))
+        model.open(Screen.Main(Tab.Stores))
         waitFor("Installer Steam")
         picture("steam-install-night")
         val box = drawn("dmc.png", 600, 900)
@@ -467,10 +467,50 @@ class ScreensTest {
         click("À obtenir")
         waitUntil { compose.onAllNodes(hasText("Chasseur de démons")).fetchSemanticsNodes().isEmpty() }
         waitFor("Fils de Sparda")
-        model.open(Screen.Main(Tab.Steam))
+        model.open(Screen.Main(Tab.Stores))
         // Removed in Steam, removed here.
         core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[]}"""
         model.refreshSteam()
+        waitUntil { model.library.games.value.isEmpty() }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `Epic Games is offered, then shows its games`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Stores))
+        click("Epic Games")
+        waitFor("Installer Epic Games")
+        picture("epic-install-night")
+        core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[
+            {"id":"a:b:Kestrel","name":"Alan Wake 2","folder":"/epic/aw2","windows_folder":"C:\\Program Files\\Epic Games\\aw2",
+                "executable":"AlanWake2.exe","is_installed":true,"bytes":92000000000},
+            {"id":"c:d:Otter","name":"Hades","folder":"/epic/hades","windows_folder":"C:\\Hades",
+                "executable":"x64/Hades.exe","is_installed":false}]}"""
+        model.refreshEpic()
+        waitFor("Alan Wake 2")
+        waitFor("À finir d'installer dans Epic Games")
+        // Only what can be played joins the games.
+        waitUntil { model.library.games.value.size == 1 }
+        val game = model.library.games.value.single()
+        assertEquals("epic", game.prefix)
+        assertNull(game.ownFolder)
+        waitFor("Ouvrir")
+        picture("epic-night")
+        val launches = mutableListOf<SessionLaunch>()
+        model.play(game) { launches += it }
+        waitUntil { launches.isNotEmpty() }
+        val target = launches.single().request.target
+        assertEquals("epic", target["type"]?.jsonPrimitive?.content)
+        assertEquals("a:b:Kestrel", target.getValue("game").jsonObject["id"]?.jsonPrimitive?.content)
+        assertEquals("C:\\Program Files\\Epic Games\\aw2", target.getValue("game").jsonObject["folder"]?.jsonPrimitive?.content)
+        // Its launcher removes it.
+        model.open(Screen.GamePage(game.id))
+        waitFor("Direct Debug")
+        compose.onAllNodes(hasText("Retirer")).assertCountEquals(0)
+        core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[]}"""
+        model.refreshEpic()
         waitUntil { model.library.games.value.isEmpty() }
     }
 

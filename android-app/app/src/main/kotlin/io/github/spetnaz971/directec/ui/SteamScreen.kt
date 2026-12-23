@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,12 +44,12 @@ fun cloudLabel(state: String): Pair<String, Boolean>? = when (state) {
 }
 
 @Composable
-fun SteamScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
+internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: LazyListScope.() -> Unit) {
     val steam by model.steam.collectAsStateWithLifecycle()
     val games by model.library.games.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { model.refreshSteam() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle("Steam", onBack = null) }
+        header()
         val status = steam ?: return@LazyColumn
         if (!status.isInstalled) {
             item { InstallSteam(model, start) }
@@ -90,22 +92,29 @@ private fun SteamOptions(model: AppModel) {
 @Composable
 private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
     val received by model.steamDownload.collectAsStateWithLifecycle()
-    Panel(Modifier.fillMaxWidth(), tr("Installer Steam")) {
-        Text(tr("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud."))
+    InstallStore(
+        tr("Installer Steam"),
+        tr("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud."),
+        received, R.drawable.ic_steam, { model.installSteam(start) },
+        tr("Facultatif : DirectEC n'a pas besoin de Steam, ni d'un compte, pour tes autres jeux."),
+    )
+}
+
+/** [received] is null when nothing is downloaded. */
+@Composable
+internal fun InstallStore(title: String, text: String, received: Long?, @DrawableRes icon: Int, install: () -> Unit, help: String) =
+    Panel(Modifier.fillMaxWidth(), title) {
+        Text(text)
         received?.let {
             Text(tr("{0} reçus", readableSize(it)))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         ActionButton(
             if (received == null) tr("Installer") else tr("Téléchargement…"),
-            { model.installSteam(start) },
-            isMain = true,
-            isEnabled = received == null,
-            icon = R.drawable.ic_steam,
+            install, isMain = true, isEnabled = received == null, icon = icon,
         )
-        Help(tr("Facultatif : DirectEC n'a pas besoin de Steam, ni d'un compte, pour tes autres jeux."))
+        Help(help)
     }
-}
 
 @Composable
 private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?) = Panel(Modifier.fillMaxWidth()) {

@@ -16,6 +16,7 @@ import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.EpicStatus
 import io.github.spetnaz971.directec.core.Executable
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.NativeBackend
@@ -29,6 +30,7 @@ import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.Usage
+import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.core.tr
@@ -37,6 +39,8 @@ import io.github.spetnaz971.directec.data.Capture
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Covers
+import io.github.spetnaz971.directec.data.EPIC_PREFIX
+import io.github.spetnaz971.directec.data.EpicGame
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
 import io.github.spetnaz971.directec.data.News
@@ -89,7 +93,7 @@ import kotlinx.serialization.json.put
 
 enum class Tab(private val french: String) {
     Games("Jeux"),
-    Steam("Steam"),
+    Stores("Boutiques"),
     Components("Composants"),
     News("Actualités"),
     Options("Paramètres"),
@@ -101,6 +105,14 @@ enum class Tab(private val french: String) {
 /** Always the last version, from Valve itself. Never part of DirectEC. */
 private const val STEAM_SETUP = "https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe"
 private const val STEAM_CLIENT = "steam-client"
+
+/** From Epic itself, in the same way. */
+private const val EPIC_SETUP =
+    "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
+private const val EPIC_CLIENT = "epic-client"
+
+/** Without a question. DXVK and VKD3D replace its DirectX, and it would start in the middle of its installation. */
+private const val EPIC_OPTIONS = "/qn SKIP_AUTOLAUNCH=1 SKIP_DIRECTX=1"
 
 sealed interface Screen {
     data class Main(val tab: Tab) : Screen
@@ -181,6 +193,8 @@ class AppModel @JvmOverloads constructor(
     private val mutableImport = MutableStateFlow<Import>(Import.Picking)
     private val mutableSteam = MutableStateFlow<SteamStatus?>(null)
     private val mutableSteamDownload = MutableStateFlow<Long?>(null)
+    private val mutableEpic = MutableStateFlow<EpicStatus?>(null)
+    private val mutableEpicDownload = MutableStateFlow<Long?>(null)
     private var importJob: Job? = null
 
     val screens: StateFlow<List<Screen>> = mutableScreens.asStateFlow()
@@ -194,6 +208,10 @@ class AppModel @JvmOverloads constructor(
     /** Bytes of the installer received so far, null when nothing is downloaded. */
     val steamDownload: StateFlow<Long?> = mutableSteamDownload.asStateFlow()
 
+    /** As [steam] and [steamDownload]. */
+    val epic: StateFlow<EpicStatus?> = mutableEpic.asStateFlow()
+    val epicDownload: StateFlow<Long?> = mutableEpicDownload.asStateFlow()
+
     /** Games dropped there through USB need no permission. */
     val dropFolder: File? = application.getExternalFilesDir("Jeux")
 
@@ -203,6 +221,7 @@ class AppModel @JvmOverloads constructor(
             mutableHardware.value = describePhone(context, core)
             setup.installRuntimeLibraries()
             refreshSteam().join()
+            refreshEpic().join()
             shelf.dressAll()
         }
     }
@@ -381,9 +400,9 @@ class AppModel @JvmOverloads constructor(
 
     fun clearCache(game: Game) = attempt { core.clearCache(game.prefix, game.fingerprint) }
 
-    /** Not for the games of Steam, whose environment is shared. */
+    /** Not for the games of a store, whose environment is shared. */
     fun remove(game: Game, keepsSaves: Boolean) = attempt(tr("Suppression incomplète")) {
-        check(!game.isFromSteam) { "Steam removes its own games" }
+        check(!game.isFromStore) { "a store removes its own games" }
         open(Screen.Main(Tab.Games))
         if (keepsSaves) core.keepSaves(game.prefix, game.folder) else core.forgetSaves(game.prefix)
         library.remove(game.id)
@@ -407,14 +426,23 @@ class AppModel @JvmOverloads constructor(
 
     private suspend fun sessionOf(game: Game): SessionRequest {
         val target = buildJsonObject {
-            if (game.isFromSteam) {
-                put("type", "steam")
-                put("big_picture", false)
-                put("app_id", game.steamApp)
-            } else {
-                put("type", "program")
-                put("folder", game.folder)
-                put("executable", game.executable)
+            when {
+                game.isFromSteam -> {
+                    put("type", "steam")
+                    put("big_picture", false)
+                    put("app_id", game.steamApp)
+                }
+
+                game.epic != null -> {
+                    put("type", "epic")
+                    put("game", json.encodeToJsonElement(EpicGame.serializer(), game.epic))
+                }
+
+                else -> {
+                    put("type", "program")
+                    put("folder", game.folder)
+                    put("executable", game.executable)
+                }
             }
         }
         return request(target, resolve(game).settings, game.prefix, game.fingerprint)
@@ -441,22 +469,30 @@ class AppModel @JvmOverloads constructor(
 
     /** Downloads the installer from Valve, then runs it without a question. */
     fun installSteam(start: (SessionLaunch) -> Unit) = attempt(tr("Steam non installé")) {
-        val installer = File(context.cacheDir, "steam/SteamSetup.exe")
+        val installer = fetchInstaller(STEAM_SETUP, "steam/SteamSetup.exe", mutableSteamDownload)
+        startClient(STEAM_CLIENT, STEAM_PREFIX, tr("Installation de Steam"), installing(installer), installer.path, arguments("/S"), start)
+    }
+
+    private suspend fun fetchInstaller(from: String, name: String, received: MutableStateFlow<Long?>): File {
+        val installer = File(context.cacheDir, name)
         try {
-            mutableSteamDownload.value = 0
+            received.value = 0
             // Yesterday's version may be gone from the servers it would ask.
             installer.delete()
-            download(STEAM_SETUP, installer) { mutableSteamDownload.value = it }
+            download(from, installer) { received.value = it }
             sounds.play(Sound.Done)
         } finally {
-            mutableSteamDownload.value = null
+            received.value = null
         }
-        val target = buildJsonObject {
-            put("type", "installer")
-            put("path", installer.path)
-        }
-        startSteam(tr("Installation de Steam"), target, installer.path, mapOf("arguments" to JsonPrimitive("/S")), start)
+        return installer
     }
+
+    private fun installing(installer: File) = buildJsonObject {
+        put("type", "installer")
+        put("path", installer.path)
+    }
+
+    private fun arguments(text: String) = mapOf("arguments" to JsonPrimitive(text))
 
     fun chooseSteamSpeed(speed: SteamSpeed) = preferences.change { it.copy(steamSpeed = speed) }
 
@@ -481,10 +517,27 @@ class AppModel @JvmOverloads constructor(
         val isExtreme = preferences.options.value.steamSpeed == SteamSpeed.Extreme
         // Steam unpacks as it downloads, and may be waiting for the processor.
         val choices = if (isExtreme) mapOf("power_mode" to JsonPrimitive("performance")) else emptyMap()
-        startSteam("Steam", target, program, choices, start)
+        startClient(STEAM_CLIENT, STEAM_PREFIX, "Steam", target, program, choices, start)
     }
 
-    private suspend fun startSteam(
+    // Epic Games
+
+    fun refreshEpic() = attempt { mutableEpic.value = shelf.syncEpic() }
+
+    /** Downloads the installer from Epic, then runs it without a question. */
+    fun installEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Epic Games non installé")) {
+        val installer = fetchInstaller(EPIC_SETUP, "epic/EpicInstaller.msi", mutableEpicDownload)
+        startClient(EPIC_CLIENT, EPIC_PREFIX, tr("Installation d'Epic Games"), installing(installer), installer.path, arguments(EPIC_OPTIONS), start)
+    }
+
+    fun openEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
+        val program = mutableEpic.value?.program ?: return@attempt
+        startClient(EPIC_CLIENT, EPIC_PREFIX, "Epic Games", buildJsonObject { put("type", "epic") }, program, emptyMap(), start)
+    }
+
+    private suspend fun startClient(
+        id: String,
+        prefix: String,
         name: String,
         target: JsonObject,
         program: String,
@@ -492,8 +545,8 @@ class AppModel @JvmOverloads constructor(
         start: (SessionLaunch) -> Unit,
     ) {
         val settings = core.resolve(core.inspect(program).game, hardware.first { it != null }!!, JsonObject(choices)).settings
-        val request = request(target, settings, STEAM_PREFIX, STEAM_CLIENT)
-        launch(SessionLaunch(STEAM_CLIENT, name, request, preferences.options.value)) { start(it) }
+        val request = request(target, settings, prefix, id)
+        launch(SessionLaunch(id, name, request, preferences.options.value)) { start(it) }
     }
 
     // Covers
@@ -624,8 +677,9 @@ class AppModel @JvmOverloads constructor(
     fun ended(outcome: SessionOutcome?) = attempt {
         // Even after a crash: the game may have saved before.
         val played = library.games.value.let { games -> games.find { it.id == outcome?.gameId } ?: games.firstOrNull() }
-        if (outcome?.gameId != STEAM_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
+        if (outcome?.gameId != STEAM_CLIENT && outcome?.gameId != EPIC_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
         if (played?.isFromSteam == true || outcome?.gameId == STEAM_CLIENT) refreshSteam()
+        if (played?.epic != null || outcome?.gameId == EPIC_CLIENT) refreshEpic()
         if (outcome == null) {
             mutableNotice.value = Notice(
                 tr("Le jeu s'est arrêté brutalement"),

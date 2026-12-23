@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
 
 private val Tab.icon: Int get() = when (this) {
     Tab.Games -> R.drawable.ic_games
-    Tab.Steam -> R.drawable.ic_steam
+    Tab.Stores -> R.drawable.ic_store
     Tab.Components -> R.drawable.ic_components
     Tab.News -> R.drawable.ic_news
     Tab.Options -> R.drawable.ic_options
@@ -168,7 +168,7 @@ private fun Content(
     when (screen) {
         is Screen.Main -> when (screen.tab) {
             Tab.Games -> GamesScreen(model)
-            Tab.Steam -> SteamScreen(model, start)
+            Tab.Stores -> StoresScreen(model, start)
             Tab.Components -> ComponentsScreen(model)
             Tab.News -> NewsScreen(model)
             Tab.Options -> OptionsScreen(model)

@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.SaveCopy
 import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.data.Game
 import java.time.Instant
 
 private fun reasonOf(copy: SaveCopy): String = when (copy.reason) {
@@ -39,6 +40,13 @@ private fun reasonOf(copy: SaveCopy): String = when (copy.reason) {
 private fun date(milliseconds: Long) = readableDate(Instant.ofEpochMilli(milliseconds))
 
 /** The copies made after each session, and how to go back to one. */
+/** Games of a store share their environment, and so their copies. */
+private fun sharedName(game: Game): String? = when {
+    game.isFromSteam -> tr("Jeux de Steam")
+    game.epic != null -> tr("Jeux d'Epic Games")
+    else -> null
+}
+
 @Composable
 fun SavesScreen(model: AppModel, id: String) {
     val games by model.library.games.collectAsStateWithLifecycle()
@@ -64,9 +72,10 @@ fun SavesScreen(model: AppModel, id: String) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Sauvegardes"), model::back) }
         item {
-            Panel(Modifier.fillMaxWidth(), if (game.isFromSteam) tr("Jeux de Steam") else game.name) {
+            Panel(Modifier.fillMaxWidth(), sharedName(game) ?: game.name) {
                 Text(tr("DirectEC copie les sauvegardes après chaque partie, et garde les douze derniers états différents."))
                 if (game.isFromSteam) Help(tr("Steam envoie déjà les siennes dans son cloud. Ces copies concernent tous les jeux de Steam à la fois."))
+                if (game.epic != null) Help(tr("Epic Games envoie celles de certains jeux dans son cloud. Ces copies concernent tous ses jeux à la fois."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton(tr("Copier maintenant"), {
                         model.keepSaves(game) {

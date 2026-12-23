@@ -58,6 +58,30 @@ impl SteamPage {
     }
 }
 
+/// A game of the Epic Games launcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpicGame {
+    /// As the launcher calls it: three names separated by colons.
+    pub id: String,
+    /// Where it is for Windows.
+    pub folder: String,
+}
+
+impl EpicGame {
+    /// The launcher starts the game without showing itself.
+    fn address(&self) -> String {
+        let mut id = String::new();
+        for byte in self.id.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-_.".contains(&byte) {
+                id.push(byte.into());
+            } else {
+                id.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true")
+    }
+}
+
 /// What to start inside the prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -75,6 +99,11 @@ pub enum Target {
     },
     /// Asks the running Steam client to finish its work, then to end.
     SteamExit,
+    /// The Epic Games launcher installed in the prefix, or one of its games.
+    Epic {
+        #[serde(default)]
+        game: Option<EpicGame>,
+    },
     /// The task manager of Windows, beside the program that runs.
     TaskManager,
     /// Prefix creation and updates.
@@ -96,6 +125,8 @@ pub struct LaunchPlan {
 
 const LINKER: &str = "/system/bin/linker64";
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
+const EPIC: &str =
+    "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
 
 /// Splits a command line the way Windows programs do: double quotes group,
 /// `\"` is a literal quote.
@@ -376,6 +407,14 @@ fn target_arguments(
         Target::SteamExit => {
             arguments.extend([STEAM.into(), "-shutdown".into()]);
             drive_c.join("Program Files (x86)/Steam")
+        }
+        Target::Epic { game } => {
+            arguments.push(EPIC.into());
+            // Its own prerequisites, as the DirectX of Microsoft, stay out of the prefix.
+            arguments.push("-SkipBuildPatchPrereq".into());
+            arguments.extend(split_arguments(&settings.arguments));
+            arguments.extend(game.as_ref().map(EpicGame::address));
+            drive_c.join("Program Files/Epic Games/Launcher/Portal/Binaries/Win64")
         }
         Target::TaskManager => {
             arguments.push("taskmgr.exe".into());
@@ -727,6 +766,17 @@ mod tests {
             plan.environment["DXVK_CONFIG"],
             "dxgi.maxDeviceMemory=8192;d3d9.maxAvailableMemory=4096"
         );
+    }
+
+    #[test]
+    fn games_of_epic_are_started_by_its_launcher() {
+        let client = launch(&Settings::default(), &Target::Epic { game: None });
+        assert_eq!(client.arguments[1..], [EPIC, "-SkipBuildPatchPrereq"]);
+        let asked = r#"{"type":"epic","game":{"id":"a1:b2:Otter & Co","folder":"C:\\Otter"}}"#;
+        let game = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
+        let address =
+            "com.epicgames.launcher://apps/a1%3Ab2%3AOtter%20%26%20Co?action=launch&silent=true";
+        assert_eq!(game.arguments[2..], ["-SkipBuildPatchPrereq", address]);
     }
 
     #[test]

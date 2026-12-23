@@ -95,6 +95,6 @@ class UiTest {
         assertEquals("Fermeture du jeu…", messageOf(SessionState.Active("running", isClosing = true)))
         assertTrue(messageOf(SessionState.Active("shaders"))!!.startsWith("Préparation des shaders"))
         // The saves being sent matter more than the game being closed.
-        assertTrue(messageOf(SessionState.Active("closing", isClosing = true))!!.startsWith("Steam envoie"))
+        assertTrue(messageOf(SessionState.Active("closing", isClosing = true))!!.startsWith("La boutique envoie"))
     }
 }

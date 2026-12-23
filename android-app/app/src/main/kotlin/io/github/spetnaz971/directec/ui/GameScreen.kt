@@ -167,7 +167,7 @@ private fun Management(model: AppModel, game: Game) {
             ActionButton(tr("Vider les caches"), { model.clearCache(game).invokeOnCompletion { refresh++ } })
             ActionButton(tr("Sauvegardes"), { model.open(Screen.Saves(game.id)) })
             ActionButton("Direct Debug", { model.open(Screen.Log) })
-            if (!game.isFromSteam) ActionButton(tr("Retirer"), { isRemoving = true }, icon = R.drawable.ic_delete)
+            if (!game.isFromStore) ActionButton(tr("Retirer"), { isRemoving = true }, icon = R.drawable.ic_delete)
         }
     }
     if (isRenaming) {

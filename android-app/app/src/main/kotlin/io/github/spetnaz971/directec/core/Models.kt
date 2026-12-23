@@ -141,6 +141,29 @@ data class SteamApp(
     val achievements: AchievementProgress? = null,
 )
 
+/** The Epic Games launcher and its games. */
+@Serializable
+data class EpicStatus(
+    @SerialName("is_installed") val isInstalled: Boolean,
+    /** Path of the launcher. */
+    val program: String? = null,
+    val apps: List<EpicApp> = emptyList(),
+)
+
+@Serializable
+data class EpicApp(
+    /** What the launcher calls it. */
+    val id: String,
+    val name: String,
+    val folder: String,
+    /** The same folder, for Windows. */
+    @SerialName("windows_folder") val windowsFolder: String,
+    /** From the folder. */
+    val executable: String,
+    @SerialName("is_installed") val isInstalled: Boolean,
+    val bytes: Long = 0,
+)
+
 @Serializable
 data class AchievementProgress(val unlocked: Int, val total: Int)
 

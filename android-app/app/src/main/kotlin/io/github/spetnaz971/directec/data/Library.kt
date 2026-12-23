@@ -48,15 +48,29 @@ data class Game(
     val steamApp: Int? = null,
     /** Installed by the Steam client, which starts it. */
     val isFromSteam: Boolean = false,
+    /** Installed by the Epic Games launcher, which starts it. */
+    val epic: EpicGame? = null,
 ) {
-    /** Name of its Windows environment. Games of Steam share the one of its client. */
-    val prefix: String get() = if (isFromSteam) STEAM_PREFIX else id
+    /** The client of a store installed it, starts it and removes it. */
+    val isFromStore: Boolean get() = isFromSteam || epic != null
 
-    /** Where to look for saves besides Windows. Copies of Steam are about all of its games. */
-    val ownFolder: String? get() = folder.takeUnless { isFromSteam }
+    /** Name of its Windows environment. Games of a store share the one of its client. */
+    val prefix: String get() = when {
+        isFromSteam -> STEAM_PREFIX
+        epic != null -> EPIC_PREFIX
+        else -> id
+    }
+
+    /** Where to look for saves besides Windows. Copies of a store are about all of its games. */
+    val ownFolder: String? get() = folder.takeUnless { isFromStore }
 }
 
+/** What the core needs to have it started. */
+@Serializable
+data class EpicGame(val id: String, val folder: String)
+
 const val STEAM_PREFIX = "steam"
+const val EPIC_PREFIX = "epic"
 
 /** The games, kept in one file. */
 class Library(private val file: File) {

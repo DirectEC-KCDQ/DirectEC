@@ -5,6 +5,8 @@ package io.github.spetnaz971.directec.data
 import android.content.Context
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.EpicApp
+import io.github.spetnaz971.directec.core.EpicStatus
 import io.github.spetnaz971.directec.core.SteamApp
 import io.github.spetnaz971.directec.core.SteamStatus
 import java.io.File
@@ -15,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonPrimitive
 
-/** Gives the games their cover, and brings in those of Steam. */
+/** Gives the games their cover, and brings in those of the stores. */
 class Shelf(
     context: Context,
     private val core: Core,
@@ -121,17 +123,39 @@ class Shelf(
     /** The games of the library follow those of the Steam client. */
     suspend fun syncSteam(): SteamStatus {
         val status = core.steam()
-        val known = library.games.value.filter { it.isFromSteam }
-        for (game in known) {
-            if (status.apps.none { it.app.id == game.steamApp }) {
-                library.remove(game.id)
-                game.cover?.let { covers.remove(it) }
+        val apps = status.apps.map { it.app }
+        follow(library.games.value.filter { it.isFromSteam }, apps.map { steamId(it) }, apps.filter { it.isInstalled }.map { app ->
+            steamId(app) to {
+                val executable = core.executables(app.folder).firstOrNull { !it.isTool }?.path
+                executable?.let { describe(steamId(app), app.name, app.folder, it).copy(steamApp = app.id, isFromSteam = true) }
             }
+        })
+        return status
+    }
+
+    private fun steamId(app: SteamApp) = "steam-${app.id}"
+
+    /** The same for the Epic Games launcher, which says which program to start. */
+    suspend fun syncEpic(): EpicStatus {
+        val status = core.epic()
+        follow(library.games.value.filter { it.epic != null }, status.apps.map { epicId(it) }, status.apps.filter { it.isInstalled }.map { app ->
+            epicId(app) to { describe(epicId(app), app.name, app.folder, app.executable).copy(epic = EpicGame(app.id, app.windowsFolder)) }
+        })
+        return status
+    }
+
+    private fun epicId(app: EpicApp) = "epic-${app.id.replace(Regex("[^A-Za-z0-9]"), "-")}"
+
+    /** Removes the games that are gone, and adds the new ones. */
+    private suspend fun follow(known: List<Game>, present: List<String>, installed: List<Pair<String, suspend () -> Game?>>) {
+        for (game in known.filter { it.id !in present }) {
+            library.remove(game.id)
+            game.cover?.let { covers.remove(it) }
         }
-        for ((app) in status.apps) {
-            if (!app.isInstalled || known.any { it.steamApp == app.id }) continue
+        for ((id, describe) in installed) {
+            if (known.any { it.id == id }) continue
             val game = try {
-                describe(app)
+                describe()
             } catch (_: CoreException) {
                 // Moved or damaged: the others are still shown.
                 null
@@ -139,24 +163,20 @@ class Shelf(
             library.save(game)
             dress(game)
         }
-        return status
     }
 
-    private suspend fun describe(app: SteamApp): Game? {
-        val executable = core.executables(app.folder).firstOrNull { !it.isTool } ?: return null
-        val inspection = core.inspect(File(app.folder, executable.path).path)
+    private suspend fun describe(id: String, name: String, folder: String, executable: String): Game {
+        val inspection = core.inspect(File(folder, executable).path)
         return Game(
-            id = "steam-${app.id}",
-            name = app.name,
-            folder = app.folder,
-            executable = executable.path,
+            id = id,
+            name = name,
+            folder = folder,
+            executable = executable,
             fingerprint = inspection.game.getValue("fingerprint").jsonPrimitive.content,
             inspection = inspection.game,
             is32Bit = inspection.is32Bit,
             api = inspection.mainApi,
             impossibleAntiCheats = inspection.impossibleAntiCheats,
-            steamApp = app.id,
-            isFromSteam = true,
         )
     }
 }

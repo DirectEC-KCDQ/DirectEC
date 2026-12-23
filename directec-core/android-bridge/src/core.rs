@@ -8,6 +8,7 @@ use directec_auto_profiler::{
     ProfileDb, ProfileError, Settings,
 };
 use directec_components::{Error as ComponentError, InstallRequest, Kind, Progress, Store};
+use directec_epic::Epic;
 use directec_runtime::{plan, LaunchPlan, Layout, Missing, Prefix, Stack, Target};
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
 #[cfg(target_os = "android")]
@@ -339,6 +340,7 @@ impl Core {
                 self.artwork(&game.folder, &game.executable, &game.icon)
             }
             "steam/status" => Ok(self.steam_status()),
+            "epic/status" => Ok(self.epic_status()),
             "steam/speed" => {
                 let choice: SteamSpeed = read(request)?;
                 if let Some(steam) = Steam::open(self.steam_folder()) {
@@ -501,6 +503,17 @@ impl Core {
         json!({ "is_installed": true, "program": steam.program(), "apps": apps })
     }
 
+    /// The Epic Games launcher and its games, without its account.
+    fn epic_status(&self) -> Value {
+        let prefix = self.layout.prefixes().join(EPIC_PREFIX);
+        let Some(epic) = Epic::open(prefix.join("drive_c")) else {
+            return json!({ "is_installed": false, "apps": [] });
+        };
+        let prefix = Prefix::new(prefix);
+        let apps = epic.apps(&|path| prefix.locate(path));
+        json!({ "is_installed": true, "program": epic.program(), "apps": apps })
+    }
+
     /// Null if nothing was written since `after`: a session asks often.
     fn steam_achievements(&self, question: &SteamGame) -> Value {
         let Some(steam) = Steam::open(self.steam_folder()) else {
@@ -618,6 +631,8 @@ struct TaskPriority {
 
 /// The Windows environment that holds the Steam client and its games.
 const STEAM_PREFIX: &str = "steam";
+/// The one of the Epic Games launcher.
+const EPIC_PREFIX: &str = "epic";
 /// As Steam names it in its files.
 const STEAM_LANGUAGE: &str = "french";
 
@@ -899,6 +914,32 @@ mod tests {
             f.call("saves/import", request).unwrap_err(),
             "bad-save-archive"
         );
+    }
+
+    #[test]
+    fn a_game_of_epic_is_found() {
+        let f = Fixture::new();
+        let status = f.call("epic/status", json!({})).unwrap();
+        assert_eq!(status, json!({ "is_installed": false, "apps": [] }));
+        let drive = f.directory.path().join("files/prefixes/epic/drive_c");
+        let games = drive.join("Program Files/Epic Games");
+        write(
+            games.join("Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe"),
+            "",
+        );
+        write(games.join("Otter/Otter.exe"), "");
+        let manifest = r#"{"AppName":"Otter","DisplayName":"Otter","LaunchExecutable":"Otter.exe",
+            "InstallLocation":"C:\\Program Files\\Epic Games\\otter","bIsIncompleteInstall":false,
+            "CatalogNamespace":"a","CatalogItemId":"b","AppCategories":["games"],"InstallSize":7}"#;
+        write(
+            drive.join("ProgramData/Epic/EpicGamesLauncher/Data/Manifests/1.item"),
+            manifest,
+        );
+        let status = f.call("epic/status", json!({})).unwrap();
+        assert_eq!(status["apps"][0]["id"], "a:b:Otter");
+        assert_eq!(status["apps"][0]["bytes"], 7);
+        let folder = PathBuf::from(status["apps"][0]["folder"].as_str().unwrap());
+        assert!(folder.join("Otter.exe").is_file());
     }
 
     #[test]

@@ -13,9 +13,12 @@ use std::time::{Duration, Instant};
 const BOOT_LIMIT: Duration = Duration::from_secs(300);
 /// How often the state of the session is examined.
 const TICK: Duration = Duration::from_millis(100);
-/// Parts of the command lines of the Steam client, and of the games it starts.
+/// Parts of the command lines of the clients of the stores, and of the games of Steam.
 const STEAM: &str = "\\steam.exe";
 const STEAM_GAMES: &str = "\\steamapps\\common\\";
+const EPIC: &str = "\\epicgameslauncher.exe";
+/// Left to the Epic Games launcher to send the saves: nothing tells when it is done.
+const EPIC_FAREWELL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -131,7 +134,11 @@ impl Launch {
         match &self.target {
             Target::Program { folder, .. } => Some(folder),
             Target::Installer { path } => path.parent(),
-            Target::Steam { .. } | Target::SteamExit | Target::TaskManager | Target::Boot => None,
+            Target::Steam { .. }
+            | Target::SteamExit
+            | Target::Epic { .. }
+            | Target::TaskManager
+            | Target::Boot => None,
         }
     }
 
@@ -195,8 +202,15 @@ impl Launch {
         host.enter(Phase::Running);
         let program = host.start(&plan).map_err(LaunchError::Start)?;
         if let Target::Steam { app_id, .. } = self.target {
-            let exit = follow_steam(&program, host, app_id.is_some());
+            let games = app_id.map(|_| STEAM_GAMES);
+            let exit = follow_client(&program, host, STEAM, games);
             self.close_steam(host);
+            return Ok(exit);
+        }
+        if let Target::Epic { game } = &self.target {
+            let folder = game.as_ref().map(|game| marker(&game.folder));
+            let exit = follow_client(&program, host, EPIC, folder.as_deref());
+            close_epic(host);
             return Ok(exit);
         }
         let exit = wait(&program, host, Duration::MAX);
@@ -226,16 +240,43 @@ impl Launch {
     }
 }
 
+/// What the command line of a program of this folder holds, whatever its drive.
+fn marker(folder: &str) -> String {
+    let path = folder.split_once(':').map_or(folder, |(_, path)| path);
+    let parts = path.split(['\\', '/']).filter(|part| !part.is_empty());
+    let parts: Vec<&str> = parts.collect();
+    format!("\\{}\\", parts.join("\\"))
+}
+
+/// The launcher sends the saves once the game has ended. If the player closed the session,
+/// the game still runs, and there is nothing to wait for.
+fn close_epic(host: &impl Host) {
+    if host.is_cancelled() || !host.is_running(EPIC) {
+        return;
+    }
+    host.enter(Phase::Closing);
+    let start = Instant::now();
+    let limit = EPIC_FAREWELL.min(host.farewell());
+    while !host.is_cancelled() && host.is_running(EPIC) && start.elapsed() < limit {
+        std::thread::sleep(TICK);
+    }
+}
+
 /// Waits for the end of the game, or of the client if no game was asked for. The
 /// client starts itself again after its updates: its first process means nothing.
-fn follow_steam(program: &Program, host: &impl Host, has_game: bool) -> Option<Exit> {
+fn follow_client(
+    program: &Program,
+    host: &impl Host,
+    client: &str,
+    games: Option<&str>,
+) -> Option<Exit> {
     let mut has_played = false;
     let mut last_seen = Instant::now();
     while !host.is_cancelled() && last_seen.elapsed() < host.patience() {
         std::thread::sleep(TICK);
-        let is_playing = has_game && host.is_running(STEAM_GAMES);
+        let is_playing = games.is_some_and(|games| host.is_running(games));
         has_played |= is_playing;
-        if is_playing || (!has_played && (host.is_running(STEAM) || host.has_windows())) {
+        if is_playing || (!has_played && (host.is_running(client) || host.has_windows())) {
             last_seen = Instant::now();
         }
     }
