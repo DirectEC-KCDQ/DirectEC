@@ -437,8 +437,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   processors that draw tile by tile. Devil May Cry 4 Special Edition, first scene of its own
   performance test, 1280×720, Redmagic 11 Pro, Turnip V41 Patched, average of 20 readings: 75
   images a second with DXVK 3.2.1, 77 with 2.7.1, 101 with 2.4.1, which has no such mode, and 100
-  with 3.2.1 once it is off. DirectEC Cores turns it off for every game on Turnip. One run each:
-  the whole test, other games and other phones remain to be measured.
+  with 3.2.1 once it is off. DirectEC Cores turns it off for every game on Turnip. Two
+  runs of 3.2.1 each way gave the same. FEX 2612 and FEX-20260103 are equal once their code is
+  translated, 97 and 100; the first run of a scene is slower, 76. The whole test, other games and
+  other phones remain to be measured.
 - 2026-12-24: DirectEC Cores chooses the variables of the graphics libraries for the phone, in one
   table (`cores/src/variables.rs`). Those of Zink have no effect yet, as OpenGL does not go through
   it; `MESA_VK_ENABLE_SUBMIT_THREAD` has none with the driver of Adreno for Android, nor
