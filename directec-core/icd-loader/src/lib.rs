@@ -30,6 +30,8 @@ mod surface;
 #[cfg(unix)]
 mod swapchain;
 #[cfg(unix)]
+mod textures;
+#[cfg(unix)]
 mod turbo;
 
 #[cfg(unix)]

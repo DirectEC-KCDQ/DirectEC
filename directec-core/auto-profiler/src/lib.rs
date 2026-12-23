@@ -23,6 +23,6 @@ pub use pe::{Arch, PeError, PeInfo};
 pub use profile::{Decision, GpuFamily, Hardware, ProfileDb, ProfileError, Resolved};
 pub use resources::{icon, product_name};
 pub use settings::{
-    AudioBackend, BcnMode, BcnType, FrameGen, PowerMode, ResourceType, Settings, TranslationPreset,
+    AudioBackend, BcnMode, FrameGen, PowerMode, ResourceType, Settings, TranslationPreset,
     Translator, Tristate, Upscaler, VRAM_CHOICES_MB,
 };

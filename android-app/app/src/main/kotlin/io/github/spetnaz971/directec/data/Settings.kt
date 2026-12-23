@@ -137,6 +137,12 @@ val engineSettings get() = listOf(
                 "auto" to tr("Automatique"), "off" to tr("Désactivée"),
             ),
             choice(
+                "bcn_mode",
+                tr("Textures compressées (BC1 à BC7)"),
+                tr("Presque tous les jeux PC en ont, mais les GPU Mali ne savent pas les lire. DirectEC les décode alors sur le GPU ; elles prennent 4 à 8 fois plus de mémoire. « Toutes » sert si un pilote les affiche mal."),
+                "auto" to tr("Automatique"), "full" to tr("Toutes"), "partial" to tr("BC6 et BC7"), "none" to tr("Aucune conversion"),
+            ),
+            choice(
                 "frame_gen",
                 "Opti'FrameGen",
                 tr("Dessine des images entre celles du jeu : les mouvements sont plus fluides, avec un léger retard des commandes. Idéal quand le jeu tourne déjà à 40 images par seconde ou plus. La limite d'images par seconde compte aussi ces images."),

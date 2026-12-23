@@ -184,6 +184,10 @@ impl Abilities {
     fn has(&self, name: &str) -> bool {
         match name {
             "vulkan 1.3" => self.vulkan >= (1, 3),
+            // Our Vulkan loader decodes these textures if it is given addresses.
+            "textureCompressionBC" => {
+                self.names.contains(name) || self.names.contains("bufferDeviceAddress")
+            }
             name => self.names.contains(name),
         }
     }
@@ -336,9 +340,17 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_part_is_named() {
+    fn textures_are_decoded_for_a_driver_that_cannot() {
         // As with the driver of Mali.
         let mut abilities = adreno_840();
+        abilities.names.remove("textureCompressionBC");
+        assert_eq!(levels(&abilities), levels(&adreno_840()));
+    }
+
+    #[test]
+    fn a_missing_part_is_named() {
+        let mut abilities = adreno_840();
+        abilities.names.remove("bufferDeviceAddress");
         abilities.names.remove("textureCompressionBC");
         for support in &abilities.support()[..3] {
             assert!(!support.works);

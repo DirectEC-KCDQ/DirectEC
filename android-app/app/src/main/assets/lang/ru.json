@@ -800,5 +800,10 @@
  "Ouvrir Epic Games": "Открыть Epic Games",
  "La connexion se fait dans Epic Games : DirectEC ne voit ni ton compte, ni ton mot de passe.": "Вход выполняется в Epic Games: DirectEC не видит ни аккаунт, ни пароль.",
  "Installe un jeu depuis Epic Games : il apparaîtra ici et parmi tes jeux.": "Установи игру через Epic Games: она появится здесь и среди твоих игр.",
- "À finir d'installer dans Epic Games": "Заверши установку в Epic Games"
+ "À finir d'installer dans Epic Games": "Заверши установку в Epic Games",
+ "Textures compressées (BC1 à BC7)": "Сжатые текстуры (BC1–BC7)",
+ "Presque tous les jeux PC en ont, mais les GPU Mali ne savent pas les lire. DirectEC les décode alors sur le GPU ; elles prennent 4 à 8 fois plus de mémoire. « Toutes » sert si un pilote les affiche mal.": "Они есть почти во всех играх для ПК, но графические процессоры Mali не умеют их читать. Тогда DirectEC распаковывает их на графическом процессоре; они занимают в 4–8 раз больше памяти. Вариант «Все» нужен, если драйвер показывает их неправильно.",
+ "Toutes": "Все",
+ "BC6 et BC7": "BC6 и BC7",
+ "Aucune conversion": "Без преобразования"
 }

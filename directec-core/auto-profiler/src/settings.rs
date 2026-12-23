@@ -53,20 +53,13 @@ pub enum Tristate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BcnMode {
-    /// Emulate only what the driver lacks.
+    /// Decode only the formats that the driver lacks.
     Auto,
+    /// All of them, for a driver that shows them wrong.
     Full,
     /// BC6H and BC7 only.
     Partial,
     None,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum BcnType {
-    Auto,
-    Software,
-    Compute,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,8 +140,6 @@ pub struct Settings {
     /// Reported video memory in MiB, 0 for the driver's own figure.
     pub vram_limit_mb: u32,
     pub bcn_mode: BcnMode,
-    pub bcn_type: BcnType,
-    pub bcn_cache: bool,
     pub resource_type: ResourceType,
     pub hdr: bool,
 
@@ -207,8 +198,6 @@ impl Default for Settings {
             gpu_turbo: false,
             vram_limit_mb: 0,
             bcn_mode: BcnMode::Auto,
-            bcn_type: BcnType::Auto,
-            bcn_cache: true,
             resource_type: ResourceType::Auto,
             hdr: false,
             frame_gen: FrameGen::Off,

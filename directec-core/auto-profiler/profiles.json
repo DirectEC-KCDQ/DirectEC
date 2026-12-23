@@ -24,7 +24,7 @@
     },
     {
       "when": { "gpu": ["mali"] },
-      "set": { "vram_limit_mb": 4096, "bcn_type": "compute" },
+      "set": { "vram_limit_mb": 4096 },
       "reason": "Mali : budget mémoire borné à 4 Go pour éviter les ruptures de streaming"
     },
     {

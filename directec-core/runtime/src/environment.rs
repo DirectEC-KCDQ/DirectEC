@@ -3,8 +3,7 @@
 //! Translation of settings into the variables each component documents.
 
 use directec_auto_profiler::{
-    AudioBackend, BcnMode, BcnType, FrameGen, ResourceType, Settings, TranslationPreset, Tristate,
-    Upscaler,
+    AudioBackend, BcnMode, FrameGen, ResourceType, Settings, TranslationPreset, Tristate, Upscaler,
 };
 use std::collections::BTreeMap;
 
@@ -220,18 +219,7 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         BcnMode::Partial => "partial",
         BcnMode::None => "none",
     };
-    let decoder = match settings.bcn_type {
-        BcnType::Auto => "auto",
-        BcnType::Software => "software",
-        BcnType::Compute => "compute",
-    };
-    put(
-        env,
-        &[("DIRECTEC_BCN", bcn), ("DIRECTEC_BCN_TYPE", decoder)],
-    );
-    if settings.bcn_cache {
-        env.insert("DIRECTEC_BCN_CACHE".into(), format!("{cache}/bcn"));
-    }
+    put(env, &[("DIRECTEC_BCN", bcn)]);
 
     if settings.upscaler == Upscaler::Spatial {
         put(env, &[("DIRECTEC_UPSCALER", "spatial")]);

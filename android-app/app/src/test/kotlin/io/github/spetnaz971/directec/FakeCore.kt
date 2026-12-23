@@ -141,7 +141,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         val modules = JsonObject(needed.associate { it.jsonPrimitive.content to JsonPrimitive(true) } + player["modules"]?.jsonObject.orEmpty())
         val chosen = parse(
             """{"power_mode":"balanced","fps_cap":0,"width":0,"height":0,"render_scale":100,"vram_limit_mb":8192,
-                "ubwc":"auto","shader_delivery":true,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
+                "ubwc":"auto","bcn_mode":"auto","shader_delivery":true,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
                 "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
                 "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",

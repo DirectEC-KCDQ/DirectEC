@@ -6,6 +6,7 @@ members = [
     "android-bridge",
     "audio-oboe-bridge",
     "auto-profiler",
+    "bcn",
     "buffer-protocol",
     "components",
     "direct-debug",

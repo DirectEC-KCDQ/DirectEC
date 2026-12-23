@@ -9,8 +9,7 @@ use crate::platform;
 use crate::recording::{self, Functions, Graphics, Program, Recording};
 use crate::surface::{self, Surface, PRESENT_MODES};
 use crate::swapchain::Swapchain;
-use crate::turbo;
-use crate::{chain, extensions, memory};
+use crate::{chain, extensions, memory, textures, turbo};
 use ash::vk::{self, Handle};
 use directec_shader_engine::{Object, Pipelines as PipelineKind};
 use std::collections::HashMap;
@@ -19,10 +18,10 @@ use std::path::Path;
 use std::ptr;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
-type Function = unsafe extern "system" fn();
+pub type Function = unsafe extern "system" fn();
 
 pub struct Instance {
-    raw: ash::Instance,
+    pub raw: ash::Instance,
     driver: &'static Driver,
     program: Option<Program>,
 }
@@ -38,6 +37,8 @@ pub struct Device {
     recording: Option<Recording>,
     /// Families of the queues that draw, by queue. Only known if images are finished.
     drawing_queues: HashMap<u64, u32>,
+    /// Only if the driver lacks formats of the games.
+    pub textures: Option<textures::Textures>,
 }
 
 /// Compiled shaders, kept for a driver that does not do it.
@@ -54,32 +55,51 @@ const KEEPS_SHADERS: [vk::DriverId; 3] = [
 ];
 
 /// Finds our data from the handles of the driver.
-struct Handles<T>(LazyLock<RwLock<HashMap<u64, Arc<T>>>>);
+pub struct Handles<T>(LazyLock<RwLock<HashMap<u64, Arc<T>>>>);
 
 impl<T> Handles<T> {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self(LazyLock::new(RwLock::default))
     }
 
-    fn get(&self, handle: impl Handle) -> Option<Arc<T>> {
+    pub fn get(&self, handle: impl Handle) -> Option<Arc<T>> {
         let map = self.0.read().unwrap_or_else(PoisonError::into_inner);
         map.get(&handle.as_raw()).cloned()
     }
 
-    fn insert(&self, handle: impl Handle, value: Arc<T>) {
+    pub fn insert(&self, handle: impl Handle, value: Arc<T>) {
         let mut map = self.0.write().unwrap_or_else(PoisonError::into_inner);
         map.insert(handle.as_raw(), value);
     }
 
-    fn retain(&self, keep: impl Fn(u64, &Arc<T>) -> bool) {
+    pub fn retain(&self, keep: impl Fn(u64, &Arc<T>) -> bool) {
         let mut map = self.0.write().unwrap_or_else(PoisonError::into_inner);
         map.retain(|&handle, value| keep(handle, value));
+    }
+
+    pub fn remove(&self, handle: impl Handle) -> Option<Arc<T>> {
+        let mut map = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        map.remove(&handle.as_raw())
+    }
+
+    pub fn all(&self, wanted: impl Fn(&Arc<T>) -> bool) -> Vec<Arc<T>> {
+        let map = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        map.values()
+            .filter(|value| wanted(value))
+            .cloned()
+            .collect()
+    }
+
+    pub fn keys(&self, wanted: impl Fn(&Arc<T>) -> bool) -> Vec<u64> {
+        let map = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let wanted = map.iter().filter(|(_, value)| wanted(value));
+        wanted.map(|(&handle, _)| handle).collect()
     }
 }
 
 static INSTANCES: Handles<Instance> = Handles::new();
-static PHYSICAL_DEVICES: Handles<Instance> = Handles::new();
-static DEVICES: Handles<Device> = Handles::new();
+pub static PHYSICAL_DEVICES: Handles<Instance> = Handles::new();
+pub static DEVICES: Handles<Device> = Handles::new();
 
 /// Features implemented here, which the driver must not hear of.
 const FEATURES: [vk::StructureType; 3] = [
@@ -93,7 +113,7 @@ impl Instance {
     ///
     /// # Safety
     /// `T` must be the type of the function.
-    unsafe fn function<T: Copy>(&self, names: &[&CStr]) -> Option<T> {
+    pub unsafe fn function<T: Copy>(&self, names: &[&CStr]) -> Option<T> {
         const { assert!(size_of::<T>() == size_of::<Function>()) };
         names.iter().find_map(|name| {
             // SAFETY: the instance is alive, and the type right according to the
@@ -294,7 +314,7 @@ unsafe fn names<'a>(names: *const *const c_char, count: u32) -> Vec<&'a CStr> {
 
 /// # Safety
 /// `items` must be null or point to `count` items, valid as long as the result.
-unsafe fn slice<'a, T>(items: *const T, count: u32) -> &'a [T] {
+pub unsafe fn slice<'a, T>(items: *const T, count: u32) -> &'a [T] {
     if items.is_null() {
         return &[];
     }
@@ -304,7 +324,7 @@ unsafe fn slice<'a, T>(items: *const T, count: u32) -> &'a [T] {
 
 /// Lets the kernel write eight bytes over themselves: it reports an error where
 /// the processor would crash.
-fn is_writable(address: *const c_void) -> bool {
+pub fn is_writable(address: *const c_void) -> bool {
     let Ok((output, input)) = rustix::pipe::pipe() else {
         return false;
     };
@@ -452,6 +472,8 @@ unsafe extern "system" fn destroy_instance(
     let Some(instance) = INSTANCES.get(handle) else {
         return;
     };
+    let gone = PHYSICAL_DEVICES.keys(|owner| owner.raw.handle() == handle);
+    textures::forget(|physical| gone.contains(&physical));
     PHYSICAL_DEVICES.retain(|_, owner| owner.raw.handle() != handle);
     INSTANCES.retain(|key, _| key != handle.as_raw());
     // SAFETY: valid according to the application.
@@ -534,7 +556,14 @@ unsafe extern "system" fn enumerate_device_extensions(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     match driver_extensions(&instance, physical) {
-        Ok(list) => {
+        Ok(mut list) => {
+            if textures::emulation(&instance, physical).is_some() {
+                let is_hidden = |found: &vk::ExtensionProperties| {
+                    (found.extension_name_as_c_str())
+                        .is_ok_and(|name| textures::HIDDEN.contains(&name))
+                };
+                list.retain(|found| !is_hidden(found));
+            }
             let has = |wanted: &&CStr| {
                 list.iter()
                     .any(|properties| properties.extension_name_as_c_str() == Ok(*wanted))
@@ -567,6 +596,11 @@ unsafe extern "system" fn get_features2(
             c"vkGetPhysicalDeviceFeatures2KHR",
         ]) {
             function(physical, features);
+        }
+        if let Some(emulation) = textures::emulation(&instance, physical) {
+            if let Some(emulation) = &*emulation {
+                emulation.announce(&mut (*features).features);
+            }
         }
         for kind in FEATURES {
             // Each of these structures holds a single flag.
@@ -841,15 +875,32 @@ unsafe extern "system" fn create_device(
         .into_iter()
         .map(CStr::as_ptr)
         .collect();
+    let emulation = textures::emulation(&instance, physical);
+    let mut replaced = FEATURES.to_vec();
+    if emulation.is_some() {
+        replaced.extend(textures::FEATURES);
+        if !requested.contains(&textures::EXTENSION)
+            && has_extension(&instance, physical, textures::EXTENSION)
+        {
+            forwarded.push(textures::EXTENSION.as_ptr());
+        }
+    }
     info.enabled_extension_count = forwarded.len() as u32;
     info.pp_enabled_extension_names = forwarded.as_ptr();
+    let application = info;
     // SAFETY: the application must not touch the chain during the call.
-    let Some(without) = (unsafe { chain::Without::new(info.p_next, &FEATURES, is_writable) })
+    let Some(without) = (unsafe { chain::Without::new(info.p_next, &replaced, is_writable) })
     else {
         return vk::Result::ERROR_FEATURE_NOT_PRESENT;
     };
-    let chain = info.p_next;
     info.p_next = without.head();
+    // SAFETY: the chain is that of the application, and this lives until the end.
+    let _enabled = emulation
+        .as_deref()
+        .and_then(Option::as_ref)
+        .map(|emulation| unsafe {
+            textures::Enabled::new(emulation, application.p_next, &mut info)
+        });
     let create = |info: &vk::DeviceCreateInfo<'_>| {
         // SAFETY: the structure is valid for the call.
         unsafe { (instance.raw.fp_v1_0().create_device)(physical, info, allocator, output) }
@@ -889,8 +940,29 @@ unsafe extern "system" fn create_device(
             .flatten();
         // SAFETY: the structure is valid, with the chain of the application.
         let recording = unsafe {
-            info.p_next = chain;
+            info.p_next = application.p_next;
+            info.p_enabled_features = application.p_enabled_features;
             record(&instance, physical, &raw, &info)
+        };
+        let textures = emulation.map(|emulation| {
+            // SAFETY: the device is new, and was created with what this needs.
+            unsafe {
+                let memory = (instance.raw).get_physical_device_memory_properties(physical);
+                textures::Textures::new(&instance, &raw, memory, emulation)
+            }
+        });
+        let textures = match textures.transpose() {
+            Ok(textures) => textures,
+            Err(error) => {
+                if let Some(pipelines) = &pipelines {
+                    pipelines.keeper.finish();
+                    // SAFETY: the thread that read it is over.
+                    unsafe { raw.destroy_pipeline_cache(pipelines.cache, None) };
+                }
+                // SAFETY: the device is new, and nothing is left of it.
+                unsafe { (raw.fp_v1_0().destroy_device)(handle, allocator) };
+                return error;
+            }
         };
         let drawing_queues = if finishing::is_wanted() {
             // SAFETY: the device is new, and was created from this structure.
@@ -902,6 +974,7 @@ unsafe extern "system" fn create_device(
             pipelines,
             recording,
             drawing_queues,
+            textures,
             buffers: ash::android::external_memory_android_hardware_buffer::Device::new(
                 &instance.raw,
                 &raw,
@@ -949,10 +1022,14 @@ fn can_turbo(instance: &Instance, physical: vk::PhysicalDevice, requested: &[&CS
     // An application that uses the extension decides by itself.
     turbo::is_wanted()
         && !requested.contains(&turbo::EXTENSION)
-        && driver_extensions(instance, physical).is_ok_and(|list| {
-            list.iter()
-                .any(|found| found.extension_name_as_c_str() == Ok(turbo::EXTENSION))
-        })
+        && has_extension(instance, physical, turbo::EXTENSION)
+}
+
+fn has_extension(instance: &Instance, physical: vk::PhysicalDevice, name: &CStr) -> bool {
+    driver_extensions(instance, physical).is_ok_and(|list| {
+        list.iter()
+            .any(|found| found.extension_name_as_c_str() == Ok(name))
+    })
 }
 
 /// # Safety
@@ -1068,6 +1145,10 @@ unsafe extern "system" fn destroy_device(
         // SAFETY: the thread that read it is over, and the application must have
         // stopped using the device.
         unsafe { device.raw.destroy_pipeline_cache(pipelines.cache, None) };
+    }
+    if let Some(textures) = &device.textures {
+        // SAFETY: the application must have stopped using the device.
+        unsafe { textures.destroy(handle) };
     }
     // SAFETY: valid according to the application.
     unsafe { (device.raw.fp_v1_0().destroy_device)(handle, allocator) }
@@ -1456,6 +1537,7 @@ macro_rules! erase {
         unsafe { std::mem::transmute::<$type, Function>(function) }
     }};
 }
+pub(crate) use erase;
 
 fn intercept_device(name: &[u8]) -> Option<Interception> {
     use Interception::{Ours, Wrapped};
@@ -1594,7 +1676,11 @@ fn intercept_instance(name: &[u8]) -> Option<Interception> {
             get_surface_present_modes,
             vk::PFN_vkGetPhysicalDeviceSurfacePresentModesKHR
         )),
-        _ => return intercept_device(name),
+        _ => {
+            return textures::intercept_instance(name)
+                .map(Wrapped)
+                .or_else(|| intercept_device(name))
+        }
     })
 }
 
@@ -1644,7 +1730,9 @@ pub unsafe extern "system" fn vkGetInstanceProcAddr(
     let data = INSTANCES.get(instance)?;
     // SAFETY: the instance is alive and the name valid.
     let driver = unsafe { (data.driver.get_instance_proc_addr)(instance, name) };
-    choose(intercept_instance(bytes), driver)
+    let decoded = textures::intercept_device(bytes).filter(|_| textures::is_wanted(&data));
+    let ours = decoded.map(Interception::Wrapped);
+    choose(ours.or_else(|| intercept_instance(bytes)), driver)
 }
 
 /// # Safety
@@ -1662,5 +1750,7 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
             (data.instance.raw.fp_v1_0().get_device_proc_addr)(device, name),
         )
     };
-    choose(intercept_device(bytes), driver)
+    let decoded = textures::intercept_device(bytes).filter(|_| data.textures.is_some());
+    let ours = decoded.map(Interception::Wrapped);
+    choose(ours.or_else(|| intercept_device(bytes)), driver)
 }
