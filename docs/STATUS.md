@@ -41,7 +41,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | FSR in the place of DLSS | tested on the bench | a small Direct3D 12 program asks for DLSS on an ARM64 server with a software driver, started as the application does: FSR 3.1 gives 36.2 dB and the light model of FSR 4 gives 34.9 dB, where a stretched image gives 26.4 dB. Unit tests of the choices and of the files given back. No real game, no driver of a phone |
 | `bcn` | tested on the bench | textures BC1 to BC7 decoded by the GPU while the game copies them, for the drivers that do not read them. Compared with two real drivers, pixel by pixel: BC6 and BC7 are the same, BC1 to BC5 within 2 steps of 255 of Mesa. Programs for Direct3D 9, 11 and 12 draw a BC1 texture right on an ARM64 server through DXVK and VKD3D-Proton. Never seen on a Mali, nor with a game |
 | `pagefile` | tested on the bench | in `ntdll` (patch 16 of Wine). The 32 programs of the bench, for x86-64, give the same results with every big block in the file. The same with the file on a FAT32 disk, for x86-64 and x86. exFAT and full disks: only with the test of the patch. Neither the speed of a phone nor its storage was measured |
-| DirectEC Cores | in part | what GHLP Cores did is spread over the parts it concerns: `frame-pacer`, `bcn`, `optiframegen`, the GPU Turbo and `hints.rs` of the loader, the power modes, SSBS in the trampoline. `hints.rs` tells Android which threads make the images and how long they may take: tested with a fake Android only. Missing: lowering the quality by itself when the GPU cannot follow |
+| DirectEC Cores | in part | crate `cores`, always running, without a network (ADR 10). The Nano Engine works in the game: priorities of the threads whose role is known, time taken by the processor and by the graphics processor told to Android, with warnings before heavy work. The Pico Engine works in the session: holds the frequency of an Adreno when it is worth it. Unit tests with a fake Android and a fake graphics processor only: nothing was measured on a phone yet. Missing: lowering the quality by itself for Unity and Unreal Engine, the launcher of EA, a session of performance for the compositor |
 | `cores64` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account, even while this repository is private. Its example is checked by VERIFY and read by the tests of the application |
@@ -411,8 +411,6 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: the opening video of this game was black: the media converter of Proton replaces
   the decoders by an empty video when Steam has prepared none. It is left out, and `capssetter`,
   which Wine asks for, is linked. Seen on the Redmagic with `proton-11.0-3-directec5`.
-- 2026-12-23: the resolution of a game is chosen on its page: 640 by 480, 1280 by 720, or the one
-  of the phone. It was in the engine, with other sizes; those already chosen are kept.
 - 2026-12-23: a controller was recognised by a real game on the phone.
 - 2026-12-23: the figures over the game are dragged with a finger and stay where they are left,
   never out of the screen. They are under the buttons of the screen, which still answer. Without
@@ -420,3 +418,12 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: Opti'FrameGen and the decoding of compressed textures leave « Moteur PC ». The
   first is chosen in the side bar, and kept for the game with the enlargement and its sharpness;
   the second is decided by the engine alone. Both still work as before.
+- 2026-12-23: DirectEC Cores has its own crate and no switch: the mode « Batterie » no longer
+  stops it, it only asks Android to prefer efficiency. « GPU Turbo » now holds the frequency
+  through the kernel, with any driver for Adreno; the way before only existed in the one of
+  Qualcomm. « Paramètres » can exclude DirectEC from the battery savings of Android, and opens
+  the game space of the maker when the phone has one. SSBS is always asked for, and has left
+  « Moteur PC »: « Automatique » did nothing. Below Android 14, Android is no longer told about
+  the images. None of it was tried on a phone yet.
+- 2026-12-23: the resolution of a game stays where it was, in « Moteur PC ». It had moved to the
+  page of the game for a few hours.

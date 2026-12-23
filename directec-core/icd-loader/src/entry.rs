@@ -11,12 +11,14 @@ use crate::surface::{self, Surface, PRESENT_MODES};
 use crate::swapchain::Swapchain;
 use crate::{chain, extensions, memory, textures, turbo};
 use ash::vk::{self, Handle};
+use directec_cores::nano;
 use directec_shader_engine::{Object, Pipelines as PipelineKind};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr};
 use std::path::Path;
 use std::ptr;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
+use std::time::Instant;
 
 pub type Function = unsafe extern "system" fn();
 
@@ -205,14 +207,17 @@ impl Device {
         cache: vk::PipelineCache,
         call: impl FnOnce(vk::PipelineCache) -> vk::Result,
     ) -> vk::Result {
-        match &self.pipelines {
+        let start = Instant::now();
+        let result = match &self.pipelines {
             Some(ours) if cache == vk::PipelineCache::null() => {
                 let result = call(ours.cache);
                 ours.keeper.notice();
                 result
             }
             _ => call(cache),
-        }
+        };
+        nano::compiled(start.elapsed());
+        result
     }
 
     /// Keeps the recipes of the pipelines that were created.

@@ -1,0 +1,50 @@
+# 10. DirectEC Cores: two engines that always run
+
+Date: 2026-12-23. Status: accepted.
+
+## Context
+
+The owner wrote GHLP Cores 5.1.3 for another application, and gave its code to DirectEC. It has a
+Nano Engine, which follows the images of the game, and a Pico Engine, which speaks to the
+graphics processor. DirectEC Cores had to take them over. It is the heart of the application: the
+owner wants no switch for it.
+
+GHLP Cores runs inside of the application that shows the game. In DirectEC the game, the session
+and the menus are three processes, and Android only lets a process speak of its own threads.
+
+## Decision
+
+- **One crate, `cores`, in two processes.** The Nano Engine is in the Vulkan loader, thus in the
+  game. The Pico Engine is in the session, which knows what the player sees.
+- **No switch.** `DIRECTEC_POWER` tells the engines what the player prefers. « Batterie » changes
+  their aims, it does not stop them.
+- **The Nano Engine never makes the game wait.** The game hands over the times of an image and a
+  copy of its fence; a thread of ours waits for the graphics processor and speaks to Android.
+- **Each interface of Android is looked up when it runs.** Nothing below Android 14; the total
+  time there; processor and graphics processor apart from Android 15; warnings from Android 16,
+  at most one every 500 ms.
+- **SSBS is always allowed**, as GHLP Cores does, and left « Moteur PC ». It is asked for by the
+  trampoline at the start of every program of Windows, whose threads inherit it. GHLP Cores only
+  asked with an Adreno: it is a matter of processor, so DirectEC lets the kernel answer.
+- **A thread is given its priority once**, and only a higher one. The process manager of the side
+  bar has the last word. The first refusal of the system ends it.
+- **The Pico Engine holds the highest frequency only when it is worth its heat**: all the time
+  with « GPU Turbo » or in « Performances », for two seconds after a late image in « Équilibré »,
+  never in « Batterie ». Not behind the side bar, not in the background, and not once Android says
+  the phone is severely hot. The kernel forgets the wish by itself if DirectEC dies.
+- **Nothing needs root** (ADR 7): a refusal of the kernel only leaves the frequency to the phone.
+
+## Left out of GHLP Cores
+
+- Taking the name of another application to get the fast modes of a maker. The player adds
+  DirectEC to the game space of the phone, which « Paramètres » opens.
+- The fixed limit of 60 images per second: the player chooses it in the side bar.
+- Lists of games: engines are recognised by their files, in `auto-profiler`.
+
+## Consequences
+
+- Without an Adreno, the Pico Engine does nothing. Mali and Xclipse only have the sessions of
+  Android.
+- `setNativeSurfaces` of Android 16 is not used: the surface belongs to the session, not to the
+  game, whose threads are followed.
+- Lowering the quality of Unity and Unreal Engine games remains to be done.

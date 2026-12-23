@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Updates of DirectEC itself, when the player asks for them. Android asks each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android slows games down to save the battery, unless the player excludes DirectEC. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Only asked to play a game from its own folder instead of copying it. -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
@@ -22,6 +24,19 @@
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- Where makers let the player choose how fast games run: see PhoneTuning.kt. -->
+    <queries>
+        <package android:name="cn.nubia.gamelauncher" />
+        <package android:name="com.samsung.android.game.gamehome" />
+        <package android:name="com.samsung.android.game.gametools" />
+        <package android:name="com.oplus.games" />
+        <package android:name="com.coloros.gamespace" />
+        <package android:name="com.oneplus.gamespace" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.vivo.gamecube" />
+        <package android:name="com.mediatek.duraspeed" />
+    </queries>
 
     <application
         android:allowBackup="false"

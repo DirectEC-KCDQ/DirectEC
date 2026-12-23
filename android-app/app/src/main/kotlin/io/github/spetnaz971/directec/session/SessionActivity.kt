@@ -26,6 +26,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -474,6 +475,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         val time = SystemClock.uptimeMillis()
         NativeCore.releaseKeys(time)
+        NativeCore.showMenu(isOpen)
         controllers.release()
         updateOverlay()
         updateTouchPad()
@@ -582,10 +584,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateOverlay()
     }
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun Figures() = HudView(HudState(hud, smoothness, readings)) { change(hud.copy(place = it)) }
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun Overlay() {
         val state by SessionHost.state.collectAsStateWithLifecycle()
         SessionOverlay(

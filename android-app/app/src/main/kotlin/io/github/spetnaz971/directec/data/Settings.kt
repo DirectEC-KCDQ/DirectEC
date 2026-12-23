@@ -63,8 +63,8 @@ private fun primitive(value: Any): JsonPrimitive = when (value) {
     else -> JsonPrimitive(value.toString())
 }
 
-/** Sizes of the screen shown to a game. Zero stands for the one of the phone. */
-val resolutions get() = listOf((640 to 480) to tr("Minimum"), (1280 to 720) to tr("Medium"), (0 to 0) to tr("Natif"))
+private fun resolution(width: Int, height: Int) =
+    listOf(JsonPrimitive(width), JsonPrimitive(height)) to if (width == 0) tr("Écran") else tr("{0} × {1}", width, height)
 
 val powerModes get() = listOf("battery" to tr("Batterie"), "balanced" to tr("Équilibré"), "performance" to tr("Performances"))
 
@@ -136,6 +136,12 @@ val engineSettings get() = listOf(
     SettingGroup(
         tr("Image"),
         listOf(
+            Setting.Choice(
+                listOf("width", "height"),
+                tr("Résolution vue par le jeu"),
+                tr("« Écran » offre l'image la plus nette. Une valeur plus basse allège le GPU."),
+                listOf(resolution(0, 0), resolution(1280, 720), resolution(1600, 900), resolution(1920, 1080), resolution(2560, 1440)),
+            ),
             choice(
                 "render_scale",
                 tr("Échelle de rendu"),
@@ -180,7 +186,7 @@ val engineSettings get() = listOf(
             Setting.Toggle(
                 "gpu_turbo",
                 tr("GPU Turbo (Adreno)"),
-                tr("Demande la fréquence maximale du GPU. Augmente la chauffe et la consommation. Pilote Qualcomm uniquement."),
+                tr("Maintient la fréquence maximale du GPU. Augmente la chauffe et la consommation."),
             ),
             Setting.Toggle(
                 "async_cache",
@@ -215,12 +221,6 @@ val engineSettings get() = listOf(
                 tr("Moteur 64 bits"),
                 tr("Traduit les jeux 64 bits (x86-64)."),
                 "auto" to tr("Automatique"), "fex" to "FEX", "box64" to "Box64EC",
-            ),
-            choice(
-                "force_ssbs",
-                "Force SSBS",
-                tr("Accélère les accès mémoire sur les processeurs compatibles."),
-                "auto" to tr("Automatique"), "on" to tr("Activé"), "off" to tr("Désactivé"),
             ),
             Setting.Variables(
                 "translation_env",

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The setting "Force SSBS".
+//! Speculative store bypass, SSBS on ARM: always allowed to games.
 //!
 //! A processor may read memory before the writes that precede are finished, and start
 //! again if it was wrong. A kernel can forbid it, which protects programs that run code

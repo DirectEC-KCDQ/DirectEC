@@ -22,6 +22,7 @@ mod shaders;
 mod windows;
 
 pub use dlss::{take_back, Refusal, Replacement};
+pub use environment::power;
 pub use layout::Layout;
 pub use plan::{plan, split_arguments, EpicGame, LaunchPlan, Stack, SteamPage, Target};
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};

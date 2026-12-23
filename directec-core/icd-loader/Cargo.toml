@@ -17,6 +17,7 @@ ash = { version = "0.38", default-features = false, features = ["debug", "std"] 
 [target.'cfg(unix)'.dependencies]
 directec-bcn = { path = "../bcn" }
 directec-buffer-protocol = { path = "../buffer-protocol", features = ["client"] }
+directec-cores = { path = "../cores" }
 directec-frame-pacer = { path = "../frame-pacer" }
 directec-optiframegen = { path = "../optiframegen" }
 directec-shader-engine = { path = "../shader-engine" }

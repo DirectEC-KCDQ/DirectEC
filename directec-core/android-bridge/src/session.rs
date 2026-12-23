@@ -4,6 +4,7 @@
 
 use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
 use directec_compositor::server::{Monitor, PointerState};
+use directec_cores::pico::Wishes;
 use directec_direct_debug::Capture;
 use directec_direct_doctor::{End, Journal, Playing};
 use directec_gamepad_hub::{Hub, SOCKET};
@@ -181,6 +182,10 @@ impl Session {
                 refresh: panel.refresh,
             },
             keyboard_layout: phone.keyboard,
+            wishes: Wishes {
+                power: directec_runtime::power(launch.settings.power_mode),
+                is_turbo: launch.settings.gpu_turbo,
+            },
         };
         let (sender, events) = channel();
         let rumbles = sender.clone();

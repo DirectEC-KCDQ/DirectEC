@@ -7,6 +7,8 @@ use std::collections::VecDeque;
 /// Four seconds at 144 images per second.
 const CAPACITY: usize = 600;
 const SECOND: u64 = 1_000_000_000;
+/// Tell how fast the game goes at the moment.
+const USUAL_IMAGES: usize = 8;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Smoothness {
@@ -26,20 +28,34 @@ pub struct FrameTimes {
 }
 
 impl FrameTimes {
-    /// `time` is in nanoseconds. Another window starts over.
-    pub fn push(&mut self, window: u64, time: u64) {
+    /// `time` is in nanoseconds. Another window starts over. Returns whether the image came
+    /// later than those before it promised.
+    pub fn push(&mut self, window: u64, time: u64) -> bool {
         if self.window != window {
             self.window = window;
             self.times.clear();
         }
         // The same refresh may be reported twice.
         if self.times.back().is_some_and(|&last| time <= last) {
-            return;
+            return false;
         }
+        let is_late = self.is_late(time);
         if self.times.len() == CAPACITY {
             self.times.pop_front();
         }
         self.times.push_back(time);
+        is_late
+    }
+
+    fn is_late(&self, time: u64) -> bool {
+        let mut last = self.times.iter().rev();
+        let (Some(&newest), Some(&oldest)) = (last.next(), last.nth(USUAL_IMAGES - 1)) else {
+            return false;
+        };
+        let usual = (newest - oldest) / USUAL_IMAGES as u64;
+        let gap = time - newest;
+        // Longer, the game is loading or shows a still picture.
+        gap > usual * 3 / 2 && gap < SECOND / 2
     }
 
     pub fn smoothness(&self, now: u64) -> Smoothness {
@@ -114,5 +130,19 @@ mod tests {
         assert_eq!(times.smoothness(5 * SECOND), Smoothness::default());
         times.push(2, 2 * FRAME);
         assert_eq!(times.smoothness(2 * FRAME).fps, 1.0);
+    }
+
+    #[test]
+    fn an_image_is_late_compared_with_those_before_it() {
+        const PERIOD: u64 = 16_666_667;
+        let mut frames = FrameTimes::default();
+        // Nothing is known of the pace yet.
+        assert!((1..=9).all(|image| !frames.push(1, image * PERIOD)));
+        assert!(!frames.push(1, 10 * PERIOD + PERIOD / 4));
+        assert!(frames.push(1, 12 * PERIOD));
+        // The same refresh again, then a loading screen.
+        assert!(!frames.push(1, 12 * PERIOD));
+        assert!(!frames.push(1, 12 * PERIOD + SECOND));
+        assert!(!frames.push(2, 14 * PERIOD + SECOND));
     }
 }
