@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Launchers, installers and games that start other programs, and talk to them.
 #include "check.h"
 #include <tlhelp32.h>
 
@@ -45,7 +44,6 @@ int child_main(int count, char **arguments)
     return 96;
 }
 
-// Games made with the Unreal Engine bring a dbghelp.dll that asks this library for its reports.
 static void check_minidump(void)
 {
     BOOL(WINAPI * write)(HANDLE, DWORD, HANDLE, int, void *, void *, void *);
@@ -126,7 +124,6 @@ void test_processes(void)
     CloseHandle(mapping);
     CloseHandle(event);
 
-    // A launcher ends what it started.
     HANDLE job = CreateJobObjectA(NULL, NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = { 0 };
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Compiles recorded pipelines with the driver of this phone. The results stay in its cache,
-// or in the one the Vulkan loader of DirectEC keeps for it.
 
 #include "engine.h"
 #include "device.hpp"
@@ -22,15 +20,10 @@
 using namespace Fossilize;
 
 namespace {
-
-// Objects of a thread are destroyed after this number of pipelines, to give memory back.
 const size_t BATCH = 256;
-// Compilers of shaders recurse deeply, and threads of Android only have one mebibyte.
 const size_t STACK = 8 << 20;
-// Pipelines made from others, themselves made from others: nobody goes that far.
 const uint32_t DEEPEST = 16;
 
-// Finds the description of the program, needed to create the device.
 struct Application : StateCreatorInterface {
     const VkApplicationInfo *info = nullptr;
     const VkPhysicalDeviceFeatures2 *features = nullptr;
@@ -71,7 +64,6 @@ bool read_blob(DatabaseInterface &database, ResourceTag tag, Hash hash, std::vec
     return database.read_entry(tag, hash, &size, blob.data(), PAYLOAD_READ_NO_FLAGS);
 }
 
-// A pipeline must be compiled here, even if the program only wanted to know whether it was.
 template <typename Info> void force_compilation(const Info *info) {
     auto *create = const_cast<Info *>(info);
     create->flags &= ~VkPipelineCreateFlags(VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT |
@@ -83,7 +75,6 @@ template <typename Info> void force_compilation(const Info *info) {
                                                    VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT_KHR);
 }
 
-// A thread with its own objects: nothing is shared but the device.
 class Worker : public StateCreatorInterface {
 public:
     Worker(const DirectecReplay &replay, VulkanDevice &device, std::unique_ptr<DatabaseInterface> database)
@@ -100,7 +91,6 @@ public:
             const DirectecPipeline &wanted = replay_.pipelines[index];
             outcome_ = DIRECTEC_FAILED;
             is_unsupported_ = false;
-            // Noted first: if the driver crashes, this one is to blame.
             replay_.begin(replay_.user, thread, index);
             bool is_read = prepare(ResourceTag(wanted.tag), wanted.hash, 0) &&
                            read_blob(*database_, ResourceTag(wanted.tag), wanted.hash, blob) &&
@@ -116,7 +106,6 @@ public:
     bool enqueue_create_sampler(Hash, const VkSamplerCreateInfo *info, VkSampler *sampler) override {
         if (!device_.get_feature_filter().sampler_is_supported(info))
             return refuse();
-        // The device keeps a list of the conversions it creates.
         static std::mutex conversions;
         std::lock_guard<std::mutex> lock(conversions);
         return keep(device_.create_sampler_with_ycbcr_remap(info, sampler), *sampler, samplers_);
@@ -188,8 +177,6 @@ public:
     }
 
 private:
-    // Creates the layouts and the render passes a pipeline names: Fossilize only looks for
-    // its shaders, its samplers and the pipelines it is made from.
     bool prepare(ResourceTag tag, Hash hash, uint32_t depth) {
         if (depth > DEEPEST || !prepared_[tag].insert(hash).second)
             return depth <= DEEPEST;
@@ -335,15 +322,13 @@ std::unique_ptr<DatabaseInterface> open_archives(const DirectecReplay &replay) {
         database.reset();
     return database;
 }
-
-} // namespace
+}
 
 bool directec_replay(const DirectecReplay *replay) {
     std::unique_ptr<DatabaseInterface> database = open_archives(*replay);
     if (!database)
         return false;
 
-    // The structures found live as long as the replayer.
     Application application;
     StateReplayer replayer;
     if (replay->application) {
@@ -365,7 +350,6 @@ bool directec_replay(const DirectecReplay *replay) {
     pthread_attr_init(&attributes);
     pthread_attr_setstacksize(&attributes, STACK);
     for (uint32_t i = 1; i < replay->threads; i++) {
-        // An archive is read by one thread only.
         std::unique_ptr<DatabaseInterface> own = open_archives(*replay);
         if (!own)
             break;

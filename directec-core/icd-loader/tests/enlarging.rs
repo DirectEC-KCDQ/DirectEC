@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! A game that draws in less than the size of the screen, through the real compositor.
 #![cfg(target_os = "linux")]
 
 mod game;
@@ -14,7 +13,6 @@ fn images_are_displayed_in_the_size_of_the_screen() {
     std::env::set_var("DIRECTEC_SHARPNESS", "30");
     std::env::set_var("DIRECTEC_PANEL", "1600x720");
     let game = Game::new();
-    // 640 x 360 on a monitor of 1920 x 1080: it covers it.
     let swapchain = game.swapchain(vk::PresentModeKHR::FIFO, vk::SwapchainKHR::null());
     let sizes = |game: &Game| game.session.run(|server| server.presenter().sizes.clone());
     for id in 1..=5 {
@@ -28,7 +26,6 @@ fn images_are_displayed_in_the_size_of_the_screen() {
             server.presented(surface, commit, time);
         });
         assert_eq!(game.wait(swapchain, id, SECOND), vk::Result::SUCCESS);
-        // The display still reads the image, but the game has all of its own.
         if id == 1 {
             let free: Vec<_> = (0..3).map(|_| game.acquire(swapchain, 0)).collect();
             assert!(free.iter().all(Result::is_ok), "{free:?}");
@@ -44,7 +41,6 @@ fn images_are_displayed_in_the_size_of_the_screen() {
     }
     let sizes = sizes(&game);
     assert!(sizes.contains(&(1280, 720)), "{sizes:?}");
-    // One pass for each image.
     assert_eq!(calls(|calls| calls.draws), 5 + 3);
     game.destroy_swapchain(swapchain);
     game.finish();

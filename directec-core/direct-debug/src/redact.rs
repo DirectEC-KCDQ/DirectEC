@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Keeps secrets out of the log.
-//!
-//! Players share their logs. Steam, the launchers and the games may print
-//! tokens, cookies or passwords, so every line goes through [`redact`] before
-//! it is kept anywhere. When in doubt, it hides too much rather than too little.
 
 use std::borrow::Cow;
 use std::ops::Range;
 
 const HIDDEN: &str = "[hidden]";
 
-/// Whatever follows a name with one of these parts is a secret. Names are
-/// compared in lower case, without `_` and `-`. Sorted by first letter: every
-/// word of the log is compared.
 fn parts(first: u8) -> &'static [(&'static [u8], Name)] {
     match first {
         b'a' => &[
@@ -53,26 +45,19 @@ fn parts(first: u8) -> &'static [(&'static [u8], Name)] {
     }
 }
 
-/// Names of functions of Windows also contain "token": short values are kept.
 const SHORTEST_TOKEN: usize = 8;
 const LONGEST_NAME: usize = 64;
-/// `{"alg":"x"}` in base64.
 const SHORTEST_HEADER: usize = 15;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Name {
-    /// Followed by one value.
     Secret,
-    /// Followed by values up to the end of the line, as in HTTP headers.
     Header,
     Token,
-    /// `Bearer <token>`, without any sign.
     Bearer,
-    /// `-login <account> <password>`.
     Login,
 }
 
-/// The line without its secrets.
 pub fn redact(line: &str) -> Cow<'_, str> {
     let bytes = line.as_bytes();
     let mut kept = String::new();
@@ -101,8 +86,6 @@ pub fn redact(line: &str) -> Cow<'_, str> {
     Cow::Owned(kept)
 }
 
-/// The secret announced by a word, or inside of it. Both ends are next to
-/// ASCII characters, or are ends of the line.
 fn secret_near(bytes: &[u8], word: Range<usize>) -> Option<Range<usize>> {
     classify(bytes, &word)
         .and_then(|name| value_after(bytes, &word, name))
@@ -147,19 +130,15 @@ fn classify(bytes: &[u8], word: &Range<usize>) -> Option<Name> {
                 .find(|(part, _)| name[at..].starts_with(part))
         };
         let mut found = (0..name.len()).filter_map(known).map(|&(_, name)| name);
-        // A secret hides more than a token.
         let first = found.next()?;
         Some(found.find(|&name| name == Name::Secret).unwrap_or(first))
     }
 }
 
-/// `-name`, `+name` or `/name`, whose value comes after a space.
 fn is_option(bytes: &[u8], word: &Range<usize>) -> bool {
     bytes[word.start] == b'-' || (word.start > 0 && matches!(bytes[word.start - 1], b'+' | b'/'))
 }
 
-/// Reads `name=value`, `"name": "value"`, `"name" "value"`, `<name>value<`,
-/// `-name value` and the same escaped inside of another text.
 fn value_after(bytes: &[u8], word: &Range<usize>, name: Name) -> Option<Range<usize>> {
     let mut at = word.end;
     let is_quoted_name = quote(bytes, &mut at).is_some();
@@ -201,7 +180,6 @@ fn skip_spaces(bytes: &[u8], at: &mut usize) -> usize {
     *at - start
 }
 
-/// Length of what separates a name from its value, also encoded for a URL.
 fn sign(bytes: &[u8]) -> Option<usize> {
     match bytes {
         [b'=' | b':' | b'>', ..] => Some(1),
@@ -229,7 +207,6 @@ fn quote(bytes: &[u8], at: &mut usize) -> Option<Quote> {
     })
 }
 
-/// Where a quoted value ends. A quote escaped inside of the value is part of it.
 fn closing(bytes: &[u8], start: usize, opening: Quote) -> usize {
     let mut at = start;
     while at < bytes.len() {
@@ -248,19 +225,16 @@ fn closing(bytes: &[u8], start: usize, opening: Quote) -> usize {
     bytes.len()
 }
 
-/// The account and the password go up to the next option.
 fn end_of_login(bytes: &[u8], start: usize) -> usize {
     (start..bytes.len())
         .find(|&at| bytes[at] == b' ' && matches!(bytes.get(at + 1), Some(b'-' | b'+')))
         .unwrap_or(bytes.len())
 }
 
-/// A JSON Web Token, such as the ones of Steam, wherever it is.
 fn web_token(bytes: &[u8], word: &Range<usize>) -> Option<Range<usize>> {
     if word.len() < SHORTEST_HEADER {
         return None;
     }
-    // `{"` or `{ "` in base64.
     let start = (word.start..word.end).find(|&at| {
         let rest = &bytes[at..word.end];
         (rest.starts_with(b"eyJ") || rest.starts_with(b"eyAi")) && is_token_header(rest)
@@ -291,7 +265,6 @@ fn is_token_header(encoded: &[u8]) -> bool {
     has(br#""alg""#) || has(br#""typ""#)
 }
 
-/// The number of a Steam account.
 fn steam_id(bytes: &[u8], word: &Range<usize>) -> Option<Range<usize>> {
     const LENGTH: usize = 17;
     let start = bytes[word.clone()]
@@ -305,7 +278,6 @@ fn steam_id(bytes: &[u8], word: &Range<usize>) -> Option<Range<usize>> {
 mod tests {
     use super::*;
 
-    /// How the Epic Games launcher starts a game.
     #[test]
     fn the_account_of_epic_is_hidden() {
         let line = "Otter.exe -AUTH_LOGIN=unused -AUTH_PASSWORD=0a1b2c -AUTH_TYPE=exchangecode \
@@ -319,7 +291,6 @@ mod tests {
         assert_eq!(redact("EpicAccountId: 9f8e7d"), "EpicAccountId: [hidden]");
     }
 
-    /// Made up, with the header Steam uses.
     const JWT: &str = "eyAidHlwIjogIkpXVCIsICJhbGciOiAiRWREU0EiIH0.eyAiaXNzIjogInN0ZWFtIiB9.c2lnbmF0dXJlLXNpZ25hdHVyZQ";
     const PLAIN: &str = "A1b2C3d4E5f6G7h8";
 
@@ -404,7 +375,6 @@ mod tests {
             JWT.to_owned(),
             format!("sent {JWT} to the server"),
             format!("76561198000000001%7C%7C{JWT}"),
-            // Cut before its first dot.
             JWT[..40].to_owned(),
         ] {
             let clean = redact(&line);
@@ -432,7 +402,6 @@ mod tests {
 
     #[test]
     fn any_text_is_accepted() {
-        // Every pair of awkward characters after a name, then alone.
         let characters = [
             '"', '\'', '\\', '=', ':', '%', '3', 'D', ' ', '[', '<', '-', 'é', '\0',
         ];

@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-# Code scanning needs a public repository or GitHub Advanced Security. The job
-# is skipped as long as the repository is private, see docs/adr/0002.
 name: CodeQL
 
 on:
@@ -24,7 +22,6 @@ jobs:
       contents: read
       security-events: write
     env:
-      # Without it, files reserved to Android are only parsed, not analysed.
       CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET: aarch64-linux-android
     strategy:
       fail-fast: false
@@ -36,11 +33,10 @@ jobs:
             build-mode: none
           - language: c-cpp
             build-mode: none
-          # Kotlin is only analysed while it is being compiled.
           - language: java-kotlin
             build-mode: manual
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install the Android target
@@ -49,12 +45,12 @@ jobs:
       - name: Fetch the sources compiled into DirectEC
         if: matrix.language == 'rust' || matrix.language == 'c-cpp'
         run: bash tools/fetch_sources.sh
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         if: matrix.language == 'java-kotlin'
         with:
           distribution: temurin
           java-version: "21"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         if: matrix.language == 'java-kotlin'
         with:
           path: |
@@ -64,7 +60,6 @@ jobs:
             third_party/downloads
           key: gradle-none
           restore-keys: gradle-
-      # The site of the plugins does not always answer.
       - name: Fetch the plugins of Gradle
         if: matrix.language == 'java-kotlin'
         working-directory: android-app
@@ -74,12 +69,11 @@ jobs:
             sleep $((attempt * 20))
           done
           exit 1
-      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
-          # What others wrote is scanned in their own repositories.
           config: |
             paths-ignore:
               - third_party
@@ -87,6 +81,6 @@ jobs:
         if: matrix.language == 'java-kotlin'
         working-directory: android-app
         run: ./gradlew --console=plain --no-daemon --no-build-cache --rerun-tasks :app:compileReleaseKotlin
-      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:${{ matrix.language }}

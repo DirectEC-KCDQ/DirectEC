@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Translation of settings into the variables each component documents.
 
 use directec_auto_profiler::{
     AudioBackend, BcnMode, FrameGen, PowerMode, Settings, TranslationPreset, Tristate, Upscaler,
@@ -16,7 +15,6 @@ fn put(env: &mut Env, pairs: &[(&str, &str)]) {
     }
 }
 
-/// FEX, documented in `FEXCore/Source/Interface/Config/Config.json.in`.
 pub(crate) fn fex(preset: TranslationPreset, cache: &str, env: &mut Env) {
     let ordering: &[(&str, &str)] = match preset {
         TranslationPreset::Extreme => &[
@@ -53,18 +51,15 @@ pub(crate) fn fex(preset: TranslationPreset, cache: &str, env: &mut Env) {
         TranslationPreset::Custom => &[],
     };
     put(env, ordering);
-    // Self-checking programs must not run code cached from another session.
     let disk_cache = if preset == TranslationPreset::Compatible {
         "0"
     } else {
         "1"
     };
     put(env, &[("FEX_DISKCACHE", disk_cache)]);
-    // FEX puts the names of its files right after this.
     env.insert("FEX_DISKCACHEPATH".into(), format!("{cache}/"));
 }
 
-/// Box64, documented in `docs/USAGE.md`.
 pub(crate) fn box64(preset: TranslationPreset, cache: &str, env: &mut Env) {
     let tuning: &[(&str, &str)] = match preset {
         TranslationPreset::Extreme => &[
@@ -132,21 +127,17 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
             ("D7VK_LOG_LEVEL", level),
             ("DXVK_SHADER_CACHE_PATH", cache),
             ("DXVK_SHADER_CACHE", "1"),
-            // The same, before DXVK 2.7.
             ("DXVK_STATE_CACHE_PATH", cache),
             ("VKD3D_SHADER_CACHE_PATH", cache),
-            // The drivers of Mesa keep nothing on Android unless told to.
             ("MESA_SHADER_CACHE_DISABLE", "false"),
             ("MESA_SHADER_CACHE_DIR", cache),
             (
                 "VKD3D_DEBUG",
-                // Why a game cannot use DirectX 12 is only told here.
                 if settings.direct_debug { "warn" } else { "err" },
             ),
             ("VKD3D_SHADER_DEBUG", "none"),
         ],
     );
-    // The drivers of phones keep nothing at all: our Vulkan loader does it.
     env.insert(
         "DIRECTEC_PIPELINE_CACHE".into(),
         format!("{cache}/pipelines"),
@@ -162,13 +153,9 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     }
     let mut dxvk = Vec::new();
     if settings.fps_cap > 0 {
-        // Our loader delays the game, whatever draws it. The libraries could too, but
-        // they only read their limit once, and the player changes it during the game.
         env.insert("DIRECTEC_FPS_CAP".into(), settings.fps_cap.to_string());
     }
     if settings.vram_limit_mb > 0 {
-        // The loader clamps the Vulkan heaps, which covers D3D12 and OpenGL.
-        // DXVK also wants its own figure for the adapter description.
         env.insert(
             "DIRECTEC_VRAM_MB".into(),
             settings.vram_limit_mb.to_string(),
@@ -183,10 +170,8 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         env.insert("DXVK_CONFIG".into(), dxvk.join(";"));
     }
     if settings.async_cache {
-        // Read by GPLAsync builds, ignored by vanilla DXVK.
         put(env, &[("DXVK_ASYNC", "1")]);
     }
-    // For DirectEC Cores, which always runs.
     put(env, &[(Power::VARIABLE, power(settings.power_mode).name())]);
     if settings.gpu_turbo {
         put(env, &[("DIRECTEC_GPU_TURBO", "1")]);
@@ -212,7 +197,6 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     }
 }
 
-/// What the power mode means for DirectEC Cores.
 pub fn power(mode: PowerMode) -> Power {
     match mode {
         PowerMode::Battery => Power::Battery,

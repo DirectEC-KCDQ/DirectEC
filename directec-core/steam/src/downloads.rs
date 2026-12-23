@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! How fast the client downloads. It must not be running: it writes its
-//! settings again when it ends.
 
 use crate::vdf;
 use serde::Deserialize;
@@ -9,7 +7,6 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-/// Where the client keeps its limit, in kilobits per second.
 const LIMIT: [&str; 5] = [
     "InstallConfigStore",
     "Software",
@@ -17,10 +14,7 @@ const LIMIT: [&str; 5] = [
     "Steam",
     "DownloadThrottleKbps",
 ];
-/// One megabyte per second.
 const SLOW: &str = "8000";
-/// Read by the client when it starts. A connection is added as long as it does
-/// not slow the others down, and each has its own flow.
 const MANY_CONNECTIONS: [&str; 2] = [
     "@nClientDownloadEnableHTTP2PlatformWindows 0",
     "@fDownloadRateImprovementToAddAnotherConnection 1.0",
@@ -29,9 +23,7 @@ const MANY_CONNECTIONS: [&str; 2] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Speed {
-    /// Leaves most of the connection to the rest.
     Slow,
-    /// The client decides, within the limit the player may have set in it.
     Automatic,
     Extreme,
 }
@@ -41,12 +33,9 @@ pub fn set_speed(root: &Path, speed: Speed) -> io::Result<()> {
     set_connections(&root.join("steam_dev.cfg"), speed == Speed::Extreme)
 }
 
-/// The file also holds what connects the account: only the limit is touched, and
-/// nothing is written unless the whole file was understood.
 fn set_limit(path: &Path, speed: Speed) -> io::Result<()> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        // Written by the client the first time it runs.
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
@@ -55,7 +44,6 @@ fn set_limit(path: &Path, speed: Speed) -> io::Result<()> {
         .and_then(|steam| steam.text(LIMIT[LIMIT.len() - 1]).map(str::to_owned));
     let wanted = match speed {
         Speed::Slow => Some(SLOW),
-        // One that is not ours was chosen in Steam.
         Speed::Automatic if limit.as_deref() != Some(SLOW) => return Ok(()),
         Speed::Automatic | Speed::Extreme => None,
     };
@@ -71,7 +59,6 @@ fn set_limit(path: &Path, speed: Speed) -> io::Result<()> {
     }
 }
 
-/// Other lines are those of the player.
 fn set_connections(path: &Path, are_many: bool) -> io::Result<()> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -91,7 +78,6 @@ fn set_connections(path: &Path, are_many: bool) -> io::Result<()> {
     replace(path, &(lines.join("\n") + "\n"))
 }
 
-/// Never half written.
 fn replace(path: &Path, text: &str) -> io::Result<()> {
     let new = path.with_extension("directec");
     fs::write(&new, text)?;

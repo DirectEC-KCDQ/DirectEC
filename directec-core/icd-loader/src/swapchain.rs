@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What `VkSwapchainKHR` stands for.
 
 use crate::chain;
 use crate::entry::Device;
@@ -18,18 +17,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use wayland_client::protocol::wl_buffer::WlBuffer;
 
-/// How often a blocked game checks that the compositor is still there.
 const LIVENESS: Duration = Duration::from_millis(100);
 
-/// For a game that does not wait for the screen: one is on the screen, two on their way, the
-/// newest waits for the next refresh, and the graphics processor draws two others.
 pub const FREE_IMAGES: u32 = 6;
 
-/// What a synchronised program waits for after each image that nobody sees: without a
-/// monitor, it would draw as fast as it can.
 const HIDDEN_PERIOD: Duration = Duration::from_micros(16_667);
 
-/// The part of a swapchain reached by the events of the compositor.
 pub struct Shared {
     images: Mutex<Images<OwnedFd>>,
     changed: Condvar,
@@ -47,7 +40,6 @@ impl Shared {
         self.images.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Waits for an image that nobody uses.
     pub fn wait_free(&self, limit: Duration) -> Option<(usize, Option<OwnedFd>)> {
         let mut free = None;
         let images = self.images();
@@ -66,23 +58,16 @@ impl Shared {
     }
 }
 
-/// An image shared with the compositor. Null handles stand for what is not created yet.
 #[derive(Default)]
 pub struct Slot {
     pub image: vk::Image,
     memory: vk::DeviceMemory,
-    /// Signalled by the driver when the image is rendered, then exported.
     pub finished: vk::Semaphore,
     pub shared: Option<WlBuffer>,
     pixels: Option<Buffer>,
 }
 
 impl Slot {
-    /// Creates the image of `create`, number `index` of `owner`. `link` comes with what the
-    /// colours of the image mean.
-    ///
-    /// # Safety
-    /// `create` must be valid for the device, for a single image of `size`.
     pub unsafe fn fill(
         &mut self,
         device: &Device,
@@ -105,8 +90,6 @@ impl Slot {
         let pixels = self.pixels.insert(pixels);
 
         let mut properties = vk::AndroidHardwareBufferPropertiesANDROID::default();
-        // SAFETY: the structures are valid for the calls. The driver takes its own
-        // reference to the buffer, which can only hold this image.
         unsafe {
             self.image = device.raw.create_image(&create, None)?;
             device
@@ -143,30 +126,20 @@ impl Slot {
         Ok(())
     }
 
-    /// Takes the fence of the image out of its semaphore, which is ready for the next
-    /// one.
-    ///
-    /// # Safety
-    /// A submission that signals the semaphore must have been made.
     pub unsafe fn rendered(&self, device: &Device) -> Result<Option<OwnedFd>, vk::Result> {
         let export = vk::SemaphoreGetFdInfoKHR::default()
             .semaphore(self.finished)
             .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
-        // SAFETY: according to the caller. The driver gives the descriptor away, -1
-        // meaning none.
         unsafe {
             let fence = device.semaphores.get_semaphore_fd(&export)?;
             Ok((fence >= 0).then(|| OwnedFd::from_raw_fd(fence)))
         }
     }
 
-    /// # Safety
-    /// Nothing may use the image any more.
     pub unsafe fn destroy(&self, device: &Device) {
         if let Some(buffer) = &self.shared {
             buffer.destroy();
         }
-        // SAFETY: according to the caller; null handles are ignored.
         unsafe {
             device.raw.destroy_semaphore(self.finished, None);
             device.raw.destroy_image(self.image, None);
@@ -177,30 +150,22 @@ impl Slot {
 
 pub struct Swapchain {
     device: Arc<Device>,
-    /// `None` if nobody sees the images.
     link: Option<Arc<Link>>,
     shared: Arc<Shared>,
     slots: Vec<Slot>,
     size: (i32, i32),
     mode: AtomicI32,
-    /// Replaced by a newer swapchain.
     is_retired: AtomicBool,
-    /// What the player adds to the images.
     finishing: Option<Mutex<Finishing>>,
-    /// What `finishing` was made for, until the game was told that the player wants
-    /// something else.
     choice: Mutex<Option<Choice>>,
 }
 
 impl Swapchain {
-    /// # Safety
-    /// `info` must be valid for `device`.
     pub unsafe fn new(
         device: Arc<Device>,
         link: Option<Arc<Link>>,
         info: &vk::SwapchainCreateInfoKHR<'_>,
     ) -> Result<Self, vk::Result> {
-        // Allowed by the specification, which only speaks of a minimum.
         let least = if link.is_some() {
             FREE_IMAGES
         } else {
@@ -258,10 +223,8 @@ impl Swapchain {
             create.usage |= INPUT;
         }
         for index in 0..count {
-            // Dropping the swapchain destroys what was created before a failure.
             swapchain.slots.push(Slot::default());
             let owner = (&swapchain.shared, index);
-            // SAFETY: valid according to the caller.
             unsafe {
                 swapchain.slots[index].fill(
                     &swapchain.device,
@@ -274,9 +237,7 @@ impl Swapchain {
         }
         if let Some((link, choice)) = &shown {
             let device = swapchain.device.clone();
-            // A game shown as it is is better than none.
             let output = (&**link, info.image_color_space, *choice);
-            // SAFETY: `drop` ends it before the images.
             swapchain.finishing =
                 unsafe { Finishing::new(device, output, &create, &swapchain.images()) }
                     .inspect_err(|error| {
@@ -288,11 +249,9 @@ impl Swapchain {
         Ok(swapchain)
     }
 
-    /// The formats of the views, if the application lists them.
     fn formats(
         info: &vk::SwapchainCreateInfoKHR<'_>,
     ) -> Option<vk::ImageFormatListCreateInfo<'static>> {
-        // SAFETY: the chain of the application is valid during the creation.
         unsafe {
             chain::find(
                 info.p_next,
@@ -320,8 +279,6 @@ impl Swapchain {
         self.shared.changed.notify_one();
     }
 
-    /// Whether the player wants something else than what this swapchain adds. Only true once:
-    /// a game that does not replace it goes on as before.
     fn is_outdated(&self) -> bool {
         let Some(link) = &self.link else {
             return false;
@@ -330,15 +287,12 @@ impl Swapchain {
         choice.take_if(|choice| *choice != link.choice()).is_some()
     }
 
-    /// Waits for an image. `semaphore` and `fence` will be signalled once the
-    /// display stopped reading it; both may be null.
     pub fn acquire(
         &self,
         timeout: u64,
         semaphore: vk::Semaphore,
         fence: vk::Fence,
     ) -> Result<u32, vk::Result> {
-        // `None` is a wait without end.
         let deadline = Instant::now().checked_add(Duration::from_nanos(timeout));
         let deadline = deadline.filter(|_| timeout != u64::MAX);
         if self.is_outdated() {
@@ -386,8 +340,6 @@ impl Swapchain {
         }
     }
 
-    /// Makes `semaphore` and `fence` follow `released`, or signals them if there
-    /// is nothing to wait for.
     fn signal(
         &self,
         released: Option<OwnedFd>,
@@ -401,7 +353,6 @@ impl Swapchain {
                 .transpose()
                 .map_err(|_| vk::Result::ERROR_OUT_OF_HOST_MEMORY)
         };
-        // By specification, -1 is a fence signalled already.
         let raw = |fence: &Option<OwnedFd>| fence.as_ref().map_or(-1, AsRawFd::as_raw_fd);
         if semaphore != vk::Semaphore::null() {
             let released = copy(&released)?;
@@ -410,9 +361,7 @@ impl Swapchain {
                 .flags(vk::SemaphoreImportFlags::TEMPORARY)
                 .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD)
                 .fd(raw(&released));
-            // SAFETY: the semaphore is valid according to the application.
             unsafe { self.device.semaphores.import_semaphore_fd(&import) }?;
-            // On success, the driver closes the descriptor.
             let _ = released.map(IntoRawFd::into_raw_fd);
         }
         if fence != vk::Fence::null() {
@@ -421,18 +370,12 @@ impl Swapchain {
                 .flags(vk::FenceImportFlags::TEMPORARY)
                 .handle_type(vk::ExternalFenceHandleTypeFlags::SYNC_FD)
                 .fd(raw(&released));
-            // SAFETY: the fence is valid according to the application.
             unsafe { self.device.fences.import_fence_fd(&import) }?;
             let _ = released.map(IntoRawFd::into_raw_fd);
         }
         Ok(())
     }
 
-    /// Displays an image once `waits` are signalled. `done` is signalled when
-    /// they may be reused, unless it is null.
-    ///
-    /// # Safety
-    /// All handles must be valid, and `queue` not used by another thread.
     pub unsafe fn present(
         &self,
         queue: vk::Queue,
@@ -448,7 +391,6 @@ impl Swapchain {
         if let (Some(finishing), Some(link)) = (&self.finishing, &self.link) {
             let mut finishing = finishing.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(family) = self.device.drawing_family(queue) {
-                // SAFETY: according to the caller.
                 let shown =
                     unsafe { finishing.present(link, (queue, family), slot, index, waits, done) };
                 if let Some(shown) = shown {
@@ -462,7 +404,6 @@ impl Swapchain {
             .wait_semaphores(waits)
             .wait_dst_stage_mask(&stages)
             .signal_semaphores(&signals);
-        // SAFETY: valid according to the caller.
         let rendered = unsafe {
             self.device.raw.queue_submit(queue, &[submit], done)?;
             slot.rendered(&self.device)?
@@ -473,7 +414,6 @@ impl Swapchain {
         self.hand_over(slot, index, rendered, present_id, None)
     }
 
-    /// Ends the turn of an image that nobody sees: it is free once drawn.
     fn take_back(&self, index: u32, rendered: Option<OwnedFd>) -> Result<(), vk::Result> {
         if !self.shared.images().present(index as usize) {
             return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
@@ -499,7 +439,6 @@ impl Swapchain {
         if !self.shared.images().present(index as usize) {
             return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
         }
-        // The game may use its own again as soon as it was read.
         self.shared.release(index as usize, shown.rendered);
         let submission = finishing.submission(larger, present_id)?;
         self.send(submission, shown.plan)
@@ -528,7 +467,6 @@ impl Swapchain {
         .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)
     }
 
-    /// Gives an image to the compositor, at the time of `plan` or as the game wants.
     fn hand_over(
         &self,
         slot: &Slot,
@@ -556,7 +494,6 @@ impl Swapchain {
         let Some(link) = &self.link else {
             return vk::Result::SUCCESS;
         };
-        // About a century: enough for the longest game.
         let timeout = Duration::from_nanos(timeout.min(u64::MAX / 4));
         match link.wait_for_present(present_id, timeout) {
             Some(true) => vk::Result::SUCCESS,
@@ -568,10 +505,8 @@ impl Swapchain {
 
 impl Drop for Swapchain {
     fn drop(&mut self) {
-        // Reads the images: it ends first.
         self.finishing = None;
         for slot in &self.slots {
-            // SAFETY: the application must have stopped using the images.
             unsafe { slot.destroy(&self.device) };
         }
     }

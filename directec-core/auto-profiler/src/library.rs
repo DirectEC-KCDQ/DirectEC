@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Finds the program to start in a folder picked by the player.
 
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
 
-/// Unreal Engine hides the real program four folders deep.
 const MAX_DEPTH: usize = 5;
 const MAX_ENTRIES: usize = 50_000;
 
-/// Parts of the names of programs shipped with games that are not the game.
 const TOOLS: [&str; 18] = [
     "anticheat",
     "battleye",
@@ -34,14 +31,11 @@ const TOOLS: [&str; 18] = [
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Executable {
-    /// From the folder, with `/` between names.
     pub path: String,
     pub bytes: u64,
-    /// Installer, crash reporter… rather than the game.
     pub is_tool: bool,
 }
 
-/// Lists the programs of `folder`, the most likely game first.
 pub fn find_executables(folder: &Path) -> io::Result<Vec<Executable>> {
     let mut found = Vec::new();
     let mut entries = 0;
@@ -50,7 +44,6 @@ pub fn find_executables(folder: &Path) -> io::Result<Vec<Executable>> {
         let listing = match std::fs::read_dir(&directory) {
             Ok(listing) => listing,
             Err(error) if depth == 0 => return Err(error),
-            // One unreadable folder must not hide the others.
             Err(_) => continue,
         };
         for entry in listing.flatten() {
@@ -61,7 +54,6 @@ pub fn find_executables(folder: &Path) -> io::Result<Vec<Executable>> {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            // Links are not followed: they could lead back to a parent.
             let Ok(kind) = entry.file_type() else {
                 continue;
             };

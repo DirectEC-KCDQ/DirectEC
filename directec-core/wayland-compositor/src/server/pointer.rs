@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What games ask of the mouse: to be held, to tell its movements, to look
-//! different.
 
 use super::seat::of_client;
 use super::{Compositor, Presenter};
@@ -25,12 +23,9 @@ use wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
 };
 
-/// How the application is to treat the mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PointerState {
-    /// Only the movements matter: the mouse must not leave the window.
     pub is_locked: bool,
-    /// Name of the cursor in CSS, `none` if it is hidden or drawn by the game.
     pub cursor: &'static str,
 }
 
@@ -46,7 +41,6 @@ impl Default for PointerState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Cursor {
     Shape(Shape),
-    /// An image, with the point of it that designates.
     Image(SurfaceId, (i32, i32)),
     Hidden,
 }
@@ -97,9 +91,7 @@ fn name(shape: Shape) -> &'static str {
 }
 
 enum Hold {
-    /// The pointer does not move at all.
     Locked(ZwpLockedPointerV1),
-    /// It stays within a part of the surface.
     Confined(ZwpConfinedPointerV1),
 }
 
@@ -107,9 +99,7 @@ struct Constraint {
     surface: SurfaceId,
     hold: Hold,
     region: Option<Vec<Rect>>,
-    /// Where the pointer is to be found once unlocked.
     hint: Option<(f64, f64)>,
-    /// Whether it works again when the pointer comes back.
     persists: bool,
     is_active: bool,
 }
@@ -150,7 +140,6 @@ impl Constraints {
     }
 }
 
-/// The point of `area` closest to `position`.
 fn closest(area: Rect, (x, y): (f64, f64)) -> (f64, f64) {
     let limit = |value: f64, start: i32, size: i32| {
         let start = f64::from(start);
@@ -183,7 +172,6 @@ impl<P: Presenter> Compositor<P> {
         active.is_some_and(|constraint| matches!(constraint.hold, Hold::Locked(_)))
     }
 
-    /// Whether the client of `resource` is the one below the pointer.
     pub(super) fn has_pointer(&self, resource: &impl Resource) -> bool {
         self.surface(self.seat.pointer_focus)
             .is_some_and(|surface| surface.id().same_client_as(&resource.id()))
@@ -198,7 +186,6 @@ impl<P: Presenter> Compositor<P> {
         self.dirty = true;
     }
 
-    /// A constraint only holds while the pointer is on its surface.
     pub(super) fn update_constraints(&mut self) {
         let focus = self.seat.pointer_focus;
         self.seat.constraints.0.retain_mut(|constraint| {
@@ -211,7 +198,6 @@ impl<P: Presenter> Compositor<P> {
         });
     }
 
-    /// Brings a position back where the pointer may go.
     pub(super) fn confine(&self, position: (f64, f64)) -> (f64, f64) {
         let Some(constraint) = self.seat.constraints.active() else {
             return position;
@@ -273,7 +259,6 @@ impl<P: Presenter> Compositor<P> {
     }
 
     fn set_region(&mut self, id: &ObjectId, region: Option<&WlRegion>) {
-        // At once, instead of with the next image: Wine does not wait for it.
         if let Some(constraint) = self.seat.constraints.find(id) {
             constraint.region = region.map(super::surfaces::rectangles);
         }

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// A single pixel: 1 if both images show different scenes, for which no motion explains
-// the differences. first: previous luma, second: new luma, third: motion.
 
 @fragment
 fn main() -> @location(0) vec4<f32> {

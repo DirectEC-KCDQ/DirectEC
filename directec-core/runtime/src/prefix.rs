@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! One Windows environment per game, created and updated without user action.
 
 use crate::layout::replace_link;
 use crate::plan::{LaunchPlan, Stack};
@@ -15,8 +14,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Windows links the folders of the player to those of the system. Each game has
-/// its own, otherwise the saves of all games would be mixed.
 pub(crate) const HOME: &str = "home";
 const HOME_FOLDERS: [&str; 6] = [
     "Desktop",
@@ -29,8 +26,6 @@ const HOME_FOLDERS: [&str; 6] = [
 
 const STAMP: &str = "directec-prefix.json";
 
-/// Versions of XACT that Wine does not have, and the classes games ask Windows for. Their
-/// installer would register them.
 const CLASSES: [(&str, &str); 7] = [
     ("xactengine2_1.dll", "1f1b577e-5e5a-4e8a-ba73-c657ea8e8598"),
     ("xactengine2_2.dll", "c60fae90-4183-4a3f-b2f7-ac1dc49b0e5c"),
@@ -70,26 +65,18 @@ impl From<directec_components::Error> for PrefixError {
     }
 }
 
-/// Remembers what was applied, so that an unchanged launch copies nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Stamp {
-    /// Wine build that last ran `wineboot` here.
     wine: String,
-    /// Mono at that time, which Wine then declared to Windows.
     #[serde(default)]
     mono: String,
-    /// Destination relative to the prefix -> digest of the source archive.
     files: BTreeMap<String, String>,
 }
 
-/// What [`Prefix::update`] did, and what remains to be done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrefixUpdate {
     pub files_copied: usize,
-    /// The prefix is new, comes from another Wine build, or has to know Mono: run
-    /// `wineboot -u`.
     pub needs_boot: bool,
-    /// Windows never started here.
     pub is_new: bool,
 }
 
@@ -110,13 +97,10 @@ impl Prefix {
         self.path.join("system.reg").exists()
     }
 
-    /// Creates the prefix from `model`, see [`Self::after_boot`], or from the template
-    /// of the Wine package. False if it was already there.
     pub fn create(&self, wine: &Component, model: &Path) -> Result<bool, PrefixError> {
         if self.exists() {
             return Ok(false);
         }
-        // Built aside, then renamed: an interrupted creation starts over.
         let staging = self.path.with_extension("new");
         if staging.exists() {
             fs::remove_dir_all(&staging)?;
@@ -151,13 +135,11 @@ impl Prefix {
     }
 
     fn drive(&self, letter: char) -> PathBuf {
-        // On a Windows host, `join("c:")` would replace the whole path.
         const SUFFIX: &str = if cfg!(windows) { "_" } else { ":" };
         let name = format!("{}{SUFFIX}", letter.to_ascii_lowercase());
         self.path.join("dosdevices").join(name)
     }
 
-    /// Where a path of Windows really is, whatever its case.
     pub fn locate(&self, path: &str) -> Option<PathBuf> {
         let (drive, path) = path.split_once(':')?;
         let mut letters = drive.chars();
@@ -184,7 +166,6 @@ impl Prefix {
         found.exists().then_some(found)
     }
 
-    /// Maps the drives: `C:` is the prefix, `G:` the game, `Z:` the file system.
     pub fn map_drives(&self, game: Option<&Path>) -> io::Result<()> {
         fs::create_dir_all(self.path.join("dosdevices"))?;
         replace_link(Path::new("../drive_c"), &self.drive('c'))?;
@@ -195,10 +176,6 @@ impl Prefix {
         }
     }
 
-    /// Brings files and registry in line with the stack and the settings.
-    ///
-    /// The Windows modules only come once Windows was started: Wine would copy them, and
-    /// not register its own classes, whose names they share. To call again after a boot.
     pub fn update(
         &self,
         stack: &Stack,
@@ -223,7 +200,6 @@ impl Prefix {
                 let source = component.path.join(&file.source);
                 let entry = (source, component.sha256.clone());
                 let mut is_replaced = false;
-                // Wine always loads these names, whatever the player chose.
                 for (loaded, chosen) in [
                     ("libwow64fex.dll", &plan.translator32),
                     ("libarm64ecfex.dll", &plan.translator64),
@@ -255,7 +231,6 @@ impl Prefix {
             if windows.is_shared {
                 replace_link(source, &path)?;
             } else {
-                // Removed first: writing through a link would change what it leads to.
                 remove_if_present(&path)?;
                 fs::copy(source, &path)?;
             }
@@ -285,8 +260,6 @@ impl Prefix {
         })
     }
 
-    /// Makes the classes of the modules known to Windows. To call once it has started, and
-    /// while nothing runs.
     pub fn register_modules(&self, stack: &Stack) -> io::Result<()> {
         let files = stack.modules.iter().flat_map(|package| &package.info.files);
         let classes: Vec<_> = files
@@ -307,7 +280,6 @@ impl Prefix {
                 _ => "",
             };
             let key = format!("Software\\Classes\\{view}CLSID\\{{{class}}}\\InprocServer32");
-            // 32-bit programs see their own folder under this name.
             let library = format!("C:\\windows\\system32\\{}", file.name);
             registry.set(&key, "", &Value::String(library));
             registry.set(&key, "ThreadingModel", &Value::String("Both".into()));
@@ -326,14 +298,10 @@ impl Prefix {
         }
     }
 
-    /// To call before `wineboot -u`.
     pub fn before_boot(&self, wine: &Component) -> io::Result<()> {
         self.windows(wine).before_boot()
     }
 
-    /// Records that `wineboot -u` succeeded with this Wine build, once the server has
-    /// written the registry. The result is kept in `model` for the next games: they need
-    /// no boot.
     pub fn after_boot(&self, stack: &Stack, model: Option<&Path>) -> io::Result<()> {
         let wine = &stack.wine;
         let windows = self.windows(wine);
@@ -343,17 +311,14 @@ impl Prefix {
         if let Some(mono) = &stack.mono {
             stamp.mono.clone_from(&mono.id);
         }
-        // A model without this Mono would start Windows again for each game.
         let is_current =
             |model: &Path| model.exists() && Self::new(model).read_stamp().mono == stamp.mono;
         if let Some(model) = model.filter(|model| windows.is_shared && !is_current(model)) {
             self.keep(wine, &stamp, model)?;
         }
-        // Last: an interruption starts Windows again.
         self.write_stamp(&stamp)
     }
 
-    /// Without the components, which are those that this game chose.
     fn keep(&self, wine: &Component, stamp: &Stamp, model: &Path) -> io::Result<()> {
         let Some(models) = model.parent() else {
             return Ok(());
@@ -363,7 +328,6 @@ impl Prefix {
             fs::remove_dir_all(&staging)?;
         }
         let chosen: HashSet<&Path> = stamp.files.keys().map(Path::new).collect();
-        // The last one is where its server listens, which nobody else may enter.
         let own = ["dosdevices", STAMP, ".wineserver"].map(Path::new);
         windows::copy(&self.path, &staging, model, &|path| {
             !own.contains(&path) && !chosen.contains(path)
@@ -379,7 +343,6 @@ impl Prefix {
             mono: stamp.mono.clone(),
             files: BTreeMap::new(),
         })?;
-        // Those of the packages that were removed.
         let packages = wine.path.parent();
         for entry in fs::read_dir(models)?.flatten() {
             let is_known = packages.is_some_and(|p| p.join(entry.file_name()).exists());
@@ -405,14 +368,11 @@ impl Prefix {
         let drivers = "Software\\Wine\\Drivers";
         registry.set(drivers, "Graphics", &Value::String("wayland".into()));
         registry.set(drivers, "Audio", &Value::String(audio.into()));
-        // Crash dialogs hide the game and wait for a mouse that may not exist.
         registry.set(
             "Software\\Wine\\WineDbg",
             "ShowCrashDialog",
             &Value::Dword(0),
         );
-        // The icons that launchers put beside the clock: without a taskbar, Wine shows them
-        // in a window of their own, over the others.
         registry.set("Software\\Wine\\Explorer", "ShowSystray", &Value::Dword(0));
         if let Some(folder) = stack.mono_folder() {
             registry.set(
@@ -439,8 +399,6 @@ impl Prefix {
     }
 }
 
-/// Templates are packed as `.wine/…` and carry links to the packager's own
-/// phone in `dosdevices`, plus macOS metadata files.
 fn template_entry(path: &Path) -> Option<PathBuf> {
     let inner = path
         .strip_prefix(".wine")
@@ -654,7 +612,6 @@ mod tests {
             let plan = plan(&f.layout, &f.stack, &settings, prefix, "id", &Target::Boot);
             PathBuf::from(&plan.environment["HOME"])
         };
-        // Where Windows links the folder "Documents" of the player.
         assert!(home(f.prefix.path()).join("Documents").is_dir());
         assert_ne!(home(f.prefix.path()), home(Path::new("/other")));
     }
@@ -720,7 +677,6 @@ mod tests {
                 ..Default::default()
             },
         );
-        // Games do not start without a file there.
         assert_eq!(fs::read(&d3d9).unwrap(), b"wined3d");
         let only_ours = f.prefix.path().join("drive_c/windows/system32/d3d9.dll");
         assert!(!only_ours.exists());
@@ -749,7 +705,6 @@ mod tests {
             let folder = path.join("drive_c/windows").join(folder);
             folder.join("xactengine2_10.dll")
         });
-        // Wine starts Windows without them.
         assert!(update(&f, &settings).needs_boot);
         assert!(libraries.iter().all(|library| !library.exists()));
         f.prefix.after_boot(&f.stack, None).unwrap();
@@ -779,7 +734,6 @@ mod tests {
         f.stack.modules.clear();
         update(&f, &settings);
         assert!(!libraries[0].exists());
-        // Nothing to register: the registry is not even read.
         fs::remove_file(path.join("system.reg")).unwrap();
         f.prefix.register_modules(&f.stack).unwrap();
         assert!(!path.join("system.reg").exists());
@@ -833,7 +787,6 @@ mod tests {
         assert!(text.contains("\"Audio\"=\"directaudio\""));
     }
 
-    /// A Wine that protects its files, with the given version.
     #[cfg(unix)]
     fn sharing_wine(f: &Fixture, version: &str) -> Component {
         let profile = format!(
@@ -893,7 +846,6 @@ mod tests {
         let of_wine = |name: &str| wine.path.join("lib/wine").join(name);
         let kernel = system.join("kernel32.dll");
         assert_eq!(link(&kernel), of_wine("aarch64-windows/kernel32.dll"));
-        // Left to the setup of Wine, or chosen by the player.
         for name in ["hh.exe", "cng.sys"] {
             assert!(!system.join(name).exists(), "{name}");
         }
@@ -901,7 +853,6 @@ mod tests {
         assert!(fs::symlink_metadata(&old).is_err());
         assert_eq!(fs::read(system.join("d3d9.dll")).unwrap(), b"64");
 
-        // What wineboot does.
         write(
             &f.prefix.path().join("system.reg"),
             "WINE REGISTRY Version 2\n",
@@ -934,10 +885,8 @@ mod tests {
         ] {
             assert_eq!(link(&drive.join(path)), wine.path.join(original), "{path}");
         }
-        // Same name, other content.
         assert_eq!(fs::read(system.join("cng.sys")).unwrap(), b"of the game");
 
-        // The next game starts at once, with its own folders and its own components.
         let second = Prefix::new(f.layout.prefixes().join("second"));
         assert!(second.create(&wine, &model).unwrap());
         let drive = second.path().join("drive_c");
@@ -967,7 +916,6 @@ mod tests {
         };
         update(&f, &settings);
         assert_eq!(link(&d3d9), of_wine("aarch64-windows/d3d9.dll"));
-        // Nothing was written through the links.
         assert_eq!(
             fs::read(of_wine("aarch64-windows/d3d9.dll")).unwrap(),
             b"wined3d"
@@ -1005,12 +953,10 @@ mod tests {
         f.stack.mono = Some(install(&store, &archive));
         let now = update(&f, &Settings::default());
         assert!(now.needs_boot && !now.is_new);
-        // Wine looks for it while it starts.
         assert!(user(&f).contains(r"\\mono\\wine-mono-10\\wine-mono-10"));
         boot(&f);
         assert!(!update(&f, &Settings::default()).needs_boot);
 
-        // The next games find it in the model.
         f.prefix = Prefix::new(f.layout.prefixes().join("second"));
         assert!(create(&f));
         assert!(!update(&f, &Settings::default()).needs_boot);
@@ -1046,7 +992,6 @@ mod tests {
         assert!(system.join("only13.dll").exists());
         assert!(fs::symlink_metadata(system.join("only12.dll")).is_err());
 
-        // A model lives as long as its package.
         let next = f.layout.model(&f.stack.wine.id);
         f.prefix.after_boot(&f.stack, Some(&next)).unwrap();
         assert!(next.join("system.reg").exists() && model.exists());
@@ -1055,7 +1000,6 @@ mod tests {
         f.prefix.after_boot(&f.stack, Some(&next)).unwrap();
         assert!(next.join("system.reg").exists() && !model.exists());
 
-        // One that would write through the links.
         f.stack.wine = fixture().stack.wine;
         f.stack.wine.path = f.layout.components().join("wine/11");
         assert!(update(&f, &settings).needs_boot);

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Declarative rules turning a game and a device into [`Settings`].
 
 use crate::game::{Engine, GameReport, GraphicsApi};
 use crate::pe::Arch;
@@ -9,13 +8,10 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// Facts about the phone, collected once by the Android side.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hardware {
-    /// `Build.SOC_MODEL`, for example `SM8850`.
     pub soc: String,
-    /// Vulkan device name of the system driver.
     pub gpu: String,
     pub ram_mb: u32,
     pub android_api: u32,
@@ -24,9 +20,7 @@ pub struct Hardware {
     pub display_width: u32,
     pub display_height: u32,
     pub hdr: bool,
-    /// The system driver samples BC1 to BC7 textures.
     pub bc_textures: bool,
-    /// CPU features as listed by the kernel.
     pub cpu_features: Vec<String>,
 }
 
@@ -68,14 +62,12 @@ impl Hardware {
     }
 }
 
-/// All conditions present must hold. An absent condition always holds.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Condition {
     executable: Vec<String>,
     fingerprint: Vec<String>,
     engine: Vec<Engine>,
-    /// Matches when the game uses at least one of these.
     api: Vec<GraphicsApi>,
     arch: Option<Arch>,
     gpu: Vec<GpuFamily>,
@@ -117,7 +109,6 @@ struct Rule {
     #[serde(default)]
     when: Condition,
     set: Map<String, Value>,
-    /// Shown to the player, in French.
     reason: String,
 }
 
@@ -129,7 +120,6 @@ pub struct ProfileDb {
     rules: Vec<Rule>,
 }
 
-/// One setting changed from its default, and why.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Decision {
     pub key: String,
@@ -168,12 +158,10 @@ const PLAYER_REASON: &str = "Choix du joueur";
 const NEEDED_REASON: &str = "Le jeu demande une bibliothèque de Microsoft absente de Wine.";
 
 impl ProfileDb {
-    /// The database shipped inside the APK, covered by the APK signature.
     pub fn builtin() -> Result<Self, ProfileError> {
         Self::parse(include_bytes!("../profiles.json"))
     }
 
-    /// Accepts a downloaded database only if it was signed by DirectEC.
     pub fn from_signed(
         json: &[u8],
         signature: &[u8; 64],
@@ -191,14 +179,12 @@ impl ProfileDb {
         if db.schema != SCHEMA {
             return Err(ProfileError::UnsupportedSchema(db.schema));
         }
-        // A rule with a typo must fail here, not at game launch.
         for rule in &db.rules {
             merge(&Settings::default(), &rule.set)?;
         }
         Ok(db)
     }
 
-    /// Applies matching rules in order, then `player` (a partial settings object).
     pub fn resolve(
         &self,
         game: &GameReport,
@@ -225,7 +211,6 @@ impl ProfileDb {
         for (set, reason, by_player) in sources {
             for (key, value) in set {
                 match (combined.get_mut(key), value) {
-                    // Maps (environment, DLL overrides) accumulate.
                     (Some(Value::Object(current)), Value::Object(added)) => {
                         current.extend(added.clone());
                     }
@@ -322,7 +307,6 @@ mod tests {
             .decisions
             .iter()
             .any(|d| d.key == "modules" && !d.by_player));
-        // Adding another one does not remove it.
         let resolved = resolve(&game, r#"{"modules":{"d3dx9":true}}"#);
         assert_eq!(resolved.settings.modules.len(), 2);
         let resolved = resolve(&game, r#"{"modules":{"vcrun2010":false}}"#);

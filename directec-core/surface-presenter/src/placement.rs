@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Finds what changed between two pictures. SurfaceFlinger keeps the rest.
 
 use directec_compositor::scene::{Crop, Fit, Layer, Rect, SurfaceId};
 use std::collections::HashMap;
@@ -9,13 +8,10 @@ use std::collections::HashMap;
 pub enum Change {
     Show(SurfaceId),
     Hide(SurfaceId),
-    /// Position in the stack, from the bottom.
     Order(SurfaceId, i32),
     Geometry {
         surface: SurfaceId,
-        /// In the pixels of the image.
         source: Rect,
-        /// In the pixels of the phone.
         target: Rect,
     },
 }
@@ -27,7 +23,6 @@ struct Placement {
     target: Rect,
 }
 
-/// What SurfaceFlinger was last told.
 #[derive(Debug)]
 pub struct Placements {
     fit: Fit,
@@ -44,7 +39,6 @@ impl Placements {
         }
     }
 
-    /// The size of the display changed: every geometry is to be sent again.
     pub fn refit(&mut self, fit: Fit) {
         self.fit = fit;
         self.known.clear();
@@ -55,7 +49,6 @@ impl Placements {
         self.visible.retain(|&id| id != surface);
     }
 
-    /// Changes leading to `layers`, given from bottom to top.
     pub fn update(&mut self, layers: &[Layer]) -> Vec<Change> {
         let mut changes = Vec::new();
         let is_shown = |id| layers.iter().any(|layer| layer.surface == id);
@@ -89,7 +82,6 @@ impl Placements {
     }
 }
 
-/// SurfaceFlinger only crops at whole pixels, and refuses empty rectangles.
 fn whole_pixels(crop: Crop) -> Rect {
     let (left, top) = (crop.x.round() as i32, crop.y.round() as i32);
     let right = (crop.x + crop.width).round() as i32;
@@ -119,7 +111,6 @@ mod tests {
     }
 
     fn placements() -> Placements {
-        // A 16:9 monitor on a wider phone.
         Placements::new(Fit::new((1920, 1080), (2688, 1216)))
     }
 
@@ -158,7 +149,6 @@ mod tests {
             placements.update(&[a]),
             [Change::Hide(2), Change::Order(1, 0)]
         );
-        // Its place is remembered while it is hidden.
         assert_eq!(
             placements.update(&[a, b]),
             [Change::Order(2, 1), Change::Show(2)]

@@ -82,22 +82,17 @@ import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
 import io.github.spetnaz971.directec.ui.focusFrame
 
-/** What the side bar shows of the game being played. */
 data class SidebarState(
     val name: String,
     val smoothness: Smoothness,
-    /** As "21:45  ·  78 %". */
     val phone: String,
     val isHot: Boolean,
     val hud: Hud,
     val readings: Readings,
     val showsTouchPad: Boolean,
-    /** Frame rates that can be chosen now, with their names. */
     val limits: List<Pair<Int, String>>,
     val limit: Int,
-    /** The lower limit the heat imposes for now. */
     val coolingLimit: Int?,
-    /** The rate at which the phone holds the screen, lower than what was asked for. */
     val heldRate: Int? = null,
     val deliversShaders: Boolean,
     val findings: List<Finding>,
@@ -105,10 +100,8 @@ data class SidebarState(
     val peripherals: List<Peripheral> = emptyList(),
     val hasGyroscope: Boolean = false,
     val keyboard: KeyboardLayout = KeyboardLayout.French,
-    /** The button of the game waiting for one of the controller. */
     val awaited: Int? = null,
     val finishing: Finishing = Finishing(),
-    /** What [SteadySpeed] gives up for now. */
     val step: Step? = null,
 )
 
@@ -122,7 +115,6 @@ internal enum class Page(private val french: String, val icon: Int) {
     val label: String get() = tr(french)
 }
 
-/** What can be unfolded in a menu. */
 internal enum class Part(private val french: String) {
     Pad("Boutons virtuels"),
     Gyroscope("Visée gyroscopique"),
@@ -141,13 +133,11 @@ internal enum class Part(private val french: String) {
     val label: String get() = tr(french)
 }
 
-/** What the player unfolded, kept while the side bar is closed. */
 class SidebarLayout {
     internal var page by mutableStateOf(Page.Commands)
     internal val open = mutableStateSetOf(Part.Pad, Part.Smoothness, Part.Debug, Part.Hud)
 }
 
-/** Folds under its title, so that the bar only shows what is needed. */
 @Composable
 internal fun Section(layout: SidebarLayout, part: Part, content: @Composable ColumnScope.() -> Unit) {
     val isOpen = part in layout.open
@@ -172,7 +162,6 @@ internal fun Section(layout: SidebarLayout, part: Part, content: @Composable Col
     }
 }
 
-/** All four fit, in any language. */
 @Composable
 private fun Menus(page: Page, onSelect: (Page) -> Unit) = Row(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp)) {
     val colors = MaterialTheme.colorScheme
@@ -199,19 +188,16 @@ private fun Menus(page: Page, onSelect: (Page) -> Unit) = Row(Modifier.fillMaxWi
     }
 }
 
-/** Slides over the right side of the game, which stays visible. */
 @Composable
 fun SessionSidebar(state: SidebarState, actions: SessionActions) {
     BackHandler(onBack = actions.resume)
     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
     Box(Modifier.fillMaxSize()) {
-        // Touching the game goes back to it.
         AnimatedVisibility(visibility, enter = fadeIn()) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f))))
-                    // A controller would stop there, without seeing where it is.
                     .focusProperties { canFocus = false }
                     .clickable(interactionSource = null, indication = null, onClick = actions.resume),
             )
@@ -228,10 +214,8 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
     val layout = actions.layout
     val input = LocalInputModeManager.current
     LaunchedEffect(Unit) {
-        // After a touch, nothing can be reached with a controller until Android is told of it.
         if (state.peripherals.isNotEmpty()) input.requestInputMode(InputMode.Keyboard)
         first.requestFocus()
-        // Nobody opens the bar twice in a row to leave.
         if (layout.page == Page.Leave) layout.page = Page.Commands
     }
     Surface(
@@ -309,7 +293,6 @@ private fun stepLine(step: Step): String =
     if (step.images == 1) tr("Limite de {0} pour garder une vitesse stable.", step.limit)
     else tr("{0} images par seconde, dont {1} calculées par le jeu.", step.limit, step.drawn)
 
-/** No application may stop the charge: the phone itself can, on some models. */
 @Composable
 private fun BatteryAdvice(readings: Readings, openSettings: () -> Unit) {
     val heat = readings.battery?.takeIf { readings.isPlugged && it >= HOT_BATTERY } ?: return
@@ -372,7 +355,6 @@ private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) {
     Help(tr("Pendant la partie, faites glisser le HUD pour le placer."))
 }
 
-/** What the measure says now, or why it says nothing. */
 private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): String {
     val known = lines.filter { it.second != null }
     return when {
@@ -390,7 +372,6 @@ private fun Figure(value: String, label: String) = Column {
     Help(label)
 }
 
-/** A game does not always save when it is asked to stop. */
 @Composable
 private fun Closing(actions: SessionActions) {
     Panel(Modifier.fillMaxWidth(), tr("Fermer le jeu ?")) {

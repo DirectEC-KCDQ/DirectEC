@@ -8,7 +8,6 @@ import io.github.spetnaz971.directec.core.tr
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** How fast Steam downloads. The names are those of the core. */
 @Serializable
 enum class SteamSpeed(private val french: String, private val effect: String) {
     @SerialName("slow")
@@ -28,7 +27,6 @@ enum class SteamSpeed(private val french: String, private val effect: String) {
     val help: String get() = tr(effect)
 }
 
-/** As Steam names the languages, the best first. It adds English by itself. */
 fun steamLanguages(language: Language): List<String> = when (language) {
     Language.Spanish -> listOf("spanish", "latam")
     Language.Portuguese -> listOf("brazilian", "portuguese")
@@ -36,14 +34,11 @@ fun steamLanguages(language: Language): List<String> = when (language) {
     Language.System, Language.French -> listOf("french")
 }
 
-/** What a session has to announce: once each, and never what was obtained before it. */
 class AchievementNews(
-    /** Seconds since 1970. */
     private val since: Long,
 ) {
     private val announced = mutableSetOf<String>()
 
-    /** The first obtained comes first. */
     fun of(achievements: List<Achievement>): List<Achievement> = achievements
         .filter { it.isUnlocked && it.unlockedAt >= since && announced.add(it.id) }
         .sortedBy { it.unlockedAt }

@@ -26,7 +26,6 @@ import kotlinx.coroutines.withContext
 
 private const val ANSWER = "${BuildConfig.APPLICATION_ID}.UPDATE_ANSWER"
 
-/** Why an update was refused. */
 enum class UpdateProblem { Unreachable, Incomplete, NotOurs, Refused }
 
 sealed interface UpdateState {
@@ -40,13 +39,11 @@ sealed interface UpdateState {
 
     data class Downloading(val bytes: Long, val total: Long) : UpdateState
 
-    /** Android asks the player. */
     data object Installing : UpdateState
 
     data class Failed(val problem: UpdateProblem) : UpdateState
 }
 
-/** Hexadecimal, as GitHub writes it. */
 fun sha256Of(file: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
@@ -62,7 +59,6 @@ fun sha256Of(file: File): String {
 
 private fun signersOf(info: PackageInfo?): Set<Signature> = info?.signingInfo?.apkContentsSigners.orEmpty().toSet()
 
-/** Whether [apk] is DirectEC, made by the same hands. */
 private fun isOurs(context: Context, apk: File): Boolean {
     val packages = context.packageManager
     val flags = PackageManager.GET_SIGNING_CERTIFICATES
@@ -71,7 +67,6 @@ private fun isOurs(context: Context, apk: File): Boolean {
     return offered?.packageName == context.packageName && own.isNotEmpty() && signersOf(offered) == own
 }
 
-/** Replaces DirectEC by its last version, once the player and Android agree. */
 class Updates(
     private val context: Context,
     private val news: News,
@@ -93,7 +88,6 @@ class Updates(
         }
     }
 
-    /** Returns whether the file was received and accepted. */
     suspend fun fetch(update: Update): Boolean {
         val file = File(context.cacheDir, "update/${update.sha256}.apk")
         val problem = try {
@@ -118,7 +112,6 @@ class Updates(
         return true
     }
 
-    /** DirectEC is closed by Android when it succeeds. */
     suspend fun install(update: Update) {
         val file = File(context.cacheDir, "update/${update.sha256}.apk")
         val isInstalled = try {
@@ -158,7 +151,6 @@ private suspend fun installPackage(context: Context, apk: File): Boolean {
             }
         }
         ContextCompat.registerReceiver(context, receiver, IntentFilter(ANSWER), ContextCompat.RECEIVER_NOT_EXPORTED)
-        // Android writes its answer in it, which it can only do if it may be changed.
         val answer = PendingIntent.getBroadcast(
             context, id, Intent(ANSWER).setPackage(context.packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,

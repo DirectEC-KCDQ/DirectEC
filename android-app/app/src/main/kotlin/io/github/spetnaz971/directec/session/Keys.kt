@@ -6,16 +6,11 @@ import android.view.KeyEvent
 
 private const val SHIFT = 42
 
-/** Position of the letters on a keyboard, from A to Z, in `linux/input-event-codes.h`. */
 private val LETTERS = intArrayOf(
     30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50,
     49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44,
 )
 
-/**
- * Key to press for events without a physical key: those of the on-screen
- * keyboard. Null if there is none.
- */
 fun codeOf(keyCode: Int): Int? = when (keyCode) {
     in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> LETTERS[keyCode - KeyEvent.KEYCODE_A]
     KeyEvent.KEYCODE_0 -> 11
@@ -58,7 +53,6 @@ fun codeOf(keyCode: Int): Int? = when (keyCode) {
     else -> null
 }
 
-/** Keys Android keeps for itself. */
 fun belongsToPhone(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_BACK,
     KeyEvent.KEYCODE_HOME,

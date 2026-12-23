@@ -6,7 +6,6 @@ plugins {
     alias(libs.plugins.serialization) apply false
 }
 
-// Lets the outputs live on another disk.
 System.getenv("DIRECTEC_BUILD_DIR")?.let { root ->
     allprojects { layout.buildDirectory = file("$root/${project.name}") }
 }

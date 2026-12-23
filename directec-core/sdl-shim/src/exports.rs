@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The functions themselves, named and declared as in the headers of SDL.
-//!
-//! Handles are the number of the device plus one: a stale one is harmless.
-//!
-//! # Safety
-//! Pointers follow the documentation of SDL.
 #![allow(non_snake_case, clippy::missing_safety_doc)]
 
 use crate::devices::{hat, joystick_axis, Device, Devices, JOYSTICK_AXES, JOYSTICK_BUTTONS};
@@ -25,7 +19,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 struct Connection {
-    /// `None` once the application is gone.
     socket: Option<Arc<OwnedFd>>,
     wake: Arc<OwnedFd>,
     devices: Devices,
@@ -49,11 +42,9 @@ impl Connection {
     }
 
     fn ticks(&self) -> u32 {
-        // Wraps around after 49 days, as documented.
         self.start.elapsed().as_millis() as u32
     }
 
-    /// Next event, after reading as few messages as possible.
     fn next(&mut self) -> Option<RawEvent> {
         loop {
             if let Some(event) = self.devices.events.pop_front() {
@@ -85,7 +76,6 @@ fn connection() -> MutexGuard<'static, Option<Connection>> {
     CONNECTION.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Runs `read` on an open device, or returns the default value.
 fn with<T: Default>(handle: *mut c_void, read: impl FnOnce(&mut Device) -> T) -> T {
     let instance = handle as isize as i32 - 1;
     let mut connection = connection();
@@ -116,13 +106,10 @@ fn close(handle: *mut c_void, count: impl FnOnce(&mut Device) -> &mut u32) {
     }
 }
 
-/// Lives until the device is closed, as documented.
 fn name(handle: *mut c_void) -> *const c_char {
     let address = with(handle, |device| device.name.as_ptr() as usize);
     address as *const c_char
 }
-
-// SDL
 
 #[no_mangle]
 pub extern "C" fn SDL_Init(_flags: u32) -> c_int {
@@ -180,7 +167,6 @@ pub extern "C" fn SDL_RegisterEvents(count: c_int) -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn SDL_PushEvent(event: *const RawEvent) -> c_int {
     let mut connection = connection();
-    // SAFETY: a valid event according to the caller.
     let (Some(connection), Some(event)) = (connection.as_mut(), unsafe { event.as_ref() }) else {
         return -1;
     };
@@ -191,7 +177,6 @@ pub unsafe extern "C" fn SDL_PushEvent(event: *const RawEvent) -> c_int {
 
 #[no_mangle]
 pub unsafe extern "C" fn SDL_WaitEventTimeout(event: *mut RawEvent, timeout: c_int) -> c_int {
-    // Negative values wait without end.
     let limit = u64::try_from(timeout).map(Duration::from_millis).ok();
     let start = Instant::now();
     loop {
@@ -202,7 +187,6 @@ pub unsafe extern "C" fn SDL_WaitEventTimeout(event: *mut RawEvent, timeout: c_i
             };
             if let Some(next) = connection.next() {
                 if !event.is_null() {
-                    // SAFETY: valid according to the caller.
                     unsafe { event.write(next) };
                 }
                 return 1;
@@ -213,7 +197,6 @@ pub unsafe extern "C" fn SDL_WaitEventTimeout(event: *mut RawEvent, timeout: c_i
         if left.is_some_and(|left| left.is_zero()) {
             return 0;
         }
-        // Other threads use the connection meanwhile.
         let mut fds = vec![PollFd::new(&wake, PollFlags::IN)];
         if let Some(socket) = &socket {
             fds.push(PollFd::new(socket, PollFlags::IN));
@@ -223,8 +206,6 @@ pub unsafe extern "C" fn SDL_WaitEventTimeout(event: *mut RawEvent, timeout: c_i
         let _ = rustix::io::read(&wake, &mut [0; 8]);
     }
 }
-
-// Joysticks
 
 #[no_mangle]
 pub extern "C" fn SDL_JoystickEventState(state: c_int) -> c_int {
@@ -271,7 +252,6 @@ pub extern "C" fn SDL_JoystickGetSerial(_joystick: *mut c_void) -> *const c_char
     ptr::null()
 }
 
-/// `SDL_JOYSTICK_TYPE_GAMECONTROLLER`, or unknown.
 #[no_mangle]
 pub extern "C" fn SDL_JoystickGetType(joystick: *mut c_void) -> c_int {
     with(joystick, |_| 1)
@@ -281,7 +261,6 @@ pub extern "C" fn SDL_JoystickGetType(joystick: *mut c_void) -> c_int {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Guid([u8; 16]);
 
-/// Same content as SDL: bus, vendor, product and version.
 #[no_mangle]
 pub extern "C" fn SDL_JoystickGetGUID(joystick: *mut c_void) -> Guid {
     const USB: u16 = 3;
@@ -304,7 +283,6 @@ pub unsafe extern "C" fn SDL_JoystickGetGUIDString(guid: Guid, text: *mut c_char
     }
     let digits: String = guid.0.iter().map(|byte| format!("{byte:02x}")).collect();
     let length = digits.len().min(size - 1);
-    // SAFETY: `text` has room for `size` bytes according to the caller.
     unsafe {
         ptr::copy_nonoverlapping(digits.as_ptr(), text.cast(), length);
         text.add(length).write(0);
@@ -387,11 +365,8 @@ pub extern "C" fn SDL_JoystickRumbleTriggers(
     -1
 }
 
-// Controllers
-
 #[no_mangle]
 pub unsafe extern "C" fn SDL_GameControllerAddMapping(_mapping: *const c_char) -> c_int {
-    // Android already knows the layout of every controller.
     0
 }
 
@@ -437,9 +412,6 @@ pub extern "C" fn SDL_GameControllerGetButton(controller: *mut c_void, button: c
         device.pad.buttons.checked_shr(button).unwrap_or(0) as u8 & 1
     })
 }
-
-// Haptics: vibrations go through `SDL_JoystickRumble`. Wine refuses to load SDL
-// if one of these is missing, and calls none for a joystick that is not haptic.
 
 #[no_mangle]
 pub extern "C" fn SDL_JoystickIsHaptic(_joystick: *mut c_void) -> c_int {

@@ -2,34 +2,20 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use serde::{Deserialize, Serialize};
 
-/// Role of a component in the stack. The names used by WCP packages in the wild
-/// are inconsistent, [`Kind::from_package_type`] accepts all known spellings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
-    /// Wine or Proton: the ARM64 Windows layer.
     Wine,
-    /// Direct3D 8 to 11.
     Dxvk,
-    /// Direct3D 12.
     Vkd3d,
-    /// DirectDraw and Direct3D up to 7.
     D7vk,
-    /// x86-64 and x86 translators from FEX.
     Fex,
-    /// x86 translator from Box64 for 32-bit programs.
     Wowbox64,
-    /// x86-64 translator from Box64 (experimental upstream).
     Box64ec,
-    /// Vulkan driver (Turnip, PanVK, RADV).
     GpuDriver,
-    /// Shared libraries Wine loads at run time (FreeType, FFmpeg…).
     RuntimeLibs,
-    /// Libraries of Microsoft that Wine lacks, or that some games prefer to its own.
     WindowsModules,
-    /// Runs the programs made for .NET Framework, which Wine leaves to Mono.
     Mono,
-    /// Answers the games that ask for DLSS with the upscaler of another maker.
     Upscaler,
 }
 
@@ -49,7 +35,6 @@ impl Kind {
         Kind::Upscaler,
     ];
 
-    /// Directory name, also used as the stable identifier in JSON.
     pub fn slug(self) -> &'static str {
         match self {
             Kind::Wine => "wine",

@@ -1,11 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-"""Writes the filter of system calls that Android puts on its applications.
-
-usage: app_filter.py <libandroid_runtime.so of the phone, ARM64> <file for bwrap --seccomp>
-
-The library holds the table of the calls allowed. Its function `set_app_seccomp_filter`
-surrounds it with the same instructions as here."""
 
 import struct
 import sys
@@ -16,7 +10,6 @@ TRAP = 0x00030000
 
 
 def places(library, wanted):
-    """Offsets of the symbols `wanted`, exported by `library`."""
     segments, headers = struct.unpack_from("<QQ", library, 32)
     segment_size, segment_count, header_size, header_count = struct.unpack_from("<HHHH", library, 54)
     loaded = [struct.unpack_from("<IIQQQQ", library, segments + i * segment_size) for i in range(segment_count)]
@@ -36,10 +29,10 @@ def main(source, output):
     found = places(library, ("arm64_app_filter", "arm64_app_filter_size"))
     count, = struct.unpack_from("<Q", library, found["arm64_app_filter_size"])
     table = library[found["arm64_app_filter"]:][:count * 8]
-    program = struct.pack("<HBBI", LOAD, 0, 0, 4)  # architecture
+    program = struct.pack("<HBBI", LOAD, 0, 0, 4)
     program += struct.pack("<HBBI", JUMP_IF_EQUAL, 1, 0, AARCH64)
     program += struct.pack("<HBBI", RETURN, 0, 0, TRAP)
-    program += struct.pack("<HBBI", LOAD, 0, 0, 0)  # number of the call
+    program += struct.pack("<HBBI", LOAD, 0, 0, 0)
     program += table + struct.pack("<HBBI", RETURN, 0, 0, TRAP)
     open(output, "wb").write(program)
     print(f"{count} instructions in the table of Android")

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Compiles Fossilize, and the C++ code between it and this crate.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-/// The NDK keeps its C++ compiler next to its linker, whose place is known.
 fn select_android_compiler() {
     let is_known = env::var_os("CXX_aarch64_linux_android").is_some();
     let linker = env::var("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER");
@@ -24,7 +22,6 @@ fn select_android_compiler() {
     } else {
         "llvm-ar"
     };
-    // Read by `cc`.
     env::set_var("CC_aarch64_linux_android", &linker);
     env::set_var(
         "CXX_aarch64_linux_android",
@@ -65,8 +62,6 @@ fn main() {
     c.files([root.join("miniz/miniz.c"), root.join("cli/volk/volk.c")])
         .include(root.join("khronos"))
         .include(root.join("cli/volk"))
-        // On x86 only, where this is allowed, miniz reads numbers wherever they are. Zig
-        // checks the tests, and would end them there.
         .flag_if_supported("-fno-sanitize=alignment")
         .warnings(false)
         .compile("directec_shader_c");
@@ -98,8 +93,6 @@ fn main() {
             .map(|name| root.join(name)),
         )
         .include(spirv)
-        // Archives come from other players: a malformed one ends the process, which does
-        // nothing else, instead of being misread.
         .flag("-includehardening.h")
         .flag("-fno-exceptions")
         .flag("-fvisibility=hidden")
@@ -113,14 +106,12 @@ fn main() {
         let output = PathBuf::from(env::var("OUT_DIR").unwrap());
         for name in ["c++_static", "c++abi"] {
             let file = format!("lib{name}.a");
-            // Only the compiler knows where it keeps it.
             let found = compiler
                 .to_command()
                 .arg(format!("-print-file-name={file}"))
                 .output()
                 .expect("the compiler of the NDK must run");
             let found = String::from_utf8_lossy(&found.stdout);
-            // Its folder also has a static C library, which must never be found there.
             fs::copy(found.trim(), output.join(&file)).expect("the NDK must have its C++ library");
             println!("cargo:rustc-link-lib=static={name}");
         }

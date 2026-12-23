@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// A controller, by each of the interfaces that games use. The bench plugs it in.
 #include "check.h"
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <xinput.h>
 
-// Buttons of the bench, in the order of SDL.
 enum { A = 1 << 0, X = 1 << 2, START = 1 << 6, LEFT_SHOULDER = 1 << 9, UP = 1 << 11 };
 
 typedef DWORD(WINAPI *XInputGetState_t)(DWORD, XINPUT_STATE *);
@@ -62,7 +60,6 @@ static void check_direct_input(void)
     IDirectInput8_Release(input);
 }
 
-// Games that know XInput leave aside the devices whose path has IG_.
 static void check_raw_devices(void)
 {
     RAWINPUTDEVICELIST list[64];
@@ -119,7 +116,6 @@ void test_gamepad(void)
             state.Gamepad.bRightTrigger);
         CHECK(state.Gamepad.wButtons == (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_START |
                                          XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_DPAD_UP));
-        // Up is positive for XInput.
         CHECK(state.Gamepad.sThumbLX > 32000 && state.Gamepad.sThumbLY > 32000);
         CHECK(abs(state.Gamepad.sThumbRX + 16384) < 300 && abs(state.Gamepad.sThumbRY + 16384) < 300);
         CHECK(state.Gamepad.bLeftTrigger == 255 && !state.Gamepad.bRightTrigger);

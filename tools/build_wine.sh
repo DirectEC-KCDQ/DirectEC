@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-# Builds the Wine of Proton for Android from the sources of Valve, with the patches of
-# patches/copyleft-export/wine. Runs on Linux (x86-64). usage: build_wine.sh <work folder>
-# Needs: ANDROID_NDK_HOME, a C compiler, autoconf, bison, flex, perl, pkg-config,
-# wayland-scanner, FreeType, zstd. Uses ccache if there is one.
 set -euo pipefail
 mkdir -p "$1"
 work=$(cd "$1" && pwd)
@@ -65,7 +61,6 @@ llvm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 compiler="$llvm/aarch64-linux-android31-clang"
 path="$work/mingw/bin:$PATH"
 if command -v ccache > /dev/null; then
-    # Found first, ccache runs the next compiler of the same name.
     mkdir -p "$work/ccache-bin"
     ln -sf "$(command -v ccache)" "$work/ccache-bin/clang"
     path="$work/ccache-bin:$path"
@@ -74,10 +69,6 @@ fi
 build="$work/build"
 mkdir -p "$build"
 if [ ! -f "$build/Makefile" ]; then
-    # Names of the libraries that DirectEC provides: see directec-core/runtime/src/layout.rs.
-    # libEGL.so.1 is the name of Mesa: libEGL.so would be that of Android, without OpenGL.
-    # Without --rosegment, the NDK makes a wine-preloader of 2 GB.
-    # GStreamer is only for winegstreamer.so, which keeps what it uses of it.
     media_flags=""
     for folder in include/gstreamer-1.0 lib/gstreamer-1.0/include include/glib-2.0 lib/glib-2.0/include; do
         media_flags+=" -I$media/$folder"

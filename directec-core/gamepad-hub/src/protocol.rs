@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Messages between the application and Wine. Each fits in one packet.
 
-/// Name of the socket in `XDG_RUNTIME_DIR`.
 pub const SOCKET: &str = "gamepads";
-/// Controllers at the same time.
 pub const SLOTS: usize = 8;
 const NAME: usize = 64;
 const PAD: usize = 24;
-/// Size of the longest message.
 pub const MAX_MESSAGE: usize = 2 + PAD + NAME;
 
-/// Bits of [`Pad::buttons`], in the order of SDL.
 pub mod button {
     pub const A: u32 = 0;
     pub const B: u32 = 1;
@@ -31,8 +26,6 @@ pub mod button {
     pub const COUNT: u32 = 15;
 }
 
-/// Indices of [`Pad::axes`], in the order of SDL. Sticks go right and down,
-/// triggers only have positive values.
 pub mod axis {
     pub const LEFT_X: usize = 0;
     pub const LEFT_Y: usize = 1;
@@ -43,10 +36,8 @@ pub mod axis {
     pub const COUNT: usize = 6;
 }
 
-/// A controller and the state of its controls.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pad {
-    /// USB identifiers. Games choose the pictures of the buttons after them.
     pub vendor: u16,
     pub product: u16,
     pub version: u16,
@@ -55,7 +46,6 @@ pub struct Pad {
     pub name: String,
 }
 
-/// Sent to Wine when something changes. `pad` is `None` once disconnected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
     pub slot: u8,
@@ -111,11 +101,9 @@ impl Update {
     }
 }
 
-/// Sent by Wine to make a controller vibrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rumble {
     pub slot: u8,
-    /// Strengths of the heavy and light motors.
     pub low: u16,
     pub high: u16,
     pub milliseconds: u32,
@@ -162,7 +150,6 @@ mod tests {
             pad: Some(pad.clone()),
         };
         assert_eq!(Update::decode(&update(&pad).encode()), Some(update(&pad)));
-        // Cut between two letters, never inside one.
         pad.name = "é".repeat(40);
         let message = update(&pad).encode();
         assert_eq!(message.len(), MAX_MESSAGE);

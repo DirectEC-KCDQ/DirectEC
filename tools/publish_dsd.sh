@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-# Counts a contribution, and replaces the content of the branch `dsd` with the result.
-# The branch has a single commit: replaced packs leave nothing behind. When another
-# contribution came first, everything is done again on top of it.
-# usage: publish_dsd.sh <dsd program> <zip> <contributor>   Needs DSD_SIGNING_KEY.
 set -euo pipefail
 dsd=$(realpath "$1")
 zip=$(realpath "$2")
@@ -32,7 +28,6 @@ for attempt in 1 2 3 4 5 6 7 8; do
     rm -f "$GIT_INDEX_FILE"
     GIT_WORK_TREE="$library" git add -A -f .
     commit=$(git commit-tree "$(git write-tree)" -m "Shared shaders")
-    # Refused if the branch is not the one the work started from.
     if git push -q --force-with-lease="refs/heads/dsd:$old" origin "$commit:refs/heads/dsd"; then
         echo "$report"
         exit 0

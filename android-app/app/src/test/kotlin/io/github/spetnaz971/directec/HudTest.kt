@@ -44,9 +44,7 @@ class SensorsTest {
     fun `the load is the one of all the cores between two readings`() {
         val meter = CpuMeter(cores = 8, ticksPerSecond = 100)
         assertNull(meter.load(1_000, mapOf(10 to 5_000L)))
-        // Two cores of eight for a second, one of them by a new process.
         assertEquals(25, meter.load(2_000, mapOf(10 to 5_100L, 11 to 100L)))
-        // A process that ended takes nothing back.
         assertEquals(13, meter.load(3_000, mapOf(11 to 200L)))
         assertEquals(0, meter.load(4_000, mapOf(11 to 200L)))
     }
@@ -100,7 +98,6 @@ class SensorsTest {
         assertEquals(listOf("Chauffe" to "64 %"), hudLines(chip, none, Readings(heat = 64)))
         val known = Readings(cpuHeat = 71.44, gpuHeat = 66.0, heat = 64)
         assertEquals(listOf("T° CPU" to "71,4 °C", "T° GPU" to "66,0 °C"), hudLines(chip, none, known))
-        // What a charging battery receives is not what the game takes.
         assertEquals(listOf("Conso" to "secteur"), hudLines(setOf(Measure.Power), none, Readings(watts = 33.0, isPlugged = true)))
     }
 }
@@ -109,7 +106,6 @@ class HeatGuardTest {
     private val guard = HeatGuard(floor = 30, listOf(144, 72, 48, 36, 28))
     private var now = 0L
 
-    /** The limit after [seconds] at this heat. */
     private fun after(seconds: Int, share: Int?, fps: Double = 140.0, wanted: Int = 0, status: Int = 0): Int {
         var limit = -1
         repeat(seconds) {
@@ -123,7 +119,6 @@ class HeatGuardTest {
     fun `a warm phone changes nothing`() {
         assertEquals(0, after(600, 90))
         assertEquals(72, after(600, null, wanted = 72))
-        // A short peak neither.
         assertEquals(0, after(4, 99))
         assertEquals(0, after(1, 90))
         assertEquals(0, after(4, 99))
@@ -133,7 +128,6 @@ class HeatGuardTest {
     fun `a hot phone goes down to 30 at once, then back step by step`() {
         assertEquals(0, after(300, 94))
         assertEquals(30, after(8, 95))
-        // Between the two, the limit stays: it would go back and forth.
         assertEquals(30, after(300, 90, fps = 30.0))
         assertEquals(36, after(32, 70, fps = 30.0))
         assertEquals(48, after(32, 70, fps = 36.0))
@@ -146,7 +140,6 @@ class HeatGuardTest {
     fun `the limit never goes under 30`() {
         assertEquals(30, after(600, 100, fps = 55.0))
         guard.release()
-        // It would change nothing for a game that is slower.
         assertEquals(0, after(600, 100, fps = 28.0))
         assertEquals(24, after(600, 100, fps = 24.0, wanted = 24))
     }
@@ -165,7 +158,6 @@ class HeatGuardTest {
         guard.floor = 60
         assertEquals(60, after(1, 90, fps = 30.0))
         assertEquals(72, after(32, 70, fps = 60.0))
-        // A limit already raised is not the lowest.
         guard.floor = 30
         assertEquals(72, after(1, 90, fps = 72.0))
     }

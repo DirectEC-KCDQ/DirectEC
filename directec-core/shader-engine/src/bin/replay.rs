@@ -1,14 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! `directec-replay <job>`: compiles the pipelines a job lists, in a process of its own.
-//!
-//! Drivers crash on some of them: whoever started this program reads which ones on its
-//! output, and starts it again without them. It stops when its input is closed. The job
-//! has one `name value` per line, and the output one event per line:
-//!
-//! - `begin <thread> <index>`: the driver receives a pipeline of the job;
-//! - `end <thread> <index> <compiled|unsupported|failed>`;
-//! - `done`.
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
 mod program {
@@ -22,7 +13,6 @@ mod program {
     static IS_CANCELLED: AtomicBool = AtomicBool::new(false);
 
     struct Job {
-        /// Name of the process of the game, after which the shaders are kept.
         program: String,
         replay: Replay,
     }
@@ -65,7 +55,6 @@ mod program {
         Some(job)
     }
 
-    /// Each line is written at once: the next moment may be the last one.
     fn tell(line: std::fmt::Arguments<'_>) {
         let line = format!("{line}\n");
         if std::io::stdout().lock().write_all(line.as_bytes()).is_err() {
@@ -98,7 +87,6 @@ mod program {
         let path = std::env::args_os().nth(1).ok_or("no job")?;
         let job = parse(&std::fs::read_to_string(path)?).ok_or("invalid job")?;
         let name = CString::new(job.program)?;
-        // SAFETY: the name is a valid string.
         unsafe { libc::prctl(libc::PR_SET_NAME, name.as_ptr()) };
         enter_sandbox()?;
         std::thread::spawn(|| {

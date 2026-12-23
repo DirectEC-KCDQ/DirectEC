@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use std::path::{Path, PathBuf};
 
-/// Directory layout. `files` is `Context.getFilesDir()`, `native_libs` is
-/// `ApplicationInfo.nativeLibraryDir`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub files: PathBuf,
@@ -26,7 +24,6 @@ impl Layout {
         self.files.join("prefixes")
     }
 
-    /// A Windows environment as this Wine makes it, that new games start from.
     pub fn model(&self, wine: &str) -> PathBuf {
         self.models().join(wine)
     }
@@ -35,7 +32,6 @@ impl Layout {
         self.files.join("windows")
     }
 
-    /// Sockets live here. Kept short: a Unix socket path is limited to 107 bytes.
     pub fn run(&self) -> PathBuf {
         self.files.join("run")
     }
@@ -48,32 +44,25 @@ impl Layout {
         self.files.join("logs")
     }
 
-    /// Links giving the libraries of the APK the names Wine expects.
     pub fn shims(&self) -> PathBuf {
         self.files.join("shims")
     }
 
-    /// Shader and translated-code caches of one game.
     pub fn cache(&self, fingerprint: &str) -> PathBuf {
         self.caches().join(fingerprint)
     }
 
-    /// Those of all the games.
     pub fn caches(&self) -> PathBuf {
         self.files.join("cache")
     }
 
-    /// `(name expected by Wine, library shipped in the APK)`.
     pub const SHIMS: [(&'static str, &'static str); 4] = [
         ("libvulkan.so.1", "libdirectec_vulkan.so"),
         ("libasound.so", "libdirectec_alsa.so"),
-        // Wine tries both names.
         ("libSDL2-2.0.so", "libdirectec_sdl.so"),
         ("libSDL2-2.0.so.0", "libdirectec_sdl.so"),
     ];
 
-    /// Creates the directories and refreshes the shims. The native library
-    /// directory changes on every update of the application, hence the rewrite.
     pub fn prepare(&self) -> std::io::Result<()> {
         for directory in [
             self.components(),
@@ -104,7 +93,6 @@ pub(crate) fn replace_link(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
 
-/// The development host has no use for links; a text file is enough for tests.
 #[cfg(not(unix))]
 pub(crate) fn replace_link(target: &Path, link: &Path) -> std::io::Result<()> {
     std::fs::write(link, target.to_string_lossy().as_bytes())

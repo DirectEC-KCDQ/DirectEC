@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The engine the player chose.
 
 use crate::aaudio::AAudio;
 use crate::opensl::OpenSl;
@@ -14,7 +13,6 @@ pub enum Output {
 
 impl Engine for Output {
     fn open(config: &Config, end: End) -> Result<Self, i32> {
-        // OpenSL ES only plays here: AAudio records in both cases.
         let is_opensl = matches!(end, End::Playback(_))
             && std::env::var_os("DIRECTEC_AUDIO").is_some_and(|value| value == "opensl");
         if is_opensl {

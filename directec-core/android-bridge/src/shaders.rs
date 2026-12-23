@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Direct Shader Delivery, as the application asks for it. The application does the
-//! downloads; what it received is only used once its signature was checked here.
 
 use crate::core::{answer, check_name, Core, Failure, SessionRequest};
 use directec_runtime::Target;
@@ -16,25 +14,19 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// Each request uses a part of it.
 #[derive(Deserialize)]
 pub struct Request {
     session: SessionRequest,
-    /// Name of the recipes, given by `shaders/status`.
     #[serde(default)]
     stack: String,
-    /// The manifest, as it was downloaded.
     #[serde(default)]
     manifest: String,
-    /// Where the packs were downloaded, or where the work is done.
     #[serde(default)]
     folder: PathBuf,
     #[serde(default)]
     archive: PathBuf,
-    /// Title of the game.
     #[serde(default)]
     name: String,
-    /// Version of the system.
     #[serde(default)]
     system: String,
 }
@@ -50,7 +42,6 @@ impl Request {
         stack.map_or_else(|_| String::new(), |it| it.driver_name(&self.session.build))
     }
 
-    /// Games of Steam are the same for everyone, the others are named by their program.
     fn app(&self) -> String {
         let app = match &self.session.target {
             Target::Program { folder, .. } => app_of(folder),
@@ -71,7 +62,6 @@ impl Request {
         }
     }
 
-    /// Of the last session, or what can be told before the first one.
     fn profile(&self, stack: &Stack) -> Profile {
         let device = stack.device();
         let device = device.unwrap_or_else(|| Device::named(&self.session.gpu));
@@ -84,7 +74,6 @@ impl Request {
         let subject = self.subject(&self.stack);
         let keys = Keyring::kept(&list_of_keys(core), &keyring::root());
         let manifest = Manifest::open(&self.manifest, &keys.trusted(), &subject)?;
-        // Otherwise something that was withdrawn could be given again.
         if manifest.revision < stack.revision() {
             let reason = "older than what was already received";
             return Err(Error::BadManifest(reason.into()).into());
@@ -97,7 +86,6 @@ fn list_of_keys(core: &Core) -> PathBuf {
     core.layout().files.join("shader-keys.json")
 }
 
-/// The list of the keys to trust, as it was downloaded.
 #[derive(Deserialize)]
 pub struct Keys {
     text: String,
@@ -108,7 +96,6 @@ pub fn keys(core: &Core, request: &Keys) -> Result<Value, Failure> {
     Ok(json!({ "revision": list.revision }))
 }
 
-/// What is known of the shaders of a game, and where the library would have more.
 pub fn status(core: &Core, request: &Request) -> Result<Value, Failure> {
     let library = request.library(core)?;
     let driver = request.driver(core);
@@ -126,7 +113,6 @@ pub fn status(core: &Core, request: &Request) -> Result<Value, Failure> {
     Ok(json!({ "app": request.app(), "stacks": stacks }))
 }
 
-/// The packs to download for this phone.
 pub fn offer(core: &Core, request: &Request) -> Result<Value, Failure> {
     let (stack, manifest) = request.open(core)?;
     let subject = &manifest.subject;
@@ -154,7 +140,6 @@ pub fn offer(core: &Core, request: &Request) -> Result<Value, Failure> {
     }))
 }
 
-/// Takes the packs, downloaded as `<folder>/<sha256>.foz`.
 pub fn receive(core: &Core, request: &Request) -> Result<Value, Failure> {
     let (stack, manifest) = request.open(core)?;
     if let Some(offer) = manifest.best(&request.profile(&stack)) {
@@ -167,7 +152,6 @@ pub fn receive(core: &Core, request: &Request) -> Result<Value, Failure> {
     status(core, request)
 }
 
-/// Writes what the player may share.
 pub fn export(core: &Core, request: &Request) -> Result<Value, Failure> {
     let game = Game {
         app: request.app(),

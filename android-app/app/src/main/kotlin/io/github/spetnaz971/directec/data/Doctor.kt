@@ -20,7 +20,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
-/** What the doctor is doing. */
 enum class DoctorWork { Examining, Installing, Treating }
 
 data class DoctorState(
@@ -30,10 +29,6 @@ data class DoctorState(
     val work: DoctorWork? = null,
 )
 
-/**
- * Direct'Doctor, seen from the application: the core finds and remembers, this class installs what
- * a treatment needs and changes the settings of the game.
- */
 class Doctor(
     private val core: Core,
     private val setup: Setup,
@@ -44,7 +39,6 @@ class Doctor(
     private val mutableState = MutableStateFlow(DoctorState())
     val state: StateFlow<DoctorState> = mutableState.asStateFlow()
 
-    /** What was found belongs to the last session: it is out of date once a game starts. */
     fun leave() {
         mutableState.value = DoctorState()
     }
@@ -54,14 +48,12 @@ class Doctor(
         look(game)
     }
 
-    /** False if something could not be installed: [Setup.states] tells why. */
     suspend fun treat(game: Game, cause: Cause, treatment: Treatment, modules: List<WindowsModule>): Boolean =
         work(DoctorWork.Installing) {
             val entries = needs(game, treatment, modules)
             for (entry in entries) if (!setup.install(entry)) return@work false
             mutableState.update { it.copy(work = DoctorWork.Treating) }
             if (treatment.files.isNotEmpty()) core.keepSaves(game.prefix, game.ownFolder)
-            // Both or none: the core remembers what the library is given.
             withContext(NonCancellable) {
                 change(game) { core.treat(visit(it), cause.id, treatment.key, it.player, System.currentTimeMillis()) }
             }
@@ -79,7 +71,6 @@ class Doctor(
         look(game)
     }
 
-    /** What is left to download for [treatment]. */
     fun needs(game: Game, treatment: Treatment, modules: List<WindowsModule>): List<CatalogEntry> {
         val installed = setup.installed.value.orEmpty().map { it.kind to it.id }.toSet()
         val packages = modules.find { it.id == treatment.module }?.packagesFor(game.is32Bit).orEmpty()
@@ -101,7 +92,6 @@ class Doctor(
         mutableState.update { it.copy(consultation = found) }
     }
 
-    /** As it is now, not as it was on the screen. */
     private suspend fun current(game: Game): Game = library.games.first().find { it.id == game.id } ?: game
 
     private suspend fun change(game: Game, changes: suspend (Game) -> Map<String, JsonElement?>) {
@@ -116,7 +106,6 @@ class Doctor(
     }
 }
 
-/** Null gives the choice back to DirectEC. */
 fun Game.changedBy(values: Map<String, JsonElement?>): Game {
     val kept = player.filterKeys { it !in values }
     return copy(player = JsonObject(kept + values.mapNotNull { (key, value) -> value?.let { key to it } }))

@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Minimal PE reader: architecture, subsystem and imported modules.
-//!
-//! Only headers and import tables are read, never the whole file: some games
-//! ship executables of several hundred megabytes. Every offset is checked, the
-//! input is untrusted.
 
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -22,16 +17,13 @@ pub enum Arch {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeInfo {
     pub arch: Arch,
-    /// Console program, as opposed to a windowed one.
     pub console: bool,
     pub dll: bool,
     pub dotnet: bool,
     pub large_address_aware: bool,
     pub timestamp: u32,
     pub size_of_image: u32,
-    /// Lower-case names from the import and delay-import tables.
     pub imports: Vec<String>,
-    /// Entry point lives in Valve's `.bind` section: the program needs Steam.
     pub steam_drm: bool,
 }
 
@@ -101,7 +93,6 @@ impl<F: Read + Seek> Reader<F> {
         })
     }
 
-    /// Reads a NUL-terminated module name of reasonable length.
     fn module_name(&mut self, rva: u32) -> Option<String> {
         let offset = self.file_offset(rva)?;
         self.file.seek(SeekFrom::Start(offset)).ok()?;
@@ -113,7 +104,6 @@ impl<F: Read + Seek> Reader<F> {
         plausible.then(|| name.to_ascii_lowercase())
     }
 
-    /// Walks a descriptor table whose entries hold a name RVA at `name_at`.
     fn descriptors(&mut self, rva: u32, stride: usize, name_at: usize, out: &mut Vec<String>) {
         const MAX_MODULES: usize = 1024;
         let Some(start) = self.file_offset(rva) else {
@@ -135,19 +125,16 @@ impl<F: Read + Seek> Reader<F> {
     }
 }
 
-/// The fixed part of an executable.
 pub(crate) struct Headers<F> {
     pub(crate) reader: Reader<F>,
     arch: Arch,
     timestamp: u32,
     characteristics: u16,
     optional: Vec<u8>,
-    /// Where the table of directories starts in `optional`.
     directories: usize,
 }
 
 impl<F: Read + Seek> Headers<F> {
-    /// Address of a directory, 0 if there is none.
     pub(crate) fn directory(&self, index: usize) -> u32 {
         u32_at(&self.optional, self.directories + index * 8).unwrap_or(0)
     }
@@ -206,8 +193,6 @@ impl<F: Read + Seek> Headers<F> {
     }
 }
 
-/// Whether a library for the programs of PCs holds code of ARM64, which only shows in the
-/// names of its sections.
 pub fn is_arm64ec(path: &Path) -> Result<bool, PeError> {
     let headers = Headers::parse(File::open(path)?)?;
     let mut sections = headers.reader.sections.iter();
@@ -260,7 +245,6 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Cursor;
 
-    /// Builds a tiny but valid image with one section holding the imports.
     pub(crate) fn synthetic(arch: Arch, imports: &[&str], section: &[u8; 8]) -> Vec<u8> {
         let wide = arch != Arch::X86;
         let (machine, magic, optional_size) = if wide {

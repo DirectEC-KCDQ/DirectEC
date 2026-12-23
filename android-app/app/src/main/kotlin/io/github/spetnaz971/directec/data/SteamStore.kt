@@ -48,23 +48,17 @@ private data class Items(val response: Response = Response()) {
     )
 }
 
-/**
- * The public pages of the Steam store, without an account nor a key. They receive the
- * name of the game, hence the question asked to the player first.
- */
 class SteamStore(private val fetch: (String) -> ByteArray = ::fetchPublic) {
     suspend fun search(name: String): List<StoreGame> {
         val found = ask<Found>("$SEARCH?term=${encode(name)}&l=french&cc=FR")
         return found.items.filter { it.type == "app" }
     }
 
-    /** The game of this name, null rather than another one. */
     suspend fun find(name: String): StoreGame? {
         val wanted = comparable(name)
         return if (wanted.isEmpty()) null else search(name).find { comparable(it.name) == wanted }
     }
 
-    /** Null if the game has no picture. */
     suspend fun cover(app: Int): ByteArray? {
         val question = buildJsonObject {
             putJsonArray("ids") { addJsonObject { put("appid", app) } }
@@ -78,7 +72,6 @@ class SteamStore(private val fetch: (String) -> ByteArray = ::fetchPublic) {
         val assets = items.response.items.firstOrNull()?.assets ?: return null
         val name = assets.largeCapsule ?: assets.capsule ?: assets.header ?: return null
         val path = assets.format.replace("\${FILENAME}", name)
-        // The answer only chooses a file, never another server.
         if (!path.startsWith("steam/apps/") || ".." in path) return null
         return withContext(Dispatchers.IO) { fetch(PICTURES + path) }
     }
@@ -95,7 +88,6 @@ class SteamStore(private val fetch: (String) -> ByteArray = ::fetchPublic) {
     private fun encode(text: String) = URLEncoder.encode(text, "UTF-8")
 }
 
-/** "Devil May Cry® 4: Special Edition" and "devil may cry 4 special edition" are the same. */
 fun comparable(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFD)
     .lowercase()
     .replace("&", "and")

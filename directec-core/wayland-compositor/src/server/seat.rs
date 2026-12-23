@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! `wl_seat` and `wl_output`: input devices and the monitor.
 
 use super::pointer::{Constraints, Cursor};
 use super::text::TextInput;
@@ -24,11 +23,8 @@ use wayland_server::{
     backend::ClientId, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
-/// Pixels in a notch of a wheel, as agreed by Wayland compositors.
 const NOTCH: f64 = 15.0;
 
-/// Movements of the mouse to tell in one event: a mouse may report thousands per
-/// second, and a program that is busy would find as many messages waiting.
 #[derive(Default)]
 struct Movement {
     delta: Option<(f64, f64)>,
@@ -48,18 +44,14 @@ pub(super) struct Seat {
     pub(super) pointer_focus: Option<SurfaceId>,
     pub(super) constraints: Constraints,
     pub(super) cursor: Cursor,
-    /// Buttons held: the surface keeps the pointer until they are released.
     buttons: Vec<u32>,
     pub(super) position: (f64, f64),
     movement: Movement,
-    /// Scrolled since the last whole notch.
     scrolled: (f64, f64),
-    /// Surface touched by each finger, with its origin on the monitor.
     fingers: HashMap<i32, (SurfaceId, Area)>,
 }
 
 impl Seat {
-    /// Whether the program was not told everything yet.
     pub(super) fn has_movement(&self) -> bool {
         self.movement.has_moved || self.movement.delta.is_some()
     }
@@ -77,7 +69,6 @@ impl Seat {
     }
 }
 
-/// Devices belonging to the client that owns `surface`.
 pub(super) fn of_client<'a, I: Resource>(
     devices: &'a [I],
     surface: &'a WlSurface,
@@ -87,14 +78,12 @@ pub(super) fn of_client<'a, I: Resource>(
         .filter(|device| device.id().same_client_as(&surface.id()))
 }
 
-/// Whether the client of `surface` has many messages to read.
 fn is_late(surface: &WlSurface) -> bool {
     let client = surface.client();
     let data = client.as_ref().and_then(Client::get_data::<SessionClient>);
     data.is_some_and(SessionClient::is_late)
 }
 
-/// `wl_pointer.frame` and touch frames group events; pointers of version 5 only.
 fn end_frame(pointer: &WlPointer) {
     if pointer.version() >= wl_pointer::EVT_FRAME_SINCE {
         pointer.frame();
@@ -106,7 +95,6 @@ impl<P: Presenter> Compositor<P> {
         Some(self.surfaces.get(&id?)?.resource.clone())
     }
 
-    /// Follows the windows: focus moves with the front one.
     pub(super) fn update_focus(&mut self) {
         let active = self.scene.active();
         if active != self.seat.keyboard_focus {
@@ -136,8 +124,6 @@ impl<P: Presenter> Compositor<P> {
         keyboard.modifiers(serial, held, 0, locked, 0);
     }
 
-    /// Sends `leave` and `enter` when the pointer changed surface. Returns
-    /// whether it did, `enter` carrying the position.
     fn move_pointer_focus(&mut self) -> bool {
         let (x, y) = self.seat.position;
         let target = self.scene.surface_at(x, y);
@@ -145,7 +131,6 @@ impl<P: Presenter> Compositor<P> {
         if focus == self.seat.pointer_focus {
             return false;
         }
-        // `enter` tells the new position.
         self.seat.movement.has_moved = false;
         self.send_movement();
         let serial = self.next_serial();
@@ -175,7 +160,6 @@ impl<P: Presenter> Compositor<P> {
         true
     }
 
-    /// Moves the pointer, unless the surface below holds it.
     pub(super) fn place_pointer(&mut self, position: (f64, f64)) {
         self.seat.position = position;
         self.scene.move_pointer(position.0, position.1);
@@ -192,7 +176,6 @@ impl<P: Presenter> Compositor<P> {
         self.seat.movement.time = time;
     }
 
-    /// Tells the program how the mouse moved since the last time.
     pub(super) fn send_movement(&mut self) {
         let Movement {
             delta,
@@ -214,8 +197,6 @@ impl<P: Presenter> Compositor<P> {
         }
     }
 
-    /// The same, unless the program is too busy to read it: it then finds the
-    /// whole movement in one message.
     pub(super) fn send_movement_if_read(&mut self) {
         let focus = self.surface(self.seat.pointer_focus);
         if self.seat.has_movement() && !focus.is_some_and(|surface| is_late(&surface)) {
@@ -223,14 +204,12 @@ impl<P: Presenter> Compositor<P> {
         }
     }
 
-    /// The pointer was moved without the player, who may now be on something else.
     pub(super) fn refresh_pointer_focus(&mut self) {
         if self.seat.buttons.is_empty() {
             self.move_pointer_focus();
         }
     }
 
-    /// Wine only listens to whole notches, which fingers have to add up to.
     fn scroll(&mut self, (dx, dy): (f64, f64), time: u32) {
         let notches = |scrolled: &mut f64, value: f64| {
             *scrolled += value;
@@ -255,7 +234,6 @@ impl<P: Presenter> Compositor<P> {
         });
     }
 
-    /// Position relative to the surface holding the pointer, even outside of it.
     fn pointer_position(&self) -> Option<(f64, f64)> {
         let area = self.scene.area(self.seat.pointer_focus?)?;
         let (x, y) = self.seat.position;
@@ -267,7 +245,6 @@ impl<P: Presenter> Compositor<P> {
             event,
             InputEvent::PointerMotion { .. } | InputEvent::PointerDelta { .. }
         ) {
-            // What the player aimed at comes before the shot.
             self.send_movement();
         }
         match event {
@@ -380,9 +357,7 @@ impl<P: Presenter> Compositor<P> {
         }
     }
 
-    /// Shares the keymap in a file of its own, as clients may map it writable.
     fn send_keymap(&self, keyboard: &WlKeyboard) -> std::io::Result<()> {
-        // The size includes the final NUL, as clients expect.
         let size = u32::try_from(self.keymap.len() + 1).map_err(std::io::Error::other)?;
         let file = memfd_create("directec-keymap", MemfdFlags::CLOEXEC)?;
         let mut file = std::fs::File::from(file);
@@ -438,7 +413,6 @@ impl<P: Presenter> Dispatch<WlSeat, ()> for Compositor<P> {
             }
             wl_seat::Request::GetKeyboard { id } => {
                 let keyboard = init.init(id, ());
-                // Without a keymap the client keeps its own default.
                 let _ = state.send_keymap(&keyboard);
                 if keyboard.version() >= wl_keyboard::EVT_REPEAT_INFO_SINCE {
                     keyboard.repeat_info(25, 500);
@@ -537,7 +511,6 @@ impl<P: Presenter> GlobalDispatch<WlOutput, ()> for Compositor<P> {
     ) {
         let output = init.init(resource, ());
         let monitor = state.monitor;
-        // An unknown physical size makes Windows use 96 dots per inch.
         output.geometry(
             0,
             0,

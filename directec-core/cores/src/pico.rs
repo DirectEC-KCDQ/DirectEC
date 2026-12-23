@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The Pico Engine: keeps the graphics processor from slowing down between two images.
-//!
-//! Its driver lowers the frequency as soon as it waits, and takes several images to raise it
-//! again. The game stutters each time the scene gets heavier.
 
 use crate::kgsl::Adreno;
 use crate::{thermal, Power};
@@ -11,36 +7,26 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// The kernel forgets the wish after some eighty milliseconds.
 const RENEWAL: Duration = Duration::from_millis(50);
-/// How long a late image counts.
 const EFFORT: Duration = Duration::from_secs(2);
 const HEAT_CHECK: Duration = Duration::from_secs(2);
-/// `ATHERMAL_STATUS_SEVERE`: the phone slows down by itself, more heat would slow it further.
 const TOO_HOT: i32 = 3;
 
-/// What the player sees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
-    /// Nothing of the game yet.
     Loading,
     Playing,
-    /// The side bar is over the game.
     Menu,
-    /// Another application is.
     Paused,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wishes {
     pub power: Power,
-    /// The player wants the highest frequency all the time.
     pub is_turbo: bool,
 }
 
-/// A graphics processor whose frequency can be held.
 pub trait Gpu {
-    /// Asks for the highest one, again every [`RENEWAL`]. `false` when it is refused.
     fn hold(&mut self) -> bool;
     fn release(&mut self);
 }
@@ -56,7 +42,6 @@ pub struct Pico {
 }
 
 impl Pico {
-    /// Does nothing on a phone whose graphics processor cannot be asked.
     pub fn start(wishes: Wishes) -> Self {
         match Adreno::find() {
             Some(gpu) => Self::with(gpu, thermal::status, wishes),
@@ -87,14 +72,12 @@ impl Pico {
         self.tell(News::Stage(stage));
     }
 
-    /// An image came later than those before it.
     pub fn late(&self) {
         self.tell(News::Late);
     }
 
     fn tell(&self, news: News) {
         if let Some(sender) = &self.news {
-            // Fails once the phone has refused.
             let _ = sender.send(news);
         }
     }
@@ -116,7 +99,6 @@ struct Decision {
 }
 
 impl Decision {
-    /// Whether the highest frequency is worth its heat now, on a phone that is not hot.
     fn is_worth_it(&self, now: Instant) -> bool {
         let is_seen = matches!(self.stage, Stage::Loading | Stage::Playing);
         let is_late = (self.late).is_some_and(|late| now.duration_since(late) < EFFORT);
@@ -196,7 +178,6 @@ mod tests {
         assert!(!is_held(Power::Performance, true, Stage::Paused));
         assert!(!is_held(Power::Balanced, false, Stage::Playing));
         assert!(!is_held(Power::Battery, false, Stage::Playing));
-        // What the player asked for by name comes first.
         assert!(is_held(Power::Battery, true, Stage::Playing));
     }
 

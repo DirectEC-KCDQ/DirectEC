@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! A game presenting through the real compositor.
 #![cfg(target_os = "linux")]
 
 mod game;
@@ -54,13 +53,11 @@ fn window_functions_are_added_without_the_driver_knowing() {
         formats.as_mut_ptr()
     );
     assert_eq!(result, vk::Result::SUCCESS);
-    // Android refuses two of them and the driver another one.
     let formats: Vec<_> = formats[..count as usize].iter().map(|f| f.format).collect();
     assert_eq!(
         formats,
         [vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB]
     );
-    // SAFETY: valid instance and name.
     let unknown = unsafe { vkGetInstanceProcAddr(game.instance, c"vkCmdDraw".as_ptr()) };
     assert!(unknown.is_none());
     game.finish();
@@ -101,7 +98,6 @@ fn frames_go_to_the_display_and_come_back() {
         times.push(frame.target_time.unwrap());
         surface = frame.surface;
     }
-    // Each frame gets its own refresh period, of about 6.9 ms.
     assert!(times.windows(2).all(|pair| pair[1] - pair[0] > 6_000_000));
     assert_eq!(
         calls(|calls| std::mem::take(&mut calls.semaphores)),
@@ -112,14 +108,12 @@ fn frames_go_to_the_display_and_come_back() {
         [(1, 80); IMAGES as usize]
     );
 
-    // Every image is held by the display.
     assert_eq!(game.acquire(swapchain, 0), Err(vk::Result::NOT_READY));
     assert_eq!(game.acquire(swapchain, 5_000_000), Err(vk::Result::TIMEOUT));
     calls(|calls| calls.fences.clear());
     game.session
         .run(move |server| server.retired(surface, Some(fence("scan-out"))));
     assert_eq!(game.acquire(swapchain, u64::MAX), Ok(0));
-    // Both objects of the game follow the fence of the display.
     assert_eq!(calls(|calls| calls.semaphores.clone()), ["scan-out"]);
     assert_eq!(calls(|calls| calls.fences.clone()), ["scan-out"]);
 
@@ -154,9 +148,7 @@ fn a_resized_game_replaces_its_swapchain() {
     let second = game.session.frame();
     assert_eq!((first.commit, second.commit), (1, 2));
     assert_ne!(first.image, second.image);
-    // Without vertical synchronisation, images are shown as soon as possible.
     assert!(second.target_time.is_none());
-    // The image of the destroyed swapchain comes back to nobody.
     let surface = second.surface;
     game.session
         .run(move |server| server.retired(surface, None));
@@ -165,13 +157,11 @@ fn a_resized_game_replaces_its_swapchain() {
     game.finish();
 }
 
-/// Phones hold their screen at 60 Hz for applications they do not know.
 #[test]
 fn a_game_without_limit_never_waits_for_the_screen() {
     let game = Game::new();
     game.session
         .run(|server| server.presenter().is_still = true);
-    // Even if it asks for vertical synchronisation, as most do by default.
     let swapchain = game.swapchain(vk::PresentModeKHR::FIFO, vk::SwapchainKHR::null());
     for id in 1..=60 {
         let index = game.acquire(swapchain, SECOND.as_nanos() as u64).unwrap();
@@ -181,16 +171,13 @@ fn a_game_without_limit_never_waits_for_the_screen() {
             vk::Result::SUCCESS
         );
     }
-    // Images that nobody saw come back with the fence of their own drawing.
     let last = calls(|calls| calls.semaphores.last().cloned());
     assert_eq!(last.as_deref(), Some("rendered"));
-    // The first ones may have come together, but no more than there are images.
     let first = game.session.frame();
     assert!((1..=IMAGES).contains(&first.commit), "{}", first.commit);
     assert_eq!(first.target_time, None);
     let is_alone = |server: &mut Server<Recorder>| server.presenter().frames.is_empty();
     assert!(game.session.run(is_alone));
-    // The next refresh shows the newest one.
     game.session
         .run(|server| server.presenter().is_still = false);
     assert_eq!(game.session.frame().commit, 60);
@@ -217,11 +204,9 @@ fn a_limit_above_the_screen_is_kept_without_it() {
             .run(move |server| server.retired(surface, None));
         frame.target_time
     };
-    // The message crosses two threads: a few images may still follow the screen.
     assert!((0..1000).any(|_| next().is_none()));
     let start = Instant::now();
     assert!((0..30).all(|_| next().is_none()));
-    // The screen would show them in half a second.
     let took = start.elapsed().as_millis();
     assert!((115..400).contains(&took), "{took} ms");
     game.destroy_swapchain(swapchain);
@@ -239,7 +224,6 @@ fn the_limit_of_the_player_wins_over_the_mode_of_the_game() {
             game.session.frame().target_time.unwrap()
         })
         .collect();
-    // Two refresh periods at 144 Hz last about 13.9 ms.
     assert!(times.windows(2).all(|pair| pair[1] - pair[0] > 13_000_000));
     game.destroy_swapchain(swapchain);
     game.finish();
@@ -259,7 +243,6 @@ fn the_limit_can_change_during_the_game() {
             .run(move |server| server.retired(surface, None));
         frame.target_time
     };
-    // The message crosses two threads: a few frames may still leave without it.
     let becomes = |is_limited: bool| (0..1000).any(|_| next().is_some() == is_limited);
     assert_eq!(next(), None);
     game.session
@@ -267,7 +250,6 @@ fn the_limit_can_change_during_the_game() {
     assert!(becomes(true));
     let times: Vec<_> = (0..3).map(|_| next().unwrap()).collect();
     assert!(times.windows(2).all(|pair| pair[1] - pair[0] > 13_000_000));
-    // A screen at 60 Hz shows exactly 30 images per second, which one at 144 Hz cannot.
     game.session
         .run(move |server| server.limit_frame_rate(rate(30, 60_000)));
     let is_steady = |_| {
@@ -282,7 +264,6 @@ fn the_limit_can_change_during_the_game() {
     game.finish();
 }
 
-/// Services of Windows draw without a desktop: Wine then asks for such a surface.
 #[test]
 fn a_program_that_nobody_sees_draws_without_end() {
     let mut game = Game::new();
@@ -307,7 +288,6 @@ fn a_program_that_nobody_sees_draws_without_end() {
             vk::Result::SUCCESS
         );
     }
-    // An image comes back with the fence of its own drawing.
     let last = calls(|calls| calls.semaphores.last().cloned());
     assert_eq!(last.as_deref(), Some("rendered"));
     assert!(game
@@ -329,7 +309,6 @@ fn a_program_that_nobody_sees_draws_without_end() {
 #[test]
 fn a_dead_compositor_does_not_freeze_the_game() {
     let mut game = Game::new();
-    // Every image is held by the display.
     let swapchain = game.limited_swapchain("144", vk::PresentModeKHR::FIFO);
     for _ in 0..IMAGES {
         let index = game.acquire(swapchain, u64::MAX).unwrap();

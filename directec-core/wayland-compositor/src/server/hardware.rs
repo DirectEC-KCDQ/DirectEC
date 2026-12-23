@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Images rendered by the graphics processor: `directec_buffer_v1`.
 
 use super::{Compositor, Finishing, Frame, FrameRate, Next, Presenter, SurfaceState};
 use crate::scene::SurfaceId;
@@ -17,14 +16,11 @@ use wayland_server::{
 };
 
 pub(super) struct HardwareBuffer<H> {
-    /// `None` only until the protocol error disconnects the client.
     image: Option<Arc<H>>,
     size: (i32, i32),
     is_hdr10: bool,
 }
 
-/// Gives back an image replaced before it was ever displayed. The graphics processor may still
-/// be drawing it.
 pub(super) fn drop_unshown<H>(sync: Option<&DirectecSurfaceSyncV1>, next: &mut Option<Next<H>>) {
     let Some(next) = next.take() else {
         return;
@@ -38,7 +34,6 @@ pub(super) fn drop_unshown<H>(sync: Option<&DirectecSurfaceSyncV1>, next: &mut O
 }
 
 impl<H: Send + Sync + 'static> SurfaceState<H> {
-    /// Returns `false` if `buffer` is not one of ours.
     pub(super) fn attach_hardware(
         &mut self,
         surface: SurfaceId,
@@ -73,14 +68,10 @@ impl<P: Presenter> Compositor<P> {
     pub(super) fn present(&mut self) {
         let layers = self.scene.layers();
         let mut frames = Vec::new();
-        // Images of hidden surfaces wait until these become visible, but not their
-        // programs: see `pass_refresh`.
         for layer in &layers {
             let Some(state) = self.surfaces.get_mut(&layer.surface) else {
                 continue;
             };
-            // Android only gives images back when the screen refreshes: a program that does not
-            // follow it would soon have none left. Its newest one waits for the next refresh.
             if state.is_free && state.had_its_turn {
                 continue;
             }
@@ -96,8 +87,6 @@ impl<P: Presenter> Compositor<P> {
         self.presenter.present(&layers, frames);
     }
 
-    /// Whether a program waits for the next refresh: to show another image, or to go on although
-    /// its window is hidden.
     pub(super) fn has_waiting_images(&self) -> bool {
         self.surfaces.values().any(|state| {
             let is_waiting = state.next.as_ref().is_some_and(|next| !next.is_over);
@@ -105,8 +94,6 @@ impl<P: Presenter> Compositor<P> {
         })
     }
 
-    /// Everyone has a turn again. Lets the programs without a visible window go on, one image
-    /// at a time.
     pub(super) fn pass_refresh(&mut self, time: u64) {
         for state in self.surfaces.values_mut() {
             if std::mem::take(&mut state.had_its_turn) {
@@ -147,7 +134,6 @@ impl<P: Presenter> Compositor<P> {
         if queue.is_empty() {
             self.on_screen.remove(&surface);
         }
-        // The client may have destroyed the buffer in the meantime.
         let Some(buffer) = buffer.filter(Resource::is_alive) else {
             return;
         };
@@ -257,7 +243,6 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
                 }
                 let sync = state.sync.insert(sync);
                 state.commits = 0;
-                // Games replace their surfaces when they change of resolution.
                 if let Some(rate) = rate {
                     tell_rate(sync, rate);
                 }

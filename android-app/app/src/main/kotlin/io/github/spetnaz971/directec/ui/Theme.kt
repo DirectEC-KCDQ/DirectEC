@@ -28,7 +28,6 @@ import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.data.Theme
 
-/** Orange on black. */
 val NightColors: ColorScheme = darkColorScheme(
     primary = Color(0xFFFF7A1A),
     onPrimary = Color(0xFF1C0B00),
@@ -56,7 +55,6 @@ val NightColors: ColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD5),
 )
 
-/** Orange on white. */
 val DayColors: ColorScheme = lightColorScheme(
     primary = Color(0xFFC24A00),
     onPrimary = Color(0xFFFFFFFF),
@@ -84,20 +82,15 @@ val DayColors: ColorScheme = lightColorScheme(
     onErrorContainer = Color(0xFF410E0B),
 )
 
-/** How things catch the light, which comes from above. */
 @Immutable
 data class Light(
-    /** Of the main button, from top to bottom. */
     val mainTop: Color,
     val mainBottom: Color,
     val panelTop: Color,
     val panelBottom: Color,
-    /** Thin edge of what is raised, from top to bottom. */
     val edgeTop: Color,
     val edgeBottom: Color,
-    /** What shines behind the screens. */
     val glow: Color,
-    /** Under what is raised: light at night, shade by day. */
     val halo: Color,
 )
 
@@ -132,10 +125,8 @@ private fun drawn(font: Int, weight: FontWeight) =
 private fun family(font: Int) =
     FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.Black).map { drawn(font, it) })
 
-/** For titles and buttons; long texts keep the font of the phone. */
 val Outfit = family(R.font.outfit)
 
-/** The same for Russian, whose letters [Outfit] does not have. */
 val Montserrat = family(R.font.montserrat)
 
 private fun typography(family: FontFamily) = Typography().run {

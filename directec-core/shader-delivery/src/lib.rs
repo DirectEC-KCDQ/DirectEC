@@ -1,21 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Direct Shader Delivery.
-//!
-//! Games compile their shaders while they are being played, which freezes the image. What
-//! the driver of a phone compiles is useless to another one, so DirectEC keeps the
-//! *recipes*: the shaders in the common language of Vulkan and the state of the pipelines,
-//! as Fossilize does for Steam. Each phone compiles them itself, before the game starts.
-//!
-//! - [`library`]: the recipes of a game on this phone, recorded or received;
-//! - [`runner`]: compiles them, in a process of its own which the driver may crash;
-//! - [`contribution`]: the `.zip` a player shares;
-//! - [`packs`]: recipes cut in small files, those used first in the first ones;
-//! - [`pool`]: what the community shared, checked by the workflow of the repository;
-//! - [`manifest`]: what is published, signed;
-//! - [`keyring`]: who may sign it.
-//!
-//! Everything that comes from someone else is treated as hostile. See docs/adr/0005.
 
 #![forbid(unsafe_code)]
 
@@ -37,22 +21,15 @@ use std::path::{Path, PathBuf};
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
-    /// Not an archive of Fossilize, or one of another version.
     UnknownFormat,
-    /// The recipe with this key is not what it claims to be.
     Damaged(String),
-    /// A pipeline needs something that is not there.
     Missing(String),
-    /// A size, or a number, above the limits.
     TooLarge(&'static str),
     BadManifest(String),
-    /// Not signed by the keeper of the library.
     BadSignature,
     BadArchive(String),
-    /// The driver cannot be used, or the program that compiles is missing.
     NoDriver(String),
     NothingToShare,
-    /// Another process works on the shaders of this game.
     Busy,
     File(PathBuf),
 }
@@ -104,7 +81,6 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-/// Written aside first, to never leave half a file, even if the phone stops.
 pub(crate) fn replace(path: &Path, content: &[u8]) -> Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
@@ -117,7 +93,6 @@ pub(crate) fn replace(path: &Path, content: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Names become folders, files and parts of URLs.
 pub(crate) fn is_plain(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 80

@@ -45,7 +45,6 @@ import kotlinx.coroutines.launch
 
 private const val MOST_CAPTURES = 4
 
-/** Tells the makers of DirectEC about a problem, through the issues of its project on GitHub. */
 @Composable
 fun FeedbackScreen(model: AppModel) {
     val hardware by model.hardware.collectAsStateWithLifecycle()

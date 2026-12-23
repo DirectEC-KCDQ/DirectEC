@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// check.exe             runs every test, each one in its own process
-// check.exe <test>...   runs these tests in this process
 #include "check.h"
 #include <stdarg.h>
 
@@ -52,7 +50,6 @@ BOOL order(const char *format, ...)
     va_list arguments;
 
     if (!GetEnvironmentVariableA("DIRECTEC_BENCH", line, sizeof line)) return FALSE;
-    // The log folds the lines that repeat: each order has a number of its own.
     int length = snprintf(line, sizeof line, "@%lu.%ld ", GetCurrentProcessId(), InterlockedIncrement(&number));
     va_start(arguments, format);
     length += vsnprintf(line + length, sizeof line - length, format, arguments);

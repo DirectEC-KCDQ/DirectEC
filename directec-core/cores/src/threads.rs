@@ -1,35 +1,25 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Which threads of a game make its images and its sound, after their names.
-//!
-//! The names were gathered by GHLP Cores on running games. Linux only keeps the first fifteen
-//! bytes of a name.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// Late sound crackles, and mixing it takes very little.
     Sound,
-    /// Each image waits for it.
     Image,
     Input,
-    /// Helps with the current image, with others like it.
     Helper,
 }
 
 const SOUND: &[&str] = &["audiomixer", "fmod mixer", "faudio_audio", "audio_client"];
 
 const IMAGE: &[&str] = &[
-    // Unreal Engine.
     "gamethread",
     "renderthread",
     "rhithread",
     "rhisubmission",
     "rhiinterrupt",
-    // Unity.
     "unity main",
     "unitymain",
     "unitygfx",
-    // The translation of Direct3D.
     "dxvk-submit",
     "dxvk-queue",
     "dxvk-cs",
@@ -37,7 +27,6 @@ const IMAGE: &[&str] = &[
     "vkd3d_fence",
     "vkd3d-swap",
     "submitthread",
-    // Ours, which hands the images back to the game.
     "directec-presen",
 ];
 
@@ -52,7 +41,6 @@ const INPUT: &[&str] = &[
 
 const HELPER: &[&str] = &["foreground wor", "job.worker"];
 
-/// `None` for those that can wait, as most do: loading, compiling shaders ahead, network.
 pub fn role(name: &str) -> Option<Role> {
     let name = name.to_ascii_lowercase();
     [
@@ -67,7 +55,6 @@ pub fn role(name: &str) -> Option<Role> {
 }
 
 impl Role {
-    /// Never before the sound of Android itself (-16), nor long before its own images (-10).
     pub fn nice(self) -> i32 {
         match self {
             Self::Sound => -12,

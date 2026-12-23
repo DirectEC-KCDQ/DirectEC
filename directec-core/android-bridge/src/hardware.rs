@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the phone is made of, as far as Android does not tell.
 
 use crate::graphics::{self, Graphics};
 use serde::Serialize;
@@ -14,7 +13,6 @@ pub struct Probe {
 }
 
 pub fn probe() -> Probe {
-    // SAFETY: no memory is involved.
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     Probe {
         page_size: u32::try_from(page_size).unwrap_or(0),

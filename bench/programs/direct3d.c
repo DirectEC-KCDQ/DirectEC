@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Direct3D 9, 11 and 12 draw the same picture, which is read back: a triangle with a compressed
-// texture over the color of the background. Nothing is shown.
 #include "check.h"
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #define WIDL_C_INLINE_WRAPPERS
@@ -28,7 +26,6 @@ static const char program[] =
     "}\n"
     "float4 pixel(Corner corner) : SV_Target { return image.Sample(nearest, corner.at) * tint; }\n";
 
-// The half below the diagonal, then one block of BC1: red on the left, green on the right.
 static const float corners[3][4] = { { -1, 1, 0, 0 }, { 1, -1, 1, 1 }, { -1, -1, 0, 1 } };
 static const unsigned char block[8] = { 0x00, 0xf8, 0xe0, 0x07, 0x50, 0x50, 0x50, 0x50 };
 static const float tint[4] = { 1, 0.5f, 1, 1 }, background[4] = { 0, 0, 1, 1 };
@@ -135,7 +132,6 @@ void test_direct3d9(void)
     code = compile(shaders, "pixel", "ps_3_0");
     if (code.bytes) GOOD(IDirect3DDevice9_CreatePixelShader(device, code.bytes, &pixel));
 
-    // With shaders, then as the games before them did.
     for (int has_shaders = 1; has_shaders >= 0; has_shaders--) {
         GOOD(IDirect3DDevice9_SetRenderTarget(device, 0, target));
         GOOD(IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0xff0000ff, 1, 0));
@@ -354,7 +350,6 @@ void test_direct3d12(void)
     HRESULT result = E_FAIL;
 
     CHECK(create && serialize);
-    // The software driver of the bench has a part of level 12_0 only.
     if (create) result = create(NULL, lowest, &IID_ID3D12Device, (void **)&device);
     if (FAILED(result)) say("  D3D12CreateDevice: %#lx", result);
     CHECK(device != NULL);

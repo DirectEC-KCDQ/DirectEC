@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Chooses the components of a launch among those installed.
 
 use crate::dlss::Refusal;
 use crate::plan::Stack;
@@ -8,14 +7,11 @@ use directec_auto_profiler::{is_arm64ec, GpuFamily, Settings};
 use directec_components::{modules, Component, Kind, Module, Target};
 use std::cmp::Ordering;
 
-/// Value of `Settings::gpu_driver` for the driver of the phone.
 pub const SYSTEM_DRIVER: &str = "system";
 
-/// A component needed by the launch is not installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Missing {
     pub kind: Kind,
-    /// Empty when any version would do.
     pub id: String,
 }
 
@@ -27,7 +23,6 @@ impl std::fmt::Display for Missing {
 
 impl std::error::Error for Missing {}
 
-/// Compares versions the way people do: `3.10` is newer than `3.9`.
 fn compare_versions(left: &str, right: &str) -> Ordering {
     let numbers = |text: &str| -> Vec<u64> {
         text.split(|c: char| !c.is_ascii_digit())
@@ -39,8 +34,6 @@ fn compare_versions(left: &str, right: &str) -> Ordering {
         .then_with(|| left.cmp(right))
 }
 
-/// Mesa names its libraries after the hardware they drive. Packages for AdrenoTools
-/// say `ad07xx`; those for the Adreno 8xx are experiments, which the player has to ask for.
 fn suits(driver: &Component, gpu: GpuFamily) -> bool {
     let names: &[&str] = match gpu {
         GpuFamily::Adreno6xx | GpuFamily::Adreno7xx => &["freedreno", "ad07xx"],
@@ -53,7 +46,6 @@ fn suits(driver: &Component, gpu: GpuFamily) -> bool {
     names.iter().any(|name| library.contains(name))
 }
 
-/// Versions tested with DirectEC first, then the most recent one.
 fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Component> {
     components.max_by(|a, b| {
         let order = b.imported.cmp(&a.imported);
@@ -61,7 +53,6 @@ fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Com
     })
 }
 
-/// Whether a program for x86-64 can change the libraries of this component as they run.
 fn can_be_hooked(component: &Component) -> bool {
     let files = component.info.files.iter();
     let mut libraries = files
@@ -74,13 +65,11 @@ fn can_be_hooked(component: &Component) -> bool {
         })
 }
 
-/// The modules this game uses. Names of a more recent DirectEC are left out.
 fn chosen_modules(settings: &Settings) -> impl Iterator<Item = &'static Module> + '_ {
     let is_chosen = |module: &&Module| settings.modules.get(&module.id) == Some(&true);
     modules().iter().filter(is_chosen)
 }
 
-/// The packages the chosen modules come from, without the files of the others.
 fn select_modules(installed: &[Component], settings: &Settings) -> Vec<Component> {
     let packages = installed
         .iter()
@@ -93,14 +82,11 @@ fn select_modules(installed: &[Component], settings: &Settings) -> Vec<Component
             .retain(|file| chosen_modules(settings).any(|module| module.holds(file)));
     }
     packages.retain(|package| !package.info.files.is_empty());
-    // The files of the player go last, where they replace those of the catalogue.
     packages.sort_by_key(|package| package.imported);
     packages
 }
 
 impl Stack {
-    /// Prepares the replacement of DLSS: gives OptiScaler, once DXVK and VKD3D-Proton are
-    /// versions it can work with. They are translated, thus slower: only for this.
     pub(crate) fn allow_hooks(
         &mut self,
         installed: &[Component],
@@ -112,7 +98,6 @@ impl Stack {
                 return Ok(slot.clone());
             }
             let other = newest(of_kind(kind).filter(|component| can_be_hooked(component)));
-            // What the player chose is never replaced by something else.
             let other = other.filter(|_| chosen.is_empty());
             other.cloned().map(Some).ok_or(Refusal::Components)
         };
@@ -123,7 +108,6 @@ impl Stack {
         Ok(upscaler.clone())
     }
 
-    /// Modules that were chosen but not downloaded. The game starts without them.
     pub fn missing_modules(&self, settings: &Settings) -> Vec<&'static str> {
         let is_missing = |module: &&Module| {
             let mut files = self.modules.iter().flat_map(|package| &package.info.files);
@@ -135,8 +119,6 @@ impl Stack {
             .collect()
     }
 
-    /// An explicit choice is never replaced by something else: the player would
-    /// not understand why nothing changes.
     pub fn select(
         installed: &[Component],
         settings: &Settings,
@@ -263,7 +245,6 @@ mod tests {
         ];
         let stack = select(&installed, &Settings::default()).unwrap();
         assert_eq!(stack.wine.id, "11.0-10");
-        // The only one there is.
         assert_eq!(stack.dxvk.unwrap().id, "4.0");
         assert!(stack.vkd3d.is_none());
     }

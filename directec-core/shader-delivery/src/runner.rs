@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Compiles the recipes of a game before it starts.
-//!
-//! The driver works in another process, `directec-replay`: whatever a pipeline does to it,
-//! only this process ends, and it is started again without that pipeline.
 
 use crate::foz::Key;
 use crate::library::{Stack, State};
@@ -18,29 +14,19 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-/// How often the player may stop the work.
 const TICK: Duration = Duration::from_millis(100);
-/// How often what was done is saved.
 const SAVE: Duration = Duration::from_secs(5);
-/// A driver that crashes more often is left alone.
 const MOST_CRASHES: usize = 10;
-/// The phone may have stopped with the driver: this is not tried a third time.
 const MOST_INTERRUPTIONS: u32 = 2;
 
 pub struct Runner<'a> {
     pub program: &'a Path,
-    /// Before the name of the job.
     pub arguments: &'a [String],
-    /// Those of the game, so that it finds what is compiled here.
     pub environment: &'a BTreeMap<String, String>,
-    /// Where the job is written.
     pub folder: &'a Path,
-    /// Names the driver and its version.
     pub driver: &'a str,
     pub threads: usize,
-    /// Name of the process of the game, unless a session already told it.
     pub process: &'a str,
-    /// A driver that needs longer for one pipeline is considered lost.
     pub patience: Duration,
 }
 
@@ -53,7 +39,6 @@ pub trait Observer {
 pub enum Ending {
     Complete,
     Cancelled,
-    /// Too many crashes, now or before.
     Unstable,
 }
 
@@ -73,7 +58,6 @@ enum Outcome {
 enum Exit {
     Done,
     Cancelled,
-    /// With what the driver was working on.
     Lost(Vec<Key>),
 }
 
@@ -99,7 +83,6 @@ fn parse(line: &str) -> Option<Event> {
     }
 }
 
-/// Never survives this structure.
 struct Process(Child);
 
 impl Drop for Process {
@@ -144,7 +127,6 @@ impl<O: Observer> Work<'_, O> {
 }
 
 impl Runner<'_> {
-    /// Compiles what this driver did not compile yet.
     pub fn prepare(&self, stack: &Stack, observer: &impl Observer) -> Result<Ending> {
         let archives = stack.archives()?;
         let mut collection = Collection::open(&archives)?;
@@ -170,7 +152,6 @@ impl Runner<'_> {
             total: wanted.len(),
         };
         observer.progress(0, work.total);
-        // Devices are created as each program did.
         let applications = collection.applications();
         let mut groups: Vec<(Option<Key>, Vec<Key>)> = Vec::new();
         for key in wanted {
@@ -199,7 +180,6 @@ impl Runner<'_> {
     ) -> Result<Ending> {
         let mut crashes = 0;
         for (application, mut keys) in groups {
-            // Those a crash may come from are tried again one by one.
             let mut suspects: Vec<Key> = Vec::new();
             while !keys.is_empty() {
                 let is_careful = !suspects.is_empty();
@@ -249,7 +229,6 @@ impl Runner<'_> {
         Ok(Ending::Complete)
     }
 
-    /// Runs the program once. An error means that it did not even begin.
     fn run(&self, job: &str, keys: &[Key], work: &mut Work<'_, impl Observer>) -> Result<Exit> {
         let path = self.folder.join("shaders.job");
         fs::create_dir_all(self.folder)?;
@@ -261,7 +240,6 @@ impl Runner<'_> {
             .env_clear()
             .envs(self.environment)
             .env("DIRECTEC_SHADER_REPLAY", "1")
-            // What is compiled here is already recorded.
             .env_remove("DIRECTEC_SHADERS")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -324,7 +302,6 @@ impl Runner<'_> {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             if cancelled.is_none() && work.observer.is_cancelled() {
-                // It ends by itself, and keeps what it compiled.
                 drop(process.0.stdin.take());
                 cancelled = Some(Instant::now());
             }
@@ -340,7 +317,6 @@ impl Runner<'_> {
             return Ok(Exit::Cancelled);
         }
         if is_done {
-            // What it does not mention would be asked again for ever.
             for key in keys
                 .iter()
                 .filter(|key| !work.state.is_known(key))
@@ -354,7 +330,6 @@ impl Runner<'_> {
         if !has_begun {
             return Err(Error::NoDriver("the driver did not start".into()));
         }
-        // Between two pipelines, all that is known is that it came from the last ones.
         Ok(Exit::Lost(busy.into_values().map(|(key, _)| key).collect()))
     }
 }
@@ -367,7 +342,6 @@ mod tests {
     use std::cell::Cell;
     use std::io::Read;
 
-    /// Stands for `directec-replay` when a test below starts this program again.
     #[test]
     fn stand_in() {
         let Ok(plan) = std::env::var("STAND_IN") else {
@@ -471,7 +445,6 @@ mod tests {
         assert_eq!(state.compiled.len(), 4);
         assert!(state.refused.contains(&key("7.0000000000000003")));
         assert_eq!(state.interrupted, 0);
-        // The program is not even started again.
         let (result, progress) = bench.run("1=crash", false);
         assert_eq!((result.unwrap(), progress), (Ending::Complete, (0, 0)));
     }
@@ -493,13 +466,11 @@ mod tests {
         let plan: Vec<String> = (0..10).map(|digit| format!("{digit:x}=crash")).collect();
         let (result, _) = bench.run(&plan.join(","), false);
         assert_eq!(result.unwrap(), Ending::Unstable);
-        // The phone stopped twice in a row.
         let mut state = bench.stack.state("one");
         state.interrupted = MOST_INTERRUPTIONS;
         bench.stack.save(&state).unwrap();
         let (result, progress) = bench.run("", false);
         assert_eq!((result.unwrap(), progress), (Ending::Unstable, (0, 0)));
-        // Another driver deserves another chance.
         assert_eq!(bench.stack.state("two").interrupted, 0);
     }
 

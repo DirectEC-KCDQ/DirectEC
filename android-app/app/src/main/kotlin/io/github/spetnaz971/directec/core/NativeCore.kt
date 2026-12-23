@@ -4,7 +4,6 @@ package io.github.spetnaz971.directec.core
 
 import android.view.Surface
 
-/** The Rust library. Its functions are documented in `jni_exports.rs`. */
 object NativeCore {
     init {
         System.loadLibrary("directec")
@@ -29,22 +28,14 @@ object NativeCore {
 
     external fun closeSession()
 
-    /** Highest frame rate of the running game, 0 for none. */
     external fun limitFrameRate(limit: Int, refresh: Int)
 
-    /**
-     * [images] are displayed for each one of the running game, and [sharpness] is that of
-     * those enlarged to the screen, in percent, or -1 to leave their size.
-     */
     external fun finishImages(images: Int, sharpness: Int)
 
-    /** DirectEC Cores let the phone rest while the side bar is open. */
     external fun showMenu(isShown: Boolean)
 
-    /** Starts the game without waiting for its shaders. */
     external fun skipShaders()
 
-    /** The one of Windows, over the game. Empty, or what went wrong. */
     external fun openTaskManager(): String
 
     external fun attachWindow(surface: Surface, width: Int, height: Int): String
@@ -59,7 +50,6 @@ object NativeCore {
 
     external fun pointerMotion(x: Float, y: Float, time: Long)
 
-    /** Movement of a mouse held by the game. */
     external fun pointerDelta(dx: Float, dy: Float, time: Long)
 
     external fun pointerButton(button: Int, isPressed: Boolean, time: Long)
@@ -68,10 +58,8 @@ object NativeCore {
 
     external fun key(code: Int, isPressed: Boolean, time: Long)
 
-    /** Text of the on-screen keyboard. */
     external fun commitText(text: String)
 
-    /** What programs paste from now on. */
     external fun setClipboard(text: String)
 
     external fun releaseKeys(time: Long)

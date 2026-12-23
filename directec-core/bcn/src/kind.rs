@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The formats, and those that replace them.
 
 use ash::vk::{self, Format};
 
-/// How the blocks are written, whatever the pixels mean. The shader has the same numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum Kind {
@@ -22,7 +20,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The sixteen formats that computers have and that phones may lack.
     pub const FORMATS: [Format; 16] = [
         Format::BC1_RGB_UNORM_BLOCK,
         Format::BC1_RGB_SRGB_BLOCK,
@@ -42,7 +39,6 @@ impl Kind {
         Format::BC7_SRGB_BLOCK,
     ];
 
-    /// `None` for all the other formats.
     pub fn of(format: Format) -> Option<Self> {
         Some(match format {
             Format::BC1_RGB_UNORM_BLOCK | Format::BC1_RGB_SRGB_BLOCK => Self::Bc1Opaque,
@@ -60,7 +56,6 @@ impl Kind {
         })
     }
 
-    /// The format of the pixels, or the same one if it is none of these.
     pub fn decoded(format: Format) -> Format {
         let Some(kind) = Self::of(format) else {
             return format;
@@ -86,7 +81,6 @@ impl Kind {
         }
     }
 
-    /// Size of a block, in bytes.
     pub const fn block(self) -> vk::DeviceSize {
         match self {
             Self::Bc1Opaque | Self::Bc1 | Self::Bc4 | Self::Bc4Signed => 8,
@@ -94,7 +88,6 @@ impl Kind {
         }
     }
 
-    /// Size of a decoded pixel, in bytes.
     pub const fn texel(self) -> vk::DeviceSize {
         match self {
             Self::Bc4 | Self::Bc4Signed => 1,

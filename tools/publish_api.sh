@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-# Publishes the API and the components, described in docs/API.md, in their own repository.
-# Run by hand: a workflow would need a token that can write to another repository.
-# usage: publish_api.sh <work folder>          Needs an authenticated `gh`.
 set -euo pipefail
 mkdir -p "$1"
 work=$(cd "$1" && pwd)
@@ -15,7 +12,6 @@ esac
 python=$(command -v python3 || command -v python)
 repository=DirectEC-KCDQ/DirectEC-API
 
-# Only what was reviewed is published.
 sources=(api patches third_party/manifests tools)
 git fetch -q origin main
 if [ -n "$(git status --porcelain -- "${sources[@]}")" ] || ! git diff --quiet FETCH_HEAD -- "${sources[@]}"; then

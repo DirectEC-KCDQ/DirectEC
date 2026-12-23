@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! A real Wayland client talking to the compositor over a socket.
 #![cfg(target_os = "linux")]
 
 use directec_buffer_protocol::client::{directec_buffer_manager_v1, directec_surface_sync_v1};
@@ -50,7 +49,6 @@ struct Recorder {
 }
 
 impl Presenter for Recorder {
-    /// One byte stands for an image.
     type Hardware = u8;
 
     fn import(&mut self, socket: OwnedFd, _: (i32, i32)) -> Option<u8> {
@@ -76,7 +74,6 @@ impl Presenter for Recorder {
     }
 }
 
-/// Everything the client was told, in order.
 #[derive(Default)]
 struct App {
     offer: Option<zwlr_data_control_offer_v1::ZwlrDataControlOfferV1>,
@@ -248,7 +245,6 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
     }
 }
 
-/// The offers come from the compositor.
 impl Dispatch<zwlr_data_control_device_v1::ZwlrDataControlDeviceV1, ()> for App {
     fn event(
         app: &mut Self,
@@ -317,7 +313,6 @@ impl Session {
         let path = directory.path().join("wayland-0");
         let mut server = Server::new(path.clone(), MONITOR, "fr", Recorder::default()).unwrap();
         let connection = Connection::from_socket(UnixStream::connect(path).unwrap()).unwrap();
-        // The initial round trip blocks: the server has to answer meanwhile.
         let client = connection.clone();
         let globals = std::thread::spawn(move || registry_queue_init::<App>(&client).unwrap());
         while !globals.is_finished() {
@@ -346,7 +341,6 @@ impl Session {
         session
     }
 
-    /// Lets both sides process everything in flight.
     fn pump(&mut self) {
         self.try_pump().unwrap();
     }
@@ -360,8 +354,6 @@ impl Session {
         Ok(())
     }
 
-    /// Reads all that has arrived, without a word to the compositor. The library of
-    /// the system, used when the loader is compiled too, reads one buffer at a time.
     fn try_read(&mut self) -> Result<(), String> {
         loop {
             if let Some(guard) = self.queue.prepare_read() {
@@ -386,7 +378,6 @@ impl Session {
         self.app.take()
     }
 
-    /// What the client is told after `event`.
     fn send(&mut self, event: InputEvent) -> Vec<String> {
         self.server.input(event, 5);
         self.log()
@@ -400,7 +391,6 @@ impl Session {
         self.compositor.create_surface(&self.queue.handle(), ())
     }
 
-    /// A shared file holding `width * height` pixels of one colour.
     fn buffer(&self, width: i32, height: i32, colour: [u8; 4]) -> (wl_buffer::WlBuffer, File) {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&colour.repeat((width * height) as usize))
@@ -414,7 +404,6 @@ impl Session {
         (buffer, file)
     }
 
-    /// An image as the Vulkan loader shares it.
     fn hardware_image(&self, image: u8) -> wl_buffer::WlBuffer {
         let (mut ours, theirs) = UnixStream::pair().unwrap();
         ours.write_all(&[image]).unwrap();
@@ -482,7 +471,6 @@ fn a_window_is_configured_then_shown_in_the_centre() {
     session.pump();
     let target = session.recorder().layers[0].target;
     assert_eq!(target, Rect::new(0, 0, 1920, 1080));
-    // An old game asked for a screen of 4 by 3.
     session.show(&surface, 1440, 1080, [0; 4]);
     session.pump();
     let target = session.recorder().layers[0].target;
@@ -528,7 +516,6 @@ fn synchronised_subsurfaces_wait_for_their_parent() {
     assert_eq!(session.recorder().layers.len(), 2);
     assert_eq!(session.recorder().layers[1].target.x, 30);
 
-    // Desynchronised, as Wine does for the image of a game.
     subsurface.set_desync();
     session.recorder().uploads.clear();
     session.show(&child, 100, 100, [8; 4]);
@@ -585,7 +572,6 @@ fn input_reaches_the_window_in_its_own_coordinates() {
     let key = |code, pressed| InputEvent::Key { code, pressed };
     assert_eq!(send(&mut session, motion(570.0, 250.5)), ["enter 10,10.5"]);
     assert_eq!(send(&mut session, button(true)), ["button 272 Pressed"]);
-    // Dragging outside of the window still belongs to it.
     assert_eq!(send(&mut session, motion(0.0, 0.0)), ["motion -560,-240"]);
     assert_eq!(
         send(&mut session, button(false)),
@@ -612,7 +598,6 @@ fn a_game_in_a_window_is_displayed_on_the_whole_screen() {
     let _touch = session.seat.get_touch(&handle, ());
     let constraints: zwp_pointer_constraints_v1::ZwpPointerConstraintsV1 =
         session.globals.bind(&handle, 1..=1, ()).unwrap();
-    // As Wine does: the window has a title bar, and its view leaves it the pointer.
     let (window, _toplevel) = session.window(966, 572);
     let view = session.surface();
     let subsurface = (session.subcompositor).get_subsurface(&view, &window, &handle, ());
@@ -631,7 +616,6 @@ fn a_game_in_a_window_is_displayed_on_the_whole_screen() {
         .collect();
     assert_eq!(layers, [Rect::new(0, 0, 1920, 1080)]);
 
-    // The pointer has not moved from the corner, now the one of the view.
     assert!(session.log().contains(&"enter 3,29".into()));
     assert_eq!(session.send(motion(1000.0, 501.0)), ["motion 503,279.5"]);
     let region = session.compositor.create_region(&handle, ());
@@ -680,10 +664,8 @@ fn an_image_outside_of_its_pool_disconnects_only_its_client() {
     pool.create_buffer(0, 1 << 14, 1 << 14, 1 << 16, format, &handle, ());
     let error = session.try_pump().unwrap_err();
     assert!(error.contains("Protocol error 1"), "{error}");
-    // The compositor still accepts other clients.
     let path = session._directory.path().join("wayland-0");
     let mut other = UnixStream::connect(path).unwrap();
-    // wl_display.sync(new id 2), then expect some bytes back.
     let request = [1u32, 12 << 16, 2].map(u32::to_ne_bytes).concat();
     other.write_all(&request).unwrap();
     session.server.dispatch().unwrap();
@@ -692,7 +674,6 @@ fn an_image_outside_of_its_pool_disconnects_only_its_client() {
     assert_eq!(answer[..4], 2u32.to_ne_bytes());
 }
 
-/// A pipe standing for a fence: its content tells which one arrived.
 fn fence(name: &str) -> OwnedFd {
     let mut file = tempfile::tempfile().unwrap();
     file.write_all(name.as_bytes()).unwrap();
@@ -720,7 +701,6 @@ fn images_made_at_once_for_different_moments_are_all_displayed() {
         .collect();
     assert_eq!(shown, [(1, Some(7_000_000_000)), (2, Some(8_000_000_000))]);
 
-    // Without a moment of its own, only the last one counts.
     for image in &images {
         surface.attach(Some(image), 0, 0);
         surface.commit();
@@ -744,7 +724,6 @@ fn a_rendered_image_travels_with_its_fences_and_is_never_copied() {
     sync.set_target_time(0, 7, 500);
     surface.attach(Some(&first), 0, 0);
     surface.commit();
-    // The display holds the image: nothing is given back yet.
     assert!(session.log().is_empty());
     assert!(session.recorder().uploads.is_empty());
     let frame = session.recorder().frames.pop().unwrap();
@@ -762,7 +741,6 @@ fn a_rendered_image_travels_with_its_fences_and_is_never_copied() {
     session.pump();
     let shown = session.recorder().frames.pop().unwrap();
     assert_eq!((*shown.image, shown.commit), (2, 2));
-    // Fences are not inherited from the previous image.
     assert!(shown.acquire.is_none() && shown.target_time.is_none());
 
     let id = shown.surface;
@@ -774,7 +752,6 @@ fn a_rendered_image_travels_with_its_fences_and_is_never_copied() {
     );
     session.server.retired(id, None);
     assert_eq!(session.log(), ["release"]);
-    // More reports than images are harmless.
     session.server.retired(id, None);
     assert!(session.log().is_empty());
 }
@@ -785,12 +762,10 @@ fn the_limit_chosen_during_a_game_reaches_every_surface() {
     let (surface, _toplevel) = session.window(1920, 1080);
     let handle = session.queue.handle();
     let _sync = session.buffers.get_surface_sync(&surface, &handle, ());
-    // The limit the game was started with is its own business.
     assert!(!session.log().iter().any(|line| line.starts_with("limit")));
     let rate = |limit, refresh| FrameRate { limit, refresh };
     session.server.limit_frame_rate(rate(60, 120_000));
     assert_eq!(session.log(), ["limit 60 at 120000"]);
-    // Also those that come later.
     let other = session.surface();
     let _other = session.buffers.get_surface_sync(&other, &handle, ());
     assert_eq!(session.log(), ["limit 60 at 120000"]);
@@ -810,7 +785,6 @@ fn what_is_added_to_the_images_can_change_during_a_game() {
     assert_eq!(session.log(), ["finishing 2 at -1"]);
     session.server.finish_images(finishing(1, Some(30)));
     assert_eq!(session.log(), ["finishing 1 at 30"]);
-    // Also for the surfaces that come later.
     let other = session.surface();
     let _other = session.buffers.get_surface_sync(&other, &handle, ());
     assert_eq!(session.log(), ["finishing 1 at 30"]);
@@ -831,8 +805,6 @@ fn an_image_replaced_before_being_shown_is_given_back_at_once() {
     assert_eq!(frames.iter().map(|f| *f.image).collect::<Vec<_>>(), [2]);
 }
 
-/// Android gives images back once per refresh: handing over all those of a fast game would slow
-/// it down to the pace of the screen.
 #[test]
 fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
     let mut session = Session::new();
@@ -849,7 +821,6 @@ fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
         let frames = std::mem::take(&mut session.recorder().frames);
         (log, frames.iter().map(|f| *f.image).collect::<Vec<_>>())
     };
-    // The first one is shown at once, the others only once the screen refreshes.
     assert_eq!(make(&mut session, 1), (vec![], vec![1]));
     assert_eq!(make(&mut session, 2), (vec![], vec![]));
     let back = |image| vec![format!("released after drawing {image}")];
@@ -860,13 +831,11 @@ fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
     assert!(session.log().is_empty());
     let frames = std::mem::take(&mut session.recorder().frames);
     assert_eq!(frames.iter().map(|f| *f.image).collect::<Vec<_>>(), [4]);
-    // The turn of this refresh is taken.
     assert_eq!(make(&mut session, 5), (vec![], vec![]));
     session.server.vsync(9_016_000_000);
     session.log();
     session.recorder().frames.clear();
 
-    // All of them were made, and tell how fast the game is.
     let id = frames[0].surface;
     let made = session.server.take_made();
     assert_eq!(made.len(), 5);
@@ -874,17 +843,14 @@ fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
     assert!(made.windows(2).all(|pair| pair[0].1 <= pair[1].1));
     assert!(session.server.is_free(id) && session.server.take_made().is_empty());
 
-    // Nothing new: the screen is left alone after one more refresh.
     session.server.vsync(9_033_000_000);
     session.log();
     assert!(!session.server.wants_vsync());
 
-    // With a moment for each image, the game follows the screen again.
     sync.set_target_time(0, 10, 0);
     make(&mut session, 6);
     assert!(!session.server.is_free(id) && session.server.take_made().is_empty());
 
-    // Images drawn by the processor are shown one by one.
     make(&mut session, 7);
     assert!(session.server.is_free(id));
     let (buffer, _file) = session.buffer(64, 64, [1; 4]);
@@ -894,8 +860,6 @@ fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
     assert!(!session.server.is_free(id));
 }
 
-/// Games wait for their images to be displayed. Some draw before they show their
-/// window, or while it is hidden.
 #[test]
 fn a_game_whose_window_is_hidden_is_not_left_waiting() {
     let mut session = Session::new();
@@ -914,12 +878,10 @@ fn a_game_whose_window_is_hidden_is_not_left_waiting() {
     assert!(session.server.wants_vsync());
     session.server.vsync(9_000_000_002);
     assert_eq!(session.log(), ["presented 2 at 9.000000002"]);
-    // Told once.
     assert!(!session.server.wants_vsync());
     session.server.vsync(9_100_000_000);
     assert!(session.log().is_empty());
 
-    // Shown at last, with the image that was waiting.
     assert!(session.recorder().frames.is_empty());
     let (window, _toplevel) = session.window(1920, 1080);
     let place = session
@@ -930,7 +892,6 @@ fn a_game_whose_window_is_hidden_is_not_left_waiting() {
     session.pump();
     let frame = session.recorder().frames.pop().unwrap();
     assert_eq!((*frame.image, frame.commit), (2, 2));
-    // Its next image may come after one more refresh. Then nobody waits for anything.
     session.server.vsync(9_200_000_000);
     assert!(!session.server.wants_vsync());
     drop(sync);
@@ -980,7 +941,6 @@ fn a_paused_session_keeps_the_last_image_for_later() {
         surface.commit();
         session.pump();
     }
-    // The first one was replaced while nothing could be shown.
     assert_eq!(session.log(), ["release"]);
     assert!(session.recorder().frames.is_empty());
     session.recorder().layers.clear();
@@ -989,7 +949,6 @@ fn a_paused_session_keeps_the_last_image_for_later() {
     session.pump();
     assert_eq!(*session.recorder().frames[0].image, 2);
     assert_eq!(session.recorder().layers.len(), 1);
-    // Resuming without a new image presents the picture again.
     session.recorder().layers.clear();
     session.server.set_paused(false);
     session.pump();
@@ -1037,10 +996,8 @@ fn a_game_can_hold_the_mouse_to_look_around() {
     assert_eq!(session.log(), ["locked"]);
     assert!(session.server.pointer().is_locked);
     assert_eq!(session.send(delta(-3.5, 2.0)), ["moved -3.5,2 at 5000"]);
-    // The pointer itself stays where it was.
     assert!(session.send(motion(500.0, 500.0)).is_empty());
 
-    // Another window comes and goes.
     let (_other, dialog) = session.window(1920, 1080);
     let log = session.log();
     assert!(log.contains(&"unlocked".to_owned()), "{log:?}");
@@ -1049,14 +1006,12 @@ fn a_game_can_hold_the_mouse_to_look_around() {
     let log = session.log();
     assert!(log.contains(&"locked".to_owned()), "{log:?}");
 
-    // Once free, the pointer is where the game wants it.
     locked.set_cursor_position_hint(960.0, 540.0);
     locked.destroy();
     relative.destroy();
     session.pump();
     assert!(!session.server.pointer().is_locked);
     assert_eq!(session.send(delta(1.0, 1.0)), ["motion 961,541"]);
-    // A mouse does not leave the monitor.
     assert_eq!(session.send(delta(-5000.0, 9000.0)), ["motion 0,1079"]);
 }
 
@@ -1101,7 +1056,6 @@ fn a_busy_program_is_neither_cut_off_nor_flooded() {
     session.send(motion(0.0, 0.0));
     session.log();
 
-    // It reads nothing for a while: a level is loading.
     const MOVEMENTS: usize = 50_000;
     const KEYS: usize = 20_000;
     for _ in 0..MOVEMENTS {
@@ -1117,7 +1071,6 @@ fn a_busy_program_is_neither_cut_off_nor_flooded() {
     }
     assert!(session.server.wants_vsync());
 
-    // Nobody else calls the compositor: it asks for its turn until all is told.
     session.try_read().unwrap();
     for _ in 0..1000 {
         if !session.server.wants_vsync() {
@@ -1145,7 +1098,6 @@ fn a_game_can_keep_the_mouse_in_a_part_of_its_window() {
     let pointer = session.seat.get_pointer(&handle, ());
     let constraints: zwp_pointer_constraints_v1::ZwpPointerConstraintsV1 =
         session.globals.bind(&handle, 1..=1, ()).unwrap();
-    // At 560,240 on the monitor.
     let (surface, _toplevel) = session.window(800, 600);
     session.send(motion(600.0, 300.0));
     let region = session.compositor.create_region(&handle, ());
@@ -1158,7 +1110,6 @@ fn a_game_can_keep_the_mouse_in_a_part_of_its_window() {
     assert_eq!(session.send(motion(0.0, 0.0)), ["motion 10,10"]);
     assert_eq!(session.send(delta(500.0, 20.0)), ["motion 109,30"]);
 
-    // Without region, the whole window.
     confined.set_region(None);
     session.pump();
     assert_eq!(session.send(motion(1919.0, 1079.0)), ["motion 799,599"]);
@@ -1166,7 +1117,6 @@ fn a_game_can_keep_the_mouse_in_a_part_of_its_window() {
     session.pump();
     assert_eq!(session.send(motion(0.0, 0.0)), ["leave"]);
 
-    // Twice is once too many.
     constraints.lock_pointer(&surface, &pointer, None, lifetime, &handle, ());
     constraints.lock_pointer(&surface, &pointer, None, lifetime, &handle, ());
     let error = session.try_pump().unwrap_err();
@@ -1195,7 +1145,6 @@ fn the_cursor_is_the_one_of_the_game() {
     pointer.set_cursor(1, Some(&image), 4, 5);
     assert_eq!(cursor(&mut session), "none");
     session.send(motion(100.0, 100.0));
-    // Drawn with the next picture only, however fast the mouse is.
     assert!(session.server.wants_vsync());
     session.server.vsync(20_000_000);
     session.pump();
@@ -1206,7 +1155,6 @@ fn the_cursor_is_the_one_of_the_game() {
     pointer.set_cursor(1, None, 0, 0);
     assert_eq!(cursor(&mut session), "none");
     assert_eq!(session.recorder().layers.len(), 1);
-    // The next program starts with an ordinary one.
     toplevel.destroy();
     assert_eq!(cursor(&mut session), "default");
 }
@@ -1221,7 +1169,6 @@ fn the_text_of_the_screen_keyboard_reaches_the_program() {
     let (_surface, toplevel) = session.window(800, 600);
     let log = session.log();
     assert_eq!(log.last().unwrap(), "text focus");
-    // Nothing is written until the program wants it.
     session.server.commit_text("a");
     assert!(session.log().is_empty());
 
@@ -1248,7 +1195,6 @@ fn texts_are_copied_between_windows_and_android() {
     let device = manager.get_data_device(&session.seat, &handle, ());
     assert_eq!(session.log(), ["nothing"]);
 
-    // More than a pipe holds: the compositor must not wait for the program.
     let long = "é".repeat(100_000);
     session.server.set_clipboard(&long);
     assert_eq!(session.log(), [TEXT, "offer"]);
@@ -1276,11 +1222,9 @@ fn texts_are_copied_between_windows_and_android() {
     let copied = session.server.take_copied().unwrap();
     File::from(copied).read_to_string(&mut text).unwrap();
     assert_eq!(text, "from Windows");
-    // Another program pastes it.
     assert_eq!(paste(&mut session, "text/rtf"), "from Windows");
     assert_eq!(session.log(), ["send text/rtf"]);
 
-    // Pictures stay in Windows.
     let picture = manager.create_data_source(&handle, ());
     picture.offer("image/png".into());
     device.set_selection(Some(&picture));

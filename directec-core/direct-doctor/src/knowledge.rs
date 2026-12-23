@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the doctor knows before it has seen anything. It is a part of the application, so
-//! that it works without network, and is searched by signs first, then by words.
 
 use crate::words::words;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-/// Whose fault it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
@@ -16,11 +13,9 @@ pub enum Origin {
     Wine,
     Dxvk,
     Vkd3d,
-    /// FEX or Box64.
     Translator,
     Driver,
     Game,
-    /// Its memory, its storage, or Android.
     Phone,
     Unknown,
 }
@@ -40,22 +35,16 @@ pub struct Case {
     pub severity: Severity,
     pub title: String,
     pub advice: String,
-    /// Those of Direct Debug that mean the same, besides the one with the same name.
     #[serde(default)]
     pub findings: Vec<String>,
-    /// Any of these parts of an error line is a proof.
     #[serde(default)]
     pub signs: Vec<String>,
-    /// Met in the errors around it.
     #[serde(default)]
     pub words: String,
-    /// What the player sees of it.
     #[serde(default)]
     pub symptoms: Vec<String>,
-    /// Screen of the application where the player can do something.
     #[serde(default)]
     pub opens: Option<String>,
-    /// The most likely to work first.
     #[serde(default)]
     pub treatments: Vec<Recipe>,
 }
@@ -66,14 +55,12 @@ pub enum Recipe {
     Settings {
         label: String,
         set: Map<String, Value>,
-        /// Kind of a component it cannot do without.
         needs: Option<String>,
-        /// Only for the games of 32 or 64 bits.
         bits: Option<u32>,
     },
-    /// Another version of a component.
-    Other { other: String },
-    /// Graphics libraries added to the folder of the game.
+    Other {
+        other: String,
+    },
     SetAside {
         #[allow(dead_code)]
         set_aside: bool,
@@ -83,13 +70,9 @@ pub enum Recipe {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Knowledge {
-    /// Grows with every change, so that the answers kept from before are not used any more.
     pub revision: u32,
-    /// Components too risky to be chosen without the player.
     pub never: Vec<String>,
-    /// Versions to try before the others, by kind.
     pub first: BTreeMap<String, Vec<String>>,
-    /// Causes before consequences.
     pub cases: Vec<Case>,
 }
 
@@ -113,8 +96,6 @@ impl Knowledge {
             .find(|case| case.signs.iter().any(|sign| text.contains(sign)))
     }
 
-    /// The cases closest to these words, the best first (Okapi BM25). One word in common is
-    /// a coincidence.
     pub fn search(&self, query: &HashSet<String>) -> Vec<&Case> {
         const SATURATION: f32 = 1.2;
         const LENGTH: f32 = 0.75;
@@ -187,7 +168,6 @@ mod tests {
                         changed.extend(set.clone());
                         let read: Settings = serde_json::from_value(changed.into())
                             .unwrap_or_else(|error| panic!("{}: {error}", case.id));
-                        // Out of bounds, it would be brought back within them.
                         assert_eq!(read.clone().sanitised(), read, "{}", case.id);
                         assert!(needs.as_deref().is_none_or(is_kind), "{}", case.id);
                     }
@@ -238,7 +218,6 @@ mod tests {
             Some("codec")
         );
         assert_eq!(closest("ole:apartment something else"), None);
-        // A single common word is not enough.
         assert_eq!(closest("the window was moved"), None);
     }
 }

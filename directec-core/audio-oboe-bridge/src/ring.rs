@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Single-producer, single-consumer ring of audio frames. Neither side ever
-//! waits, allocates or enters the kernel.
 
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,21 +9,16 @@ struct Ring {
     data: Box<[UnsafeCell<u8>]>,
     frame_bytes: usize,
     frames: u64,
-    /// Frames ever written and read; their difference is the fill level.
     written: AtomicU64,
     read: AtomicU64,
-    /// Everything before this position is to be skipped by the consumer.
     discarded: AtomicU64,
 }
 
-// SAFETY: `data` is only accessed through `Producer` and `Consumer`, which are
-// unique and touch disjoint regions delimited by `written` and `read`.
 unsafe impl Sync for Ring {}
 
 pub struct Producer(Arc<Ring>);
 pub struct Consumer(Arc<Ring>);
 
-/// Creates a ring of `frames` frames of `frame_bytes` bytes.
 pub fn ring(frames: u64, frame_bytes: usize) -> (Producer, Consumer) {
     assert!(frames > 0 && frame_bytes > 0);
     let bytes = usize::try_from(frames).expect("ring size") * frame_bytes;
@@ -42,14 +35,10 @@ pub fn ring(frames: u64, frame_bytes: usize) -> (Producer, Consumer) {
 
 impl Ring {
     fn queued(&self) -> u64 {
-        // `read` first: loading `written` later can only overestimate, which
-        // the producer never observes since it owns `written`.
         let read = self.read.load(Ordering::Acquire);
         self.written.load(Ordering::Acquire) - read
     }
 
-    /// Splits `count` frames from `position` into at most two contiguous parts,
-    /// given as `(offset, length)` in bytes.
     fn parts(&self, position: u64, count: u64) -> [(usize, usize); 2] {
         let start = position % self.frames;
         let first = count.min(self.frames - start);
@@ -58,7 +47,6 @@ impl Ring {
     }
 
     fn pointer(&self, offset: usize) -> *mut u8 {
-        // The raw pointer keeps the provenance of the whole slice.
         self.data
             .as_ptr()
             .cast_mut()
@@ -76,16 +64,12 @@ impl Producer {
         self.0.frames - self.0.queued()
     }
 
-    /// Writes as many whole frames as fit and returns their number.
     pub fn write(&mut self, source: &[u8]) -> u64 {
         let ring = &*self.0;
         let count = self.free().min((source.len() / ring.frame_bytes) as u64);
         let position = ring.written.load(Ordering::Relaxed);
         let mut done = 0;
         for (offset, length) in ring.parts(position, count) {
-            // SAFETY: the region lies in the free part of the ring, which the
-            // consumer does not touch before `written` is advanced below, and
-            // `count` keeps the source range in bounds.
             unsafe {
                 std::ptr::copy_nonoverlapping(
                     source.as_ptr().add(done),
@@ -99,8 +83,6 @@ impl Producer {
         count
     }
 
-    /// Asks the consumer to skip everything written so far. The space becomes
-    /// free once it has done so.
     pub fn discard(&mut self) {
         let written = self.0.written.load(Ordering::Relaxed);
         self.0.discarded.store(written, Ordering::Release);
@@ -112,7 +94,6 @@ impl Consumer {
         self.0.queued()
     }
 
-    /// Reads as many whole frames as available and returns their number.
     pub fn read(&mut self, target: &mut [u8]) -> u64 {
         let ring = &*self.0;
         let discarded = ring.discarded.load(Ordering::Acquire);
@@ -121,9 +102,6 @@ impl Consumer {
         let count = available.min((target.len() / ring.frame_bytes) as u64);
         let mut done = 0;
         for (offset, length) in ring.parts(position, count) {
-            // SAFETY: the region was published by `written` and stays untouched
-            // by the producer until `read` is advanced below; `count` keeps the
-            // target range in bounds.
             unsafe {
                 std::ptr::copy_nonoverlapping(
                     ring.pointer(offset),
@@ -137,7 +115,6 @@ impl Consumer {
         count
     }
 
-    /// Drops everything queued.
     pub fn clear(&mut self) {
         let written = self.0.written.load(Ordering::Acquire);
         self.0.read.store(written, Ordering::Release);
@@ -175,7 +152,6 @@ mod tests {
         let (mut producer, mut consumer) = ring(4, 1);
         producer.write(&[1, 2, 3]);
         producer.discard();
-        // Still occupied: the consumer may be copying them right now.
         assert_eq!(producer.free(), 1);
         producer.write(&[4]);
         let mut out = [0; 4];

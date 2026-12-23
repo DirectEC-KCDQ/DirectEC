@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Interposed libc functions. The `exec` family may be called between `fork`
-//! and `exec`, so it uses the stack, raw system calls and nothing that locks.
 
 use crate::rewrite::{
     decide, program_from_cmdline, search_candidate, through_linker, Action, HEADER_LEN,
@@ -19,10 +17,8 @@ type Strings = *const *const c_char;
 const LINKER: &CStr = c"/system/bin/linker64";
 const SELF_EXE: &CStr = c"/proc/self/exe";
 const DEFAULT_PATH: &[u8] = b"/system/bin";
-/// Longer argument lists are moved to a mapping of their own.
 const INLINE_ARGUMENTS: usize = 256;
 
-/// Program hidden behind the linker, unset when started normally.
 static PROGRAM: OnceLock<CString> = OnceLock::new();
 static NEXT_REALPATH: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static NEXT_POSIX_SPAWN: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -50,12 +46,9 @@ extern "C" fn initialise() {
     if let Some(value) = std::env::var_os("DIRECTEC_SSBS") {
         directec_cores::speculation::allow(value == "1");
     }
-    // Resolved now because `dlsym` takes the linker lock, which may be held by
-    // another thread when a forked child calls `posix_spawn`.
     next(&NEXT_REALPATH, c"realpath");
     next(&NEXT_POSIX_SPAWN, c"posix_spawn");
     if let Some(program) = hidden_program() {
-        // Cannot be set already: constructors run once, on a single thread.
         let _ = PROGRAM.set(program);
     }
 }
@@ -71,35 +64,25 @@ fn hidden_program() -> Option<CString> {
     CString::new(resolved.into_os_string().into_vec()).ok()
 }
 
-/// Definition of `name` that follows this library, null if there is none.
 fn next(cache: &AtomicPtr<c_void>, name: &CStr) -> *mut c_void {
     let known = cache.load(Ordering::Acquire);
     if !known.is_null() {
         return known;
     }
-    // SAFETY: `name` is a valid C string and RTLD_NEXT a valid pseudo-handle.
     let found = unsafe { libc::dlsym(libc::RTLD_NEXT, name.as_ptr()) };
     cache.store(found, Ordering::Release);
     found
 }
 
 fn set_errno(code: c_int) {
-    // SAFETY: `__errno` returns the valid thread-local location.
     unsafe { *libc::__errno() = code };
 }
 
 fn errno() -> c_int {
-    // SAFETY: as above.
     unsafe { *libc::__errno() }
 }
 
-/// Reads the start of a program; returns 0 when it cannot be read.
-///
-/// # Safety
-/// `path` must be a valid C string.
 unsafe fn read_header(path: *const c_char, header: &mut [u8; HEADER_LEN]) -> usize {
-    // SAFETY: `path` is valid per the contract, the buffer is ours, and the
-    // descriptor is closed exactly once.
     unsafe {
         let fd = libc::open(path, libc::O_RDONLY | libc::O_CLOEXEC);
         if fd < 0 {
@@ -111,10 +94,8 @@ unsafe fn read_header(path: *const c_char, header: &mut [u8; HEADER_LEN]) -> usi
     }
 }
 
-/// Writes the NUL-terminated absolute form of a relative `name`.
 fn make_absolute(name: &[u8], out: &mut [u8]) -> Result<(), c_int> {
     let mut directory = [0u8; libc::PATH_MAX as usize];
-    // SAFETY: the buffer is ours and its exact size is given.
     if unsafe { libc::getcwd(directory.as_mut_ptr().cast(), directory.len()) }.is_null() {
         return Err(errno());
     }
@@ -124,12 +105,6 @@ fn make_absolute(name: &[u8], out: &mut [u8]) -> Result<(), c_int> {
         .ok_or(libc::ENAMETOOLONG)
 }
 
-/// Calls `run` with the program and arguments actually to be executed.
-/// `Err` carries an error number, nothing having been executed.
-///
-/// # Safety
-/// `path` must be null or a valid C string, `argv` null or a null-terminated
-/// array of C strings.
 unsafe fn launch(
     path: *const c_char,
     argv: Strings,
@@ -139,7 +114,6 @@ unsafe fn launch(
         return Ok(run(path, argv));
     }
     let mut header = [0; HEADER_LEN];
-    // SAFETY: `path` is a valid C string, checked for null above.
     let (name, length) = unsafe {
         (
             CStr::from_ptr(path).to_bytes(),
@@ -152,7 +126,6 @@ unsafe fn launch(
         Action::ThroughLinker => {}
     }
 
-    // The linker only accepts absolute paths.
     let mut absolute = [0u8; libc::PATH_MAX as usize];
     let path = if name.starts_with(b"/") {
         path
@@ -161,8 +134,6 @@ unsafe fn launch(
         absolute.as_ptr().cast()
     };
 
-    // SAFETY: `argv` is null-terminated, so every index read is in bounds and
-    // the resulting slice covers initialised pointers.
     let arguments = unsafe {
         let count = (0..)
             .take_while(|&index| !(*argv.add(index)).is_null())
@@ -177,8 +148,6 @@ unsafe fn launch(
 
     let slots = arguments.len() + 3;
     let bytes = slots * size_of::<*const c_char>();
-    // SAFETY: a private anonymous mapping, checked before use, large enough and
-    // aligned for `slots` pointers, and unmapped once nobody refers to it.
     unsafe {
         let mapping = libc::mmap(
             ptr::null_mut(),
@@ -201,12 +170,8 @@ unsafe fn launch(
     }
 }
 
-/// # Safety
-/// Same contract as `execve(2)`.
 #[no_mangle]
 pub unsafe extern "C" fn execve(path: *const c_char, argv: Strings, envp: Strings) -> c_int {
-    // SAFETY: the caller upholds the contract of `execve`; the system call is
-    // used directly because `libc::execve` would resolve to this function.
     let result = unsafe {
         launch(path, argv, |program, arguments| {
             libc::syscall(libc::SYS_execve, program, arguments, envp) as c_int
@@ -218,41 +183,30 @@ pub unsafe extern "C" fn execve(path: *const c_char, argv: Strings, envp: String
     })
 }
 
-/// # Safety
-/// Same contract as `execv(3)`.
 #[no_mangle]
 pub unsafe extern "C" fn execv(path: *const c_char, argv: Strings) -> c_int {
-    // SAFETY: forwarded contract; `environ` is maintained by libc.
     unsafe { execve(path, argv, environ) }
 }
 
-/// # Safety
-/// Same contract as `execvp(3)`.
 #[no_mangle]
 pub unsafe extern "C" fn execvp(file: *const c_char, argv: Strings) -> c_int {
-    // SAFETY: forwarded contract; `environ` is maintained by libc.
     unsafe { execvpe(file, argv, environ) }
 }
 
-/// # Safety
-/// Same contract as `execvpe(3)`.
 #[no_mangle]
 pub unsafe extern "C" fn execvpe(file: *const c_char, argv: Strings, envp: Strings) -> c_int {
     if file.is_null() {
         set_errno(libc::EFAULT);
         return -1;
     }
-    // SAFETY: `file` is a valid C string per the contract.
     let name = unsafe { CStr::from_ptr(file) }.to_bytes();
     if name.is_empty() {
         set_errno(libc::ENOENT);
         return -1;
     }
     if name.contains(&b'/') {
-        // SAFETY: forwarded contract.
         return unsafe { execve(file, argv, envp) };
     }
-    // SAFETY: `getenv` returns null or a C string that outlives this call.
     let search = unsafe {
         let path = libc::getenv(c"PATH".as_ptr());
         if path.is_null() {
@@ -267,7 +221,6 @@ pub unsafe extern "C" fn execvpe(file: *const c_char, argv: Strings, envp: Strin
         if search_candidate(directory, name, &mut candidate).is_none() {
             continue;
         }
-        // SAFETY: `candidate` was just NUL-terminated; the rest is forwarded.
         unsafe { execve(candidate.as_ptr().cast(), argv, envp) };
         match errno() {
             libc::ENOENT | libc::ENOTDIR => {}
@@ -279,8 +232,6 @@ pub unsafe extern "C" fn execvpe(file: *const c_char, argv: Strings, envp: Strin
     -1
 }
 
-/// # Safety
-/// Same contract as `posix_spawn(3)`.
 #[no_mangle]
 pub unsafe extern "C" fn posix_spawn(
     pid: *mut pid_t,
@@ -294,8 +245,6 @@ pub unsafe extern "C" fn posix_spawn(
     if next.is_null() {
         return libc::ENOSYS;
     }
-    // SAFETY: the symbol comes from libc, whose `posix_spawn` has this
-    // signature; both opaque pointers are passed through untouched.
     unsafe {
         let spawn = std::mem::transmute::<*mut c_void, PosixSpawn>(next);
         launch(path, argv, |program, arguments| {
@@ -305,27 +254,18 @@ pub unsafe extern "C" fn posix_spawn(
     .unwrap_or_else(|code| code)
 }
 
-/// The hidden program, when `path` is `/proc/self/exe`.
-///
-/// # Safety
-/// `path` must be null or a valid C string.
 unsafe fn hidden_target(path: *const c_char) -> Option<&'static CStr> {
     let program = PROGRAM.get()?;
-    // SAFETY: valid C string per the contract, null being excluded first.
     let is_self = !path.is_null() && unsafe { CStr::from_ptr(path) } == SELF_EXE;
     is_self.then_some(program.as_c_str())
 }
 
-/// # Safety
-/// Same contract as `readlink(2)`.
 #[no_mangle]
 pub unsafe extern "C" fn readlink(
     path: *const c_char,
     buffer: *mut c_char,
     size: size_t,
 ) -> ssize_t {
-    // SAFETY: at most `size` bytes are written to the caller's buffer, and
-    // `readlinkat` with AT_FDCWD is the definition of `readlink`.
     unsafe {
         match hidden_target(path) {
             Some(program) if size > 0 => {
@@ -338,8 +278,6 @@ pub unsafe extern "C" fn readlink(
     }
 }
 
-/// # Safety
-/// Same contract as `realpath(3)`.
 #[no_mangle]
 pub unsafe extern "C" fn realpath(path: *const c_char, resolved: *mut c_char) -> *mut c_char {
     let next = next(&NEXT_REALPATH, c"realpath");
@@ -347,7 +285,6 @@ pub unsafe extern "C" fn realpath(path: *const c_char, resolved: *mut c_char) ->
         set_errno(libc::ENOSYS);
         return ptr::null_mut();
     }
-    // SAFETY: the symbol comes from libc, whose `realpath` has this signature.
     unsafe {
         let realpath = std::mem::transmute::<*mut c_void, Realpath>(next);
         realpath(hidden_target(path).map_or(path, CStr::as_ptr), resolved)

@@ -1,14 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Runtime component store.
-//!
-//! Every component (Proton, DXVK, VKD3D-Proton, FEX, GPU drivers…) is an
-//! immutable directory under `<root>/<kind>/<id>/`. Installing is atomic: files
-//! are unpacked in a staging directory which is renamed into place once the
-//! whole archive has been validated, so a crash never leaves half a component.
-//!
-//! Archives come from the network or from the player's storage and are treated
-//! as hostile: see [`archive`] for the checks.
 
 #![forbid(unsafe_code)]
 
@@ -31,22 +22,13 @@ use std::path::PathBuf;
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
-    /// The file is not a WCP, a ZIP or a tarball.
     UnknownFormat,
-    /// An entry tries to leave the component directory.
     UnsafePath(String),
-    /// Entry count or unpacked size above the configured limits.
     TooLarge(&'static str),
-    HashMismatch {
-        expected: String,
-        actual: String,
-    },
-    /// No `profile.json` / `meta.json`, or an unusable one.
+    HashMismatch { expected: String, actual: String },
     BadMetadata(String),
-    /// The package type is not one DirectEC knows how to use.
     UnsupportedKind(String),
     MissingFile(PathBuf),
-    /// A Wine that can only draw on an X server, which DirectEC does not have.
     NoWayland,
     NotInstalled(String),
     Cancelled,

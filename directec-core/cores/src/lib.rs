@@ -1,17 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! DirectEC Cores, the heart of DirectEC: gives the running game the processors it needs.
-//! It has no switch, see `docs/adr/0010-directec-cores.md`.
-//!
-//! It comes from the GHLP Cores of Spetnaz971, and keeps their two halves:
-//! - the Nano Engine ([`nano`]) runs in the game. It gives the threads that make images and
-//!   sound their place, and tells Android how long the images take;
-//! - the Pico Engine ([`pico`]) runs in the session. It holds the graphics processor at its
-//!   highest frequency when an image depends on it.
-//!
-//! In every program of Windows, [`speculation`] also lets the processor read memory ahead.
-//!
-//! Both work without network and without root. What a phone refuses is left as it was.
 
 #[cfg(unix)]
 mod adpf;
@@ -27,7 +15,6 @@ pub mod speculation;
 mod thermal;
 pub mod threads;
 
-/// What the player prefers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Power {
     Battery,
@@ -37,7 +24,6 @@ pub enum Power {
 }
 
 impl Power {
-    /// Tells it to the programs of the session.
     pub const VARIABLE: &'static str = "DIRECTEC_POWER";
 
     pub fn name(self) -> &'static str {

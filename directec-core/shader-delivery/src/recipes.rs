@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What a recipe holds, and the others it needs.
 
 use crate::foz::{read_hash, Archive, Entry, Key, Kind, Writer};
 use crate::{hex, spirv, Error, Result};
@@ -9,10 +8,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-/// Pipelines made from others, themselves made from others: nobody goes that far.
 const DEEPEST: usize = 16;
 
-/// Name of the only member of each kind of recipe, besides its version.
 fn members(kind: Kind) -> &'static [&'static str] {
     match kind {
         Kind::Application => &["applicationInfo", "physicalDeviceFeatures"],
@@ -28,18 +25,13 @@ fn members(kind: Kind) -> &'static [&'static str] {
     }
 }
 
-/// A recipe that was read and checked.
 #[derive(Debug, Clone)]
 pub struct Recipe {
-    /// In the order they are first named.
     pub needs: Vec<Key>,
-    /// Names the content, whatever its compression.
     digest: [u8; 32],
-    /// Of a [`Kind::Link`]: a recipe, and the application it was made by.
     link: Option<(Key, Key)>,
 }
 
-/// Reads a recipe, which may come from anyone.
 pub fn read(key: Key, content: &[u8]) -> Result<Recipe> {
     let damaged = || Error::Damaged(key.to_string());
     let end = content.iter().position(|&byte| byte == 0);
@@ -56,7 +48,6 @@ pub fn read(key: Key, content: &[u8]) -> Result<Recipe> {
     {
         return Err(damaged());
     }
-    // Fossilize would also create anything else it finds there.
     let allowed = members(key.kind);
     let expected = if key.kind == Kind::Application { 3 } else { 2 };
     let is_expected = |name: &String| name == "version" || allowed.contains(&name.as_str());
@@ -122,7 +113,6 @@ fn unpack_shader(value: &Value, binary: &[u8]) -> Option<Vec<u32>> {
     spirv::unpack(binary, size / 4)
 }
 
-/// The code of a shader, for the official validator.
 pub fn shader_code(content: &[u8]) -> Option<Vec<u32>> {
     let end = content.iter().position(|&byte| byte == 0)?;
     let document: Value = serde_json::from_slice(&content[..end]).ok()?;
@@ -134,7 +124,6 @@ pub fn shader_code(content: &[u8]) -> Option<Vec<u32>> {
     unpack_shader(module, &content[end + 1..])
 }
 
-/// Adds the recipe with this name, unless it is zero, which stands for nothing.
 fn need(kind: Kind, name: &Value, needs: &mut Vec<Key>) -> Option<()> {
     let hash = read_hash(name.as_str()?)?;
     let key = Key { kind, hash };
@@ -144,7 +133,6 @@ fn need(kind: Kind, name: &Value, needs: &mut Vec<Key>) -> Option<()> {
     Some(())
 }
 
-/// `None` if a name is not one.
 fn visit(value: &Value, kind: Kind, needs: &mut Vec<Key>) -> Option<()> {
     let object = match value {
         Value::Array(items) => return items.iter().try_for_each(|item| visit(item, kind, needs)),
@@ -153,7 +141,6 @@ fn visit(value: &Value, kind: Kind, needs: &mut Vec<Key>) -> Option<()> {
     };
     for (name, value) in object {
         let named = match name.as_str() {
-            // Also the name of the layout of an image, which is a number.
             "layout" if value.is_string() => Kind::PipelineLayout,
             "renderPass" => Kind::RenderPass,
             "module" => Kind::Shader,
@@ -173,7 +160,6 @@ fn visit(value: &Value, kind: Kind, needs: &mut Vec<Key>) -> Option<()> {
     Some(())
 }
 
-/// The recipes of several archives, seen as one: the first one with a key wins.
 #[derive(Default)]
 pub struct Collection {
     archives: Vec<Archive>,
@@ -208,7 +194,6 @@ impl Collection {
         self.archives.push(archive);
     }
 
-    /// In the order they were first used.
     pub fn pipelines(&self) -> &[Key] {
         &self.pipelines
     }
@@ -225,7 +210,6 @@ impl Collection {
         self.archives[archive].content(&entry)
     }
 
-    /// `None` if it is missing or damaged.
     fn recipe(&mut self, key: Key) -> Option<&Recipe> {
         if !self.read.contains_key(&key) {
             let recipe = self.content(key).and_then(|content| read(key, &content));
@@ -234,7 +218,6 @@ impl Collection {
         self.read.get(&key)?.as_ref()
     }
 
-    /// A recipe and all it needs, which come before it.
     pub fn closure(&mut self, key: Key) -> Result<Vec<Key>> {
         let mut found = Vec::new();
         self.follow(key, &mut Vec::new(), &mut HashSet::new(), &mut found)?;
@@ -268,8 +251,6 @@ impl Collection {
         Ok(())
     }
 
-    /// Names a pipeline with everything it is made of: two players have the same one if,
-    /// and only if, every byte is the same.
     pub fn digest(&mut self, key: Key) -> Result<String> {
         let mut parts = self.closure(key)?;
         parts.sort_unstable();
@@ -284,7 +265,6 @@ impl Collection {
         Ok(hex(&hasher.finalize()[..16]))
     }
 
-    /// Which application each pipeline was made by, with the recipe that tells it.
     pub fn applications(&mut self) -> HashMap<Key, (Key, Key)> {
         let mut applications = HashMap::new();
         for link in self.links.clone() {
@@ -295,7 +275,6 @@ impl Collection {
         applications
     }
 
-    /// Copies what `writer` does not have yet.
     pub fn copy(&mut self, keys: &[Key], writer: &mut Writer) -> Result<()> {
         for key in keys {
             let (archive, entry) = *self
@@ -307,7 +286,6 @@ impl Collection {
         Ok(())
     }
 
-    /// Bytes these recipes take in an archive.
     pub fn length(&self, keys: &[Key]) -> u64 {
         keys.iter()
             .filter_map(|key| self.places.get(key))
@@ -348,7 +326,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// Compute pipelines `7.…<number>` with their shader, their layout and their links.
     pub(crate) fn archive(path: PathBuf, numbers: impl IntoIterator<Item = u32>) -> PathBuf {
         let mut writer = Writer::create(&path).unwrap();
         let application = "{\"version\":6,\"applicationInfo\":{\"engineName\":\"DXVK\"},\
@@ -422,7 +399,6 @@ pub(crate) mod tests {
         let same = archive(folder.path().join("b.foz"), [2, 1]);
         let other = folder.path().join("c.foz");
         let mut writer = Writer::create(&other).unwrap();
-        // The shader of another pipeline, under the name of the first one.
         let (_, mut content) = shader_recipe(2);
         let name = content.windows(4).position(|text| text == b"5002").unwrap();
         content[name + 3] = b'1';
@@ -483,7 +459,6 @@ pub(crate) mod tests {
         let named = key("7.0000000000000001");
         assert_eq!(read(named, text.as_bytes()).unwrap().needs.len(), 2);
         for (key, content) in [
-            // Another name, another kind, something more, something after.
             (key("7.0000000000000002"), text.clone().into_bytes()),
             (key("6.0000000000000001"), text.clone().into_bytes()),
             (

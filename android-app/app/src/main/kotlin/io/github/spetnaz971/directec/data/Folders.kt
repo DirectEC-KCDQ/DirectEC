@@ -15,14 +15,9 @@ import kotlinx.coroutines.withContext
 
 private const val STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
-/**
- * Path of a folder picked by the player, null if it is not on the storage of the
- * phone, for example in the cloud.
- */
 fun pathOfTree(tree: Uri): String? =
     if (tree.authority == STORAGE_AUTHORITY) pathOfDocument(DocumentsContract.getTreeDocumentId(tree)) else null
 
-/** `primary:Jeux/DMC4` is `/storage/emulated/0/Jeux/DMC4`. */
 fun pathOfDocument(id: String): String? {
     val (volume, path) = id.split(':', limit = 2).takeIf { it.size == 2 } ?: return null
     val root = when {
@@ -55,7 +50,6 @@ private fun ContentResolver.children(tree: Uri, parent: String): List<Item> {
     }
 }
 
-/** Copies a folder picked by the player into [target], which must not exist. */
 suspend fun copyTree(resolver: ContentResolver, tree: Uri, target: File, onProgress: (Long, Long) -> Unit) =
     withContext(Dispatchers.IO) {
         val files = mutableListOf<Pair<Item, File>>()
@@ -64,14 +58,12 @@ suspend fun copyTree(resolver: ContentResolver, tree: Uri, target: File, onProgr
             currentCoroutineContext().ensureActive()
             val (id, folder) = folders.removeFirst()
             for (item in resolver.children(tree, id)) {
-                // The name comes from another application.
                 if (!isPlainName(item.name)) continue
                 val destination = File(folder, item.name)
                 if (item.isFolder) folders += item.id to destination else files += item to destination
             }
         }
         val total = files.sumOf { it.first.size }
-        // Copied aside: an interrupted copy is not mistaken for a game.
         val staging = File(target.path + ".new")
         staging.deleteRecursively()
         try {

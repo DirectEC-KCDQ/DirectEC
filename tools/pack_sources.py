@@ -19,7 +19,7 @@ from runtime_libs import fetch
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "third_party/manifests/sources.json"
-DATE = 1767225600  # 2026-01-01
+DATE = 1767225600
 CODE = (".c", ".h", ".py", ".sh", ".patch", ".html", ".m4", ".in")
 
 
@@ -42,14 +42,12 @@ def listing(name: str, packages: list[dict]) -> str:
 
 
 def write_notices(name: str, cache: Path, output: Path, starts: tuple[str, ...]) -> None:
-    """The licences and the authors in the sources of an archive."""
     with output.open("w", encoding="utf-8", newline="\n") as notices:
         for entry in archives()[name]["packages"]:
             with tarfile.open(fetch(entry, cache)) as archive:
                 files = [
                     member
                     for member in archive
-                    # Deeper, they are those of tests and of other projects.
                     if member.isfile()
                     and member.name.count("/") <= 3
                     and PurePosixPath(member.name).name.lower().startswith(starts)
@@ -67,7 +65,6 @@ def pack(name: str, cache: Path, output: Path) -> None:
     cache.mkdir(parents=True, exist_ok=True)
 
     with tarfile.open(output, "w:gz", compresslevel=1) as archive:
-
         def add(path: str, data: bytes) -> None:
             item = tarfile.TarInfo(f"{name}-source/{path}")
             item.size, item.mtime = len(data), DATE
@@ -76,7 +73,6 @@ def pack(name: str, cache: Path, output: Path) -> None:
 
         add("README.txt", listing(name, wanted["packages"]).encode())
         for path in own_files(wanted["files"]):
-            # Git may have changed the ends of lines on Windows.
             add(path.relative_to(ROOT).as_posix(), path.read_bytes().replace(b"\r\n", b"\n"))
         for entry in wanted["packages"]:
             path = fetch(entry, cache)

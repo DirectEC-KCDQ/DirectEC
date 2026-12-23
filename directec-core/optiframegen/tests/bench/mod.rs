@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! A real driver, and images to give to it.
 
 #![allow(dead_code)]
 use ash::vk;
@@ -19,7 +18,6 @@ pub fn hash(x: i32, y: i32, seed: u32) -> f32 {
     (value ^ (value >> 13)) as f32 / u32::MAX as f32
 }
 
-/// Smooth random spots, `size` pixels wide.
 pub fn spots(x: f32, y: f32, size: f32, seed: u32) -> f32 {
     let (x, y) = (x / size, y / size);
     let (left, top) = (x.floor(), y.floor());
@@ -30,7 +28,6 @@ pub fn spots(x: f32, y: f32, size: f32, seed: u32) -> f32 {
     mix(mix(at(0, 0), at(1, 0), u), mix(at(0, 1), at(1, 1), u), v)
 }
 
-/// Large shapes with finer and finer details, like a landscape.
 pub fn landscape(x: f32, y: f32, seed: u32) -> Color {
     let base = 0.45 * spots(x, y, 90.0, seed)
         + 0.3 * spots(x, y, 31.0, seed + 1)
@@ -54,13 +51,10 @@ pub struct Gpu {
     pool: vk::CommandPool,
 }
 
-/// Drivers do not all like several devices at once in a process.
 pub static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 impl Gpu {
-    /// `None` on a machine without Vulkan, unless `DIRECTEC_NEEDS_GPU` is set.
     pub fn new() -> Option<Self> {
-        // SAFETY: the library of the system.
         let entry = unsafe { ash::Entry::load() };
         let entry = match entry {
             Ok(entry) => entry,
@@ -70,7 +64,6 @@ impl Gpu {
             }
             Err(error) => panic!("{error}"),
         };
-        // SAFETY: called as specified, with valid structures.
         unsafe {
             let instance = entry.create_instance(&Default::default(), None).unwrap();
             let devices = instance.enumerate_physical_devices().unwrap();
@@ -111,7 +104,6 @@ impl Gpu {
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(needs.size)
             .memory_type_index(index as u32);
-        // SAFETY: valid structures.
         unsafe { self.device.allocate_memory(&info, None).unwrap() }
     }
 
@@ -128,7 +120,6 @@ impl Gpu {
             .array_layers(1)
             .samples(vk::SampleCountFlags::TYPE_1)
             .usage(usage);
-        // SAFETY: valid structures.
         unsafe {
             let image = self.device.create_image(&create, None).unwrap();
             let needs = self.device.get_image_memory_requirements(image);
@@ -139,7 +130,6 @@ impl Gpu {
     }
 
     pub fn destroy(&self, image: vk::Image, memory: vk::DeviceMemory) {
-        // SAFETY: nothing uses the image any more.
         unsafe {
             self.device.destroy_image(image, None);
             self.device.free_memory(memory, None);
@@ -151,7 +141,6 @@ impl Gpu {
         let allocate = vk::CommandBufferAllocateInfo::default()
             .command_pool(self.pool)
             .command_buffer_count(1);
-        // SAFETY: valid structures, and everything is over before returning.
         unsafe {
             let buffers = device.allocate_command_buffers(&allocate).unwrap();
             device
@@ -190,7 +179,6 @@ impl Gpu {
                 layer_count: 1,
             });
         let stage = vk::PipelineStageFlags::ALL_COMMANDS;
-        // SAFETY: valid structures.
         unsafe {
             self.device.cmd_pipeline_barrier(
                 commands,
@@ -207,7 +195,6 @@ impl Gpu {
 
 impl Drop for Gpu {
     fn drop(&mut self) {
-        // SAFETY: nothing is left.
         unsafe {
             self.device.destroy_command_pool(self.pool, None);
             self.device.destroy_device(None);
@@ -231,7 +218,6 @@ fn region(size: vk::Extent2D) -> vk::BufferImageCopy {
         .image_extent(size.into())
 }
 
-/// Memory that both the test and the driver see.
 pub struct Exchange<'a> {
     gpu: &'a Gpu,
     buffer: vk::Buffer,
@@ -248,7 +234,6 @@ impl<'a> Exchange<'a> {
             .usage(vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST);
         let visible =
             vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
-        // SAFETY: valid structures.
         unsafe {
             let buffer = device.create_buffer(&create, None).unwrap();
             let memory = gpu.allocate(device.get_buffer_memory_requirements(buffer), visible);
@@ -270,7 +255,6 @@ impl<'a> Exchange<'a> {
     pub fn upload(&self, image: vk::Image, size: vk::Extent2D, pixels: &[u8]) {
         assert!(pixels.len() == bytes(size) && pixels.len() <= self.length);
         let copy = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
-        // SAFETY: the sizes were checked, and `run` waits for the end of the copy.
         unsafe {
             (self.mapped).copy_from_nonoverlapping(pixels.as_ptr(), pixels.len());
             self.gpu.run(|commands| {
@@ -290,7 +274,6 @@ impl<'a> Exchange<'a> {
 
     pub fn download(&self, image: vk::Image, size: vk::Extent2D) -> Vec<u8> {
         assert!(bytes(size) <= self.length);
-        // SAFETY: as above.
         unsafe {
             self.gpu.run(|commands| {
                 let regions = [region(size)];
@@ -309,7 +292,6 @@ impl<'a> Exchange<'a> {
 
 impl Drop for Exchange<'_> {
     fn drop(&mut self) {
-        // SAFETY: no copy is running.
         unsafe {
             self.gpu.device.destroy_buffer(self.buffer, None);
             self.gpu.device.free_memory(self.memory, None);
@@ -317,7 +299,6 @@ impl Drop for Exchange<'_> {
     }
 }
 
-/// In decibels: 6 more is half the error.
 pub fn likeness(one: &[u8], other: &[u8], width: usize, within: impl Fn(f32, f32) -> bool) -> f64 {
     let (mut sum, mut count) = (0.0, 0.0);
     for (index, (a, b)) in one.chunks(4).zip(other.chunks(4)).enumerate() {
@@ -332,7 +313,6 @@ pub fn likeness(one: &[u8], other: &[u8], width: usize, within: impl Fn(f32, f32
     (10.0 * (255.0 * 255.0 / error.max(1e-3)).log10()).min(99.0)
 }
 
-/// Writes an image where `DIRECTEC_PICTURES` says, to look at it.
 pub fn keep_picture(name: &str, pixels: &[u8], size: vk::Extent2D) {
     if let Some(folder) = std::env::var_os("DIRECTEC_PICTURES") {
         let path = std::path::Path::new(&folder).join(format!("{name}.ppm"));

@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// The Windows modules a player adds: a game must get them instead of those of Wine.
 #include "check.h"
 #include <objbase.h>
 
-// Wine writes this after the DOS header of its own libraries.
 #define MARK 0x40
 static const char wine[] = "Wine ";
 
@@ -20,7 +18,6 @@ static BOOL is_from_wine(const char *path)
     return !memcmp(start + MARK, wine, sizeof wine - 1);
 }
 
-// A shader, compiled by the library of Microsoft.
 static void compile(void)
 {
     typedef HRESULT (WINAPI *compile_t)(const void *, SIZE_T, const char *, const void *, void *,
@@ -58,7 +55,6 @@ static void create(const char *library, const char *name, const char *text)
 static char loading[MAX_PATH];
 static volatile LONG turn;
 
-// A library that shows a message, or waits for something, would block a game.
 static DWORD WINAPI watch(void *argument)
 {
     for (LONG before = turn;; before = turn) {
@@ -73,7 +69,6 @@ static DWORD WINAPI watch(void *argument)
     return 0;
 }
 
-// As a game built with Visual C++ 2005 or 2008, whose manifest names what it needs.
 static void load_assembly(const char *folder)
 {
     char arch[16], name[64], token[32], version[32], temporary[MAX_PATH], path[2 * MAX_PATH], text[1024];

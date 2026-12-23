@@ -9,19 +9,15 @@ use std::path::{Path, PathBuf};
 
 const RECEIPT: &str = "directec.json";
 const STAGING: &str = ".staging";
-/// Name given to a driver that comes without a package.
 const BARE_DRIVER: &str = "vulkan.so";
 
-/// An installed component, as described by its receipt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Component {
     pub id: String,
     #[serde(flatten)]
     pub info: PackageInfo,
-    /// Digest of the archive it was installed from.
     pub sha256: String,
     pub unpacked_bytes: u64,
-    /// Imported by the player, as opposed to pinned by a DirectEC manifest.
     pub imported: bool,
     #[serde(skip)]
     pub path: PathBuf,
@@ -29,11 +25,8 @@ pub struct Component {
 
 pub struct InstallRequest<'a> {
     pub archive: &'a Path,
-    /// Mandatory for downloads, `None` for files picked by the player.
     pub expected_sha256: Option<&'a str>,
-    /// Overrides the version found in the package.
     pub label: Option<&'a str>,
-    /// Kind to assume when the archive carries no metadata at all.
     pub kind_hint: Option<Kind>,
 }
 
@@ -53,7 +46,6 @@ impl Store {
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
         let root = root.into();
         fs::create_dir_all(&root)?;
-        // Leftovers of an interrupted installation.
         let staging = root.join(STAGING);
         if staging.exists() {
             fs::remove_dir_all(&staging)?;
@@ -68,8 +60,6 @@ impl Store {
         &self.root
     }
 
-    /// Verifies, unpacks and registers an archive. `progress` returns `false`
-    /// to cancel; nothing is left behind in that case.
     pub fn install(
         &self,
         request: &InstallRequest<'_>,
@@ -95,7 +85,6 @@ impl Store {
         fs::create_dir_all(&staging)?;
         let result = self.unpack_and_register(request, &sha256, &staging, progress);
         if staging.exists() {
-            // Only present on failure: success renames it away.
             fs::remove_dir_all(&staging)?;
         }
         result
@@ -112,7 +101,6 @@ impl Store {
         let mut reported = 0;
         let mut on_bytes = |bytes| {
             unpacked = bytes;
-            // One callback per 4 MiB is plenty for a progress bar.
             if bytes - reported >= 4 << 20 {
                 reported = bytes;
                 progress(Progress::Unpacking { bytes })
@@ -127,7 +115,6 @@ impl Store {
             }
             [b'M', b'Z', ..] => {
                 let info = modules::unpack(request.archive, staging, self.limits, &mut on_bytes)?;
-                // Most of what was read is not kept.
                 unpacked = info.files.iter().try_fold(0, |sum, file| {
                     fs::metadata(staging.join(&file.source)).map(|m| sum + m.len())
                 })?;
@@ -175,7 +162,6 @@ impl Store {
         Ok(component)
     }
 
-    /// Installed components, sorted by kind then identifier.
     pub fn list(&self) -> Result<Vec<Component>> {
         let mut found = Vec::new();
         for kind in Kind::ALL {
@@ -194,7 +180,6 @@ impl Store {
     }
 
     pub fn get(&self, kind: Kind, id: &str) -> Result<Component> {
-        // `slugify` is idempotent: anything it would alter is not an identifier.
         if slugify(id) != id {
             return Err(Error::NotInstalled(id.to_owned()));
         }
@@ -215,7 +200,6 @@ fn read_receipt(directory: &Path) -> Option<Component> {
     Some(component)
 }
 
-/// The first bytes of a file, which tell what it is.
 fn magic(path: &Path) -> Result<[u8; 4]> {
     let mut magic = Vec::new();
     fs::File::open(path)?.take(4).read_to_end(&mut magic)?;
@@ -223,8 +207,6 @@ fn magic(path: &Path) -> Result<[u8; 4]> {
     Ok([magic[0], magic[1], magic[2], magic[3]])
 }
 
-/// The only libraries that mean something alone are the Vulkan drivers, which
-/// Android finds by their symbol `HMI`.
 fn bare_driver(library: &Path, sha256: &str) -> Result<PackageInfo> {
     const HEADER: [u8; 6] = *b"\x7fELF\x02\x01";
     const AARCH64: [u8; 2] = 183u16.to_le_bytes();
@@ -248,7 +230,6 @@ fn bare_driver(library: &Path, sha256: &str) -> Result<PackageInfo> {
 fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
     let read = |name: &str| -> Result<Option<String>> {
         match fs::read(directory.join(name)) {
-            // Some packagers save the file as Windows-1252.
             Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
@@ -276,8 +257,6 @@ fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
     }
 }
 
-/// A package that lists files it does not contain is broken: refuse it now
-/// rather than at game launch.
 fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
     let wine = info.wine.iter().flat_map(|w| {
         [Some(&w.bin), Some(&w.lib), w.prefix_pack.as_ref()]
@@ -296,7 +275,6 @@ fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
         }
     }
     if let Some(wine) = &info.wine {
-        // Without it, games would start and never show anything.
         let driver = Path::new(&wine.lib).join("wine/aarch64-unix/winewayland.so");
         if !directory.join(driver).exists() {
             return Err(Error::NoWayland);
@@ -305,7 +283,6 @@ fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
     Ok(())
 }
 
-/// Turns a free-form version into a safe directory name.
 fn slugify(text: &str) -> String {
     let mut slug = String::with_capacity(text.len());
     for c in text.chars() {

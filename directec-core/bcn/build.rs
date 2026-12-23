@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Compiles the decoder, then makes it reach its buffers by their addresses: WGSL only
-//! knows descriptors.
 
 use naga::back::spv;
 use naga::proc::{BoundsCheckPolicies, BoundsCheckPolicy};
@@ -25,9 +23,7 @@ fn compile(source: &str) -> Vec<u32> {
         .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
     let options = spv::Options {
         lang_version: (1, 3),
-        // The names say which variable is which.
         flags: spv::WriterFlags::DEBUG,
-        // What a block says never leads out of the tables, nor of the block.
         bounds_check_policies: BoundsCheckPolicies {
             index: BoundsCheckPolicy::Unchecked,
             buffer: BoundsCheckPolicy::Unchecked,
@@ -40,7 +36,6 @@ fn compile(source: &str) -> Vec<u32> {
     spv::write_vec(&module, &info, &options, None).expect("a valid module")
 }
 
-/// Adds what a module needs, with identifiers of its own.
 struct Editor {
     module: Module,
     next: u32,
@@ -78,14 +73,12 @@ impl Editor {
     }
 }
 
-/// Where the address of a buffer is.
 #[derive(Clone, Copy)]
 enum Address {
     Variable(u32),
     Constant(u32),
 }
 
-/// Replaces the variables that stand for buffers by pointers made of addresses.
 fn use_addresses(module: Module) -> Module {
     const PHYSICAL: Operand = Operand::StorageClass(StorageClass::PhysicalStorageBuffer);
     let next = module.header.as_ref().expect("a header").bound;

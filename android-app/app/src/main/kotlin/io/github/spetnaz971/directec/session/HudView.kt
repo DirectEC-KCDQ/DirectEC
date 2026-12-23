@@ -42,13 +42,8 @@ import io.github.spetnaz971.directec.data.hudLines
 import io.github.spetnaz971.directec.ui.NightColors
 import io.github.spetnaz971.directec.ui.OutlinedText
 
-/** Everything the figures over the game need. */
 data class HudState(val hud: Hud, val smoothness: Smoothness, val readings: Readings)
 
-/**
- * A line for a few figures, a table for more. A finger drags it, and [move] is told where it is
- * left. Only the background becomes transparent: figures that fade with it would be of no use.
- */
 @Composable
 fun HudView(state: HudState, move: (HudPlace) -> Unit) {
     val lines = hudLines(state.hud.measures, state.smoothness, state.readings)
@@ -99,7 +94,6 @@ fun HudView(state: HudState, move: (HudPlace) -> Unit) {
 
 @Composable
 private fun Figure(name: String, value: String?, modifier: Modifier = Modifier) {
-    // Digits of the same width: the figures do not dance.
     val style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
     OutlinedText(name, style.copy(color = NightColors.primary), modifier)
     OutlinedText(value ?: "—", style.copy(color = Color.White))
@@ -112,7 +106,6 @@ private fun placeOf(corner: Corner): HudPlace = when (corner) {
     Corner.BottomEnd -> HudPlace(1f, 1f)
 }
 
-/** Never out of the screen. Without [room] to move, there is nowhere to go. */
 private fun shifted(share: Float, by: Float, room: Int): Float =
     if (room > 0) (share + by / room).coerceIn(0f, 1f) else share
 

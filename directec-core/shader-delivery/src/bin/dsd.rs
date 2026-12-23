@@ -1,16 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! `dsd`: what the workflow of the repository does with the contributions.
-//!
-//! - `dsd check <zip> <folder>`: checks it, and writes its shaders there as `.spv` files;
-//! - `dsd add <zip> <library> <contributor>`: counts it, and publishes what is ready;
-//! - `dsd verify <library>`: checks everything that is published;
-//! - `dsd public`: the public half of the key;
-//! - `dsd renew <library> <old public key>`: signs everything again after a change of key;
-//! - `dsd keys <revision> <public key>...`: the list of the keys to trust, for `keys.json`.
-//!
-//! The key is in `DSD_SIGNING_KEY`, as 64 hexadecimal digits. `check` does not need it, and
-//! `keys` needs the root in `DSD_ROOT_KEY` instead.
 
 use directec_shader_delivery::contribution::Contribution;
 use directec_shader_delivery::foz::{Key, Kind};
@@ -36,7 +25,6 @@ fn secret(name: &str) -> Result<SigningKey, Box<dyn Error>> {
     Ok(SigningKey::from_bytes(&bytes))
 }
 
-/// A folder of its own, deleted at the end.
 struct Work(PathBuf);
 
 impl Work {

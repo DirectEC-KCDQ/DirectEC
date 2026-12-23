@@ -13,7 +13,6 @@ import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
-/** 1 536 000 becomes "1,5 Mo". */
 fun readableSize(bytes: Long): String {
     val units = listOf(tr("o"), tr("Ko"), tr("Mo"), tr("Go"), tr("To"))
     var size = bytes.toDouble()
@@ -26,7 +25,6 @@ fun readableSize(bytes: Long): String {
     return String.format(Texts.locale, pattern, size, units[unit])
 }
 
-/** 5 400 becomes "1 h 30". */
 fun readableDuration(seconds: Long): String {
     val minutes = seconds / 60
     return when {
@@ -36,7 +34,6 @@ fun readableDuration(seconds: Long): String {
     }
 }
 
-/** The name players know a processor by, null for the others. */
 fun chipName(model: String): String? = when (model.uppercase()) {
     "SM8850" -> "Snapdragon 8 Elite Gen 5"
     "SM8750" -> "Snapdragon 8 Elite"
@@ -53,7 +50,6 @@ fun chipName(model: String): String? = when (model.uppercase()) {
     else -> null
 }
 
-/** Initials shown when a game has no picture. */
 fun initials(name: String): String =
     name.split(' ').filter { it.isNotEmpty() }.take(3).joinToString("") { it.take(1).uppercase() }
 
@@ -81,7 +77,6 @@ fun antiCheatName(id: String): String = when (id) {
     else -> id
 }
 
-/** 1240 becomes "1 240", with a space that never breaks. */
 fun grouped(count: Int): String = String.format(Texts.locale, "%,d", count)
 
 private val days get() = DateTimeFormatter.ofPattern(tr("d MMMM yyyy"), Texts.locale)
@@ -89,20 +84,17 @@ private val moments get() = DateTimeFormatter.ofPattern(tr("d MMMM 'à' HH:mm"),
 
 fun readableDate(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String = moments.format(moment.atZone(zone))
 
-/** "2026-12-24" becomes "24 décembre 2026". */
 fun readableDate(day: String): String = try {
     days.format(LocalDate.parse(day))
 } catch (_: DateTimeParseException) {
     day
 }
 
-/** Anti-cheats that a studio may allow under Linux, among those of a game. */
 private val permitted = setOf("easy-anti-cheat", "battl-eye")
 
 private fun Game.antiCheats(key: String): Set<String> =
     (inspection[key] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet() intersect permitted
 
-/** What the player has to know before playing online. DirectEC never gets around an anti-cheat. */
 fun antiCheatNotice(game: Game): String? {
     val impossible = game.impossibleAntiCheats.joinToString(", ") { antiCheatName(it) }
     val present = game.antiCheats("anti_cheats")

@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The files of Windows, that every game shares.
-//!
-//! `wineboot` writes a copy of Wine in each environment, close to a gigabyte. Links to
-//! the files of Wine take their place, and a program that changes one gets its own copy:
-//! this is what the packages with `sharesFiles` do.
 
 use crate::layout::replace_link;
 use std::collections::{HashMap, HashSet};
@@ -12,12 +7,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Folder of Windows, then the one of Wine that fills it.
 const SYSTEM: [(&str, &str); 2] = [
     ("system32", "aarch64-windows"),
     ("syswow64", "i386-windows"),
 ];
-/// Where `wineboot` writes files of Wine, below `drive_c`.
 const WRITTEN: [&str; 9] = [
     "windows",
     "Program Files/Common Files",
@@ -29,8 +22,6 @@ const WRITTEN: [&str; 9] = [
     "Program Files (x86)/Windows Media Player",
     "Program Files (x86)/Windows NT",
 ];
-/// Programs open the fonts of Windows by their path. This one of Android has every letter
-/// of Asia, the first of the names being those the registry of Wine announces.
 const ASIAN_FONT: &str = "/system/fonts/NotoSansCJK-Regular.ttc";
 const ASIAN_NAMES: [&str; 8] = [
     "malgun.ttf",
@@ -47,7 +38,6 @@ fn is_absent(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound
 }
 
-/// Calls `action` for every file and every link below `folder`, if it exists.
 fn visit(
     folder: &Path,
     action: &mut dyn FnMut(&Path, fs::FileType) -> io::Result<()>,
@@ -68,7 +58,6 @@ fn visit(
     Ok(())
 }
 
-/// Puts a link, unless the game or a component has a file there.
 fn share(original: &Path, path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Err(error) if is_absent(&error) => replace_link(original, path),
@@ -76,19 +65,14 @@ fn share(original: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
-/// The drive `C:` of an environment, and the package of Wine it uses.
 pub(crate) struct Windows<'a> {
     pub drive: PathBuf,
     pub wine: &'a Path,
-    /// Whether this Wine protects its files.
     pub is_shared: bool,
 }
 
 impl Windows<'_> {
-    /// Puts what `wineboot` would copy in the folders of the system, which is nearly
-    /// everything. It leaves what is already there.
     pub fn before_boot(&self) -> io::Result<()> {
-        // A Wine that does not protect them would write through these links.
         self.forget_other_packages()?;
         if !self.is_shared {
             return Ok(());
@@ -109,7 +93,6 @@ impl Windows<'_> {
         Ok(())
     }
 
-    /// Replaces by links what `wineboot` copied anyway, and adds the fonts.
     pub fn after_boot(&self) -> io::Result<()> {
         if !self.is_shared {
             return Ok(());
@@ -122,7 +105,6 @@ impl Windows<'_> {
             "share/wine/winmd",
         ] {
             for (name, original) in self.originals(folder)? {
-                // Installed without its suffix, in a folder of its own.
                 let name = name.replace("_v6.dll", ".dll");
                 originals.entry(name).or_default().push(original);
             }
@@ -148,8 +130,6 @@ impl Windows<'_> {
         self.link_fonts()
     }
 
-    /// Puts the file of Wine back at `path`, below the drive, once a component no longer
-    /// has one there: programs do not start without it.
     pub fn restore(&self, path: &Path) -> io::Result<()> {
         for (folder, origin) in SYSTEM {
             let Ok(name) = path.strip_prefix(Path::new("windows").join(folder)) else {
@@ -181,12 +161,10 @@ impl Windows<'_> {
         Ok(())
     }
 
-    /// Name in Windows and path of the files of a folder of the package.
     fn originals(&self, folder: &str) -> io::Result<Vec<(String, PathBuf)>> {
         let mut found = Vec::new();
         visit(&self.wine.join(folder), &mut |path, _| {
             let name = path.file_name().and_then(|name| name.to_str());
-            // Wine only installs a part of those made for Windows 3.
             if let Some(name) = name.filter(|name| !name.ends_with("16")) {
                 found.push((name.to_owned(), path.to_owned()));
             }
@@ -195,7 +173,6 @@ impl Windows<'_> {
         Ok(found)
     }
 
-    /// The links to the package used before would lead nowhere once it is removed.
     fn forget_other_packages(&self) -> io::Result<()> {
         let Some(packages) = self.wine.parent() else {
             return Ok(());
@@ -216,8 +193,6 @@ impl Windows<'_> {
         Ok(())
     }
 
-    /// Names, and patterns such as `*.sys`, that the setup file of Wine gives a place of
-    /// their own. `None` if the package has no such file.
     fn placed_by_name(&self) -> io::Result<Option<HashSet<String>>> {
         let text = match fs::read(self.wine.join("share/wine/wine.inf")) {
             Err(error) if is_absent(&error) => return Ok(None),
@@ -240,15 +215,12 @@ impl Windows<'_> {
     }
 }
 
-/// Copies a Windows environment that will live in `home`: its links between its own
-/// folders must not lead back to the first one.
 pub(crate) fn copy(
     from: &Path,
     to: &Path,
     home: &Path,
     is_wanted: &dyn Fn(&Path) -> bool,
 ) -> io::Result<()> {
-    // The storage of an application has two names.
     let names = [from.to_owned(), fs::canonicalize(from)?];
     copy_folder(
         from,

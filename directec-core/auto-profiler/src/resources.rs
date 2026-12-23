@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What an executable says about itself: its name and its icon.
-//!
-//! The input is untrusted: every offset is checked, and every size is bounded.
 
 use crate::pe::{u16_at, u32_at, Headers};
 use std::fs::File;
@@ -15,7 +12,6 @@ const VERSION: u32 = 16;
 const LARGEST_RESOURCE: usize = 4 << 20;
 const LARGEST_SIDE: usize = 1024;
 
-/// The name of the product, as written by its publisher.
 pub fn product_name(executable: &Path) -> Option<String> {
     let mut resources = Resources::open(File::open(executable).ok()?)?;
     let version = resources.find(VERSION, None)?;
@@ -26,7 +22,6 @@ pub fn product_name(executable: &Path) -> Option<String> {
         .find(|name| is_telling(name))
 }
 
-/// The largest icon, as a PNG file.
 pub fn icon(executable: &Path) -> Option<Vec<u8>> {
     let mut resources = Resources::open(File::open(executable).ok()?)?;
     let group = resources.find(ICON_GROUP, None)?;
@@ -39,7 +34,6 @@ pub fn icon(executable: &Path) -> Option<Vec<u8>> {
     Some(picture.to_png())
 }
 
-/// Engines and installers put their own name.
 fn is_telling(name: &str) -> bool {
     const GENERIC: [&str; 12] = [
         "unreal",
@@ -65,7 +59,6 @@ fn is_telling(name: &str) -> bool {
 
 struct Resources<F> {
     headers: Headers<F>,
-    /// Address of the tree.
     root: u32,
 }
 
@@ -81,7 +74,6 @@ impl<F: Read + Seek> Resources<F> {
         self.headers.reader.read_at(offset, length).ok()
     }
 
-    /// Entries of a level of the tree: identifier, then place of what follows.
     fn level(&mut self, at: u32) -> Option<Vec<(u32, u32)>> {
         const MOST_ENTRIES: usize = 4096;
         let at = self.root.checked_add(at)?;
@@ -94,7 +86,6 @@ impl<F: Read + Seek> Resources<F> {
             .collect()
     }
 
-    /// The first resource of a kind, whatever its language.
     fn find(&mut self, kind: u32, id: Option<u32>) -> Option<Vec<u8>> {
         const BRANCH: u32 = 1 << 31;
         let follow = |entries: Vec<(u32, u32)>, id: Option<u32>| {
@@ -115,19 +106,16 @@ impl<F: Read + Seek> Resources<F> {
     }
 }
 
-/// Identifier of the best image of a group.
 fn largest_icon(group: &[u8]) -> Option<u32> {
     let count = usize::from(u16_at(group, 4)?);
     let images = group.get(6..)?.chunks_exact(14).take(count);
     let best = images.max_by_key(|image| {
-        // 0 stands for 256.
         let side = u16::from(image[0].wrapping_sub(1)) + 1;
         (side, u16_at(image, 6))
     })?;
     u16_at(best, 12).map(u32::from)
 }
 
-/// A value of the block `StringFileInfo` of a version.
 fn version_text(version: &[u8], key: &str) -> Option<String> {
     let root = Block::read(version)?;
     root.children()
@@ -138,7 +126,6 @@ fn version_text(version: &[u8], key: &str) -> Option<String> {
         .map(|text| utf16(text.value))
 }
 
-/// Length, length of the value, kind, key, value, then other blocks.
 struct Block<'a> {
     key: String,
     value: &'a [u8],
@@ -150,7 +137,6 @@ fn aligned(at: usize) -> usize {
     (at + 3) & !3
 }
 
-/// Up to the first zero.
 fn utf16(bytes: &[u8]) -> String {
     let units = bytes
         .chunks_exact(2)
@@ -167,7 +153,6 @@ impl<'a> Block<'a> {
         let block = bytes.get(..length)?;
         let key = utf16(block.get(6..)?);
         let start = aligned(6 + 2 * (key.encode_utf16().count() + 1)).min(length);
-        // Some tools count the length of a text in bytes: it ends with a zero anyway.
         let end = (start + value_length).min(length);
         Some(Self {
             key,
@@ -187,7 +172,6 @@ impl<'a> Block<'a> {
     }
 }
 
-/// Red, green, blue and opacity.
 struct Picture {
     width: usize,
     height: usize,
@@ -195,8 +179,6 @@ struct Picture {
 }
 
 impl Picture {
-    /// Icons hold a bitmap without its file header: colours from bottom to top,
-    /// then one bit per pixel for what is transparent.
     fn from_bitmap(bytes: &[u8]) -> Option<Self> {
         let header = u32_at(bytes, 0)? as usize;
         let width = u32_at(bytes, 4)? as usize;
@@ -217,7 +199,6 @@ impl Picture {
         let row = (width * depth).div_ceil(32) * 4;
         let mask_row = width.div_ceil(32) * 4;
         let colours = &bytes[header + palette.len()..];
-        // The mask is sometimes missing, when the opacity is in the colours.
         let mask = colours.get(row * height..).unwrap_or_default();
         let colours = colours.get(..row * height)?;
 
@@ -238,7 +219,6 @@ impl Picture {
                 pixels.extend_from_slice(&[red, green, blue, opacity]);
             }
         }
-        // Old icons of 32 bits leave the opacity at zero, and use the mask.
         let has_opacity = depth == 32 && pixels.chunks_exact(4).any(|pixel| pixel[3] != 0);
         if !has_opacity {
             for (i, pixel) in pixels.chunks_exact_mut(4).enumerate() {
@@ -254,7 +234,6 @@ impl Picture {
         })
     }
 
-    /// Without compression: icons are small, and soon replaced by a cover.
     fn to_png(&self) -> Vec<u8> {
         const LARGEST_BLOCK: usize = 0xFFFF;
         let mut lines = Vec::with_capacity(self.pixels.len() + self.height);
@@ -277,7 +256,6 @@ impl Picture {
         let mut head = Vec::new();
         head.extend_from_slice(&(self.width as u32).to_be_bytes());
         head.extend_from_slice(&(self.height as u32).to_be_bytes());
-        // 8 bits per channel, colours with opacity.
         head.extend_from_slice(&[8, 6, 0, 0, 0]);
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
         for (name, content) in [(b"IHDR", &head), (b"IDAT", &data), (b"IEND", &Vec::new())] {
@@ -314,7 +292,6 @@ mod tests {
 
     #[test]
     fn checksums_match_their_references() {
-        // The values given by the specifications of zlib and of PNG.
         assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(crc32(b"IEND"), 0xAE42_6082);
@@ -365,7 +342,6 @@ mod tests {
 
     #[test]
     fn bitmaps_are_read_from_bottom_to_top() {
-        // Two pixels per row; the mask hides the second one of the bottom row.
         let row = |a: [u8; 3], b: [u8; 3]| [a[0], a[1], a[2], b[0], b[1], b[2], 0, 0];
         let bottom = row([1, 2, 3], [4, 5, 6]);
         let top = row([7, 8, 9], [10, 11, 12]);
@@ -376,14 +352,12 @@ mod tests {
             [9, 8, 7, 255, 12, 11, 10, 255, 3, 2, 1, 255, 6, 5, 4, 0]
         );
 
-        // A palette of 16 colours, and a missing mask.
         let mut palette = [0u8; 64];
         palette[4 * 15..4 * 15 + 3].copy_from_slice(&[30, 20, 10]);
         let picture =
             Picture::from_bitmap(&bitmap(2, 1, 4, &[&palette, &[0x0F, 0, 0, 0]])).unwrap();
         assert_eq!(picture.pixels, [0, 0, 0, 255, 10, 20, 30, 255]);
 
-        // Opacity comes with the colours, unless it is zero everywhere.
         let see_through = bitmap(1, 1, 32, &[&[3, 2, 1, 128], &[0xFF; 4]]);
         assert_eq!(
             Picture::from_bitmap(&see_through).unwrap().pixels,

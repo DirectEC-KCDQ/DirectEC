@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What the Epic Games launcher of a Windows environment installed.
-//!
-//! The launcher describes each game in a file of its own. Nothing else is read: neither
-//! its settings, nor its logs, which may say something of the account.
 
 #![forbid(unsafe_code)]
 
@@ -14,10 +10,8 @@ use std::path::{Path, PathBuf};
 const LAUNCHER: &str =
     "Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe";
 const MANIFESTS: &str = "ProgramData/Epic/EpicGamesLauncher/Data/Manifests";
-/// These files stay far below.
 const LARGEST_FILE: u64 = 16 << 20;
 
-/// The fields of a file `.item` that matter here.
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 struct Manifest {
@@ -31,7 +25,6 @@ struct Manifest {
     app_categories: Vec<String>,
     catalog_namespace: String,
     catalog_item_id: String,
-    /// Another one for what completes a game.
     main_game_app_name: String,
 }
 
@@ -61,7 +54,6 @@ impl Manifest {
         serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
     }
 
-    /// Neither an extension of a game, nor the Unreal Engine.
     fn is_game(&self) -> bool {
         let has = |name: &str| self.app_categories.iter().any(|one| one == name);
         has("games")
@@ -97,26 +89,20 @@ impl Manifest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct App {
-    /// What the launcher calls it: three names separated by colons.
     pub id: String,
     pub name: String,
     pub folder: PathBuf,
-    /// As the launcher wrote it, with its drive.
     pub windows_folder: String,
-    /// From the folder, with slashes.
     pub executable: String,
-    /// Otherwise the launcher still has something to download.
     pub is_installed: bool,
     pub bytes: u64,
 }
 
-/// The drive `C:` where the launcher is installed.
 pub struct Epic {
     drive: PathBuf,
 }
 
 impl Epic {
-    /// None if the launcher is not installed there.
     pub fn open(drive: impl Into<PathBuf>) -> Option<Self> {
         let drive = drive.into();
         drive.join(LAUNCHER).is_file().then_some(Self { drive })
@@ -126,7 +112,6 @@ impl Epic {
         self.drive.join(LAUNCHER)
     }
 
-    /// Games in the order of their names. `locate` finds the paths of Windows.
     pub fn apps(&self, locate: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<App> {
         let entries = fs::read_dir(self.drive.join(MANIFESTS));
         let files = entries.into_iter().flatten().flatten();
@@ -175,7 +160,6 @@ mod tests {
                 "1.item",
                 manifest("Badger", game).replace("\":false", "\":true"),
             ),
-            // The same game again, an extension in both manners, and the engine.
             ("3.item", manifest("Otter", game)),
             (
                 "4.item",
@@ -209,7 +193,6 @@ mod tests {
             (apps[1].folder.as_path(), apps[1].bytes),
             (Path::new("Otter"), 42)
         );
-        // A game whose folder was deleted.
         assert!(epic.apps(&|_| None).is_empty());
     }
 }

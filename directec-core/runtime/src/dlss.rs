@@ -1,15 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Answers a game that asks for DLSS with the FSR of AMD.
-//!
-//! DLSS only runs on the cards of NVIDIA, so a game hides it on any other. OptiScaler, a
-//! program of its own that the player downloads from its authors, is loaded by the game in
-//! the place of a library of Windows. It names the card "GeForce RTX 2060", and gives FSR
-//! what the game meant for DLSS. The memory of the card stays the one of the phone.
-//!
-//! Its hooks are x86 code. They break the libraries built for ARM64EC, whose code they take
-//! for their own: DXVK and VKD3D-Proton have to be those for x86-64, see `Stack::select`,
-//! and the `amdxc64.dll` of Wine is hidden.
 
 use crate::layout::replace_link;
 use crate::plan::{Stack, Target};
@@ -20,35 +10,23 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// Libraries of Windows it can stand for.
 const PLACES: [&str; 6] = ["dxgi", "winmm", "version", "dbghelp", "wininet", "winhttp"];
-/// The file of NVIDIA in a game that offers DLSS. It also holds what a game asks first.
 const OF_THE_GAME: &str = "nvngx_dlss.dll";
 const LIBRARY: &str = "OptiScaler.dll";
 const SETTINGS: &str = "OptiScaler.ini";
-/// Everything else it needs stays out of the folder of the game.
 const COMPANIONS: &str = "drive_c/directec/upscaler";
-/// What was added to the folder of a game, to be taken back.
 const RECORD: &str = "directec-upscaler.json";
-/// Not less than what `anti_cheats_in` reads, which comes first and refuses larger folders.
 const MAX_DEPTH: usize = 32;
 const MAX_ENTRIES: usize = 200_000;
 
-/// Why a game keeps its own way of drawing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// It would take the added library for a cheat, and the player could be banned.
     AntiCheat,
-    /// The folder is too large to know, or a part of it cannot be read.
     Unsure,
     NotOffered,
-    /// OptiScaler only exists for x86-64.
     Not64Bit,
-    /// The player already added OptiScaler, or a library with each of the possible names.
     Occupied,
-    /// Something is not installed, or the player chose a version that cannot be hooked.
     Components,
-    /// Started by the client of a store: nothing tells which program it will be.
     OfAStore,
     Unreadable,
 }
@@ -72,21 +50,15 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// What a game receives for the time of a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
-    /// Where OptiScaler is installed.
     component: PathBuf,
-    /// Folder of the executable.
     folder: PathBuf,
-    /// Library it stands for, without extension.
     place: &'static str,
     settings: String,
 }
 
 impl Stack {
-    /// Prepares what answers for DLSS in this game, `None` if it was not asked for. The
-    /// components and the settings only change when it can be done.
     pub fn replace_dlss(
         &mut self,
         installed: &[Component],
@@ -115,8 +87,6 @@ impl Stack {
 }
 
 impl Replacement {
-    /// `root` is drive `G:`, and `executable` a path in it. `ours` are files of the last
-    /// session, still there if it was killed.
     fn new(
         component: &Component,
         chosen: Dlss,
@@ -125,7 +95,6 @@ impl Replacement {
         executable: &str,
         ours: &[PathBuf],
     ) -> Result<Self, Refusal> {
-        // The report only looks around the executable, and an anti-cheat is often elsewhere.
         let elsewhere = anti_cheats_in(root).ok_or(Refusal::Unsure)?;
         if !report.anti_cheats.is_empty() || !elsewhere.is_empty() {
             return Err(Refusal::AntiCheat);
@@ -155,7 +124,6 @@ impl Replacement {
         })
     }
 
-    /// Windows has to prefer the library of the game to its own.
     fn complete(&self, settings: &mut Settings) {
         let orders = [(self.place, "n,b"), ("amdxc64", "")];
         for (library, order) in orders {
@@ -163,7 +131,6 @@ impl Replacement {
         }
     }
 
-    /// Adds the files, none of which may exist.
     pub fn place(&self, prefix: &Path) -> io::Result<()> {
         take_back(prefix)?;
         let library = self.folder.join(format!("{}.dll", self.place));
@@ -182,7 +149,6 @@ impl Replacement {
             fs::create_dir_all(parent)?;
         }
         replace_link(&self.component, &companions)?;
-        // Written first: the game gets its folder back even if the phone is switched off.
         let mut files = recorded(prefix)?;
         files.extend([library.clone(), settings.clone()]);
         record(prefix, &files)?;
@@ -200,19 +166,14 @@ fn create(path: &Path) -> io::Result<File> {
     OpenOptions::new().write(true).create_new(true).open(path)
 }
 
-/// Files the last session added and that were not taken back.
 fn recorded(prefix: &Path) -> io::Result<Vec<PathBuf>> {
     match fs::read(prefix.join(RECORD)) {
-        // A record cut short was written before any file was added.
         Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(error),
     }
 }
 
-/// Removes what the last session added to the folder of its game. To be called before
-/// `prefix` is deleted: nothing else knows of these files. Those of a card that is not
-/// there are kept in mind for another time.
 pub fn take_back(prefix: &Path) -> io::Result<()> {
     let mut away = Vec::new();
     for file in recorded(prefix)? {
@@ -231,14 +192,12 @@ pub fn take_back(prefix: &Path) -> io::Result<()> {
     }
 }
 
-/// On the storage when it returns: a phone may be switched off right after.
 fn record(prefix: &Path, files: &[PathBuf]) -> io::Result<()> {
     let mut file = File::create(prefix.join(RECORD))?;
     file.write_all(&serde_json::to_vec(files)?)?;
     file.sync_all()
 }
 
-/// The library to stand for: one the game loads by itself, and that it does not bring.
 fn place(imports: &[String], present: &BTreeSet<String>) -> Option<&'static str> {
     let is_free = |name: &&&str| !present.contains(&format!("{name}.dll"));
     let is_loaded = |name: &&&str| {
@@ -247,12 +206,10 @@ fn place(imports: &[String], present: &BTreeSet<String>) -> Option<&'static str>
             .any(|import| *import == format!("{name}.dll"))
     };
     let mut free = PLACES.iter().filter(is_free);
-    // Whatever draws with DirectX ends up loading this one.
     let common = (!present.contains("dxgi.dll")).then_some("dxgi");
     free.find(is_loaded).copied().or(common)
 }
 
-/// Path of the file of NVIDIA from `root`, with the separators of Windows.
 fn find(root: &Path) -> Option<String> {
     let mut left = MAX_ENTRIES;
     let mut level = vec![(root.to_path_buf(), String::new())];
@@ -262,7 +219,6 @@ fn find(root: &Path) -> Option<String> {
             for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
                 left = left.checked_sub(1)?;
                 let name = entry.file_name().to_string_lossy().into_owned();
-                // Links are not followed, which rules out cycles.
                 match entry.file_type() {
                     Ok(kind) if kind.is_file() && name.eq_ignore_ascii_case(OF_THE_GAME) => {
                         return Some(prefix + &name);
@@ -279,9 +235,7 @@ fn find(root: &Path) -> Option<String> {
     None
 }
 
-/// Whatever is not said keeps the value of its authors.
 fn settings_text(chosen: Dlss, model: &str) -> String {
-    // The model of FSR 4 made for the graphics chips that have no unit for it.
     let (index, update, int8) = match chosen {
         Dlss::Fsr4 => (0, true, 3),
         Dlss::Off | Dlss::Fsr31 => (1, false, 0),
@@ -304,7 +258,6 @@ mod tests {
     use directec_components::{FileMapping, Kind, PackageInfo};
     use tempfile::TempDir;
 
-    /// A game with DLSS as Unreal arranges it, OptiScaler, and a Windows environment.
     struct Fixture {
         directory: TempDir,
         component: Component,
@@ -313,7 +266,6 @@ mod tests {
 
     const EXECUTABLE: &str = "Game\\Binaries\\Win64\\Game.exe";
 
-    /// The smallest image that is read: x86-64, one section, no imports.
     fn image(section: &[u8; 8]) -> Vec<u8> {
         let mut bytes = vec![0u8; 64 + 24 + 240 + 40];
         bytes[..2].copy_from_slice(b"MZ");
@@ -404,7 +356,6 @@ mod tests {
         assert_eq!(settings.dll_overrides["amdxc64"], "");
 
         replacement.place(&f.at("prefix")).unwrap();
-        // The session was killed: its files are not taken for those of the player.
         assert_eq!(f.replacement().as_ref(), Ok(&replacement));
         replacement.place(&f.at("prefix")).unwrap();
         assert_eq!(f.names(), ["Game.exe", "OptiScaler.ini", "dxgi.dll"]);
@@ -448,7 +399,6 @@ mod tests {
         take_back(&f.at("prefix")).unwrap();
         assert_eq!(fs::read(&theirs).unwrap(), b"a mod");
         assert_eq!(f.names(), ["Game.exe", "dxgi.dll"]);
-        // Nothing else would surely be loaded by this game.
         assert_eq!(f.replacement(), Err(Refusal::Occupied));
     }
 
@@ -458,7 +408,6 @@ mod tests {
         f.report.anti_cheats.insert(AntiCheat::EasyAntiCheat);
         assert_eq!(f.replacement(), Err(Refusal::AntiCheat));
         f.report.anti_cheats.clear();
-        // At the root, far from an executable that only knows of its own folder.
         let service = f.at("game/EasyAntiCheat");
         fs::create_dir(&service).unwrap();
         fs::write(service.join("EasyAntiCheat_EOS_Setup.exe"), b"").unwrap();
@@ -529,7 +478,6 @@ mod tests {
         let (result, dxvk, vkd3d) = replace(&installed, &mut settings.clone());
         assert_eq!((result, (dxvk, vkd3d)), (Ok(true), translated));
 
-        // A version the player chose stays, and so does everything else.
         settings.dxvk = "dxvk-3.2.1-arm64ec".into();
         let mut asked = settings.clone();
         let (result, dxvk, vkd3d) = replace(&installed, &mut asked);

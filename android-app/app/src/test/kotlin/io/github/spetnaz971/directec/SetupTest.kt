@@ -37,16 +37,13 @@ class SetupTest {
                 FakeCore.component("dxvk-3.2.1", "dxvk"),
             ),
         )
-        // Unknown to Robolectric.
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val core = Core(application, backend)
         val setup = Setup(application, core, Catalog.load(application))
         setup.installRuntimeLibraries()
         assertEquals(listOf("dxvk-3.2.1", "runtime-libs-1"), core.components().map { it.id }.sorted())
-        // Once is enough for each application.
         setup.installRuntimeLibraries()
         assertEquals(1, backend.calls.count { it == "components/install" })
-        // Nobody chose them.
         assertEquals(emptySet<String>(), setup.fresh.value)
     }
 
@@ -63,7 +60,6 @@ class SetupTest {
         val ended = SessionOutcome("dmc", 60)
         assertTrue(ended.hasRun)
         assertTrue(ended.copy(exit = Exit(code = 1)).hasRun)
-        // The player left.
         assertTrue(ended.copy(exit = Exit(signal = 15)).hasRun)
         assertFalse(ended.copy(exit = Exit(signal = 11)).hasRun)
         assertFalse(ended.copy(failure = Failure("missing-component")).hasRun)
@@ -79,7 +75,6 @@ class SetupTest {
         assertTrue(setup.import(Uri.fromFile(file), "driver.so"))
         val component = core.components().single()
         assertEquals(setOf(component.key), setup.fresh.value)
-        // Another game, then one that does not start, then the good one.
         setup.starting(emptyList())
         setup.ended(hasRun = true)
         assertEquals(setOf(component.key), setup.fresh.value)
@@ -87,12 +82,10 @@ class SetupTest {
         setup.ended(hasRun = false)
         assertEquals(setOf(component.key), setup.fresh.value)
         setup.starting(listOf(component))
-        // The application was closed while the game ran.
         val reopened = Setup(application, core, Catalog.load(application))
         assertEquals(setOf(component.key), reopened.fresh.value)
         reopened.ended(hasRun = true)
         assertEquals(emptySet<String>(), reopened.fresh.value)
-        // Neither the same files again, nor what is gone.
         reopened.import(Uri.fromFile(file), "driver.so")
         assertEquals(emptySet<String>(), reopened.fresh.value)
         reopened.remove(component)

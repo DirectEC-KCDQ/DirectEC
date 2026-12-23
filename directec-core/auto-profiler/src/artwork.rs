@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The picture a game was shipped with, or one the player put next to it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// From the most to the least suitable. The names are those that launchers,
-/// media centres and collectors use.
 const NAMES: [&str; 14] = [
     "directec",
     "library_600x900",
@@ -26,7 +23,6 @@ const NAMES: [&str; 14] = [
 const FORMATS: [&str; 5] = ["jpg", "jpeg", "png", "webp", "bmp"];
 const LARGEST_PICTURE: u64 = 32 << 20;
 
-/// Looks in the folder of the game, then in the one of its program.
 pub fn find_cover(folder: &Path, executable: &str) -> Option<PathBuf> {
     let program = folder.join(executable.replace('\\', "/"));
     let mut folders = vec![folder];

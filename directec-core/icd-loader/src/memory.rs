@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The video memory announced to games.
 
 use ash::vk;
 
-/// Reads the limit chosen by the player, in mebibytes.
 pub fn limit_from(value: Option<&str>) -> Option<u64> {
     let mebibytes: u64 = value?.trim().parse().ok()?;
     (mebibytes > 0)
@@ -12,15 +10,10 @@ pub fn limit_from(value: Option<&str>) -> Option<u64> {
         .flatten()
 }
 
-/// Half of the memory of the phone, when the player chose nothing.
-///
-/// Video memory and memory are the same on a phone. A driver announces nearly all of it as
-/// video memory: a game then counts it twice, fills both, and Android ends it.
 pub fn automatic(meminfo: &str) -> Option<u64> {
     const PAIR: u64 = 2 << 30;
     let line = (meminfo.lines()).find_map(|line| line.strip_prefix("MemTotal:"))?;
     let kibibytes: u64 = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
-    // The kernel keeps a part for itself: 24 GB are shown as 23 and a bit.
     let sold = kibibytes
         .checked_mul(1024)?
         .div_ceil(PAIR)
@@ -28,8 +21,6 @@ pub fn automatic(meminfo: &str) -> Option<u64> {
     (sold > 0).then_some(sold / 2)
 }
 
-/// Lowers the size of the heaps local to the device. Never raises them: a game
-/// believing in memory that does not exist would crash.
 pub fn clamp_heaps(properties: &mut vk::PhysicalDeviceMemoryProperties, limit: Option<u64>) {
     let Some(limit) = limit else { return };
     let count = (properties.memory_heap_count as usize).min(properties.memory_heaps.len());
@@ -40,7 +31,6 @@ pub fn clamp_heaps(properties: &mut vk::PhysicalDeviceMemoryProperties, limit: O
     }
 }
 
-/// Same for the budget reported by `VK_EXT_memory_budget`.
 pub fn clamp_budget(
     budget: &mut vk::PhysicalDeviceMemoryBudgetPropertiesEXT<'_>,
     properties: &vk::PhysicalDeviceMemoryProperties,
@@ -58,12 +48,6 @@ pub fn clamp_budget(
     }
 }
 
-/// Only announces the access of the processor for the cached types, wherever a
-/// type has a cached equivalent.
-///
-/// The other types are made for processors that gather their writes before sending
-/// them. The writes of an x86 program must stay in order: each one would travel
-/// alone. The memory keeps its place, so that the numbers of the types stay right.
 pub fn prefer_cached(properties: &mut vk::PhysicalDeviceMemoryProperties) {
     use vk::MemoryPropertyFlags as Flags;
     let host = Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
@@ -125,7 +109,6 @@ mod tests {
         assert_eq!(memory.memory_heaps[0].size, 18 * GIB);
     }
 
-    /// Types with these flags, all in the heap 0 but the last one.
     fn types(flags: &[vk::MemoryPropertyFlags]) -> vk::PhysicalDeviceMemoryProperties {
         let mut memory = vk::PhysicalDeviceMemoryProperties {
             memory_type_count: flags.len() as u32,
@@ -145,7 +128,6 @@ mod tests {
         let cached = local | Flags::HOST_VISIBLE | Flags::HOST_CACHED;
         let uncached = local | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
         let both = uncached | Flags::HOST_CACHED;
-        // Those of an Adreno 840, then one alone in its heap.
         let mut memory = types(&[local, cached, uncached, uncached, both, both, uncached]);
         prefer_cached(&mut memory);
         let flags: Vec<_> = memory.memory_types[..7]
@@ -159,7 +141,6 @@ mod tests {
     fn uncached_memory_stays_when_it_is_the_only_one() {
         use vk::MemoryPropertyFlags as Flags;
         let uncached = Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
-        // Cached memory that must be synchronised by hand does not replace it.
         let by_hand = Flags::HOST_VISIBLE | Flags::HOST_CACHED;
         let mut memory = types(&[uncached, by_hand, Flags::empty()]);
         prefer_cached(&mut memory);

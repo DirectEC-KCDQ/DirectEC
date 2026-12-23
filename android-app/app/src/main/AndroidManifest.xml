@@ -4,19 +4,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Components are downloaded, and games may play online. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Servers of names of the network, for the games that ask Windows for them. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- Rumble of the controllers. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Updates of DirectEC itself, when the player asks for them. Android asks each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Android slows games down to save the battery, unless the player excludes DirectEC. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Only asked to play a game from its own folder instead of copying it. -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -25,7 +19,6 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- Where makers let the player choose how fast games run: see PhoneTuning.kt. -->
     <queries>
         <package android:name="cn.nubia.gamelauncher" />
         <package android:name="com.samsung.android.game.gamehome" />
@@ -48,7 +41,6 @@
         android:supportsRtl="true"
         android:theme="@style/DirectEC">
 
-        <!-- The refresh rate and the resolution are chosen here, not by Android. -->
         <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode" />
 
         <activity
@@ -61,7 +53,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Apart from the interface: a crash of a game leaves the rest alone. -->
         <activity
             android:name=".session.SessionActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode|fontScale|locale|layoutDirection|colorMode"

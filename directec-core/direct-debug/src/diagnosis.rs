@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Known failure signatures, explained in French with a suggested remedy.
 
 use crate::parser::{Level, Line, Source};
 use serde::Serialize;
@@ -13,7 +12,6 @@ pub enum Severity {
     Fatal,
 }
 
-/// Remedy that the UI can apply with one button.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case", tag = "type")]
 pub enum Action {
@@ -55,7 +53,6 @@ fn finding(
     })
 }
 
-/// What a line says about a failure, if anything.
 pub fn diagnose(line: &Line<'_>) -> Option<Finding> {
     if line.level < Level::Warning || line.source == Source::Program {
         return None;
@@ -145,7 +142,6 @@ pub fn diagnose(line: &Line<'_>) -> Option<Finding> {
     None
 }
 
-/// `import_dll Library X (which is needed by L"Y") not found`
 fn missing_library(text: &str) -> Option<String> {
     let rest = text.split_once("Library ")?.1;
     if !rest.ends_with("not found") {
@@ -158,14 +154,12 @@ fn missing_library(text: &str) -> Option<String> {
 fn missing_library_finding(name: &str) -> Option<Finding> {
     let stem = name.trim_end_matches(".dll");
     let versioned = |prefix: &str| stem.strip_prefix(prefix).map(str::to_owned);
-    // The names of `windows-modules.json`.
     let redistributable = if let Some(version) = versioned("msvcr")
         .or_else(|| versioned("msvcp"))
         .or_else(|| versioned("mfc"))
     {
         let package = match version.trim_end_matches('u') {
             "60" | "42" => "vcrun6",
-            // Those of 2002 and 2003 only come with the games.
             "70" | "71" => return game_file_finding(name),
             "80" => "vcrun2005",
             "90" => "vcrun2008",

@@ -1,16 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Direct'Doctor: finds why the last game failed, proposes a treatment, applies it, and
-//! undoes it when it did not help.
-//!
-//! Everything happens on the phone, without network. It only works when the player asks for
-//! it and no game runs, see [`Playing`].
-//!
-//! 1. The log is read again. Signs known for sure come first ([`Knowledge`]), then errors
-//!    that look like ones cured here before ([`Memory`]), then the closest texts.
-//! 2. Treatments that failed on this phone are not proposed again; those that worked come
-//!    first.
-//! 3. Each one is written down before it is applied, so that it can always be undone.
 
 mod files;
 mod journal;
@@ -33,19 +22,14 @@ use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use words::{sketch, words, Sketch};
 
-/// Lines shown for a cause.
 const SHOWN: usize = 4;
-/// Different errors looked at when none is known.
 const LOOKED_AT: usize = 200;
 const WIDEST: usize = 240;
-/// A game that lasted this long is not dying at its start any more.
 const LASTING: u64 = 60;
 
 #[derive(Debug)]
 pub enum Error {
-    /// A game runs.
     Playing,
-    /// The treatment is not possible any more.
     Unknown,
     Io(io::Error),
 }
@@ -68,19 +52,14 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The game looked at, and what it would start with now.
 #[derive(Debug, Clone, Default)]
 pub struct Patient {
-    /// Fingerprint.
     pub game: String,
     pub folder: Option<PathBuf>,
-    /// From the folder.
     pub executable: String,
     pub is_32bit: bool,
     pub settings: Map<String, Value>,
-    /// Identifiers by kind.
     pub used: BTreeMap<String, String>,
-    /// What can be installed, or is.
     pub offered: BTreeMap<String, Vec<String>>,
     pub device: Device,
 }
@@ -88,11 +67,8 @@ pub struct Patient {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Certainty {
-    /// Written in the log.
     Sure,
-    /// Looks like something known, or cured before.
     Likely,
-    /// What usually gives these symptoms.
     Possible,
 }
 
@@ -109,21 +85,14 @@ pub struct Cause {
     pub treatments: Vec<Treatment>,
 }
 
-/// One change that may help.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Treatment {
     pub key: String,
-    /// Empty when the rest says it all.
     pub label: String,
-    /// Settings, with their new values.
     pub changes: Map<String, Value>,
-    /// To be installed first if it is not.
     pub component: Option<Part>,
-    /// Name in `windows-modules.json`.
     pub module: Option<String>,
-    /// Names of the files of the game set aside.
     pub files: Vec<String>,
-    /// It cured the same cause on this phone.
     pub has_worked: bool,
     #[serde(skip)]
     paths: Vec<PathBuf>,
@@ -135,33 +104,26 @@ pub struct Part {
     pub id: String,
 }
 
-/// A treatment that was applied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Record {
-    /// Milliseconds since 1970.
     pub id: u64,
     pub game: String,
     pub cause: String,
     pub title: String,
     pub treatment: String,
     pub label: String,
-    /// Settings of the player it gave, and what they were. `None` was the choice of DirectEC.
     pub given: Map<String, Value>,
     pub before: BTreeMap<String, Option<Value>>,
     pub files: Vec<PathBuf>,
     pub words: Sketch,
-    /// Whether it helped, once known.
     pub has_worked: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Consultation {
-    /// The last session was one of this game.
     pub has_log: bool,
-    /// The log shows nothing wrong.
     pub is_healthy: bool,
     pub causes: Vec<Cause>,
-    /// Treatments of this game, the last one first.
     pub treatments: Vec<Applied>,
 }
 
@@ -172,30 +134,23 @@ pub struct Applied {
     pub treatment: String,
     pub label: String,
     pub has_worked: Option<bool>,
-    /// The game was started since: the player can tell.
     pub is_tried: bool,
     pub files: Vec<String>,
 }
 
-/// Settings of the player to change; `None` gives the choice back to DirectEC.
 pub type Changes = BTreeMap<String, Option<Value>>;
 
-/// What the errors of a session say.
 #[derive(Debug, Default)]
 struct Reading {
-    /// Evidence by case, `missing-*` included.
     proofs: Vec<(String, Vec<String>)>,
     modules: BTreeMap<String, Option<String>>,
-    /// Errors without a known sign.
     others: Vec<(Source, String)>,
     query: HashSet<String>,
-    /// Where the program was when it fell.
     fell_in: Option<(String, String)>,
 }
 
 pub struct Doctor {
     knowledge: Knowledge,
-    /// Memory and records.
     folder: PathBuf,
     logs: PathBuf,
 }
@@ -216,7 +171,6 @@ impl Doctor {
         }
     }
 
-    /// Looks for what is wrong. `symptom` is what the player sees, if they said it.
     pub fn consult(&self, patient: &Patient, symptom: Option<&str>) -> Result<Consultation, Error> {
         self.check_idle()?;
         let mut memory = self.memory(patient);
@@ -253,9 +207,6 @@ impl Doctor {
         })
     }
 
-    /// Applies a treatment of the last consultation. Those that failed for this game are
-    /// undone first, so that useless changes never pile up. `player` is what the player
-    /// chose so far.
     pub fn treat(
         &self,
         patient: &Patient,
@@ -318,7 +269,6 @@ impl Doctor {
             words,
             has_worked: None,
         });
-        // Written first: a phone that turns off now can still be put back.
         self.save_records(&records)?;
         if let Err(error) = files::set_aside(&treatment.paths) {
             records.pop();
@@ -329,8 +279,6 @@ impl Doctor {
         Ok(changes)
     }
 
-    /// Puts everything back as it was before a treatment, but for what the player changed
-    /// since.
     pub fn restore(&self, id: u64, player: &Map<String, Value>) -> Result<Changes, Error> {
         self.check_idle()?;
         let mut records = self.records()?;
@@ -340,7 +288,6 @@ impl Doctor {
         Ok(changes)
     }
 
-    /// The player tells whether a treatment helped.
     pub fn conclude(&self, id: u64, has_worked: bool, device: &Device) -> Result<(), Error> {
         self.check_idle()?;
         let mut records = self.records()?;
@@ -353,19 +300,16 @@ impl Doctor {
         Ok(self.save_records(&records)?)
     }
 
-    /// A game leaves DirectEC: its files are put back, and its records go away.
     pub fn forget(&self, game: &str) -> Result<(), Error> {
         self.check_idle()?;
         let mut records = self.records()?;
         for record in records.iter().filter(|record| record.game == game) {
-            // Its folder may be gone.
             files::put_back(&record.files)?;
         }
         records.retain(|record| record.game != game);
         Ok(self.save_records(&records)?)
     }
 
-    /// Forgets what was learnt. Treatments can still be undone.
     pub fn clear(&self) -> io::Result<()> {
         match fs::remove_file(memory::file(&self.folder)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -373,7 +317,6 @@ impl Doctor {
         }
     }
 
-    /// Bytes [`Self::clear`] gives back.
     pub fn size(&self) -> u64 {
         fs::metadata(memory::file(&self.folder)).map_or(0, |file| file.len())
     }
@@ -450,7 +393,6 @@ impl Doctor {
                 continue;
             }
             let found: Vec<String> = words(line.channel).chain(words(line.text)).collect();
-            // The same error with other numbers says nothing new.
             if seen.insert(sketch(&found)) {
                 reading.query.extend(found);
                 reading.others.push((line.source, shorten(text)));
@@ -482,7 +424,6 @@ impl Doctor {
         if has_crashed && !found.iter().any(|(id, ..)| id == "crash") {
             found.push(("crash".into(), Certainty::Sure, Vec::new()));
         }
-        // Errors are common in a game that works: they are only looked at when it does not.
         let is_ill = symptom.is_some() || !found.is_empty();
         let own_files = match &patient.folder {
             Some(folder) if is_ill => files::own_graphics(folder, &patient.executable),
@@ -514,7 +455,6 @@ impl Doctor {
             let case = self.knowledge.case(id);
             symptom.is_some_and(|s| case.is_some_and(|c| c.symptoms.iter().any(|k| k == s)))
         };
-        // Missing files have no rank, and come first: nothing works without them.
         found.sort_by_key(|(id, certainty, _)| (*certainty, !fits(id), rank(id)));
         found
             .into_iter()
@@ -528,8 +468,6 @@ impl Doctor {
             .collect()
     }
 
-    /// For errors without a sign: what cured them before, or the closest texts. Kept, so
-    /// that the same errors are answered at once.
     fn guess(&self, memory: &mut Memory, reading: &Reading) -> Vec<String> {
         const GUESSES: usize = 2;
         let words = sketch(&reading.query);
@@ -575,7 +513,6 @@ impl Doctor {
         for treatment in &mut treatments {
             treatment.has_worked = memory.successes(&case.id, &treatment.key) > 0;
         }
-        // Stable: the order of the knowledge decides between equals.
         treatments.sort_by_key(|treatment| {
             let successes = memory.successes(&case.id, &treatment.key);
             let is_aimed = culprit.is_some_and(|culprit| aims_at(treatment, culprit));
@@ -594,7 +531,6 @@ impl Doctor {
         }
     }
 
-    /// `None` if it would change nothing, is not possible, or failed before.
     fn treatment(
         &self,
         recipe: &Recipe,
@@ -632,7 +568,6 @@ impl Doctor {
                 })
             }
             Recipe::Other { other } => {
-                // Not a part of this game: another version would change nothing.
                 let used = patient.used.get(other);
                 if used.is_none() && other != "gpu-driver" {
                     return None;
@@ -643,7 +578,6 @@ impl Doctor {
                 Some(Treatment {
                     key: key(&part.id),
                     changes: Map::from_iter([(other.replace('-', "_"), json!(part.id))]),
-                    // The driver of the phone is always there.
                     component: Some(part).filter(|part| part.id != "system"),
                     ..Treatment::default()
                 })
@@ -660,7 +594,6 @@ impl Doctor {
         }
     }
 
-    /// The best version of a kind among those that suit.
     fn part(&self, kind: &str, patient: &Patient, suits: &dyn Fn(&str) -> bool) -> Option<Part> {
         let offered = patient.offered.get(kind).map_or(&[][..], Vec::as_slice);
         let first = self
@@ -682,8 +615,6 @@ impl Doctor {
             })
     }
 
-    /// What the last session says about the treatments given before it. The log only proves
-    /// something for causes it has signs of; the player tells about the others.
     fn judge(
         &self,
         records: &mut [Record],
@@ -746,7 +677,6 @@ fn apply(player: &mut Map<String, Value>, changes: &Changes) {
     }
 }
 
-/// Removes a record, and tells the settings to put back.
 fn undo(
     records: &mut Vec<Record>,
     index: usize,
@@ -756,7 +686,6 @@ fn undo(
     let record = records.remove(index);
     let mut changes = Changes::new();
     for (key, before) in record.before {
-        // A later treatment changed it again: it is the one that will put it back.
         let later = records[index..]
             .iter_mut()
             .filter(|later| later.game == record.game)
@@ -770,7 +699,6 @@ fn undo(
     Ok(changes)
 }
 
-/// A library the game asks for and does not find.
 fn missing(
     id: String,
     evidence: Vec<String>,
@@ -815,7 +743,6 @@ fn missing(
     })
 }
 
-/// `=>0 0x000001400012a4 in d3d11 (+0x12a4)`, first line of what Wine says of a crash.
 fn fallen_module(text: &str) -> Option<String> {
     let rest = text.strip_prefix("=>0 ")?;
     let (_, module) = rest.rsplit_once(" in ")?;
@@ -823,7 +750,6 @@ fn fallen_module(text: &str) -> Option<String> {
     Some(name.trim_end_matches(".dll").to_owned())
 }
 
-/// `None` for the parts of Windows where most games fall by their own fault.
 fn origin_of(module: &str) -> Option<Origin> {
     Some(match module {
         "d3d8" | "d3d9" | "d3d10core" | "d3d11" | "dxgi" => Origin::Dxvk,
@@ -846,7 +772,6 @@ fn aims_at(treatment: &Treatment, origin: Origin) -> bool {
     }
 }
 
-/// Neither the player nor Android, which end a game with 15 and 9.
 fn is_crash(signal: i32) -> bool {
     signal != 15 && signal != 9
 }

@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The compressed textures of PC games, on drivers that do not read them.
-//!
-//! The game believes that they are supported. Its images are made in plain formats, and its
-//! copies are decoded on their way by [`directec_bcn`]. Nothing is intercepted if the driver
-//! reads all of them.
 
 use crate::chain;
 use crate::entry::{
@@ -17,7 +12,6 @@ use std::sync::{Arc, Mutex, Once, PoisonError};
 
 const LISTS: [vk::StructureType; 1] = [vk::StructureType::IMAGE_FORMAT_LIST_CREATE_INFO];
 
-/// Structures of a new device that say something of what is changed here.
 pub const FEATURES: [vk::StructureType; 3] = [
     vk::StructureType::PHYSICAL_DEVICE_FEATURES_2,
     vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
@@ -25,8 +19,6 @@ pub const FEATURES: [vk::StructureType; 3] = [
 ];
 pub const EXTENSION: &CStr = c"VK_KHR_buffer_device_address";
 
-/// Other ways to describe or to fill an image, that would escape this module. Those who use
-/// them also know the common ones.
 pub const HIDDEN: [&CStr; 4] = [
     c"VK_EXT_descriptor_heap",
     c"VK_EXT_host_image_copy",
@@ -34,7 +26,6 @@ pub const HIDDEN: [&CStr; 4] = [
     c"VK_NV_copy_memory_indirect",
 ];
 
-/// What a game may do with such an image: neither draw in it nor map it.
 const USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
     vk::ImageUsageFlags::SAMPLED.as_raw()
         | vk::ImageUsageFlags::TRANSFER_SRC.as_raw()
@@ -47,7 +38,6 @@ const FORMAT_FEATURES: vk::FormatFeatureFlags = vk::FormatFeatureFlags::from_raw
         | vk::FormatFeatureFlags::TRANSFER_SRC.as_raw()
         | vk::FormatFeatureFlags::TRANSFER_DST.as_raw(),
 );
-/// Its memory cannot be given in parts, nor its blocks seen as pixels.
 const REFUSED: vk::ImageCreateFlags = vk::ImageCreateFlags::from_raw(
     vk::ImageCreateFlags::SPARSE_BINDING.as_raw()
         | vk::ImageCreateFlags::SPARSE_RESIDENCY.as_raw()
@@ -55,13 +45,10 @@ const REFUSED: vk::ImageCreateFlags = vk::ImageCreateFlags::from_raw(
         | vk::ImageCreateFlags::BLOCK_TEXEL_VIEW_COMPATIBLE.as_raw(),
 );
 
-/// Which formats the player wants to be decoded here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Choice {
-    /// Those the driver lacks.
     Missing,
     All,
-    /// BC6 and BC7.
     Newest,
 }
 
@@ -78,20 +65,15 @@ fn wanted() -> Option<Choice> {
     choice(std::env::var("DIRECTEC_BCN").ok().as_deref())
 }
 
-/// What is done for a graphics card.
 pub struct Emulation {
-    /// Which of [`Kind::FORMATS`] are decoded here.
     replaced: [bool; Kind::FORMATS.len()],
-    /// Whether the driver reads the others.
     is_complete: bool,
     is_native: bool,
-    /// The first families of queues, that all compute.
     families: u32,
 }
 
 static EMULATIONS: Handles<Option<Emulation>> = Handles::new();
 
-/// `None` if there is nothing to do, or no way to do it.
 pub fn emulation(
     instance: &Instance,
     physical: vk::PhysicalDevice,
@@ -105,7 +87,6 @@ pub fn emulation(
     found.is_some().then_some(found)
 }
 
-/// Forgets the cards of an instance.
 pub fn forget(is_gone: impl Fn(u64) -> bool) {
     EMULATIONS.retain(|physical, _| !is_gone(physical));
 }
@@ -113,7 +94,6 @@ pub fn forget(is_gone: impl Fn(u64) -> bool) {
 impl Emulation {
     fn new(instance: &Instance, physical: vk::PhysicalDevice, choice: Choice) -> Option<Self> {
         let raw = &instance.raw;
-        // SAFETY: the physical device belongs to the instance.
         let (features, native, families) = unsafe {
             let version = raw.get_physical_device_properties(physical).api_version;
             if version < vk::API_VERSION_1_2 {
@@ -158,7 +138,6 @@ impl Emulation {
         })
     }
 
-    /// What the blocks of this format are, if they are decoded here.
     fn kind(&self, format: vk::Format) -> Option<Kind> {
         let index = Kind::FORMATS.iter().position(|&other| other == format)?;
         self.replaced[index].then(|| Kind::of(format)).flatten()
@@ -176,7 +155,6 @@ impl Emulation {
         features.texture_compression_bc = self.is_complete.into();
     }
 
-    /// The driver must not hear of a feature it lacks.
     fn correct(&self, features: &mut vk::PhysicalDeviceFeatures) {
         features.texture_compression_bc &= vk::Bool32::from(self.is_native);
     }
@@ -194,7 +172,6 @@ impl Emulation {
 fn has_addresses(instance: &Instance, physical: vk::PhysicalDevice) -> bool {
     let mut addresses = vk::PhysicalDeviceBufferDeviceAddressFeatures::default();
     let mut features = vk::PhysicalDeviceFeatures2::default().push_next(&mut addresses);
-    // SAFETY: the type is that of both names, and the structures are valid.
     unsafe {
         let query = instance.function::<vk::PFN_vkGetPhysicalDeviceFeatures2>(&[
             c"vkGetPhysicalDeviceFeatures2",
@@ -207,9 +184,6 @@ fn has_addresses(instance: &Instance, physical: vk::PhysicalDevice) -> bool {
     addresses.buffer_device_address == vk::TRUE
 }
 
-// A new device
-
-/// The structures that replace [`FEATURES`] in the chain of a new device.
 #[derive(Default)]
 pub struct Enabled {
     core: Option<Box<vk::PhysicalDeviceFeatures>>,
@@ -219,18 +193,12 @@ pub struct Enabled {
 }
 
 impl Enabled {
-    /// Changes `info`, whose chain no longer has any of [`FEATURES`].
-    ///
-    /// # Safety
-    /// `chain` must be the valid chain of the application. The result must live as long as
-    /// `info` is used.
     pub unsafe fn new(
         emulation: &Emulation,
         chain: *const c_void,
         info: &mut vk::DeviceCreateInfo<'_>,
     ) -> Self {
         let mut own = Self::default();
-        // SAFETY: the types are those of the structures found, valid according to the caller.
         unsafe {
             let [features, twelve, addresses] = FEATURES.map(|kind| chain::find(chain, kind));
             if let Some(core) = info.p_enabled_features.as_ref() {
@@ -268,7 +236,6 @@ type Download = vk::PFN_vkCmdCopyImageToBuffer2;
 type ImageNeeds = vk::PFN_vkGetDeviceImageMemoryRequirements;
 type SparseNeeds = vk::PFN_vkGetDeviceImageSparseMemoryRequirements;
 
-/// Functions of the driver that have several names.
 struct Functions {
     copy_buffer: Option<CopyBuffer>,
     copy_image: Option<CopyImage>,
@@ -277,16 +244,13 @@ struct Functions {
     sparse_needs: Option<SparseNeeds>,
 }
 
-/// What is done for a device.
 pub struct Textures {
     emulation: Arc<Option<Emulation>>,
     decoder: Decoder,
     functions: Functions,
-    /// Images that are not in the format the application believes.
     images: Handles<Kind>,
 }
 
-/// A command buffer, whose pool belongs to such a device.
 struct Commands {
     device: Arc<Device>,
     pool: vk::CommandPool,
@@ -295,7 +259,6 @@ struct Commands {
 
 #[derive(Default)]
 struct State {
-    /// To be bound again after a dispatch of ours.
     pipeline: vk::Pipeline,
     used: Used,
 }
@@ -303,8 +266,6 @@ struct State {
 static COMMANDS: Handles<Commands> = Handles::new();
 
 impl Textures {
-    /// # Safety
-    /// The device must be alive, and have been created with [`Enabled`].
     pub unsafe fn new(
         instance: &Instance,
         device: &ash::Device,
@@ -312,7 +273,6 @@ impl Textures {
         emulation: Arc<Option<Emulation>>,
     ) -> Result<Self, vk::Result> {
         let load = instance.raw.fp_v1_0().get_device_proc_addr;
-        // SAFETY: the types are those of the names, and the device is alive.
         unsafe {
             let find = |names: [&CStr; 2]| {
                 (names.iter()).find_map(|name| load(device.handle(), name.as_ptr()))
@@ -352,14 +312,10 @@ impl Textures {
         }
     }
 
-    /// # Safety
-    /// The application must have stopped using the device.
     pub unsafe fn destroy(&self, device: vk::Device) {
         for commands in take(|commands| commands.device.raw.handle() == device) {
-            // SAFETY: according to the caller.
             unsafe { commands.start_again() };
         }
-        // SAFETY: as above.
         unsafe { self.decoder.destroy() };
     }
 
@@ -371,23 +327,14 @@ impl Textures {
 }
 
 impl Commands {
-    /// Gives back what was borrowed.
-    ///
-    /// # Safety
-    /// The command buffer must be over.
     unsafe fn start_again(&self) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let State { used, .. } = std::mem::take(&mut *state);
         if let (Some(textures), false) = (&self.device.textures, used.is_empty()) {
-            // SAFETY: according to the caller.
             unsafe { textures.decoder.release(used) };
         }
     }
 
-    /// Decodes blocks into an image.
-    ///
-    /// # Safety
-    /// As the copy that this replaces.
     unsafe fn decode(
         &self,
         commands: vk::CommandBuffer,
@@ -399,7 +346,6 @@ impl Commands {
             return;
         };
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        // SAFETY: according to the caller.
         unsafe {
             let result = (textures.decoder).copy(commands, kind, origin, image, &mut state.used);
             if let Err(error) = result {
@@ -418,15 +364,11 @@ impl Commands {
     }
 }
 
-/// Reading them back would take a compressor.
 fn refuse_download() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| eprintln!("directec-vulkan: compressed textures are not read back"));
 }
 
-// Images
-
-/// A description of an image in the format it really has.
 struct Changed {
     formats: Vec<vk::Format>,
     list: vk::ImageFormatListCreateInfo<'static>,
@@ -434,18 +376,12 @@ struct Changed {
 }
 
 impl Changed {
-    /// Gives the chain to use instead of `next`.
-    ///
-    /// # Safety
-    /// `next` must be the valid chain of the application, which does not use it until the
-    /// result is dropped. The result must stay in place as long as the chain is used.
     unsafe fn new(emulation: &Emulation, next: *const c_void) -> Box<Self> {
         let mut changed = Box::new(Self {
             formats: Vec::new(),
             list: vk::ImageFormatListCreateInfo::default(),
             without: None,
         });
-        // SAFETY: according to the caller.
         unsafe {
             let Some(found) = chain::find(next, LISTS[0]) else {
                 return changed;
@@ -475,16 +411,11 @@ impl Changed {
     }
 }
 
-/// Calls `then` with the description of the image that is really made.
-///
-/// # Safety
-/// `info` must be valid.
 unsafe fn with_image<T>(
     emulation: &Emulation,
     info: *const vk::ImageCreateInfo<'_>,
     then: impl FnOnce(*const vk::ImageCreateInfo<'_>, Option<Kind>) -> T,
 ) -> T {
-    // SAFETY: according to the caller.
     unsafe {
         let Some(kind) = emulation.kind((*info).format) else {
             return then(info, None);
@@ -508,7 +439,6 @@ unsafe extern "system" fn create_image(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let create = device.raw.fp_v1_0().create_image;
-    // SAFETY: valid according to the application.
     unsafe {
         let Some(textures) = &device.textures else {
             return create(handle, info, allocator, output);
@@ -532,10 +462,8 @@ unsafe extern "system" fn destroy_image(
         return;
     };
     if let Some(textures) = &device.textures {
-        // Before the driver gives the same handle to another one.
         textures.images.remove(image);
     }
-    // SAFETY: valid according to the application.
     unsafe { (device.raw.fp_v1_0().destroy_image)(handle, image, allocator) }
 }
 
@@ -548,7 +476,6 @@ unsafe extern "system" fn create_image_view(
     let Some(device) = DEVICES.get(handle) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         let mut info = *info;
         if let Some(textures) = &device.textures {
@@ -567,7 +494,6 @@ unsafe extern "system" fn get_image_needs(
     let Some(textures) = device.as_ref().and_then(|device| device.textures.as_ref()) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         with_image(textures.emulation(), (*info).p_create_info, |create, _| {
             let mut info = *info;
@@ -589,7 +515,6 @@ unsafe extern "system" fn get_sparse_needs(
     let Some(textures) = device.as_ref().and_then(|device| device.textures.as_ref()) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         with_image(textures.emulation(), (*info).p_create_info, |create, _| {
             let mut info = *info;
@@ -601,8 +526,6 @@ unsafe extern "system" fn get_sparse_needs(
     }
 }
 
-// Command buffers
-
 unsafe extern "system" fn allocate_commands(
     handle: vk::Device,
     info: *const vk::CommandBufferAllocateInfo<'_>,
@@ -611,7 +534,6 @@ unsafe extern "system" fn allocate_commands(
     let Some(device) = DEVICES.get(handle) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         let result = (device.raw.fp_v1_0().allocate_command_buffers)(handle, info, output);
         if result == vk::Result::SUCCESS {
@@ -637,7 +559,6 @@ unsafe extern "system" fn free_commands(
     let Some(device) = DEVICES.get(handle) else {
         return;
     };
-    // SAFETY: valid according to the application, which waited for their end.
     unsafe {
         for &commands in slice(buffers, count) {
             if let Some(own) = COMMANDS.remove(commands) {
@@ -657,10 +578,8 @@ unsafe extern "system" fn reset_pool(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     for commands in COMMANDS.all(|commands| is_from(commands, handle, pool)) {
-        // SAFETY: the application waited for their end.
         unsafe { commands.start_again() };
     }
-    // SAFETY: valid according to the application.
     unsafe { (device.raw.fp_v1_0().reset_command_pool)(handle, pool, flags) }
 }
 
@@ -673,14 +592,11 @@ unsafe extern "system" fn destroy_pool(
         return;
     };
     for commands in take(|commands| is_from(commands, handle, pool)) {
-        // SAFETY: the application waited for their end.
         unsafe { commands.start_again() };
     }
-    // SAFETY: valid according to the application.
     unsafe { (device.raw.fp_v1_0().destroy_command_pool)(handle, pool, allocator) }
 }
 
-/// Forgets command buffers that are about to disappear.
 fn take(is_gone: impl Fn(&Commands) -> bool) -> Vec<Arc<Commands>> {
     let gone = COMMANDS.all(|commands| is_gone(commands));
     COMMANDS.retain(|_, commands| !is_gone(commands));
@@ -698,7 +614,6 @@ unsafe extern "system" fn begin_commands(
     let Some(own) = COMMANDS.get(commands) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: valid according to the application; what begins is not running.
     unsafe {
         own.start_again();
         (own.device.raw.fp_v1_0().begin_command_buffer)(commands, info)
@@ -712,7 +627,6 @@ unsafe extern "system" fn reset_commands(
     let Some(own) = COMMANDS.get(commands) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: valid according to the application; what is reset is not running.
     unsafe {
         own.start_again();
         (own.device.raw.fp_v1_0().reset_command_buffer)(commands, flags)
@@ -731,7 +645,6 @@ unsafe extern "system" fn bind_pipeline(
         let mut state = own.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.pipeline = pipeline;
     }
-    // SAFETY: valid according to the application.
     unsafe { (own.device.raw.fp_v1_0().cmd_bind_pipeline)(commands, point, pipeline) }
 }
 
@@ -746,7 +659,6 @@ unsafe extern "system" fn copy_buffer_to_image(
     let Some(own) = COMMANDS.get(commands) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         if let Some(kind) = own.kind(image) {
             let origin = Origin::Buffer(buffer, slice(regions, count));
@@ -765,7 +677,6 @@ unsafe extern "system" fn copy_buffer_to_image2(
     let Some(own) = COMMANDS.get(commands) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         let copy = &*info;
         if let Some(kind) = own.kind(copy.dst_image) {
@@ -800,7 +711,6 @@ unsafe extern "system" fn copy_image(
     let Some(own) = COMMANDS.get(commands) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         match (own.kind(from), own.kind(to)) {
             (None, Some(kind)) => {
@@ -823,7 +733,6 @@ unsafe extern "system" fn copy_image2(
     let Some(own) = COMMANDS.get(commands) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         let copy = &*info;
         match (own.kind(copy.src_image), own.kind(copy.dst_image)) {
@@ -863,11 +772,9 @@ unsafe extern "system" fn copy_image_to_buffer(
         return;
     };
     if own.kind(image).is_some() {
-        // The pixels would not even fit.
         return refuse_download();
     }
     let copy = own.device.raw.fp_v1_0().cmd_copy_image_to_buffer;
-    // SAFETY: valid according to the application.
     unsafe { copy(commands, image, layout, buffer, count, regions) }
 }
 
@@ -878,7 +785,6 @@ unsafe extern "system" fn copy_image_to_buffer2(
     let Some(own) = COMMANDS.get(commands) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         if own.kind((*info).src_image).is_some() {
             refuse_download();
@@ -897,9 +803,6 @@ impl Commands {
     }
 }
 
-// Physical devices
-
-/// The instance of a physical device, and what is done for it.
 struct Card {
     instance: Arc<Instance>,
     emulation: Option<Arc<Option<Emulation>>>,
@@ -927,7 +830,6 @@ unsafe extern "system" fn get_features(
     let Some(card) = Card::find(physical) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         (card.instance.raw.fp_v1_0().get_physical_device_features)(physical, output);
         if let Some(emulation) = card.emulation() {
@@ -955,7 +857,6 @@ unsafe extern "system" fn get_format_properties(
         .raw
         .fp_v1_0()
         .get_physical_device_format_properties;
-    // SAFETY: valid according to the application.
     unsafe {
         let emulation = card.emulation();
         if emulation.is_some_and(|emulation| emulation.kind(format).is_some()) {
@@ -975,8 +876,6 @@ unsafe extern "system" fn get_format_properties2(
     let Some(card) = Card::find(physical) else {
         return;
     };
-    // SAFETY: the type is that of both names; the rest is valid according to the
-    // application.
     unsafe {
         let query = card
             .instance
@@ -996,7 +895,6 @@ unsafe extern "system" fn get_format_properties2(
         if let Some(found) =
             chain::find_mut((*output).p_next, vk::StructureType::FORMAT_PROPERTIES_3)
         {
-            // The first bits are the same as before.
             let known = vk::FormatFeatureFlags2::from_raw(FORMAT_FEATURES.as_raw().into());
             let found = &mut *found.cast::<vk::FormatProperties3<'_>>();
             found.linear_tiling_features = vk::FormatFeatureFlags2::empty();
@@ -1029,7 +927,6 @@ unsafe extern "system" fn get_image_format_properties(
         _ => format,
     };
     let query = (card.instance.raw.fp_v1_0()).get_physical_device_image_format_properties;
-    // SAFETY: valid according to the application.
     unsafe { query(physical, format, kind, tiling, usage, flags, output) }
 }
 
@@ -1041,8 +938,6 @@ unsafe extern "system" fn get_image_format_properties2(
     let Some(card) = Card::find(physical) else {
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
-    // SAFETY: the type is that of both names; the rest is valid according to the
-    // application.
     unsafe {
         let query = card
             .instance
@@ -1082,7 +977,6 @@ unsafe extern "system" fn get_sparse_properties(
         return;
     };
     let emulation = card.emulation();
-    // SAFETY: valid according to the application.
     unsafe {
         if emulation.is_some_and(|emulation| emulation.kind(format).is_some()) {
             *count = 0;
@@ -1106,8 +1000,6 @@ unsafe extern "system" fn get_sparse_properties2(
         return;
     };
     let emulation = card.emulation();
-    // SAFETY: the type is that of both names; the rest is valid according to the
-    // application.
     unsafe {
         let format = (*info).format;
         if emulation.is_some_and(|emulation| emulation.kind(format).is_some()) {
@@ -1126,16 +1018,10 @@ unsafe extern "system" fn get_sparse_properties2(
     }
 }
 
-/// Hides the queues that copy without computing. Returns whether to ask the driver, which
-/// writes no more than `count`.
-///
-/// # Safety
-/// `count` must be valid.
 unsafe fn hide_families<T>(emulation: Option<&Emulation>, count: *mut u32, output: *mut T) -> bool {
     let Some(emulation) = emulation else {
         return true;
     };
-    // SAFETY: according to the caller.
     unsafe {
         if output.is_null() {
             *count = emulation.families;
@@ -1154,7 +1040,6 @@ unsafe extern "system" fn get_families(
     let Some(card) = Card::find(physical) else {
         return;
     };
-    // SAFETY: valid according to the application.
     unsafe {
         let emulation = card.emulation();
         if hide_families(emulation, count, output) {
@@ -1172,8 +1057,6 @@ unsafe extern "system" fn get_families2(
     let Some(card) = Card::find(physical) else {
         return;
     };
-    // SAFETY: the type is that of both names; the rest is valid according to the
-    // application.
     unsafe {
         let emulation = card.emulation();
         let query = card
@@ -1188,9 +1071,6 @@ unsafe extern "system" fn get_families2(
     }
 }
 
-// Dispatch
-
-/// Whether a device of this instance needs the functions below.
 pub fn is_wanted(instance: &Arc<Instance>) -> bool {
     wanted().is_some()
         && PHYSICAL_DEVICES
@@ -1199,7 +1079,6 @@ pub fn is_wanted(instance: &Arc<Instance>) -> bool {
             .any(|physical| emulation(instance, vk::PhysicalDevice::from_raw(physical)).is_some())
 }
 
-/// The functions of a device that decodes textures.
 pub fn intercept_device(name: &[u8]) -> Option<Function> {
     Some(match name {
         b"vkCreateImage" => erase!(create_image, vk::PFN_vkCreateImage),
@@ -1237,7 +1116,6 @@ pub fn intercept_device(name: &[u8]) -> Option<Function> {
     })
 }
 
-/// The functions of the cards, while the player wants textures to be decoded.
 pub fn intercept_instance(name: &[u8]) -> Option<Function> {
     wanted()?;
     Some(match name {
@@ -1334,7 +1212,6 @@ mod tests {
             .push_next(&mut twelve);
         let chain: *const c_void = ptr::from_mut(&mut theirs).cast_const().cast();
         let mut info = vk::DeviceCreateInfo::default();
-        // SAFETY: the chain is valid, and everything lives until the end.
         unsafe {
             let without = chain::Without::new(chain, &FEATURES, |_| true).unwrap();
             info.p_next = without.head();
@@ -1348,7 +1225,6 @@ mod tests {
                 &*(find(FEATURES[1]).unwrap()).cast::<vk::PhysicalDeviceVulkan12Features<'_>>();
             assert_eq!(twelve.buffer_device_address, vk::TRUE);
             assert_eq!(twelve.timeline_semaphore, vk::TRUE);
-            // Both would be an error.
             assert!(find(FEATURES[2]).is_none());
         }
         assert_eq!(theirs.features.texture_compression_bc, vk::TRUE);

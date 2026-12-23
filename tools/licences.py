@@ -22,20 +22,17 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = """Le code source complet des bibliothèques sous licence LGPL se trouve dans la publication
 « components » de DirectEC-API sur GitHub : runtime-libs-1-source.tar.gz."""
 NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
-# Code of others in the sources of DirectEC. The fonts and pictures have a text of their own.
 INCLUDED = (
     "MIT-Fossilize", "MIT-miniz", "MIT-RapidJSON", "MIT-volk", "MIT-SPIRV-Headers",
     "MIT-Fluent-Emoji",
     "OFL-Outfit", "OFL-Montserrat",
 )
-# Packages of Termux only name the licences that are common, or of the GNU project.
 COMMON = {
     "LGPL-2.1-or-later": ("LGPL-VKD3D-Proton",),
     "LGPL-3.0-or-later OR GPL-2.0-or-later": ("LGPL-3.0", "GPL-3.0"),
     "FTL": ("FTL-FreeType",),
     "Apache-2.0 WITH LLVM-exception": ("Apache-LLVM",),
 }
-# The libraries of these groups are all under the Apache licence 2.0.
 APACHE = ("androidx.", "org.jetbrains.kotlin")
 
 
@@ -44,7 +41,6 @@ def own_text(name: str) -> str:
 
 
 def crates() -> list[dict]:
-    """The crates in our libraries, without those that only run during the build."""
     command = ("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", "aarch64-linux-android")
     answer = subprocess.run(command, cwd=ROOT / "directec-core", capture_output=True, encoding="utf-8", check=True)
     metadata = json.loads(answer.stdout)
@@ -63,7 +59,6 @@ def crates() -> list[dict]:
 def crate_text(crate: dict) -> str:
     folder = Path(crate["manifest_path"]).parent
     files = [path for path in sorted(folder.iterdir()) if path.is_file() and path.name.lower().startswith(NAMES)]
-    # With a choice of licences, the shortest text that we may choose.
     mit = [path for path in files if "MIT" in path.name]
     if mit and " AND " not in crate["license"]:
         files = mit
@@ -107,7 +102,6 @@ def main(cache: Path, output: Path) -> None:
     if missing:
         sys.exit(f"no licence found: {', '.join(missing)}")
 
-    # Many share the same text, to the letter.
     by_text: dict[str, list[str]] = {}
     for name, licence, text in parts:
         by_text.setdefault(text.replace("\r\n", "\n"), []).append(f"{name} ({licence})")

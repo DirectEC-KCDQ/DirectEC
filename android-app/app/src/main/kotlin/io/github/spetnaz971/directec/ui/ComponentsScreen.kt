@@ -66,7 +66,6 @@ fun ComponentsScreen(model: AppModel) {
     val hardware by model.hardware.collectAsStateWithLifecycle()
     val missing = missingComponents(model)
     LaunchedEffect(Unit) { model.refreshCatalog() }
-    // Packages have no media type of their own.
     val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importComponent) }
     var removed by remember { mutableStateOf<Component?>(null) }
     val published by model.setup.catalog.collectAsStateWithLifecycle()
@@ -101,7 +100,6 @@ fun ComponentsScreen(model: AppModel) {
                 if (state is InstallState.Failed) ActionButton(tr("Fermer"), { model.setup.dismiss(name) })
             }
         }
-        // What was just added comes first, until a game has used it.
         val kinds = componentKinds.toList().sortedByDescending { (kind, _) -> fresh.any { it.startsWith("$kind/") } }
         var isEmpty = true
         for ((kind, title) in kinds) {
@@ -146,10 +144,8 @@ fun ComponentsScreen(model: AppModel) {
     }
 }
 
-/** The games for which the player chose it. */
 fun usersOf(component: Component, games: List<Game>, modules: List<WindowsModule>): List<Game> {
     if (component.kind != "windows-modules") {
-        // It is used by a setting of another name, whatever its version.
         if (component.kind == "upscaler") {
             return games.filter { ((it.player["dlss"] as? JsonPrimitive)?.contentOrNull ?: "off") != "off" }
         }
@@ -163,11 +159,9 @@ fun usersOf(component: Component, games: List<Game>, modules: List<WindowsModule
     }
 }
 
-/** What is left to do until a new component is really used. */
 private fun nextStep(component: Component, users: List<Game>): String = when {
     users.isNotEmpty() -> tr("Nouveau : utilisé au prochain lancement de {0}.", users.joinToString(", ") { it.name })
     component.kind == "windows-modules" -> tr("Nouveau : active-le dans « Moteur PC », « Modules Windows ».")
-    // Without a choice, DirectEC prefers the versions it was tested with.
     component.imported -> tr("Nouveau : choisis-le dans « Moteur PC » pour l'utiliser.")
     else -> tr("Nouveau : pas encore utilisé.")
 }

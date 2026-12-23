@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! "GPU Turbo": asks the driver of Qualcomm to stay at its highest frequency.
-//!
-//! `VK_QCOM_queue_perf_hint` is newer than `ash`. A hint lasts as long as its queue, so
-//! nothing has to be undone after a game, even one that crashed.
 
 use ash::vk::{self, Handle};
 use std::ffi::{c_void, CStr};
@@ -16,7 +12,6 @@ const FEATURES: vk::StructureType = vk::StructureType::from_raw(1_000_302_001);
 const PROPERTIES: vk::StructureType = vk::StructureType::from_raw(1_000_302_002);
 const FREQUENCY_MAX: i32 = 2;
 
-/// `VkPerfHintInfoQCOM`.
 #[repr(C)]
 struct Hint {
     kind: vk::StructureType,
@@ -25,7 +20,6 @@ struct Hint {
     scale: u32,
 }
 
-/// `VkPhysicalDeviceQueuePerfHintFeaturesQCOM`.
 #[repr(C)]
 pub struct Features {
     kind: vk::StructureType,
@@ -43,7 +37,6 @@ impl Features {
     }
 }
 
-/// `VkPhysicalDeviceQueuePerfHintPropertiesQCOM`.
 #[repr(C)]
 struct Properties {
     kind: vk::StructureType,
@@ -57,10 +50,6 @@ pub fn is_wanted() -> bool {
     std::env::var_os("DIRECTEC_GPU_TURBO").is_some_and(|value| value == "1")
 }
 
-/// Which kinds of queues take a hint.
-///
-/// # Safety
-/// `physical` must be alive, `query` its function, and its driver have [`EXTENSION`].
 pub unsafe fn supported_queues(
     query: vk::PFN_vkGetPhysicalDeviceProperties2,
     physical: vk::PhysicalDevice,
@@ -74,12 +63,10 @@ pub unsafe fn supported_queues(
         p_next: ptr::from_mut(&mut ours).cast(),
         ..Default::default()
     };
-    // SAFETY: according to the caller; the chain is valid.
     unsafe { query(physical, &mut properties) };
     ours.supported
 }
 
-/// Families and indices of the queues to ask, among those an application creates.
 fn queues(
     families: &[vk::QueueFamilyProperties],
     supported: vk::QueueFlags,
@@ -87,7 +74,6 @@ fn queues(
 ) -> Vec<(u32, u32)> {
     created
         .iter()
-        // The others are only found by another function, with their flags.
         .filter(|info| info.flags.is_empty())
         .filter(|info| {
             families
@@ -98,11 +84,6 @@ fn queues(
         .collect()
 }
 
-/// Asks for the highest frequency on every queue. Returns how many accepted.
-///
-/// # Safety
-/// `device` must have just been created with [`Features`] and the queues of `created`,
-/// and `function` be its [`SET_HINT`].
 pub unsafe fn start(
     device: &ash::Device,
     function: vk::PFN_vkVoidFunction,
@@ -110,7 +91,6 @@ pub unsafe fn start(
     supported: vk::QueueFlags,
     created: &[vk::DeviceQueueCreateInfo<'_>],
 ) -> usize {
-    // SAFETY: the type is that of the function, according to the caller.
     let Some(set) =
         (unsafe { std::mem::transmute::<vk::PFN_vkVoidFunction, Option<SetHint>>(function) })
     else {
@@ -124,12 +104,9 @@ pub unsafe fn start(
     };
     queues(families, supported, created)
         .into_iter()
-        .filter(|&(family, index)| {
-            // SAFETY: the queue was created with the device, and nobody else has it yet.
-            unsafe {
-                let queue = device.get_device_queue(family, index);
-                !queue.is_null() && set(queue, &hint) == vk::Result::SUCCESS
-            }
+        .filter(|&(family, index)| unsafe {
+            let queue = device.get_device_queue(family, index);
+            !queue.is_null() && set(queue, &hint) == vk::Result::SUCCESS
         })
         .count()
 }
@@ -160,7 +137,6 @@ mod tests {
         assert_eq!(found, [(0, 0), (0, 1)]);
     }
 
-    /// Sizes of `vulkan_core.h` on 64 bits.
     #[test]
     fn structures_are_those_of_vulkan() {
         assert_eq!(size_of::<Hint>(), 24);

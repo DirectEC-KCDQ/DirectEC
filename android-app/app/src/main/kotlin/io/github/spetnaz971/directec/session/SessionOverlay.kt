@@ -52,55 +52,40 @@ class SessionActions(
     val changeHud: (Hud) -> Unit,
     val close: () -> Unit,
     val skipShaders: () -> Unit,
-    /** 0 is no limit. */
     val limitFrameRate: (Int) -> Unit,
-    /** Codes of `KeyEvent`, pressed together. */
     val press: (List<Int>) -> Unit,
     val controls: ControlActions = ControlActions(),
-    /** Null where there is nothing to manage. */
     val tasks: TaskSource? = null,
     val layout: SidebarLayout = SidebarLayout(),
     val finishImages: (Finishing) -> Unit = {},
     val paste: () -> Unit = {},
-    /** Some phones can feed a game without filling the battery. */
     val openBatterySettings: () -> Unit = {},
 )
 
-/** What the side bar changes of the way to play. */
 class ControlActions(
     val change: (Controls) -> Unit = {},
-    /** Lets the player move the buttons of the screen, beginning with the one named. */
     val arrange: (String?) -> Unit = {},
-    /** A bit of [Pad], or null to give up. */
     val await: (Int?) -> Unit = {},
-    /** An identifier of [Peripheral], or null for the phone. */
     val testRumble: (Int?) -> Unit = {},
 )
 
-/** The buttons of the screen are being moved. */
 class Arranging(
-    /** Whether one is chosen. */
     val hasChosen: Boolean,
     val resize: (Float) -> Unit,
     val reset: () -> Unit,
     val end: () -> Unit,
-    /** Whether the arrows are apart. Null when something else is chosen. */
     val isSplit: Boolean? = null,
     val split: () -> Unit = {},
 )
 
-/** What is shown over the game: its start and the side bar. */
 @Composable
 fun SessionOverlay(
     name: String,
     state: SessionState,
-    /** The game runs, but has not drawn anything yet. */
     isLaunching: Boolean,
-    /** Null when it is closed. */
     sidebar: SidebarState?,
     actions: SessionActions,
     arranging: Arranging? = null,
-    /** The one just obtained. */
     achievement: Achievement? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -111,7 +96,6 @@ fun SessionOverlay(
                 if (isPreparing) Shaders(state.shaders, sidebar != null, actions.skipShaders)
             }
         }
-        // The game shows through: nothing can hide it if its pictures were not noticed.
         if (isLaunching && message == null && sidebar == null) Launching(name)
         if (achievement != null && message == null) AchievementBanner(achievement, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (sidebar != null) SessionSidebar(sidebar, actions)
@@ -119,7 +103,6 @@ fun SessionOverlay(
     }
 }
 
-/** What hides the game while there is nothing to see of it. */
 internal fun messageOf(state: SessionState): String? = when {
     state !is SessionState.Active -> tr("Ouverture…")
     state.phase == "closing" -> tr("Synchronisation des sauvegardes…\nDirectEC se fermera ensuite.")
@@ -162,10 +145,6 @@ private fun Launching(name: String) = Column(
     VividText(tr("Lancement imminent…"), MaterialTheme.typography.titleLarge)
 }
 
-/**
- * Light runs through its letters. Android does not let the text know the colours of the
- * game, which it draws in another layer: hence the outline.
- */
 @Composable
 private fun VividText(text: String, style: TextStyle) {
     val transition = rememberInfiniteTransition(label = "light")
@@ -179,7 +158,6 @@ private fun VividText(text: String, style: TextStyle) {
     OutlinedText(text, style.copy(brush = light, textAlign = TextAlign.Center))
 }
 
-/** How far the preparation is, and how not to wait for it. */
 @Composable
 private fun Shaders(progress: ShaderProgress?, isMenuOpen: Boolean, skip: () -> Unit) {
     if (progress != null && progress.total > 0) {
@@ -191,5 +169,4 @@ private fun Shaders(progress: ShaderProgress?, isMenuOpen: Boolean, skip: () -> 
     ActionButton(tr("Passer"), skip, Modifier.focusRequester(button))
 }
 
-/** Time the light takes to come back to the same letter. */
 private const val LIGHT_MS = 2400

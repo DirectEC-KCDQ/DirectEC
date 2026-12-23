@@ -12,7 +12,6 @@ import io.github.spetnaz971.directec.core.TaskThread
 import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.data.TaskSource
 
-/** A game, its launcher and what Windows needs. */
 class FakeTasks : TaskSource {
     val done = mutableListOf<String>()
     var reads = 0

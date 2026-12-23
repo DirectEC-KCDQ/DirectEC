@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Every option a game can be launched with.
-//!
-//! `Settings` serialises to a flat JSON object. Rules and player overrides are
-//! partial objects with the same keys, which keeps profiles readable and lets
-//! an exported profile be shared as is.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Memory ceilings offered for "VRAM overdrive".
 pub const VRAM_CHOICES_MB: [u32; 4] = [2048, 4096, 8192, 12288];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,20 +11,16 @@ pub const VRAM_CHOICES_MB: [u32; 4] = [2048, 4096, 8192, 12288];
 pub enum Translator {
     Auto,
     Fex,
-    /// Box64 family: WowBox64 for 32-bit programs, Box64EC for 64-bit ones.
     Box64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TranslationPreset {
-    /// Drops x86 memory ordering. Fastest, may crash multithreaded games.
     Extreme,
     Performance,
     Stable,
-    /// Strict emulation, for programs that check themselves.
     Compatible,
-    /// Uses `translation_env` only.
     Custom,
 }
 
@@ -53,11 +43,8 @@ pub enum Tristate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BcnMode {
-    /// Decode only the formats that the driver lacks.
     Auto,
-    /// All of them, for a driver that shows them wrong.
     Full,
-    /// BC6H and BC7 only.
     Partial,
     None,
 }
@@ -67,7 +54,6 @@ pub enum BcnMode {
 pub enum ResourceType {
     Auto,
     Dmabuf,
-    /// `AHardwareBuffer`: the zero-copy path to SurfaceFlinger.
     Ahb,
     Opaque,
 }
@@ -76,11 +62,8 @@ pub enum ResourceType {
 #[serde(rename_all = "kebab-case")]
 pub enum AudioBackend {
     Auto,
-    /// `winealsa` on top of the DirectEC AAudio bridge.
     AlsaBridge,
-    /// `winedirectaudio.drv` shipped with Proton: Wine talks to AAudio itself.
     DirectAudio,
-    /// The DirectEC bridge on OpenSL ES, for devices with a broken AAudio.
     OpenSl,
     Disabled,
 }
@@ -98,18 +81,14 @@ pub enum FrameGen {
 #[serde(rename_all = "kebab-case")]
 pub enum Upscaler {
     Off,
-    /// Edge-adaptive spatial upscaling followed by contrast-adaptive sharpening.
     Spatial,
 }
 
-/// What answers a game that asks for the DLSS of NVIDIA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Dlss {
     Off,
-    /// FSR 3.1 of AMD.
     Fsr31,
-    /// The light model of FSR 4, sharper and much heavier.
     Fsr4,
 }
 
@@ -117,9 +96,7 @@ pub enum Dlss {
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub power_mode: PowerMode,
-    /// Frame rate ceiling, 0 for none.
     pub fps_cap: u32,
-    /// Rendering resolution. 0 means "match the panel".
     pub width: u32,
     pub height: u32,
 
@@ -129,7 +106,6 @@ pub struct Settings {
     pub translation_env: BTreeMap<String, String>,
     pub force_ssbs: Tristate,
 
-    /// Component identifiers; an empty string selects the pinned default.
     pub wine: String,
     pub dxvk: String,
     pub vkd3d: String,
@@ -137,54 +113,36 @@ pub struct Settings {
     pub fex: String,
     pub wowbox64: String,
     pub box64ec: String,
-    /// `system` selects the driver of the phone.
     pub gpu_driver: String,
-    /// Keep Wine's own Direct3D instead of DXVK.
     pub use_wined3d: bool,
 
     pub ubwc: Tristate,
     pub async_cache: bool,
-    /// Direct Shader Delivery: keep how the game makes its shaders, and compile them again
-    /// before it starts whenever the driver changed.
     pub shader_delivery: bool,
     pub gpu_turbo: bool,
-    /// Reported video memory in MiB, 0 for half of the memory of the phone.
     pub vram_limit_mb: u32,
     pub bcn_mode: BcnMode,
-    /// Without effect: images are always shared as an `AHardwareBuffer`, the only way Android
-    /// shows them without a copy. Kept for the profiles that name it.
     pub resource_type: ResourceType,
-    /// HDR10, for the games that offer it. Counts from the next start of the game.
     pub hdr: bool,
 
     pub frame_gen: FrameGen,
     pub upscaler: Upscaler,
     pub dlss: Dlss,
-    /// Percentage of the output resolution rendered by the game.
     pub render_scale: u32,
-    /// Sharpening strength, 0 to 100.
     pub sharpness: u32,
 
     pub audio: AudioBackend,
-    /// Output buffer in milliseconds, 0 lets the bridge adapt.
     pub audio_buffer_ms: u32,
-    /// Media Foundation and DirectShow decoders. Without them, most games skip their videos.
     pub media_codecs: bool,
 
-    /// Largest size of the page file of each program in MiB, 0 to disable.
     pub pagefile_mb: u32,
-    /// Where it goes on a card or on a disk, empty for the storage of the phone.
     pub pagefile_folder: String,
     pub direct_debug: bool,
 
-    /// Libraries of Microsoft used instead of those of Wine, by the names of
-    /// `windows-modules.json`. `false` refuses one that DirectEC would choose.
     pub modules: BTreeMap<String, bool>,
-    /// `WINEDLLOVERRIDES` entries, for example `"d3d9": "n,b"`.
     pub dll_overrides: BTreeMap<String, String>,
     pub arguments: String,
     pub env: BTreeMap<String, String>,
-    /// Name of a language of Windows, as `fr-FR`. Empty for that of the phone.
     pub language: String,
 }
 
@@ -238,7 +196,6 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Clamps values that come from shared profiles or old versions.
     pub fn sanitised(mut self) -> Self {
         self.render_scale = self.render_scale.clamp(33, 200);
         self.sharpness = self.sharpness.min(100);

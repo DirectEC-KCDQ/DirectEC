@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Bindings generated from `protocol/directec-buffer-v1.xml`, and the clock
-//! format both sides use.
 
-// Cargo does not see the file the macros below read: a change would be ignored.
 const _: &str = include_str!("../protocol/directec-buffer-v1.xml");
 
-/// Generated code does not follow the lints of the project.
 #[cfg(all(unix, feature = "client"))]
 #[allow(clippy::all, clippy::undocumented_unsafe_blocks, missing_docs)]
 pub mod client {
@@ -22,7 +18,6 @@ pub mod client {
     wayland_scanner::generate_client_code!("protocol/directec-buffer-v1.xml");
 }
 
-/// Generated code does not follow the lints of the project.
 #[cfg(all(unix, feature = "server"))]
 #[allow(clippy::all, clippy::undocumented_unsafe_blocks, missing_docs)]
 pub mod server {
@@ -40,10 +35,8 @@ pub mod server {
 
 const NANOSECONDS: u64 = 1_000_000_000;
 
-/// Splits a time in nanoseconds into the three arguments of the protocol.
 pub fn split_time(time: u64) -> (u32, u32, u32) {
     let seconds = time / NANOSECONDS;
-    // The remainder is below one billion, the shifted seconds below 2^32.
     (
         (seconds >> 32) as u32,
         seconds as u32,
@@ -51,7 +44,6 @@ pub fn split_time(time: u64) -> (u32, u32, u32) {
     )
 }
 
-/// Inverse of [`split_time`]; `None` for values no clock produces.
 pub fn join_time(seconds_high: u32, seconds_low: u32, nanoseconds: u32) -> Option<u64> {
     let seconds = u64::from(seconds_high) << 32 | u64::from(seconds_low);
     if u64::from(nanoseconds) >= NANOSECONDS {

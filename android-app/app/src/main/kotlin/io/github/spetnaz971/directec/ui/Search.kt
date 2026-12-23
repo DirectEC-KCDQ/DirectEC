@@ -21,10 +21,8 @@ import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.comparable
 
-/** Lists shorter than this are seen at a glance. */
 const val LONG_LIST = 9
 
-/** Whether each word of [search] is in one of these [texts], whatever the case and the accents. */
 fun isFound(search: String, vararg texts: String?): Boolean {
     val words = search.split(' ').map(::comparable).filter { it.isNotEmpty() }
     val known = texts.filterNotNull().map(::comparable)
@@ -50,7 +48,6 @@ fun SearchField(search: String, onChange: (String) -> Unit) {
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        // The list was already filtered: this hides the keyboard.
         keyboardActions = KeyboardActions { focus.clearFocus() },
     )
 }

@@ -29,7 +29,6 @@ private const val POLL_MS = 200L
 private const val FRESH = "fresh"
 private const val STARTING = "starting"
 
-/** What happens to a component being installed. */
 sealed interface InstallState {
     data class Downloading(val bytes: Long, val total: Long) : InstallState
 
@@ -38,14 +37,11 @@ sealed interface InstallState {
     data class Failed(val message: String) : InstallState
 }
 
-/** Installs components, from the catalogue or from the files of the player. */
 class Setup(private val context: Context, private val core: Core, catalog: Catalog) {
     private val mutableCatalog = MutableStateFlow(catalog)
 
-    /** The components DirectEC was tested with. */
     val catalog: StateFlow<Catalog> = mutableCatalog.asStateFlow()
 
-    /** Uses a published catalogue if it is more recent. */
     fun offer(published: Catalog?) = mutableCatalog.update { it.updatedBy(published) }
 
     private val downloads = File(context.cacheDir, "downloads")
@@ -55,25 +51,19 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
     private val marks = context.getSharedPreferences("components", Context.MODE_PRIVATE)
     private val mutableFresh = MutableStateFlow(marks.getStringSet(FRESH, null).orEmpty().toSet())
 
-    /** Keys of the components that no game has used since they were installed. */
     val fresh: StateFlow<Set<String>> = mutableFresh.asStateFlow()
 
-    /** Null until known. */
     val installed: StateFlow<List<Component>?> = mutableInstalled.asStateFlow()
 
-    /** By identifier of the catalogue, or name of the file. */
     val states: StateFlow<Map<String, InstallState>> = mutableStates.asStateFlow()
 
     suspend fun refresh() {
         mutableInstalled.value = core.components()
     }
 
-    /** Components without which no game starts on this phone. */
     fun missing(installed: List<Component>, gpu: String): List<Need> =
-        // Any version will do: the player may have imported another one.
         catalog.value.needs(installed.map { it.kind }.toSet(), gpu)
 
-    /** Installs the libraries of the APK, again after each update of theirs. */
     suspend fun installRuntimeLibraries() {
         val digest = MessageDigest.getInstance("SHA-256")
         val archive = File(context.cacheDir, "runtime-libs.zip")
@@ -96,7 +86,6 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
             core.components().any { it.kind == "runtime-libs" }
         if (!isCurrent) {
             val current = core.install("runtime-libs", archive.path, hash, null)
-            // The libraries of an older application would only take room.
             core.components().filter { it.kind == current.kind && it.id != current.id }.forEach { core.remove(it) }
             stamp.writeText(hash)
         }
@@ -104,7 +93,6 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
         refresh()
     }
 
-    /** Returns false if it failed; the reason is in [states]. */
     suspend fun install(entry: CatalogEntry): Boolean = follow(entry.id) {
         if (!entry.isPinned) throw IOException("${entry.id} cannot be checked")
         val archive = File(downloads, entry.sha256)
@@ -114,12 +102,10 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
         try {
             add { core.install(entry.id, archive.path, entry.sha256, entry.id) }
         } finally {
-            // Wrong or installed: not needed any more.
             archive.delete()
         }
     }
 
-    /** Installs a file picked by the player. */
     suspend fun import(uri: Uri, name: String): Boolean = follow(name) {
         show(name, InstallState.Installing)
         val archive = File(context.cacheDir, "import-${System.nanoTime()}")
@@ -128,7 +114,6 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
                 val input = context.contentResolver.openInputStream(uri) ?: throw IOException("unreadable file")
                 input.use { archive.outputStream().use { output -> it.copyTo(output) } }
             }
-            // Packages name themselves, a driver alone does not.
             val label = name.removeSuffix(".so").takeIf { it != name }
             add { core.install(name, archive.path, null, label) }
         } finally {
@@ -136,7 +121,6 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
         }
     }
 
-    /** The same files again are nothing new. */
     private suspend fun add(install: suspend () -> Component) {
         val before = core.components()
         val component = install()
@@ -148,10 +132,8 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
         marks.edit { putStringSet(FRESH, keys) }
     }
 
-    /** A game starts with these. This process may be gone when it ends. */
     fun starting(components: List<Component>) = marks.edit { putStringSet(STARTING, components.map { it.key }.toSet()) }
 
-    /** The game that was starting has ended. If it did run, its components are not new any more. */
     fun ended(hasRun: Boolean) {
         val used = marks.getStringSet(STARTING, null).orEmpty().toSet()
         marks.edit { remove(STARTING) }
@@ -170,7 +152,6 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
 
     private suspend fun follow(id: String, work: suspend () -> Unit): Boolean = try {
         coroutineScope {
-            // The core does not see cancellations by itself.
             val watcher = launch {
                 try {
                     while (true) delay(POLL_MS)

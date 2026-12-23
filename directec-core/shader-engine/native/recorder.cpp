@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Keeps the description of the pipelines a program creates, with Fossilize.
 
 #include "engine.h"
 #include "volk.h"
@@ -12,7 +11,6 @@
 using namespace Fossilize;
 
 struct DirectecRecorder {
-    // Used by the recorder until it is destroyed.
     std::unique_ptr<DatabaseInterface> database;
     std::unique_ptr<DatabaseInterface> used;
     std::unique_ptr<StateRecorder> state;
@@ -38,13 +36,10 @@ DirectecRecorder *directec_recorder_new(const char *path, const char *used, cons
     StateRecorder &state = *recorder->state;
     state.set_database_enable_compression(true);
     state.set_database_enable_checksum(true);
-    // Fossilize does not know the extensions of this structure, which are never needed to
-    // compile.
     auto *program = static_cast<const VkApplicationInfo *>(application);
     if (program && !program->pNext && !state.record_application_info(*program))
         return nullptr;
 
-    // Older programs give their features apart from the chain.
     VkPhysicalDeviceFeatures2 whole = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     if (enabled_features) {
         whole.pNext = const_cast<void *>(features);
@@ -75,7 +70,6 @@ bool directec_record(DirectecRecorder *recorder, DirectecObject kind, uint64_t o
                                              as<VkSamplerYcbcrConversionCreateInfo>(info));
     case DIRECTEC_SET_LAYOUT: {
         auto &layout = as<VkDescriptorSetLayoutCreateInfo>(info);
-        // Such a layout is never part of a pipeline.
         if (layout.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT)
             return true;
         return state.record_descriptor_set_layout(handle<VkDescriptorSetLayout>(object), layout);
@@ -132,7 +126,6 @@ bool directec_record_pipelines(DirectecRecorder *recorder, DirectecPipelines kin
                 owner, identifier);
             break;
         }
-        // Creating it is using it: the driver compiles it, or finds it ready.
         if (is_recorded && pipelines[i] != VK_NULL_HANDLE)
             is_recorded = state.record_pipeline_use(pipelines[i], bind_point(kind));
         is_complete &= is_recorded;

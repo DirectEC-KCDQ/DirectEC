@@ -1,16 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! First check of a shader, before any driver sees it.
-//!
-//! Compilers of drivers have crashed on unusual shaders, and worse. The workflow that
-//! keeps the shared library also runs the official validator; this one is on the phone,
-//! and refuses what cannot even be read.
 
 const MAGIC: u32 = 0x0723_0203;
 const HEADER: usize = 5;
-/// Limits every driver has to accept, from the specification of SPIR-V.
 const LARGEST_BOUND: u32 = 0x003f_ffff;
-/// In 32-bit words.
 const LARGEST: usize = 1 << 20;
 
 const OP_ENTRY_POINT: u32 = 15;
@@ -18,10 +11,8 @@ const OP_CAPABILITY: u32 = 17;
 const OP_FUNCTION: u32 = 54;
 const OP_FUNCTION_END: u32 = 56;
 
-/// Capabilities of OpenCL, which Vulkan does not have.
 const FOREIGN_CAPABILITIES: [u32; 3] = [4, 5, 6];
 
-/// Reads the encoding of Fossilize: seven bits per byte, the lowest first.
 pub fn unpack(data: &[u8], words: usize) -> Option<Vec<u32>> {
     if words > LARGEST {
         return None;
@@ -44,7 +35,6 @@ pub fn unpack(data: &[u8], words: usize) -> Option<Vec<u32>> {
     bytes.next().is_none().then_some(code)
 }
 
-/// Whether the shader is made of whole instructions, for Vulkan.
 pub fn check(code: &[u32]) -> Result<(), &'static str> {
     let [magic, version, _, bound, schema] = *code
         .first_chunk::<HEADER>()
@@ -98,7 +88,6 @@ pub fn check(code: &[u32]) -> Result<(), &'static str> {
 pub(crate) mod tests {
     use super::*;
 
-    /// `void main() {}`, for a compute shader.
     pub(crate) fn shader(number: u32) -> Vec<u32> {
         let mut code = vec![MAGIC, 0x0001_0300, 0, 10 + number, 0];
         let mut add = |operation: u32, words: &[u32]| {
@@ -138,7 +127,6 @@ pub(crate) mod tests {
         assert_eq!(unpack(&data, code.len()).unwrap(), code);
         assert_eq!(unpack(&data, code.len() + 1), None);
         assert_eq!(unpack(&data, code.len() - 1), None);
-        // A number of more than 32 bits.
         assert_eq!(unpack(&[0xff; 12], 1), None);
         assert_eq!(unpack(&[], usize::MAX), None);
     }
@@ -156,7 +144,6 @@ pub(crate) mod tests {
         assert!(with(1, 0x0002_0000).is_err());
         assert!(with(3, 0).is_err());
         assert!(with(3, LARGEST_BOUND + 1).is_err());
-        // The first instruction without length, too long, for OpenCL.
         assert!(with(5, OP_CAPABILITY).is_err());
         assert!(with(5, 0xffff << 16 | OP_CAPABILITY).is_err());
         assert!(with(6, 6).is_err());

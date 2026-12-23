@@ -4,7 +4,6 @@ package io.github.spetnaz971.directec.core
 
 import java.io.IOException
 
-/** Explains an error to the player, with what to do about it. */
 fun messageOf(error: Throwable): String = when (error) {
     is CoreException -> messageOf(error.failure)
     is IOException -> tr("Connexion impossible ou interrompue. Vérifie le réseau, puis réessaie.")

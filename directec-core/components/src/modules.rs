@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Libraries of Microsoft that some games expect, taken out of its own installers.
-//!
-//! The installers are downloaded from Microsoft by the phone and never run: their files
-//! are the same for every game, and take effect without waiting.
 
 use crate::archive::Limits;
 use crate::cabinet::{walk, Budget};
@@ -15,23 +11,18 @@ use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// Something a game may need, as it is shown to the player.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Module {
     pub id: String,
     pub name: String,
-    /// When it helps, in French.
     pub note: String,
-    /// Entries of the catalogue its files come from.
     pub packages: Vec<String>,
-    /// Beginnings of the redistributables of a game report.
     pub detect: Vec<String>,
     pub files: Vec<String>,
 }
 
 impl Module {
-    /// Whether a file of a package is one of this module.
     pub fn holds(&self, file: &FileMapping) -> bool {
         let name = file.library();
         if file.target == Target::WinSxs && name.ends_with(MANIFEST) {
@@ -46,7 +37,6 @@ impl Module {
 }
 
 impl FileMapping {
-    /// Its name, without the folder it may be in.
     pub fn library(&self) -> &str {
         self.name
             .rsplit_once('/')
@@ -56,11 +46,8 @@ impl FileMapping {
 
 const MANIFEST: &str = ".manifest";
 
-/// Where the libraries of Visual C++ 2005 and 2008 live. They show the error R6034 instead
-/// of starting when Windows found them anywhere else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Assembly {
-    /// As `80`.
     compiler: &'static str,
     version: &'static str,
     part: &'static str,
@@ -76,7 +63,6 @@ impl Assembly {
                 let part = match (family, rest) {
                     ("atl", "") => "atl",
                     ("mfc", "" | "u") => "mfc",
-                    // The texts of each language.
                     ("mfc", _) => "mfcloc",
                     _ => return None,
                 };
@@ -92,7 +78,6 @@ impl Assembly {
         format!("microsoft.vc{}.{}_", self.compiler, self.part)
     }
 
-    /// Its folder, by the rules of Windows. The last word tells who made it.
     fn folder(self, arch: &str) -> String {
         format!(
             "{arch}_{}{TOKEN}_{}_none_directec",
@@ -116,7 +101,6 @@ impl Assembly {
     }
 }
 
-/// Names Microsoft in the assemblies of Visual C++.
 const TOKEN: &str = "1fc8b3b9a1e18e3b";
 
 #[derive(Deserialize)]
@@ -129,7 +113,6 @@ pub fn modules() -> &'static [Module] {
     static MODULES: OnceLock<Vec<Module>> = OnceLock::new();
     MODULES.get_or_init(|| {
         let text = include_str!("../../../third_party/manifests/windows-modules.json");
-        // A test reads it: an application cannot be built with a wrong one.
         serde_json::from_str::<Manifest>(text)
             .ok()
             .filter(|manifest| manifest.schema == 1)
@@ -138,8 +121,6 @@ pub fn modules() -> &'static [Module] {
     })
 }
 
-/// The library an entry of an installer becomes. Installers write `F_CENTRAL_mfc100_x86`,
-/// `mfc140.dll_amd64` or `mfc90.dll.30729.6161.Microsoft_VC90_MFC_x86.QFE`.
 fn library_name(entry: &str) -> Option<String> {
     let entry = entry.to_ascii_lowercase();
     let name = entry.rsplit(['\\', '/']).next()?;
@@ -148,11 +129,9 @@ fn library_name(entry: &str) -> Option<String> {
         return matches!(arch, "x86" | "x64").then(|| format!("{stem}.dll"));
     }
     let (stem, rest) = name.split_once(".dll")?;
-    // Wine has its own for the programs of the phone.
     (rest != "_arm64").then(|| format!("{stem}.dll"))
 }
 
-/// Where Windows keeps a library, and when it was made. `None` if this is not one.
 fn placed(file: &[u8]) -> Option<(Target, u32)> {
     let word = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
     if !file.starts_with(b"MZ") {
@@ -170,7 +149,6 @@ fn placed(file: &[u8]) -> Option<(Target, u32)> {
     }
 }
 
-/// Takes the known libraries of `installer` out to `destination`.
 pub fn unpack(
     installer: &Path,
     destination: &Path,
@@ -195,7 +173,6 @@ pub fn unpack(
             Target::System32 => "system32",
             _ => "syswow64",
         };
-        // The same name comes in several versions: the last one replaces the others.
         let key = (folder, name);
         if found.get(&key).is_none_or(|other| *other < made) {
             fs::create_dir_all(destination.join(folder))?;
@@ -210,8 +187,6 @@ pub fn unpack(
     let is_held = |module: &&Module| found.keys().any(|(_, name)| module.files.contains(name));
     let held: Vec<_> = modules().iter().filter(is_held).collect();
     let names: Vec<_> = held.iter().map(|module| module.name.as_str()).collect();
-    // The name of the catalogue: installers for 32 and 64 bits are told apart, and the
-    // player may bring one.
     let suffix = match found.keys().next() {
         Some((folder, _)) if *folder == "system32" => "-x64",
         _ => "-x86",
@@ -274,7 +249,6 @@ pub(crate) mod tests {
     use super::*;
     use crate::cabinet::tests::cabinet;
 
-    /// The least that looks like a library.
     pub fn library(machine: u16, made: u32, content: &str) -> Vec<u8> {
         let mut file = vec![0; 0x40];
         file[..2].copy_from_slice(b"MZ");
@@ -299,7 +273,6 @@ pub(crate) mod tests {
             for file in &module.files {
                 assert!(files.insert(file), "{file} is in two modules");
                 assert_eq!(library_name(file).as_ref(), Some(file));
-                // The controllers of the phone go through that of Wine.
                 assert!(!file.starts_with("xinput"));
             }
         }
@@ -330,7 +303,6 @@ pub(crate) mod tests {
             ("X3DAudio1_2.dll", &old),
             ("evil.dll", &new),
             ("F_CENTRAL_mfc100_x64", &wide),
-            // A difference between two versions, in the installers of 2010.
             ("F_CENTRAL_mfc100u_x64", b"PA30"),
         ]);
         let again = cabinet(&[("x3daudio1_2.dll", &new)]);
@@ -346,7 +318,6 @@ pub(crate) mod tests {
         assert_eq!(info.kind, Kind::WindowsModules);
         assert!(info.description.contains("Visual C++ 2010"));
 
-        // Those for 32 and 64 bits do not replace each other.
         for (machine, name) in [(0x14C, "vcrun2010-x86"), (0x8664, "vcrun2010-x64")] {
             let library = library(machine, 1, "library");
             let mut installer = b"MZ".to_vec();
@@ -390,8 +361,6 @@ pub(crate) mod tests {
         assert!(info.files.iter().all(|file| holders(file) == ["vcrun2005"]));
     }
 
-    /// `DIRECTEC_INSTALLERS` names a folder with the packages of the catalogue, each under
-    /// its identifier.
     #[test]
     #[ignore = "needs the installers of Microsoft"]
     fn the_installers_hold_what_the_manifest_says() {

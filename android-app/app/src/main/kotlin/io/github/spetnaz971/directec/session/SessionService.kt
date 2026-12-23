@@ -22,7 +22,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Tells Android that a game is running, so that it is not killed in the background. */
 class SessionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -34,11 +33,9 @@ class SessionService : Service() {
             return START_NOT_STICKY
         }
         val name = intent?.getStringExtra(EXTRA_NAME) ?: getString(R.string.app_name)
-        // The type only exists since Android 14.
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, NOTIFICATION, notification(name), type)
         scope.launch {
-            // Started with the session, and ends with it.
             SessionHost.state.first { it is SessionState.Active }
             SessionHost.state.first { it !is SessionState.Active }
             stopSelf()
@@ -46,7 +43,6 @@ class SessionService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Swiping the application away closes the game properly. */
     override fun onTaskRemoved(rootIntent: Intent?) = SessionHost.close()
 
     override fun onDestroy() = scope.cancel()

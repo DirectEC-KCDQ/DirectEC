@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Editing of Wine registry files (`WINE REGISTRY Version 2`).
-//!
-//! Wine only reads these files when its server starts, so they are edited
-//! between sessions. Everything that is not touched is preserved byte for byte.
 
 use std::io;
 use std::path::Path;
@@ -32,7 +28,6 @@ fn escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// `"name"=...` or `@=...`, compared without case like Windows does.
 fn is_value_named(line: &str, name: &str) -> bool {
     if name.is_empty() {
         return line.starts_with("@=");
@@ -61,7 +56,6 @@ impl RegistryFile {
         }
     }
 
-    /// Writes through a temporary file: a truncated registry breaks a prefix.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let temporary = path.with_extension("reg.new");
         std::fs::write(&temporary, self.to_text())?;
@@ -74,7 +68,6 @@ impl RegistryFile {
         text
     }
 
-    /// Range of the lines following a key header, up to the next header.
     fn section(&self, key: &str) -> Option<(usize, usize)> {
         let header = format!("[{}]", escape(key));
         let start = self.lines.iter().position(|line| {
@@ -88,8 +81,6 @@ impl RegistryFile {
         Some((start, start + len))
     }
 
-    /// `key` uses single backslashes, for example `Software\Wine\Drivers`.
-    /// An empty `name` designates the default value.
     pub fn set(&mut self, key: &str, name: &str, value: &Value) {
         let entry = if name.is_empty() {
             format!("@={}", value.encode())
@@ -111,7 +102,6 @@ impl RegistryFile {
                 self.lines.splice(first..=last, [entry]);
             }
             None => {
-                // After the `#time=` metadata, before the blank separator.
                 let at = (start..end)
                     .find(|&i| !self.lines[i].starts_with('#'))
                     .unwrap_or(end);
@@ -132,7 +122,6 @@ impl RegistryFile {
         true
     }
 
-    /// Binary values continue on the next line after a trailing backslash.
     fn last_line_of_value(&self, first: usize, end: usize) -> usize {
         let mut last = first;
         while last + 1 < end && self.lines[last].ends_with('\\') {

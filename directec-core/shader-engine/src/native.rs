@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The declarations of `native/engine.h`.
 
 use std::ffi::{c_char, c_void};
 
@@ -9,7 +8,6 @@ pub struct DirectecRecorder {
     _private: [u8; 0],
 }
 
-/// Structures given to [`crate::Recorder::record`].
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Object {
@@ -22,7 +20,6 @@ pub enum Object {
     RenderPass2 = 6,
 }
 
-/// Numbered as in the archives.
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pipelines {
@@ -48,7 +45,6 @@ pub struct DirectecReplay {
     pub threads: u32,
     pub user: *mut c_void,
     pub begin: unsafe extern "C" fn(*mut c_void, u32, usize),
-    /// The last argument is a `DirectecOutcome`.
     pub end: unsafe extern "C" fn(*mut c_void, u32, usize, u32),
     pub is_cancelled: unsafe extern "C" fn(*mut c_void) -> bool,
 }

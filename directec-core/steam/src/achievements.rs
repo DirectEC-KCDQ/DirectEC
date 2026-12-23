@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Achievements, from what the client keeps to show them without a connection:
-//! what a game offers, and what the player obtained.
 
 use crate::vdf::Table;
 use crate::{children, LARGEST_FILE};
@@ -10,19 +8,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Shown when a game was not translated.
 const COMMON_LANGUAGE: &str = "english";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Achievement {
-    /// Name given by the makers of the game.
     pub id: String,
     pub name: String,
     pub description: String,
-    /// The player should not know what it is about before obtaining it.
     pub is_hidden: bool,
     pub is_unlocked: bool,
-    /// Seconds since 1970, 0 if unknown.
     pub unlocked_at: u64,
 }
 
@@ -43,7 +37,6 @@ fn changed(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).ok()?.modified().ok()
 }
 
-/// `UserGameStats_<account>_<app>.bin`, of the account that played last.
 fn obtained(stats: &Path, app: u32) -> Option<PathBuf> {
     let end = format!("_{app}.bin");
     children(stats)
@@ -54,7 +47,6 @@ fn obtained(stats: &Path, app: u32) -> Option<PathBuf> {
         .max_by_key(|path| changed(path))
 }
 
-/// When something was last obtained, in milliseconds since 1970.
 pub fn last_change(stats: &Path, app: u32) -> Option<u64> {
     let since = changed(&obtained(stats, app)?)?
         .duration_since(UNIX_EPOCH)
@@ -66,7 +58,6 @@ fn words(display: Option<&Table>, name: &str, languages: &[&str]) -> String {
     let Some(display) = display else {
         return String::new();
     };
-    // A single text, or one for each language.
     if let Some(text) = display.text(name) {
         return text.to_owned();
     }
@@ -82,8 +73,6 @@ fn words(display: Option<&Table>, name: &str, languages: &[&str]) -> String {
         .to_owned()
 }
 
-/// Those of a game, the last obtained first, then in the order of the game.
-/// Empty if the client never received them, or if the game has none.
 pub fn achievements(stats: &Path, app: u32, languages: &[&str]) -> Vec<Achievement> {
     let schema = read(&stats.join(format!("UserGameStatsSchema_{app}.bin")));
     let Some(schema) = schema else {
@@ -95,7 +84,6 @@ pub fn achievements(stats: &Path, app: u32, languages: &[&str]) -> Vec<Achieveme
     let mut found = Vec::new();
     let groups = schema.at(&[&app.to_string(), "stats"]);
     for (group, table) in groups.into_iter().flat_map(Table::tables) {
-        // Each group holds up to 32, as many bits of one number.
         let state = state.at(&["cache", group]);
         let bits = state.and_then(|state| state.number::<i32>("data"));
         let times = state.and_then(|state| state.at(&["AchievementTimes"]));
@@ -157,7 +145,6 @@ pub(crate) mod tests {
         table(bit, &[text("name", id), display])
     }
 
-    /// As the client writes them, with an account that must never come out.
     pub(crate) fn write_stats(stats: &Path, app: u32) {
         fs::create_dir_all(stats).unwrap();
         let first = table(
@@ -176,7 +163,6 @@ pub(crate) mod tests {
             "AchievementTimes",
             &[number("0", 1_000), number("31", 2_000)],
         );
-        // The first and the last bit.
         let one = table("1", &[number("data", i32::MIN + 1), times]);
         let cache = table(
             "cache",
@@ -207,7 +193,6 @@ pub(crate) mod tests {
             [
                 ("Dernier", true, false, 2_000),
                 ("Premier pas", true, false, 1_000),
-                // Without a translation, the common language.
                 ("SECRET in English", false, true, 0),
             ]
         );
@@ -235,7 +220,6 @@ pub(crate) mod tests {
         assert!(achievements(folder.path(), 10, &[]).is_empty());
     }
 
-    /// Another game whose number ends the same way.
     #[test]
     fn numbers_are_whole() {
         let folder = tempfile::tempdir().unwrap();

@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The graphics processor and the driver recipes were compiled with.
 
 use serde::{Deserialize, Serialize};
 
-/// What the Vulkan loader writes next to the recipes, one `name=value` per line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Device {
     pub gpu: String,
@@ -12,18 +10,13 @@ pub struct Device {
     driver_id: u32,
     driver_info: String,
     driver_version: u32,
-    /// Changes with every version of the driver: what it compiled is only for itself.
     pub cache: String,
-    /// Name of the process of the game, after which the loader names its cache.
     pub program: String,
 }
 
-/// Recipes are shared between phones of the same profile.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Profile {
-    /// As `adreno-8xx`.
     pub family: String,
-    /// As `turnip-26.3.3`.
     pub driver: String,
 }
 
@@ -34,7 +27,6 @@ impl std::fmt::Display for Profile {
 }
 
 const QUALCOMM: u32 = 0x5143;
-/// From `VkDriverId`.
 const DRIVERS: [(u32, &str); 9] = [
     (3, "radv"),
     (7, "imagination"),
@@ -47,7 +39,6 @@ const DRIVERS: [(u32, &str); 9] = [
     (25, "imagination-mesa"),
 ];
 
-/// Lowercase words separated by single dashes.
 fn slug(text: &str, longest: usize) -> String {
     let mut result = String::new();
     for c in text.chars() {
@@ -87,7 +78,6 @@ impl Device {
         device
     }
 
-    /// What the name alone tells, before the driver was ever used.
     pub fn named(gpu: &str) -> Self {
         Self {
             gpu: gpu.into(),
@@ -103,7 +93,6 @@ impl Device {
         }
     }
 
-    /// Chips of a generation share their compiler.
     fn family(&self) -> String {
         let number = self
             .gpu
@@ -123,7 +112,6 @@ impl Device {
         )
     }
 
-    /// Mesa says its version in words, which also tells the builds of others apart.
     fn version(&self) -> String {
         match self.driver_info.strip_prefix("Mesa ") {
             Some(version) => slug(version.split(" (LLVM").next().unwrap_or(version), 40),

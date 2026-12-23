@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Opti'FrameGen: draws images between those of a game, and enlarges them.
-//!
-//! An image is generated for the very moment the screen will show it, whatever the
-//! rhythm of the game. Only images are read, so any game works, and only fragment shaders
-//! of Vulkan 1.0 are used, so any driver does.
-//!
-//! The motion is searched from the coarsest version of the images to finer ones, then
-//! both images are followed along it. See `shaders/`.
 
 mod enlarge;
 mod resources;
@@ -22,39 +14,27 @@ mod shaders {
 
 type Result<T> = std::result::Result<T, vk::Result>;
 
-/// Below this, in pixels, there is nothing to search.
 pub const SMALLEST: u32 = 64;
-/// The first level has half the size of the image.
 const LEVELS: usize = 6;
-/// The level where the search ends.
 const FINEST: usize = 1;
 const LUMA: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const MOTION: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 
-/// What images of this format must allow, those of the game and those to draw.
 pub const INPUT: vk::ImageUsageFlags = vk::ImageUsageFlags::SAMPLED;
 pub const OUTPUT: vk::ImageUsageFlags = vk::ImageUsageFlags::COLOR_ATTACHMENT;
 
-/// The images to work with.
 pub struct Setup<'a> {
     pub format: vk::Format,
     pub size: vk::Extent2D,
-    /// Those of the game, with [`INPUT`].
     pub inputs: &'a [vk::Image],
-    /// Those to draw, with [`OUTPUT`].
     pub outputs: &'a [vk::Image],
-    /// The layout in which inputs are given, and inputs and outputs given back.
     pub idle: vk::ImageLayout,
 }
 
-/// What one of the two last images of the game became, and what it takes to compare it
-/// with the other one.
 struct Side {
     copy: Target,
     lumas: Vec<Target>,
-    /// Reads the copy, then each luma but the last.
     reduce: Vec<vk::DescriptorSet>,
-    /// Coarsest first, when this image is the new one.
     search: Vec<vk::DescriptorSet>,
     scene: vk::DescriptorSet,
     blend: vk::DescriptorSet,
@@ -76,16 +56,13 @@ pub struct Generator {
     inputs: Vec<(vk::Image, vk::DescriptorSet)>,
     outputs: Vec<Target>,
     sides: [Side; 2],
-    /// Coarsest first.
     motions: Vec<Target>,
     scene: Target,
     pipelines: Pipelines,
-    /// Which side has the last image.
     last: usize,
     has_last: bool,
 }
 
-/// Sizes of the levels.
 fn levels(size: vk::Extent2D) -> Vec<vk::Extent2D> {
     (1..=LEVELS as u32)
         .map(|level| vk::Extent2D {
@@ -99,9 +76,6 @@ fn levels(size: vk::Extent2D) -> Vec<vk::Extent2D> {
 }
 
 impl Generator {
-    /// # Safety
-    /// The images must be those of `device`, as [`Setup`] says, with a single layer, and
-    /// outlive the result. So must the device.
     pub unsafe fn new(
         device: &ash::Device,
         memory: vk::PhysicalDeviceMemoryProperties,
@@ -115,7 +89,6 @@ impl Generator {
         let sizes = levels(size);
         let count = sizes.len();
         let sets = setup.inputs.len() + 2 * (count + (count - FINEST) + 2);
-        // SAFETY: according to the caller.
         let mut all = unsafe { Resources::new(device, memory, sets as u32, CONSTANTS)? };
 
         let color_pass = all.render_pass(format, read)?;
@@ -144,7 +117,6 @@ impl Generator {
         };
         let scene_view = all.image(MOTION, single)?;
         let scene = all.target(motion_pass, scene_view, single)?;
-        // The copy, then the lumas, of each side.
         let mut views: [Vec<vk::ImageView>; 2] = Default::default();
         let mut targets: [Vec<Target>; 2] = Default::default();
         for (views, targets) in views.iter_mut().zip(&mut targets) {
@@ -164,7 +136,6 @@ impl Generator {
                 .collect::<Result<_>>()?;
             let search = (0..motion_views.len())
                 .map(|step| {
-                    // The first of `views` is the copy.
                     let level = count - step;
                     let seed = motion_views[step.saturating_sub(1)];
                     all.set([old[level], new[level], seed, seed])
@@ -209,18 +180,10 @@ impl Generator {
         })
     }
 
-    /// Whether there is an image to start from.
     pub fn is_ready(&self) -> bool {
         self.has_last
     }
 
-    /// Reads the new image `input` of the game, and draws those of `wanted` between the
-    /// previous one and it. Each is an output, and its time from 0, the previous image, to
-    /// 1, the new one.
-    ///
-    /// # Safety
-    /// `commands` must be recording for a queue with graphics, and be submitted in the
-    /// order of the calls. Nobody else may use the images meanwhile.
     pub unsafe fn record(
         &mut self,
         commands: vk::CommandBuffer,
@@ -230,7 +193,6 @@ impl Generator {
         let now = 1 - self.last;
         let side = &self.sides[now];
         let (image, set) = self.inputs[input];
-        // SAFETY: according to the caller.
         unsafe {
             self.resources.lend(commands, image, self.idle);
             self.draw(commands, side.copy, self.pipelines.copy, set, 0.0, false);
@@ -263,8 +225,6 @@ impl Generator {
         self.has_last = true;
     }
 
-    /// # Safety
-    /// That of [`Self::record`].
     unsafe fn draw(
         &self,
         commands: vk::CommandBuffer,
@@ -282,12 +242,10 @@ impl Generator {
             time,
             f32::from(u8::from(is_seeded)),
         ];
-        // SAFETY: according to the caller.
         unsafe { (self.resources).draw(commands, target, pipeline, set, &constants) }
     }
 }
 
-/// Size of `Pass` in `shaders/common.wgsl`.
 const CONSTANTS: u32 = 24;
 
 #[cfg(test)]
@@ -303,7 +261,6 @@ mod tests {
         let found = levels(size(1920, 1080));
         assert_eq!(found[0], size(960, 540));
         assert_eq!(found[5], size(30, 17));
-        // Small images have fewer levels, but always one to search and one to seed it.
         assert_eq!(
             levels(size(64, 64)),
             [size(32, 32), size(16, 16), size(8, 8)]

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Threads and what they wait for: the part of Windows that games use the most.
 #include "check.h"
 #include <process.h>
 #include <stdatomic.h>
@@ -232,7 +231,6 @@ void test_waits(void)
     SetEvent(events[40]);
     SetEvent(events[41]);
     CHECK(WaitForMultipleObjects(COUNT(events), events, FALSE, 1000) == WAIT_OBJECT_0 + 40);
-    // The first one resets itself, the other one does not.
     CHECK(WaitForMultipleObjects(COUNT(events), events, FALSE, 1000) == WAIT_OBJECT_0 + 41);
     CHECK(WaitForMultipleObjects(COUNT(events), events, FALSE, 0) == WAIT_OBJECT_0 + 41);
     ResetEvent(events[41]);
@@ -240,7 +238,6 @@ void test_waits(void)
 
     SetEvent(events[0]);
     CHECK(WaitForMultipleObjects(3, events, TRUE, 20) == WAIT_TIMEOUT);
-    // Not consumed by a wait that failed.
     CHECK(WaitForSingleObject(events[0], 0) == WAIT_OBJECT_0);
     for (int i = 0; i < 3; i++) SetEvent(events[i]);
     CHECK(WaitForMultipleObjects(3, events, TRUE, 1000) == WAIT_OBJECT_0);
@@ -275,13 +272,11 @@ void test_waits(void)
     CloseHandle(timer);
 
     thread = start(wait_for_call, events[0]);
-    // A call queued before the thread runs would not wake it up later.
     CHECK(WaitForSingleObject(events[0], 5000) == WAIT_OBJECT_0);
     CHECK(QueueUserAPC(called, thread, (ULONG_PTR)&counter));
     CHECK(WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && counter == 1);
     CloseHandle(thread);
 
-    // Garbage collectors stop the threads, and read their registers.
     CONTEXT context = { .ContextFlags = CONTEXT_FULL };
     thread = start(spin, &stop);
     for (int i = 0; i < 100; i++) {
@@ -313,8 +308,6 @@ void test_waits(void)
     for (size_t i = 0; i < COUNT(events); i++) CloseHandle(events[i]);
 }
 
-// Written as x86 programs are: they rely on the order of their writes. ARM64 promises no such
-// order, and programs made for it ask for it.
 #if defined(__aarch64__) && !defined(__arm64ec__)
 #define RAISE(flag, value) __atomic_store_n(&(flag), value, __ATOMIC_RELEASE)
 #define SEEN(flag) __atomic_load_n(&(flag), __ATOMIC_ACQUIRE)
@@ -400,7 +393,6 @@ void test_ordering(void)
 #endif
 
 #if HAS_X86
-    // An atomic access over the end of a line of the cache, which only x86 allows.
     _Alignas(64) char bytes[128] = { 0 };
     LONG *split = (LONG *)(bytes + 62);
     for (int i = 0; i < 1000; i++) InterlockedIncrement(split);

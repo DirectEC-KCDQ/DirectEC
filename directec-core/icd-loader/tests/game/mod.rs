@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! A game with a real compositor and a fake graphics driver.
-//! Fences are files, whose content tells which one arrived.
 #![allow(dead_code)]
 
 use ash::vk::{self, Handle};
@@ -31,29 +29,22 @@ pub fn fence(content: &str) -> OwnedFd {
     file.into()
 }
 
-/// Copies of a file share its position, which fences do not have: every reader
-/// starts from the beginning.
 pub fn read(fence: OwnedFd) -> String {
     let mut content = [0; 32];
     let length = File::from(fence).read_at(&mut content, 0).unwrap();
     String::from_utf8(content[..length].to_vec()).unwrap()
 }
 
-// The driver
-
 #[derive(Default)]
 pub struct Calls {
     pub instance_extensions: Vec<String>,
     pub device_extensions: Vec<String>,
     pub device_chain: Vec<vk::StructureType>,
-    /// Images, memory blocks and semaphores alive.
     pub objects: Vec<u64>,
     pub next: u64,
-    /// Number of awaited semaphores, and the fence.
     pub submissions: Vec<(u32, u64)>,
     pub semaphores: Vec<String>,
     pub fences: Vec<String>,
-    /// Passes of the generator of images.
     pub draws: usize,
 }
 
@@ -79,7 +70,6 @@ pub fn destroy(object: u64) {
 pub unsafe fn names(names: *const *const c_char, count: u32) -> Vec<String> {
     (0..count as usize)
         .map(|index| {
-            // SAFETY: the loader gives as many names as it says.
             let name = unsafe { CStr::from_ptr(*names.add(index)) };
             name.to_str().unwrap().to_owned()
         })
@@ -91,7 +81,6 @@ pub unsafe fn list_extensions(
     count: *mut u32,
     output: *mut vk::ExtensionProperties,
 ) -> vk::Result {
-    // SAFETY: the loader follows the two calls idiom.
     unsafe {
         if !output.is_null() {
             for (index, name) in names.iter().enumerate() {
@@ -109,7 +98,6 @@ unsafe extern "system" fn enumerate_instance_extensions(
     count: *mut u32,
     output: *mut vk::ExtensionProperties,
 ) -> vk::Result {
-    // SAFETY: forwarded as is.
     unsafe { list_extensions(&[c"VK_EXT_debug_utils"], count, output) }
 }
 
@@ -126,7 +114,6 @@ unsafe extern "system" fn enumerate_device_extensions(
         c"VK_KHR_external_fence_fd",
         c"VK_KHR_external_semaphore_fd",
     ];
-    // SAFETY: forwarded as is.
     unsafe { list_extensions(&names, count, output) }
 }
 
@@ -135,7 +122,6 @@ unsafe extern "system" fn create_instance(
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::Instance,
 ) -> vk::Result {
-    // SAFETY: the loader gives valid structures.
     unsafe {
         let info = &*info;
         let names = names(
@@ -160,7 +146,6 @@ unsafe extern "system" fn enumerate_physical_devices(
     count: *mut u32,
     output: *mut vk::PhysicalDevice,
 ) -> vk::Result {
-    // SAFETY: the loader forwards the valid pointers of the test.
     unsafe {
         *count = 1;
         if !output.is_null() {
@@ -181,7 +166,6 @@ unsafe extern "system" fn get_image_format_properties2(
     info: *const vk::PhysicalDeviceImageFormatInfo2<'_>,
     _: *mut vk::ImageFormatProperties2<'_>,
 ) -> vk::Result {
-    // SAFETY: the loader gives valid structures.
     if unsafe { (*info).format } == vk::Format::A2B10G10R10_UNORM_PACK32 {
         return vk::Result::ERROR_FORMAT_NOT_SUPPORTED;
     }
@@ -194,7 +178,6 @@ unsafe extern "system" fn create_device(
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::Device,
 ) -> vk::Result {
-    // SAFETY: the loader gives valid structures.
     unsafe {
         let info = &*info;
         let names = names(
@@ -213,7 +196,6 @@ unsafe extern "system" fn create_device(
 
 pub unsafe fn kinds(mut head: *const c_void) -> Vec<vk::StructureType> {
     let mut kinds = Vec::new();
-    // SAFETY: the chain is valid according to the caller.
     while let Some(link) = unsafe { head.cast::<vk::BaseInStructure>().as_ref() } {
         kinds.push(link.s_type);
         head = link.p_next.cast();
@@ -234,10 +216,8 @@ unsafe extern "system" fn create_image(
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::Image,
 ) -> vk::Result {
-    // SAFETY: the loader gives valid structures.
     unsafe {
         let chain = kinds((*info).p_next);
-        // Images that stay in the driver have none.
         if !chain.is_empty() {
             let external = vk::StructureType::EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
             assert_eq!(chain, [external]);
@@ -260,7 +240,6 @@ unsafe extern "system" fn get_buffer_properties(
     _: *const vk::AHardwareBuffer,
     output: *mut vk::AndroidHardwareBufferPropertiesANDROID<'_>,
 ) -> vk::Result {
-    // SAFETY: the loader gives a valid structure.
     unsafe {
         (*output).allocation_size = 4096;
         (*output).memory_type_bits = 0b100;
@@ -274,7 +253,6 @@ unsafe extern "system" fn allocate_memory(
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::DeviceMemory,
 ) -> vk::Result {
-    // SAFETY: the loader gives valid structures.
     unsafe {
         let info = &*info;
         assert_eq!((info.allocation_size, info.memory_type_index), (4096, 2));
@@ -312,7 +290,6 @@ unsafe extern "system" fn create_semaphore(
     _: *const vk::AllocationCallbacks<'_>,
     output: *mut vk::Semaphore,
 ) -> vk::Result {
-    // SAFETY: the loader gives a valid pointer.
     unsafe { *output = vk::Semaphore::from_raw(create()) };
     vk::Result::SUCCESS
 }
@@ -333,7 +310,6 @@ unsafe extern "system" fn queue_submit(
 ) -> vk::Result {
     let waits = match count {
         0 => 0,
-        // SAFETY: the loader gives valid structures.
         _ => unsafe { (*submits).wait_semaphore_count },
     };
     calls(|calls| calls.submissions.push((waits, fence.as_raw())));
@@ -345,7 +321,6 @@ unsafe extern "system" fn get_semaphore_fd(
     _: *const vk::SemaphoreGetFdInfoKHR<'_>,
     output: *mut c_int,
 ) -> vk::Result {
-    // SAFETY: the loader gives a valid pointer.
     unsafe { *output = fence("rendered").into_raw_fd() };
     vk::Result::SUCCESS
 }
@@ -354,7 +329,6 @@ pub fn imported(fd: c_int) -> String {
     if fd < 0 {
         return "signalled".into();
     }
-    // SAFETY: importing takes the ownership of the descriptor.
     read(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
@@ -362,7 +336,6 @@ unsafe extern "system" fn import_semaphore_fd(
     _: vk::Device,
     info: *const vk::ImportSemaphoreFdInfoKHR<'_>,
 ) -> vk::Result {
-    // SAFETY: the loader gives a valid structure.
     let content = imported(unsafe { (*info).fd });
     calls(|calls| calls.semaphores.push(content));
     vk::Result::SUCCESS
@@ -372,14 +345,10 @@ unsafe extern "system" fn import_fence_fd(
     _: vk::Device,
     info: *const vk::ImportFenceFdInfoKHR<'_>,
 ) -> vk::Result {
-    // SAFETY: the loader gives a valid structure.
     let content = imported(unsafe { (*info).fd });
     calls(|calls| calls.fences.push(content));
     vk::Result::SUCCESS
 }
-
-// What only the generator of images calls. All the functions that create an object have
-// the same arguments, and so do those that destroy one.
 
 type Create =
     unsafe extern "system" fn(vk::Device, *const c_void, *const c_void, *mut u64) -> vk::Result;
@@ -391,7 +360,6 @@ unsafe extern "system" fn create_object(
     _: *const c_void,
     output: *mut u64,
 ) -> vk::Result {
-    // SAFETY: the loader gives a valid pointer.
     unsafe { *output = create() };
     vk::Result::SUCCESS
 }
@@ -409,7 +377,6 @@ unsafe extern "system" fn create_pipelines(
     output: *mut vk::Pipeline,
 ) -> vk::Result {
     assert_eq!(count, 1);
-    // SAFETY: the loader gives a valid pointer.
     unsafe { *output = vk::Pipeline::from_raw(create()) };
     vk::Result::SUCCESS
 }
@@ -419,7 +386,6 @@ unsafe extern "system" fn allocate_sets(
     _: *const vk::DescriptorSetAllocateInfo<'_>,
     output: *mut vk::DescriptorSet,
 ) -> vk::Result {
-    // SAFETY: the loader gives a valid pointer. Sets end with their pool.
     unsafe { *output = vk::DescriptorSet::from_raw(1) };
     vk::Result::SUCCESS
 }
@@ -438,7 +404,6 @@ unsafe extern "system" fn get_requirements(
     _: vk::Image,
     output: *mut vk::MemoryRequirements,
 ) {
-    // SAFETY: the loader gives a valid pointer.
     unsafe {
         *output = vk::MemoryRequirements {
             size: 4096,
@@ -453,7 +418,6 @@ unsafe extern "system" fn allocate_commands(
     info: *const vk::CommandBufferAllocateInfo<'_>,
     output: *mut vk::CommandBuffer,
 ) -> vk::Result {
-    // SAFETY: the loader gives valid pointers. Commands end with their pool.
     unsafe {
         for index in 0..(*info).command_buffer_count {
             *output.add(index as usize) = vk::CommandBuffer::from_raw(1 + u64::from(index));
@@ -488,7 +452,6 @@ unsafe extern "system" fn reset_fences(_: vk::Device, _: u32, _: *const vk::Fenc
 }
 
 unsafe extern "system" fn get_queue(_: vk::Device, _: u32, _: u32, output: *mut vk::Queue) {
-    // SAFETY: the loader gives a valid pointer.
     unsafe { *output = vk::Queue::from_raw(5) };
 }
 
@@ -497,7 +460,6 @@ unsafe extern "system" fn get_families(
     count: *mut u32,
     output: *mut vk::QueueFamilyProperties,
 ) {
-    // SAFETY: the loader follows the two calls idiom.
     unsafe {
         *count = 1;
         if !output.is_null() {
@@ -510,7 +472,6 @@ unsafe extern "system" fn get_memory(
     _: vk::PhysicalDevice,
     output: *mut vk::PhysicalDeviceMemoryProperties,
 ) {
-    // SAFETY: the loader gives a valid pointer.
     unsafe {
         (*output).memory_type_count = 3;
         (*output).memory_types[2].property_flags = vk::MemoryPropertyFlags::DEVICE_LOCAL;
@@ -588,7 +549,6 @@ macro_rules! table {
         match $name.to_bytes_with_nul() {
             $($vulkan => {
                 let function: $type = $function;
-                // SAFETY: function pointers of the same convention.
                 Some(unsafe {
                     std::mem::transmute::<$type, unsafe extern "system" fn()>(function)
                 })
@@ -602,7 +562,6 @@ unsafe extern "system" fn driver_device_function(
     _: vk::Device,
     name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
-    // SAFETY: the loader gives a valid string.
     let name = unsafe { CStr::from_ptr(name) };
     table! { name,
         b"vkDestroyDevice\0" => destroy_device, vk::PFN_vkDestroyDevice;
@@ -667,7 +626,6 @@ unsafe extern "system" fn driver_function(
     _: vk::Instance,
     name: *const c_char,
 ) -> vk::PFN_vkVoidFunction {
-    // SAFETY: the loader gives a valid string.
     let name = unsafe { CStr::from_ptr(name) };
     table! { name,
         b"vkDestroyInstance\0" => destroy_instance, vk::PFN_vkDestroyInstance;
@@ -687,14 +645,10 @@ unsafe extern "system" fn driver_function(
     }
 }
 
-// The compositor
-
 #[derive(Default)]
 pub struct Recorder {
     pub frames: Vec<Frame<u8>>,
-    /// Sizes of the images received, displayed or not.
     pub sizes: Vec<(i32, i32)>,
-    /// The screen never refreshes. Otherwise, it does as soon as someone waits for it.
     pub is_still: bool,
 }
 
@@ -721,7 +675,6 @@ impl Presenter for Recorder {
 
 pub type Command = Box<dyn FnOnce(&mut Server<Recorder>) + Send>;
 
-/// The compositor, running in its own thread until it is dropped.
 pub struct Session {
     commands: Option<Sender<Command>>,
     thread: Option<JoinHandle<()>>,
@@ -770,7 +723,6 @@ impl Session {
         result.recv().unwrap()
     }
 
-    /// Waits for the next frame.
     pub fn frame(&self) -> Frame<u8> {
         for _ in 0..2000 {
             let frames = self.run(|server| {
@@ -791,8 +743,6 @@ impl Session {
         }
     }
 }
-
-// The window, as Wine creates it
 
 pub struct App;
 
@@ -857,12 +807,8 @@ impl Window {
     }
 }
 
-// The game
-
-/// Calls a function of the loader by its name.
 macro_rules! call {
     ($get:expr, $handle:expr, $name:literal as $type:ty, $($argument:expr),* $(,)?) => {{
-        // SAFETY: the type is that of the name, and the tests give valid arguments.
         #[allow(clippy::macro_metavars_in_unsafe)]
         unsafe {
             let function = $get($handle, $name.as_ptr()).expect("a known function");
@@ -875,12 +821,10 @@ pub(crate) use call;
 
 pub static SERIAL: Mutex<()> = Mutex::new(());
 
-/// How many images each window gets.
 #[allow(dead_code)]
 pub const IMAGES: u32 = 6;
 
 pub struct Game {
-    // Dropped in this order.
     pub session: Session,
     pub window: Window,
     pub instance: vk::Instance,
@@ -942,7 +886,6 @@ impl Game {
             .push_next(&mut wait)
             .push_next(&mut kept)
             .push_next(&mut id);
-        // SAFETY: the chain was just built.
         let before = unsafe { kinds(info.p_next) };
         let mut device = vk::Device::null();
         let result = call!(
@@ -955,7 +898,6 @@ impl Game {
             &mut device
         );
         assert_eq!(result, vk::Result::SUCCESS);
-        // SAFETY: as above.
         assert_eq!(unsafe { kinds(info.p_next) }, before);
 
         let info = vk::WaylandSurfaceCreateInfoKHR::default()
@@ -984,8 +926,6 @@ impl Game {
         }
     }
 
-    /// With a limit chosen by the player, read when the window is first used. Other tests wait
-    /// for the end of this one.
     #[allow(dead_code)]
     pub fn limited_swapchain(&self, limit: &str, mode: vk::PresentModeKHR) -> vk::SwapchainKHR {
         std::env::set_var("DIRECTEC_FPS_CAP", limit);
@@ -1090,7 +1030,6 @@ impl Game {
         );
     }
 
-    /// Destroys everything and checks that the driver holds nothing any more.
     pub fn finish(self) {
         call!(
             vkGetDeviceProcAddr,

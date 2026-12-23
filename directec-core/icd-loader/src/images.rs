@@ -1,22 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Who holds each image of a swapchain, and which frames were displayed.
 
 use std::collections::VecDeque;
 
 #[derive(Debug, PartialEq)]
 enum Owner<F> {
-    /// Nobody, once the fence is signalled.
     Free(Option<F>),
     Application,
     Compositor,
 }
 
-/// The images of a swapchain, with fences of type `F`.
 #[derive(Debug)]
 pub struct Images<F> {
     owners: Vec<Owner<F>>,
-    /// Free images, least recently used first.
     free: VecDeque<usize>,
 }
 
@@ -28,7 +24,6 @@ impl<F> Images<F> {
         }
     }
 
-    /// Gives an image to the application, which has to wait for the fence.
     pub fn acquire(&mut self) -> Option<(usize, Option<F>)> {
         let index = self.free.pop_front()?;
         match std::mem::replace(&mut self.owners[index], Owner::Application) {
@@ -37,7 +32,6 @@ impl<F> Images<F> {
         }
     }
 
-    /// The application hands an image over. `false` if it did not own it.
     pub fn present(&mut self, index: usize) -> bool {
         match self.owners.get_mut(index) {
             Some(owner @ Owner::Application) => {
@@ -48,7 +42,6 @@ impl<F> Images<F> {
         }
     }
 
-    /// The compositor gives an image back.
     pub fn release(&mut self, index: usize, fence: Option<F>) {
         if let Some(owner @ Owner::Compositor) = self.owners.get_mut(index) {
             *owner = Owner::Free(fence);
@@ -56,18 +49,14 @@ impl<F> Images<F> {
         }
     }
 
-    /// The application gives up an image without presenting it.
     pub fn give_up(&mut self, index: usize) {
         if let Some(owner @ Owner::Application) = self.owners.get_mut(index) {
             *owner = Owner::Free(None);
-            // Its content is still that of an old frame: use it first.
             self.free.push_front(index);
         }
     }
 }
 
-/// Relates the frames of the compositor to the identifiers of
-/// `VK_KHR_present_id`.
 #[derive(Debug, Default)]
 pub struct Presented {
     waiting: VecDeque<(u32, u64)>,
@@ -75,17 +64,14 @@ pub struct Presented {
 }
 
 impl Presented {
-    /// Frame number `commit` carries `id`, zero meaning none.
     pub fn expect(&mut self, commit: u32, id: u64) {
         if id != 0 {
             self.waiting.push_back((commit, id));
         }
     }
 
-    /// Frame number `commit` appeared, and replaced all previous ones.
     pub fn report(&mut self, commit: u32) {
         while let Some(&(waiting, id)) = self.waiting.front() {
-            // Commit numbers wrap around.
             if commit.wrapping_sub(waiting) > u32::MAX / 2 {
                 break;
             }

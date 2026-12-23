@@ -23,7 +23,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.serializer
 
-/** A request the core could not fulfil. `failure.code` is translated by `messageOf`. */
 class CoreException(val failure: Failure) : Exception("${failure.code}: ${failure.detail}")
 
 val json = Json {
@@ -34,14 +33,12 @@ val json = Json {
 @Serializable
 private data class Answer(val ok: JsonElement = JsonNull, val error: Failure? = null)
 
-/** Reads `{"ok": …}` or throws the error of `{"error": …}`. */
 fun readAnswer(text: String): JsonElement {
     val answer = json.decodeFromString<Answer>(text)
     answer.error?.let { throw CoreException(it) }
     return answer.ok
 }
 
-/** The two entries of the core outside of a session. Tests have their own. */
 interface Backend {
     fun init(files: String, nativeLibs: String): String
 
@@ -54,24 +51,19 @@ object NativeBackend : Backend {
     override fun call(method: String, request: String): String = NativeCore.call(method, request)
 }
 
-/** A game as shown to Direct'Doctor. */
 data class Visit(
     val session: SessionRequest,
     val folder: String,
     val executable: String,
     val is32Bit: Boolean,
-    /** Identifiers of the catalogue that suit the phone, by kind. */
     val offered: Map<String, List<String>>,
-    /** What the player sees, if they said it. */
     val symptom: String?,
 )
 
-/** Suspending access to the core. */
 class Core(context: Context, private val backend: Backend = NativeBackend) {
     private val files = context.filesDir.path
     private val nativeLibs = context.applicationInfo.nativeLibraryDir
 
-    /** Also needed by the process of the session, before [NativeCore.startSession]. */
     fun open() {
         readAnswer(backend.init(files, nativeLibs))
     }
@@ -125,7 +117,6 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         put("player", player)
     }
 
-    /** The icon of the program is written to [icon], if it has one. */
     suspend fun artwork(folder: String, executable: String, icon: String): Artwork = ask("games/artwork") {
         put("folder", folder)
         put("executable", executable)
@@ -136,19 +127,15 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun epic(): EpicStatus = ask("epic/status")
 
-    /** Before the client is started: it would write its own settings again. */
     suspend fun setSteamSpeed(speed: SteamSpeed) {
         request("steam/speed", buildJsonObject { put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed)) })
     }
 
-    /** Null when Steam wrote nothing since [after]. */
     suspend fun achievements(app: Int, language: Language, after: Long? = null): Achievements? = ask("steam/achievements") {
         put("app", app)
         put("languages", JsonArray(steamLanguages(language).map(::JsonPrimitive)))
         put("after", after)
     }
-
-    // Programs of the session. Their numbers are those of Android.
 
     suspend fun tasks(): List<Task> = ask("tasks/list")
 
@@ -175,7 +162,6 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun saves(prefix: String): List<SaveCopy> = ask("saves/list") { put("prefix", prefix) }
 
-    /** Null if nothing changed since the last copy. */
     suspend fun keepSaves(prefix: String, folder: String?): SaveCopy? = ask("saves/keep") {
         put("prefix", prefix)
         put("folder", folder)
@@ -224,33 +210,28 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun storage(): StorageUsage = ask("storage/usage")
 
-    /** The caches of all the games. */
     suspend fun clearCaches() {
         request("storage/clear-caches", buildJsonObject {})
     }
 
     suspend fun probe(): Probe = ask("hardware/probe")
 
-    /** What a launch would use, among what is installed. */
     suspend fun componentsOf(session: SessionRequest): List<Component> = json.decodeFromJsonElement(
         serializer(), request("session/components", json.encodeToJsonElement(SessionRequest.serializer(), session).jsonObject),
     )
 
     suspend fun shaders(session: SessionRequest): ShaderStatus = ask("shaders/status") { session(session) }
 
-    /** What the shared library has for this phone. The signature of [manifest] is checked. */
     suspend fun shaderOffer(session: SessionRequest, stack: String, manifest: String): ShaderOffer = ask("shaders/offer") {
         session(session)
         put("stack", stack)
         put("manifest", manifest)
     }
 
-    /** Gives the list of the keys to trust, which has a signature of its own. */
     suspend fun trustShaderKeys(list: String) {
         request("shaders/keys", buildJsonObject { put("text", list) })
     }
 
-    /** Takes the packs downloaded to [folder] under the name of their SHA-256. */
     suspend fun receiveShaders(session: SessionRequest, stack: String, manifest: String, folder: String): ShaderStatus =
         ask("shaders/receive") {
             session(session)
@@ -259,7 +240,6 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
             put("folder", folder)
         }
 
-    /** Writes to [archive] what can be shared; [folder] is only used meanwhile. */
     suspend fun exportShaders(session: SessionRequest, name: String, system: String, folder: String, archive: String): ShaderExport =
         ask("shaders/export") {
             session(session)
@@ -273,11 +253,8 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         request("shaders/delete", buildJsonObject { session(session) })
     }
 
-    // Direct'Doctor
-
     suspend fun consult(visit: Visit): Consultation = ask("doctor/consult") { visit(visit) }
 
-    /** The settings of the player to change; null gives the choice back to DirectEC. */
     suspend fun treat(visit: Visit, cause: String, treatment: String, player: JsonObject, now: Long): Map<String, JsonElement?> =
         changes(
             request(

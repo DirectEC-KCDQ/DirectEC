@@ -48,18 +48,15 @@ import kotlinx.coroutines.launch
 
 private const val PERIOD_MS = 1_500L
 
-/** Games have a hundred of them, most of which sleep. */
 private const val MOST_THREADS = 30
 
 private class Loaded<T>(val items: List<T>, val loads: Map<Int, Double>)
 
-/** Read again as long as it is shown. Null until the first time. */
 @Composable
 private fun <T> watch(vararg keys: Any?, id: (T) -> Int, used: (T) -> Long, read: suspend () -> List<T>): Loaded<T>? {
     val state by produceState<Loaded<T>?>(null, *keys) {
         val meter = LoadMeter(Runtime.getRuntime().availableProcessors())
         while (true) {
-            // A program may end while it is looked at.
             val items = try {
                 read()
             } catch (_: CoreException) {
@@ -76,7 +73,6 @@ private fun percent(load: Double?): String? = load?.let { tr("{0} %", "%.0f".for
 
 private fun join(vararg parts: String?): String = parts.filterNotNull().joinToString("  ·  ")
 
-/** Programs of the game, and those of Windows if the player wants them. */
 @Composable
 internal fun ColumnScope.TasksPanel(source: TaskSource, resume: () -> Unit) {
     var order by remember { mutableStateOf(TaskOrder.Processor) }
@@ -97,7 +93,6 @@ internal fun ColumnScope.TasksPanel(source: TaskSource, resume: () -> Unit) {
         }
     }
     val all = watch(source, refresh, id = Task::id, used = Task::cpuMs) { source.list() }
-    // The figures stay while the list is read again after an action.
     var shown by remember { mutableStateOf<Loaded<Task>?>(null) }
     LaunchedEffect(all) { if (all != null) shown = all }
     val known = shown
@@ -140,7 +135,6 @@ internal fun ColumnScope.TasksPanel(source: TaskSource, resume: () -> Unit) {
     Help(tr("S'ouvre par-dessus le jeu. Les PID de Windows diffèrent de ceux d'Android affichés ici."))
 }
 
-/** Unfolds what is known of it. */
 @Composable
 private fun Line(name: String, facts: String, isOpen: Boolean, toggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val source = remember { MutableInteractionSource() }
@@ -212,7 +206,6 @@ private fun describe(activity: TaskActivity): String = when (activity) {
     TaskActivity.Ended -> tr("terminé")
 }
 
-/** Read once: a thread changes far faster than anyone reads. */
 @Composable
 private fun StackOf(source: TaskSource, task: Int, thread: Int) {
     var refresh by remember { mutableIntStateOf(0) }

@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Finds where what is at a place of the generated image comes from, and where it goes.
-//
-// The motion belongs to the generated image itself, not to one of the images of the game:
-// it needs no projection, so it leaves no hole. first: previous luma, second: new luma,
-// third: motion found at half this size, as (x, y, difference, -) in pixels of the game.
 
-/// Average difference of brightness and color around a place, if it moved by `motion`.
 fn difference(at: vec2<f32>, motion: vec2<f32>) -> f32 {
     let before = at - motion * pass_.pixel * pass_.time;
     let after = at + motion * pass_.pixel * (1.0 - pass_.time);
@@ -22,11 +16,9 @@ fn difference(at: vec2<f32>, motion: vec2<f32>) -> f32 {
     return sum / 9.0;
 }
 
-/// Best motion so far, with its cost.
 var<private> best: vec3<f32>;
 var<private> expected: vec2<f32>;
 
-/// Among motions that look alike, the closest to that of the surroundings wins.
 fn consider(at: vec2<f32>, motion: vec2<f32>, size: f32) {
     let away = length(motion - expected) / size;
     let cost = difference(at, motion) + 0.0015 * min(away, 8.0);
@@ -35,7 +27,6 @@ fn consider(at: vec2<f32>, motion: vec2<f32>, size: f32) {
     }
 }
 
-/// The step that cancels what is left of the difference, from the slopes of the image.
 fn settle(at: vec2<f32>, motion: vec2<f32>, size: f32) -> vec2<f32> {
     let before = at - motion * pass_.pixel * pass_.time;
     let after = at + motion * pass_.pixel * (1.0 - pass_.time);
@@ -79,7 +70,6 @@ fn settle(at: vec2<f32>, motion: vec2<f32>, size: f32) -> vec2<f32> {
 
 @fragment
 fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
-    // Pixels of the game in a texel of this level.
     let size = pass_.texel.x / pass_.pixel.x;
     best = vec3<f32>(0.0, 0.0, 1e9);
     expected = vec2<f32>(0.0);
@@ -108,8 +98,6 @@ fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
             }
         }
     }
-    // A level where the details are lost may mislead the next ones: each of the coarse
-    // ones, which are small, also searches by itself.
     if pass_.seeded < 0.5 || size >= 16.0 {
         for (var y = -3; y <= 3; y++) {
             for (var x = -3; x <= 3; x++) {

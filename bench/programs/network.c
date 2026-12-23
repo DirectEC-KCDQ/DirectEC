@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Sockets as online games and the client of Steam use them, and web requests.
 #include "check.h"
 #include <iphlpapi.h>
 #include <mswsock.h>
@@ -32,7 +31,6 @@ static void *extension(SOCKET socket, GUID id)
     return function;
 }
 
-// Without waiting: select, then events.
 static void check_polling(void)
 {
     struct sockaddr_in address;
@@ -85,7 +83,6 @@ static unsigned __stdcall echo(void *argument)
     return 0;
 }
 
-// With a completion port, as servers and big engines do.
 static void check_completions(void)
 {
     struct sockaddr_in address, any = { .sin_family = AF_INET };
@@ -141,7 +138,6 @@ static void check_completions(void)
     say("  a message and its answer: %.1f us", (milliseconds() - start) * 1000 / ROUNDS);
     CHECK(!wrong);
 
-    // A read which nothing answers can be given up.
     flags = 0;
     memset(&operation, 0, sizeof operation);
     CHECK(WSARecv(client, &buffer, 1, NULL, &flags, &operation, NULL) == SOCKET_ERROR);
@@ -218,7 +214,6 @@ void test_sockets(void)
     CHECK(!WSACleanup());
 }
 
-// A server that says what it was asked for. /moved leads to /end, and /large is long.
 static unsigned __stdcall serve(void *argument)
 {
     SOCKET listener = (SOCKET)argument, client;
@@ -300,7 +295,6 @@ static struct answer ask(HINTERNET session, const WCHAR *host, unsigned short po
 
 void test_web(void)
 {
-    // What DirectEC downloads the client of Steam from.
     static const WCHAR host[] = L"cdn.cloudflare.steamstatic.com", path[] = L"/client/installer/SteamSetup.exe";
     unsigned short port = start_server();
     struct answer answer;
@@ -314,7 +308,6 @@ void test_web(void)
     answer = ask(session, L"127.0.0.1", port, L"GET", L"/moved", NULL, 0);
     CHECK(!answer.error && answer.status == 200 && !strcmp(answer.text, "GET /end HTTP/1.1|"));
 
-    // The world outside may fail once.
     for (int i = 0; i < 3; i++) {
         answer = ask(session, host, INTERNET_DEFAULT_HTTPS_PORT, L"HEAD", path, NULL, WINHTTP_FLAG_SECURE);
         if (!answer.error) break;
@@ -323,7 +316,6 @@ void test_web(void)
     say("  https: error %lu, status %lu, %lu bytes", answer.error, answer.status, answer.size);
     CHECK(!answer.error && answer.status == 200 && answer.size > 1000000);
 
-    // The certificate is for the name, not for the address.
     struct addrinfo hints = { .ai_family = AF_INET }, *found = NULL;
     CHECK(!getaddrinfo("cdn.cloudflare.steamstatic.com", NULL, &hints, &found));
     if (found) {

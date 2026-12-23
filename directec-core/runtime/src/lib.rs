@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! From settings to a running Windows program.
-//!
-//! - [`Layout`]: where everything lives in the application's private storage;
-//! - [`Prefix`]: one lightweight Windows environment per game;
-//! - [`plan`]: pure function producing the command line and environment.
-//!
-//! `plan` performs no I/O, so what a game is launched with can be inspected,
-//! tested and shown to the player before anything runs.
 
 #![forbid(unsafe_code)]
 

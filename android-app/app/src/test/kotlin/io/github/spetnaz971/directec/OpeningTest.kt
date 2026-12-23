@@ -43,7 +43,6 @@ class OpeningTest {
     private lateinit var start: () -> Unit
     private lateinit var finish: () -> Unit
 
-    /** With a video the test plays itself, the decoders of Android being unknown to Robolectric. */
     private fun open() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -58,7 +57,6 @@ class OpeningTest {
     }
 
     private fun pass(milliseconds: Long) {
-        // What was just said is heard before the time passes.
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(milliseconds)
     }

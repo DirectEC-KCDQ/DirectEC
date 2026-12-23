@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! The thread linking Wine, the screen and the player.
 
 use crate::copies::read_copy;
 use crate::looper::Looper;
@@ -23,7 +22,6 @@ use std::thread::JoinHandle;
 enum Command {
     Attach(Window, (i32, i32)),
     Resize((i32, i32)),
-    /// Answered once the window is not used any more.
     Detach(SyncSender<()>),
     Input(InputEvent, u32),
     Text(String),
@@ -36,23 +34,18 @@ enum Command {
 }
 
 pub struct Config {
-    /// Where Wine looks for the compositor.
     pub socket: PathBuf,
     pub monitor: Monitor,
-    /// XKB name of the keyboard layout.
     pub keyboard_layout: String,
-    /// What the player asks of the graphics processor.
     pub wishes: Wishes,
 }
 
-/// What the other threads may know of the session.
 #[derive(Default)]
 struct Status {
     has_windows: AtomicBool,
     frames: Mutex<FrameTimes>,
 }
 
-/// A running compositor. Its methods may be called from any thread.
 pub struct Display {
     commands: Mutex<Sender<Command>>,
     wake: Arc<OwnedFd>,
@@ -63,9 +56,6 @@ pub struct Display {
 }
 
 impl Display {
-    /// Returns once programs may connect. `size` is that of `window` in pixels.
-    /// `on_pointer` is told what the mouse becomes, and `on_copy` the texts that programs
-    /// copy.
     pub fn start(
         config: Config,
         window: Window,
@@ -113,7 +103,6 @@ impl Display {
 
     fn send(&self, command: Command) {
         let commands = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
-        // Both only fail once the thread is gone.
         let _ = commands.send(command);
         let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
     }
@@ -122,7 +111,6 @@ impl Display {
         *self.fit.lock().unwrap_or_else(PoisonError::into_inner) = Fit::new(self.monitor, size);
     }
 
-    /// Shows the session in a new window.
     pub fn attach(&self, window: Window, size: (i32, i32)) {
         self.set_size(size);
         self.send(Command::Attach(window, size));
@@ -133,14 +121,12 @@ impl Display {
         self.send(Command::Resize(size));
     }
 
-    /// Returns once the window may be destroyed.
     pub fn detach(&self) {
         let (sender, is_done) = sync_channel(1);
         self.send(Command::Detach(sender));
         let _ = is_done.recv();
     }
 
-    /// Converts a point of the window, `None` outside of the monitor.
     pub fn to_monitor(&self, x: f64, y: f64) -> Option<(f64, f64)> {
         self.fit
             .lock()
@@ -148,7 +134,6 @@ impl Display {
             .to_monitor(x, y, self.monitor)
     }
 
-    /// Whether a program shows something.
     pub fn has_windows(&self) -> bool {
         self.status.has_windows.load(Ordering::Relaxed)
     }
@@ -161,37 +146,30 @@ impl Display {
         frames.smoothness(now)
     }
 
-    /// `time` is in milliseconds.
     pub fn input(&self, event: InputEvent, time: u32) {
         self.send(Command::Input(event, time));
     }
 
-    /// Gives a text to the program being used.
     pub fn commit_text(&self, text: String) {
         self.send(Command::Text(text));
     }
 
-    /// Lets the programs paste a text.
     pub fn set_clipboard(&self, text: String) {
         self.send(Command::Clipboard(text));
     }
 
-    /// Changes the frame rate of the game while it runs.
     pub fn limit_frame_rate(&self, rate: FrameRate) {
         self.send(Command::LimitFrameRate(rate));
     }
 
-    /// Changes what is added to the images of the running game.
     pub fn finish_images(&self, finishing: Finishing) {
         self.send(Command::FinishImages(finishing));
     }
 
-    /// Whether the side bar is over the game.
     pub fn show_menu(&self, is_shown: bool) {
         self.send(Command::ShowMenu(is_shown));
     }
 
-    /// To be called when the application loses the focus.
     pub fn release_keys(&self, time: u32) {
         self.send(Command::ReleaseKeys(time));
     }
@@ -206,7 +184,6 @@ impl Drop for Display {
     }
 }
 
-/// A picture handed to the display, whose time is not known yet.
 struct Awaited {
     fence: OwnedFd,
     surface: SurfaceId,
@@ -274,7 +251,6 @@ impl Loop {
             if let Some(time) = self.looper.wait()? {
                 self.server.vsync(u64::try_from(time).unwrap_or_default());
             }
-            // Read first: a command arriving later wakes the thread again.
             let _ = rustix::io::read(&self.wake, &mut [0; 8]);
             while let Ok(command) = self.commands.try_recv() {
                 if !self.execute(command)? {
@@ -299,7 +275,6 @@ impl Loop {
             }
             if let Some(copied) = self.server.take_copied() {
                 let on_copy = self.listeners.on_copy.clone();
-                // The program may take its time. Without a thread, the text stays in Windows.
                 let _ = std::thread::Builder::new()
                     .name("directec-copy".into())
                     .spawn(move || read_copy(File::from(copied)).map(|text| on_copy(text)));
@@ -321,7 +296,6 @@ impl Loop {
         }
     }
 
-    /// Returns `false` when the session is over.
     fn execute(&mut self, command: Command) -> io::Result<bool> {
         match command {
             Command::Attach(window, size) => {
@@ -351,7 +325,6 @@ impl Loop {
         Ok(true)
     }
 
-    /// Tells the games what became of their images.
     fn report(&mut self) -> io::Result<()> {
         for event in self.server.presenter().events() {
             match event {
@@ -385,7 +358,6 @@ impl Loop {
                 index += 1;
                 continue;
             }
-            // Order matters: a game expects its frames one after the other.
             let awaited = self.awaited.remove(index);
             self.looper.remove(awaited.fence.as_fd());
             let time = signal_time(awaited.fence.as_fd()).unwrap_or(awaited.latch_time);

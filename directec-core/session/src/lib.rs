@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Runs a Windows program and shows its windows.
 
 #[cfg(any(target_os = "android", test))]
 mod copies;

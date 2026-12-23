@@ -21,11 +21,9 @@ import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Help
 
-/** Codes of `linux/input-event-codes.h`: up, down, left and right. */
 internal val LETTER_KEYS = listOf(17, 31, 30, 32)
 internal val ARROW_KEYS = listOf(103, 108, 105, 106)
 
-/** What is written on the keys, by position: a game shows the same names. */
 fun keyNames(layout: KeyboardLayout): List<Pair<Int, String>> {
     val rows = when (layout) {
         KeyboardLayout.French, KeyboardLayout.Belgian -> listOf("AZERTYUIOP", "QSDFGHJKLM", "WXCVBN")
@@ -53,14 +51,12 @@ fun choicesOf(kind: Command.Kind, layout: KeyboardLayout): List<Pair<Int, String
 fun nameOf(command: Command, layout: KeyboardLayout): String =
     choicesOf(command.kind, layout).find { it.first == command.code }?.second ?: "?"
 
-/** The buttons of the screen by [Control.name], with what they send before any change. */
 internal val touchButtons = listOf(
     "A" to Pad.A, "B" to Pad.B, "X" to Pad.X, "Y" to Pad.Y, "LB" to Pad.LEFT_SHOULDER, "RB" to Pad.RIGHT_SHOULDER,
     "LT" to Pad.LEFT_TRIGGER_BIT, "RT" to Pad.RIGHT_TRIGGER_BIT, "up" to Pad.UP, "down" to Pad.DOWN, "left" to Pad.LEFT,
     "right" to Pad.RIGHT, "back" to Pad.BACK, "start" to Pad.START, "left-stick" to Pad.LEFT_STICK, "right-stick" to Pad.RIGHT_STICK,
 )
 
-/** What each button and each stick of the screen sends to the game. */
 @Composable
 internal fun TouchCommands(controls: Controls, layout: KeyboardLayout, actions: ControlActions) {
     val change = actions.change
@@ -84,7 +80,6 @@ internal fun TouchCommands(controls: Controls, layout: KeyboardLayout, actions: 
     }
     for ((name, title) in listOf("left-stick" to tr("Le stick gauche envoie"), "right-stick" to tr("Le stick droit envoie"))) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        // As players say it: ZQSD or WASD.
         val letters = LETTER_KEYS.sorted().joinToString("") { nameOf(Command(Command.Kind.Key, it), layout) }
         Choice(
             listOf(StickUse.Stick to tr("Stick"), StickUse.Letters to tr("Touches {0}", letters), StickUse.Arrows to tr("Flèches")),

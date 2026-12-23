@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// Installed components selected for a launch.
 #[derive(Debug, Clone)]
 pub struct Stack {
     pub wine: Component,
@@ -20,19 +19,14 @@ pub struct Stack {
     pub fex: Option<Component>,
     pub wowbox64: Option<Component>,
     pub box64ec: Option<Component>,
-    /// `None` uses the driver of the phone.
     pub gpu_driver: Option<Component>,
     pub runtime_libs: Option<Component>,
-    /// Only with the files of the modules that were chosen.
     pub modules: Vec<Component>,
-    /// Shared by every game: Wine is told where it is.
     pub mono: Option<Component>,
-    /// Answers for DLSS, once the game is known to accept it.
     pub upscaler: Option<Component>,
 }
 
 impl Stack {
-    /// Components whose files are visible in `system32` / `syswow64`.
     pub fn overlays(&self, settings: &Settings) -> Vec<&Component> {
         let direct3d = [&self.dxvk, &self.vkd3d, &self.d7vk];
         let translators = [&self.fex, &self.wowbox64, &self.box64ec];
@@ -44,7 +38,6 @@ impl Stack {
             .collect()
     }
 
-    /// What a launch really uses, among what was selected for it.
     pub fn used(&self, settings: &Settings) -> Vec<&Component> {
         let box32 = uses_box64(settings.translator32, &self.fex, &self.wowbox64);
         let box64 = uses_box64(settings.translator64, &self.fex, &self.box64ec);
@@ -66,7 +59,6 @@ impl Stack {
             .collect()
     }
 
-    /// The folder of Mono, as Windows sees it.
     pub(crate) fn mono_folder(&self) -> Option<String> {
         let mono = self.mono.as_ref()?;
         let library = mono.path.join(mono.info.library.as_ref()?);
@@ -75,7 +67,6 @@ impl Stack {
     }
 }
 
-/// What the Steam client shows first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SteamPage {
@@ -92,17 +83,13 @@ impl SteamPage {
     }
 }
 
-/// A game of the Epic Games launcher.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpicGame {
-    /// As the launcher calls it: three names separated by colons.
     pub id: String,
-    /// Where it is for Windows.
     pub folder: String,
 }
 
 impl EpicGame {
-    /// The launcher starts the game without showing itself.
     fn address(&self) -> String {
         let mut id = String::new();
         for byte in self.id.bytes() {
@@ -116,31 +103,28 @@ impl EpicGame {
     }
 }
 
-/// What to start inside the prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Target {
-    /// Any program, with its folder reachable as drive `G:`.
-    Program { folder: PathBuf, executable: String },
-    /// An installer: `.msi` packages go through `msiexec`.
-    Installer { path: PathBuf },
-    /// The Windows Steam client installed in the prefix.
+    Program {
+        folder: PathBuf,
+        executable: String,
+    },
+    Installer {
+        path: PathBuf,
+    },
     Steam {
         big_picture: bool,
         app_id: Option<u32>,
         #[serde(default)]
         page: Option<SteamPage>,
     },
-    /// Asks the running Steam client to finish its work, then to end.
     SteamExit,
-    /// The Epic Games launcher installed in the prefix, or one of its games.
     Epic {
         #[serde(default)]
         game: Option<EpicGame>,
     },
-    /// The task manager of Windows, beside the program that runs.
     TaskManager,
-    /// Prefix creation and updates.
     Boot,
 }
 
@@ -150,23 +134,17 @@ pub struct LaunchPlan {
     pub arguments: Vec<String>,
     pub environment: Env,
     pub working_directory: PathBuf,
-    /// File installed as `libwow64fex.dll`, for the 32-bit programs.
     pub translator32: String,
-    /// File installed as `libarm64ecfex.dll`, for the 64-bit programs.
     pub translator64: String,
     pub power: PowerMode,
 }
 
 const LINKER: &str = "/system/bin/linker64";
-/// The page file is used while less than this percentage of the memory is available. Before
-/// that it would only cost writes, and Android starts to close applications well after.
 const PAGEFILE_THRESHOLD: u32 = 25;
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
 const EPIC: &str =
     "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
 
-/// Splits a command line the way Windows programs do: double quotes group,
-/// `\"` is a literal quote.
 pub fn split_arguments(text: &str) -> Vec<String> {
     let mut arguments = Vec::new();
     let mut current = String::new();
@@ -202,8 +180,6 @@ pub fn split_arguments(text: &str) -> Vec<String> {
     arguments
 }
 
-/// A plan always describes the phone, including when it is computed by the
-/// tests of a Windows host.
 pub(crate) fn text(path: &Path) -> String {
     let path = path.to_string_lossy();
     if cfg!(windows) {
@@ -224,7 +200,6 @@ fn uses_box64(choice: Translator, fex: &Option<Component>, box64: &Option<Compon
     }
 }
 
-/// Computes the complete launch command. Nothing is executed or written.
 pub fn plan(
     layout: &Layout,
     stack: &Stack,
@@ -239,7 +214,6 @@ pub fn plan(
     let cache = layout.cache(fingerprint);
     let mut env = Env::new();
 
-    // Host side.
     let mut libraries = vec![layout.shims()];
     if let Some(libs) = &stack.runtime_libs {
         libraries.push(libs.path.join("lib"));
@@ -267,14 +241,12 @@ pub fn plan(
     ];
     env.extend(host.map(|(k, v)| (k.to_owned(), v)));
     if !settings.language.is_empty() {
-        // Read by Wine only: the C library of Android ignores it.
         env.insert("LC_ALL".into(), settings.language.clone());
     }
     if let Some(libs) = &stack.runtime_libs {
         env.insert("FONTCONFIG_PATH".into(), text(&libs.path.join("etc/fonts")));
     }
 
-    // Wine.
     let verbosity = if settings.direct_debug {
         Verbosity::Detailed
     } else {
@@ -286,10 +258,7 @@ pub fn plan(
         ("WINESERVER", text(&wine_root.join("bin/wineserver"))),
         ("WINEDEBUG", verbosity.winedebug().into()),
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
-        // Threads wait for each other without the server: see the patches of Wine.
         ("WINEFSYNC", "1".into()),
-        // Images smaller than the screen are enlarged by the display, for nothing. Proton
-        // would draw them again, and does not know the size to give them under Wayland.
         ("WINE_DISABLE_FULLSCREEN_HACK", "1".into()),
     ];
     env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
@@ -302,7 +271,6 @@ pub fn plan(
     let mut dll_path = unix_overlays;
     dll_path.push(wine_lib.join("wine"));
     env.insert("WINEDLLPATH".into(), join(&dll_path));
-    // Wine starts Windows with its own libraries: see [`crate::Prefix::update`].
     let modules = match target {
         Target::Boot => &[][..],
         _ => &stack.modules,
@@ -311,12 +279,10 @@ pub fn plan(
         "WINEDLLOVERRIDES".into(),
         overrides(stack, modules, settings),
     );
-    // For DirectEC Cores, in the trampoline.
     let allows_bypass = settings.force_ssbs != Tristate::Off;
     let ssbs = if allows_bypass { "1" } else { "0" };
     env.insert("DIRECTEC_SSBS".into(), ssbs.into());
 
-    // CPU translation.
     let box32 = uses_box64(settings.translator32, &stack.fex, &stack.wowbox64);
     let box64 = uses_box64(settings.translator64, &stack.fex, &stack.box64ec);
     let translated = cache.join("cpu");
@@ -344,7 +310,6 @@ pub fn plan(
     } else {
         "libarm64ecfex.dll"
     };
-    // Only read by the Wine of Hangover: the others load the names given in `prefix`.
     env.insert("HODLL".into(), translator32.into());
 
     environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
@@ -376,7 +341,6 @@ pub fn plan(
     if settings.translation_preset == TranslationPreset::Custom {
         env.extend(settings.translation_env.clone());
     }
-    // The player's own variables win, except those that hold the sandbox together.
     const RESERVED: [&str; 5] = [
         "LD_PRELOAD",
         "LD_LIBRARY_PATH",
@@ -415,7 +379,6 @@ fn target_arguments(
             let relative = executable.replace('/', "\\");
             arguments.push(format!("G:\\{}", relative.trim_start_matches('\\')));
             arguments.extend(split_arguments(&settings.arguments));
-            // Games look for their data next to the executable.
             match executable.replace('\\', "/").rsplit_once('/') {
                 Some((directory, _)) => folder.join(directory),
                 None => folder.clone(),
@@ -456,7 +419,6 @@ fn target_arguments(
         }
         Target::Epic { game } => {
             arguments.push(EPIC.into());
-            // Its own prerequisites, as the DirectX of Microsoft, stay out of the prefix.
             arguments.push("-SkipBuildPatchPrereq".into());
             arguments.extend(split_arguments(&settings.arguments));
             arguments.extend(game.as_ref().map(EpicGame::address));
@@ -488,13 +450,11 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
             }
         }
     }
-    // Wine prefers its own libraries to those of its system folders.
     let names: BTreeSet<&str> = (modules.iter())
         .flat_map(|package| &package.info.files)
         .filter_map(|file| file.library().strip_suffix(".dll"))
         .collect();
     entries.extend(names.into_iter().map(|name| (name.into(), "n,b".into())));
-    // Wine would otherwise offer to download Mono and Gecko in a dialog.
     entries.push(("winemenubuilder.exe".into(), "d".into()));
     entries.push(("mshtml".into(), "d".into()));
     if !settings.media_codecs {
@@ -676,7 +636,6 @@ mod tests {
             plan.environment["DIRECTEC_PIPELINE_CACHE"],
             "/data/f/cache/abc/gpu/pipelines"
         );
-        // Without it, the drivers of Mesa compile everything again at each start.
         assert_eq!(plan.environment["MESA_SHADER_CACHE_DISABLE"], "false");
         assert_eq!(
             plan.environment["DIRECTEC_SHADERS"],
@@ -753,7 +712,6 @@ mod tests {
     fn translated_code_is_kept_with_the_caches_of_the_game() {
         let plan = launch(&Settings::default(), &dmc4());
         let folder = &plan.environment["FEX_DISKCACHEPATH"];
-        // FEX adds the names of its files to it as it is.
         assert!(folder.ends_with("/cpu/fex/"), "{folder}");
     }
 
@@ -768,7 +726,6 @@ mod tests {
         };
         let plan = launch(&settings, &dmc4());
         assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "60");
-        // The libraries would keep theirs until the end.
         assert!(!plan.environment.contains_key("VKD3D_FRAME_RATE"));
         assert!(!plan.environment.contains_key("DXVK_CONFIG"));
     }
@@ -821,7 +778,6 @@ mod tests {
             launch(&settings, &dmc4()).environment["DIRECTEC_PAGEFILE"],
             "25;4096;/storage/1A2B-3C4D/DirectEC"
         );
-        // The environment that new games start from does not depend on one game.
         let boot = launch(&settings, &Target::Boot);
         assert!(!boot.environment.contains_key("DIRECTEC_PAGEFILE"));
     }

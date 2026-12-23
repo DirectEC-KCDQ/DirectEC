@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Decisions taken by the hooks. Nothing here allocates: the code also runs in
-//! the child of a `fork` from a multithreaded process.
 
-/// Bytes of a program needed by [`decide`].
 pub const HEADER_LEN: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// Hand over to the kernel unchanged, which also yields the right `errno`.
     Direct,
     ThroughLinker,
-    /// Fail with `ENOEXEC` before anything is replaced.
     Refuse,
 }
 
@@ -24,12 +19,6 @@ const SYSTEM_ROOTS: [&[u8]; 6] = [
     b"/odm/",
 ];
 
-/// Chooses how to start `path`, given the first bytes of the file.
-///
-/// The linker only loads position-independent AArch64 programs and aborts on
-/// others *after* the exec succeeded. Wine first tries `wine-preloader`, a
-/// fixed-address executable, and relies on a failing `execv` to fall back to
-/// the plain loader: the refusal must come from here.
 pub fn decide(path: &[u8], header: &[u8]) -> Action {
     const ET_DYN: [u8; 2] = [3, 0];
     const EM_AARCH64: [u8; 2] = [183, 0];
@@ -51,10 +40,6 @@ pub fn decide(path: &[u8], header: &[u8]) -> Action {
     }
 }
 
-/// Fills `out` with `linker, program, arguments[1..], end` and returns the
-/// number of slots used, or `None` when `out` is too small.
-///
-/// `arguments[0]` is dropped: the linker passes the program path instead.
 pub fn through_linker<T: Copy>(
     linker: T,
     program: T,
@@ -72,8 +57,6 @@ pub fn through_linker<T: Copy>(
     Some(used)
 }
 
-/// Writes the NUL-terminated `directory/file`, as tried by a `PATH` search. An
-/// empty directory designates the current one. `None` when it does not fit.
 pub fn search_candidate(directory: &[u8], file: &[u8], out: &mut [u8]) -> Option<usize> {
     let separator: &[u8] = if directory.is_empty() || directory.ends_with(b"/") {
         b""
@@ -88,10 +71,6 @@ pub fn search_candidate(directory: &[u8], file: &[u8], out: &mut [u8]) -> Option
     Some(used)
 }
 
-/// Program behind a process started as `linker64 <program> …`.
-///
-/// `executable` is the target of `/proc/self/exe`, `cmdline` the content of
-/// `/proc/self/cmdline`.
 pub fn program_from_cmdline<'a>(executable: &[u8], cmdline: &'a [u8]) -> Option<&'a [u8]> {
     if !executable.ends_with(b"/linker64") {
         return None;
@@ -138,7 +117,6 @@ mod tests {
         ] {
             assert_eq!(decide(path, &elf(2, 3, 183)), Action::Direct);
         }
-        // A look-alike prefix is not a system directory.
         assert_eq!(
             decide(b"/systemic/tool", &elf(2, 3, 183)),
             Action::ThroughLinker

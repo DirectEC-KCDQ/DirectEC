@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// The images that games give to the screen with Direct3D 9, 11 and 12: what the player sees of
-// them, how often they change, and what happens when their size does.
 #include "check.h"
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS
 #define WIDL_C_INLINE_WRAPPERS
@@ -14,9 +12,7 @@ enum { IMAGES = 3 };
 
 struct Api {
     BOOL (*open)(HWND window, int width, int height);
-    // The four colors of `open_window`.
     void (*draw)(void);
-    // `interval` counts the turns of the screen, 0 meaning at once.
     HRESULT (*present)(int interval);
     HRESULT (*resize)(int width, int height);
     HRESULT (*switch_mode)(BOOL is_fullscreen, int width, int height);
@@ -32,8 +28,6 @@ static RECT part_of(int width, int height, int index)
 
     return (RECT){ x * width / 2, y * height / 2, (x + 1) * width / 2, (y + 1) * height / 2 };
 }
-
-// Direct3D 9
 
 static struct {
     IDirect3DDevice9 *device;
@@ -75,7 +69,6 @@ static void draw9(void)
 
 static HRESULT reset9(void)
 {
-    // Direct3D writes in them.
     D3DPRESENT_PARAMETERS parameters = nine.parameters;
 
     return IDirect3DDevice9_Reset(nine.device, &parameters);
@@ -110,8 +103,6 @@ static void close9(void)
 {
     CHECK(IDirect3DDevice9_Release(nine.device) == 0);
 }
-
-// What Direct3D 11 and 12 share
 
 static struct {
     IDXGISwapChain3 *chain;
@@ -170,8 +161,6 @@ static HRESULT switch_chain_mode(BOOL is_fullscreen, int width, int height)
     return IDXGISwapChain3_SetFullscreenState(screen.chain, is_fullscreen, NULL);
 }
 
-// Direct3D 11
-
 static struct {
     ID3D11Device *device;
     ID3D11DeviceContext1 *context;
@@ -220,8 +209,6 @@ static void close11(void)
     ID3D11DeviceContext1_Release(eleven.context);
     ID3D11Device_Release(eleven.device);
 }
-
-// Direct3D 12
 
 static struct {
     ID3D12Device *device;
@@ -312,8 +299,6 @@ static void close12(void)
     ID3D12Device_Release(twelve.device);
 }
 
-// The checks
-
 static double show(const struct Api *api, int count, int interval)
 {
     double start = milliseconds();
@@ -332,7 +317,6 @@ static void check_pace(const struct Api *api)
 
     CHECK(EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &mode));
     for (int interval = 1; interval <= api->longest_interval; interval++) {
-        // The first images only fill the queue.
         show(api, 10, interval);
         double turns = show(api, 60 / interval, interval) * mode.dmDisplayFrequency / 1000;
         say("  %d images last %.1f turns of the screen", 60 / interval, turns);
@@ -352,7 +336,6 @@ static void check_api(const struct Api *api)
     show(api, 5, 1);
     check_four_colors("full", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
 
-    // Games that draw less than the screen has.
     GOOD(api->resize(640, 360));
     show(api, 5, 1);
     check_four_colors("stretched", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
@@ -363,7 +346,6 @@ static void check_api(const struct Api *api)
     show(api, 5, 1);
     check_four_colors("centred", (PANEL_WIDTH - 800) / 2, (PANEL_HEIGHT - 600) / 2, 800, 600);
 
-    // The screen of somebody at work is left alone.
     if (is_played) {
         GOOD(api->switch_mode(TRUE, 800, 600));
         live(300);
@@ -381,7 +363,6 @@ static void check_api(const struct Api *api)
         check_four_colors("back", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
     }
 
-    // What the player adds in the side bar while a game runs.
     if (is_played) {
         order("finish 2 -1");
         show(api, 20, 1);
@@ -395,11 +376,9 @@ static void check_api(const struct Api *api)
         check_four_colors("alone", 0, 0, PANEL_WIDTH, PANEL_HEIGHT);
     }
 
-    // Small enough for a machine that draws without a graphics processor.
     SetWindowPos(window, HWND_TOP, 0, 0, 320, 180, 0);
     live(100);
     GOOD(api->resize(320, 180));
-    // The loader gives the full rate back a few seconds after a game was slow.
     if (is_played) show(api, 200, 1);
     check_pace(api);
     api->close();

@@ -15,25 +15,18 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Enough for the largest place given to a cover. */
 private const val LARGEST_WIDTH = 720
 private const val LARGEST_HEIGHT = 1080
 private const val LARGEST_FILE = 32 shl 20
 private const val QUALITY = 90
 private const val KEPT_IN_MEMORY = 48
 
-/**
- * The pictures of the games. Each one is a small copy: the original may be huge, on a
- * card that will be removed, or deleted with the game.
- */
 class Covers(private val folder: File, private val decode: (ByteArray) -> Bitmap = ::decodePicture) {
     private val memory = LruCache<String, ImageBitmap>(KEPT_IN_MEMORY)
 
-    /** Name of the copy, to be kept with the game. Fails if [bytes] are not a picture. */
     suspend fun store(id: String, bytes: ByteArray): String = withContext(Dispatchers.IO) {
         val picture = decode(bytes)
         folder.mkdirs()
-        // Another name each time: the old picture stays in place until the game has the new one.
         val file = File.createTempFile("$id.", ".webp", folder)
         try {
             val isWritten = file.outputStream().use { picture.compress(Bitmap.CompressFormat.WEBP_LOSSY, QUALITY, it) }
@@ -45,10 +38,8 @@ class Covers(private val folder: File, private val decode: (ByteArray) -> Bitmap
         file.name
     }
 
-    /** Null if the picture is gone. */
     suspend fun load(name: String): ImageBitmap? = read(File(folder, name))
 
-    /** Any picture of the phone, such as those of the Steam client. */
     suspend fun read(file: File): ImageBitmap? = memory[file.path] ?: withContext(Dispatchers.IO) {
         try {
             decode(file.inputStream().use(::readPicture)).asImageBitmap().also { memory.put(file.path, it) }
@@ -64,7 +55,6 @@ class Covers(private val folder: File, private val decode: (ByteArray) -> Bitmap
     }
 }
 
-/** The whole file, unless it is too large to be a cover. */
 fun readPicture(input: InputStream): ByteArray {
     val output = ByteArrayOutputStream()
     val buffer = ByteArray(64 * 1024)
@@ -76,7 +66,6 @@ fun readPicture(input: InputStream): ByteArray {
     }
 }
 
-/** Upright, whatever the way the phone was held, and no larger than needed. */
 fun decodePicture(bytes: ByteArray): Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE

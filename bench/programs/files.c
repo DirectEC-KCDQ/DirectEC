@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// The files of a game: next to its program, where they are read, and in the Windows disk.
 #include "check.h"
 
 static void fill(unsigned char *bytes, size_t size)
@@ -30,12 +29,10 @@ static void check_folder(const char *root)
     HANDLE file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
     CHECK(file != INVALID_HANDLE_VALUE);
     CHECK(WriteFile(file, written, SIZE, &size, NULL) && size == SIZE);
-    // Nobody else may open it.
     CHECK(CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL) ==
               INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION);
     CHECK(CloseHandle(file));
 
-    // Games do not care about the case of the names.
     snprintf(other, sizeof other, "%s\\DATA file.bin", folder);
     CharUpperBuffA(other + 3, 5);
     file = CreateFileA(other, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
@@ -48,7 +45,6 @@ static void check_folder(const char *root)
     CloseHandle(file);
     say("  %s: 8 MB written and read in %.1f ms", root, milliseconds() - start);
 
-    // Asynchronous reads, as those of the engines that stream their worlds.
     file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
     HANDLE port = CreateIoCompletionPort(file, NULL, 42, 0);
     OVERLAPPED reads[8] = { 0 }, *done;
@@ -130,7 +126,6 @@ void test_files(void)
 
     GetTempPathA(sizeof temporary, temporary);
     check_folder(temporary);
-    // Where the program is: drive G: on the phone.
     GetModuleFileNameA(NULL, folder, sizeof folder);
     strrchr(folder, '\\')[1] = 0;
     check_folder(folder);
@@ -148,8 +143,6 @@ static BOOL starts_with(const char *path, const char *text)
     return !strcmp(read, text);
 }
 
-// Installers replace files of Windows, that every game shares until then. The bench checks
-// that those of Wine did not change.
 void test_replacing(void)
 {
     static const char path[] = "C:\\windows\\system32\\avicap32.dll", other[] = "C:\\windows\\system32\\avifil32.dll";

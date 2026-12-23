@@ -24,37 +24,23 @@ import kotlinx.serialization.SerializationException
 
 private const val TIMEOUT_MS = 15_000
 
-/** As in `manifest.rs`. */
 private const val LARGEST_MANIFEST = 4 shl 20
 
-/** As in `keyring.rs`: who may sign the manifests. */
 private const val KEYS = "keys.json"
 private val period: Duration = Duration.ofDays(1)
 
-/** What the shared library answered. */
 data class Fetched(
-    /** Whether it has anything for this game. */
     val isKnown: Boolean,
-    /** Shaders this phone did not have. */
     val added: Int,
-    /** Whether they come from the same chips and driver as those of this phone. */
     val isExact: Boolean = true,
-    /** The phones it has something for, when nothing suits this one. */
     val others: List<ShaderProfile> = emptyList(),
 )
 
-/** Bytes received so far, of all that is missing. */
 data class Received(val bytes: Long, val total: Long)
 
-/**
- * The shaders other players met, described in docs/DSD.md. Only the address of the phone and
- * the name of the game reach the server. Nothing is used before the core checked its signature.
- */
 class ShaderLibrary(
     private val core: Core,
-    /** When each manifest was asked for. */
     private val file: File,
-    /** Where the packs wait for the core. */
     private val folder: File,
     private val source: String = SOURCE,
     private val now: () -> Instant = Instant::now,
@@ -62,10 +48,8 @@ class ShaderLibrary(
     private val mutex = Mutex()
     private val mutableProgress = MutableStateFlow<Received?>(null)
 
-    /** Null when nothing is being received. */
     val progress: StateFlow<Received?> = mutableProgress.asStateFlow()
 
-    /** Asks for the manifests of a game once a day, or when the player asked. */
     suspend fun fetch(session: SessionRequest, isAsked: Boolean): Fetched = mutex.withLock {
         val before = core.shaders(session)
         val checked = read().toMutableMap()
@@ -80,7 +64,6 @@ class ShaderLibrary(
                 if (isFresh(stack.manifest) && !isAsked) continue
                 val manifest = withContext(Dispatchers.IO) { text(stack.manifest) }
                 if (manifest != null && !isFresh(KEYS)) {
-                    // A key may have been withdrawn since. Without a list, the core has one.
                     withContext(Dispatchers.IO) { text(KEYS) }?.let { core.trustShaderKeys(it) }
                     checked[KEYS] = time
                 }
@@ -104,7 +87,6 @@ class ShaderLibrary(
         } finally {
             mutableProgress.value = null
             withContext(Dispatchers.IO) {
-                // A damaged pack must be downloaded again.
                 folder.deleteRecursively()
                 write(checked)
             }
@@ -112,13 +94,11 @@ class ShaderLibrary(
         Fetched(isKnown, maxOf(0, after.total.shared - before.total.shared), isExact, others.toList())
     }
 
-    /** What was deleted may be asked for again. */
     suspend fun forget(session: SessionRequest) = mutex.withLock {
         val manifests = core.shaders(session).stacks.map { it.manifest }.toSet()
         withContext(Dispatchers.IO) { write(read() - manifests) }
     }
 
-    /** Null when it does not exist: nobody shared this game yet. */
     private fun text(path: String): String? {
         val connection = URI(source + path).toURL().openConnection() as HttpURLConnection
         try {
@@ -145,7 +125,6 @@ class ShaderLibrary(
         }
     }
 
-    /** Losing it only means one more question. */
     private fun read(): Map<String, Long> = try {
         if (file.exists()) json.decodeFromString(file.readText()) else emptyMap()
     } catch (_: IOException) {

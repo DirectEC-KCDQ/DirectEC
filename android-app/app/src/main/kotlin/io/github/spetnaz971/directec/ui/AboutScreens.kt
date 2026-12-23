@@ -58,7 +58,6 @@ fun AboutScreen(model: AppModel) = LazyColumn(
     item { ScreenTitle(tr("À propos"), model::back) }
     item {
         Panel(Modifier.fillMaxWidth()) {
-            // On white: a part of its name is dark.
             Surface(shape = MaterialTheme.shapes.medium, color = Color.White) {
                 Image(painterResource(R.drawable.logo), tr("Logo de DirectEC"), Modifier.padding(16.dp).height(120.dp))
             }
@@ -77,7 +76,6 @@ fun AboutScreen(model: AppModel) = LazyColumn(
     }
 }
 
-/** What DirectX does on this phone, in a sentence. */
 fun describe(support: DirectX): String = when {
     !support.works && support.version == "12.2" -> tr("Incomplet : les jeux qui l'exigent ne démarreront pas")
     !support.works -> tr("Non compatible avec le pilote du système")
@@ -88,7 +86,6 @@ fun describe(support: DirectX): String = when {
 
 private fun level(support: DirectX) = support.level.ifEmpty { tr("inconnu") }
 
-/** The same facts as on the screen, to be kept or sent. */
 fun deviceReport(hardware: Hardware, probe: Probe): String = buildString {
     appendLine("DirectEC ${BuildConfig.VERSION_NAME}")
     for ((name, value) in deviceFacts(hardware, probe)) appendLine("$name : $value")
@@ -187,7 +184,6 @@ private fun explain(problem: UpdateProblem): String = when (problem) {
     UpdateProblem.Refused -> tr("Échec de la mise à jour. Autorise DirectEC à installer des applications, puis réessaie.")
 }
 
-/** The texts of the application. Titles start with a sharp. */
 @Composable
 fun LegalScreen(model: AppModel, text: LegalText) {
     val assets = LocalContext.current.assets

@@ -26,7 +26,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiTest {
-    /** Text must stay readable for everyone: 4.5 is the AA level of WCAG. */
     @Test
     fun `texts stand out in both modes`() {
         for ((colors, light) in listOf(NightColors to NightLight, DayColors to DayLight)) {
@@ -88,7 +87,6 @@ class UiTest {
             "10 prêts sur 25 shaders. Le reste sera préparé au prochain lancement.",
             describe(ShaderSummary(recorded = 20, shared = 5, compiled = 10)),
         )
-        // Those the driver refused are not to be waited for.
         assertTrue("Aucune compilation" in describe(ShaderSummary(recorded = 20, compiled = 19, refused = 1)))
     }
 
@@ -97,7 +95,6 @@ class UiTest {
         assertNull(messageOf(SessionState.Active("running")))
         assertEquals("Fermeture du jeu…", messageOf(SessionState.Active("running", isClosing = true)))
         assertTrue(messageOf(SessionState.Active("shaders"))!!.startsWith("Préparation des shaders"))
-        // The saves being sent matter more than the game being closed.
         assertTrue(messageOf(SessionState.Active("closing", isClosing = true))!!.startsWith("Synchronisation des sauvegardes"))
     }
 }

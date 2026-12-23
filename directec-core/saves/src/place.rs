@@ -1,42 +1,29 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Where games write their saves.
-//!
-//! A file of a game has a name that does not depend on the phone, such as
-//! `user/Documents/My Games/save.dat`: copies can be moved to another one.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Name of the player in the Windows of Proton. Other builds of Wine choose theirs.
 const PLAYER: &str = "steamuser";
-/// Anything larger is not a save.
 pub(crate) const LARGEST_FILE: u64 = 64 << 20;
 pub(crate) const LARGEST_COPY: u64 = 1 << 30;
 pub(crate) const MOST_FILES: usize = 20_000;
 const DEEPEST: usize = 24;
 
-/// The folder of the game itself, of which only the saves are read.
 const GAME: &str = "game";
-/// How far from the program old games keep their saves.
 const DEEPEST_SAVE_FOLDER: usize = 2;
 
-/// The folders of a game.
 #[derive(Debug, Clone)]
 pub struct Place {
-    /// Its Windows environment.
     pub prefix: PathBuf,
-    /// Where it is installed, for games that write next to their program.
     pub game: Option<PathBuf>,
 }
 
-/// A file that exists now.
 pub(crate) struct Found {
     pub name: String,
     pub path: PathBuf,
     pub bytes: u64,
-    /// Milliseconds since 1970.
     pub modified: u64,
 }
 
@@ -45,7 +32,6 @@ fn is_save_folder(name: &str) -> bool {
     name.starts_with("save") || matches!(name.as_str(), "userdata" | "profiles")
 }
 
-/// Written by programs, but useless on another day.
 fn is_ignored_folder(name: &str) -> bool {
     const IGNORED: [&str; 14] = [
         "temp",
@@ -73,7 +59,6 @@ fn is_ignored_file(name: &str) -> bool {
     end.is_some_and(|end| IGNORED.contains(&end.as_str()))
 }
 
-/// Accepted by Windows and by Android, and going nowhere else.
 fn is_plain(part: &str) -> bool {
     !part.is_empty()
         && part != "."
@@ -83,7 +68,6 @@ fn is_plain(part: &str) -> bool {
 }
 
 impl Place {
-    /// Folder of the player in Windows.
     fn player(&self) -> PathBuf {
         let users = self.prefix.join("drive_c/users");
         let usual = users.join(PLAYER);
@@ -99,7 +83,6 @@ impl Place {
             .unwrap_or(usual)
     }
 
-    /// Name in copies, then folder in the Windows environment.
     fn folders(&self) -> [(&'static str, PathBuf); 7] {
         let player = self.player();
         let drive = self.prefix.join("drive_c");
@@ -114,8 +97,6 @@ impl Place {
         ]
     }
 
-    /// Where a file of a copy goes, None if DirectEC would not have copied it:
-    /// copies may come from someone else.
     pub(crate) fn path_of(&self, name: &str) -> Option<PathBuf> {
         let parts: Vec<&str> = name.split('/').collect();
         let (file, folders) = parts.split_last()?;
@@ -140,8 +121,6 @@ impl Place {
         })
     }
 
-    /// Creates the folder of a file, which must stay in those of the game even
-    /// through links.
     pub(crate) fn prepare(&self, path: &Path) -> io::Result<()> {
         let outside = || io::Error::other(format!("outside of the game: {}", path.display()));
         let folder = path.parent().ok_or_else(outside)?;
@@ -154,7 +133,6 @@ impl Place {
         let is_inside = |folder: &Path| {
             fs::canonicalize(folder).is_ok_and(|real| roots.iter().any(|r| real.starts_with(r)))
         };
-        // Before anything is created: the closest folder that exists.
         let existing = folder.ancestors().find(|folder| folder.exists());
         if !existing.is_some_and(is_inside) {
             return Err(outside());
@@ -166,7 +144,6 @@ impl Place {
         let mut scan = Scan::default();
         let prefix = fs::canonicalize(&self.prefix).unwrap_or_else(|_| self.prefix.clone());
         for (name, folder) in self.folders() {
-            // Windows links some of them to the home folder.
             let Ok(folder) = fs::canonicalize(folder) else {
                 continue;
             };
@@ -187,13 +164,11 @@ impl Place {
 #[derive(Default)]
 pub(crate) struct Scan {
     pub files: Vec<Found>,
-    /// Too large, or too many.
     pub skipped: u32,
     roots: Vec<PathBuf>,
     bytes: u64,
 }
 
-/// Name, path and kind of what a folder holds. Links are left out.
 fn entries(folder: &Path) -> impl Iterator<Item = (String, fs::DirEntry, bool)> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     entries.filter_map(|entry| {

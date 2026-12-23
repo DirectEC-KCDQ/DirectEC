@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! What a task manager shows of the programs of a session, and what it does to
-//! them. Wine follows: its server notices the end of a program, whoever ends it.
 
 use crate::power::HIGH;
 use crate::process::{is_guest, processes};
@@ -12,16 +10,11 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// Half as much processor time as the others when they compete.
 const LOW: i32 = 10;
 const DEEPEST: usize = 64;
-/// Left to a program to end by itself, then to the system to end it.
 const GRACE: Duration = Duration::from_secs(1);
-/// A thread in the middle of a disk access only stops after it.
 const STOP: Duration = Duration::from_millis(500);
-/// Keeps the state of Windows. Without it every program ends.
 const SERVER: &str = "wineserver";
-/// Started by Windows itself.
 const SYSTEM: [&str; 13] = [
     SERVER,
     "conhost.exe",
@@ -40,21 +33,14 @@ const SYSTEM: [&str; 13] = [
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Task {
-    /// Given by Android, not the one Windows shows.
     pub id: i32,
     pub name: String,
-    /// Part of Windows rather than of the game.
     pub is_system: bool,
-    /// Whether ending it alone makes sense.
     pub can_end: bool,
     pub threads: u32,
-    /// Bytes that nothing else shares.
     pub memory: u64,
-    /// Those the system compressed, or wrote elsewhere.
     pub swapped: u64,
-    /// Processor time since the start, in milliseconds, all processors added.
     pub cpu_ms: u64,
-    /// From -20, the first served, to 19.
     pub nice: i32,
 }
 
@@ -63,7 +49,6 @@ pub struct Task {
 pub enum Activity {
     Running,
     Waiting,
-    /// Waits for the disk or a driver, and nothing can interrupt it.
     Blocked,
     Stopped,
     Ended,
@@ -78,19 +63,15 @@ pub struct Thread {
     pub nice: i32,
 }
 
-/// Where a function will continue once the one above it returns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Frame {
-    /// None for code made in memory, as what FEX translates.
     pub module: Option<String>,
-    /// From the start of the module, or of the memory. In hexadecimal.
     pub offset: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Stack {
     pub frames: Vec<Frame>,
-    /// Bytes in use.
     pub used: u64,
 }
 
@@ -121,7 +102,6 @@ struct Stat {
 }
 
 fn parse_stat(line: &str, ticks: u64) -> Option<Stat> {
-    // The name may hold spaces and parentheses.
     let (before, after) = line.rsplit_once(')')?;
     let name = before.split_once('(')?.1.to_owned();
     let fields: Vec<&str> = after.split_ascii_whitespace().collect();
@@ -142,27 +122,23 @@ fn parse_stat(line: &str, ticks: u64) -> Option<Stat> {
 }
 
 fn stat(folder: &str) -> Option<Stat> {
-    // SAFETY: only reads a number of the system.
     let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     let line = fs::read(format!("{folder}/stat")).ok()?;
     let ticks = u64::try_from(ticks).ok().filter(|ticks| *ticks > 0)?;
     parse_stat(&String::from_utf8_lossy(&line), ticks)
 }
 
-/// The Windows program among the arguments, else the program itself.
 fn program_name(arguments: &[u8]) -> Option<String> {
     let arguments: Vec<_> = (arguments.split(|byte| *byte == 0))
         .map(String::from_utf8_lossy)
         .filter(|argument| !argument.is_empty())
         .collect();
     let windows = (arguments.iter()).find(|one| one.to_ascii_lowercase().ends_with(".exe"));
-    // The first one is the linker of Android.
     let path = windows.or(arguments.get(1)).or(arguments.first())?;
     let name = path.rsplit(['/', '\\']).next()?;
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Bytes, from a line such as `RssAnon:   1024 kB`.
 fn kilobytes(status: &str, name: &str) -> Option<u64> {
     let line = status.lines().find_map(|line| line.strip_prefix(name))?;
     let number = line.trim_start_matches(':').trim().strip_suffix("kB")?;
@@ -194,7 +170,6 @@ fn describe(id: i32) -> Option<Task> {
     })
 }
 
-/// Nothing outside of the session can be reached, whatever the number.
 fn check(id: i32, is_guest: &impl Fn(&Path) -> bool) -> io::Result<()> {
     if processes(is_guest).contains(&id) {
         return Ok(());
@@ -230,7 +205,6 @@ fn threads_of(id: i32) -> io::Result<Vec<Thread>> {
     Ok(threads.collect())
 }
 
-/// Ends a program without asking it, as the task manager of Windows does.
 pub fn end(id: i32) -> io::Result<()> {
     end_if(id, is_guest)
 }
@@ -241,10 +215,8 @@ fn end_if(id: i32, is_guest: impl Fn(&Path) -> bool) -> io::Result<()> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     for signal in [libc::SIGTERM, libc::SIGKILL] {
-        // SAFETY: no memory is involved, and the program is one of the session.
         if unsafe { libc::kill(id, signal) } != 0 {
             let error = io::Error::last_os_error();
-            // Gone meanwhile.
             let is_gone = error.raw_os_error() == Some(libc::ESRCH);
             return if is_gone { Ok(()) } else { Err(error) };
         }
@@ -259,7 +231,6 @@ fn end_if(id: i32, is_guest: impl Fn(&Path) -> bool) -> io::Result<()> {
     Err(io::ErrorKind::TimedOut.into())
 }
 
-/// For all the threads of a program, and those they will start.
 pub fn set_priority(id: i32, priority: Priority) -> io::Result<()> {
     check(id, &is_guest)?;
     set_priority_of(id, priority)
@@ -267,7 +238,6 @@ pub fn set_priority(id: i32, priority: Priority) -> io::Result<()> {
 
 fn set_priority_of(id: i32, priority: Priority) -> io::Result<()> {
     for thread in threads_of(id)? {
-        // SAFETY: no memory is involved. A thread is named like a process there.
         let result =
             unsafe { libc::setpriority(libc::PRIO_PROCESS, thread.id as _, priority.nice()) };
         if result != 0 {
@@ -280,7 +250,6 @@ fn set_priority_of(id: i32, priority: Priority) -> io::Result<()> {
     Ok(())
 }
 
-/// What a thread is doing. It is stopped for less than a millisecond.
 pub fn stack(id: i32, thread: i32) -> io::Result<Stack> {
     check(id, &is_guest)?;
     stack_of(id, thread)
@@ -290,7 +259,6 @@ fn stack_of(id: i32, thread: i32) -> io::Result<Stack> {
     if !Path::new(&format!("/proc/{id}/task/{thread}")).exists() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "no such thread"));
     }
-    // The system lets go of the thread when the one that holds it ends, whatever happens.
     std::thread::scope(|scope| {
         let reader = std::thread::Builder::new()
             .name("directec-stack".into())
@@ -308,7 +276,6 @@ struct Registers {
 fn walk(id: i32, thread: i32) -> io::Result<Stack> {
     let memory = fs::File::open(format!("/proc/{id}/mem"))?;
     let registers = stop(thread)?;
-    // The high bits may hold a signature of the address.
     let address = |value: u64| value & 0xffff_ffff_ffff;
     let read = |at: u64| {
         let mut bytes = [0; 8];
@@ -325,14 +292,12 @@ fn walk(id: i32, thread: i32) -> io::Result<Stack> {
             break;
         }
         places.push(address(code));
-        // A stack only goes one way: anything else is not a frame.
         if next <= frame {
             break;
         }
         frame = next;
     }
     let maps = fs::read_to_string(format!("/proc/{id}/maps"));
-    // SAFETY: the thread was stopped by this one. Its memory is not touched.
     unsafe { libc::ptrace(libc::PTRACE_DETACH, thread, NOTHING, NOTHING) };
     let regions = parse_maps(&maps?);
     let region = |at: u64| {
@@ -358,7 +323,6 @@ struct Region {
     start: u64,
     end: u64,
     offset: u64,
-    /// Of its file.
     name: Option<String>,
 }
 
@@ -400,16 +364,12 @@ fn registers(raw: &libc::user_regs_struct) -> Registers {
     }
 }
 
-/// Requests of Linux that `libc` does not name for Android.
 const SEIZE: u32 = 0x4206;
 const INTERRUPT: u32 = 0x4207;
 const NOTHING: *mut libc::c_void = std::ptr::null_mut();
 
-/// Holds a thread until this one lets it go, or ends.
 fn stop(thread: i32) -> io::Result<Registers> {
     const REGISTERS: usize = 1;
-    // SAFETY: the only memory written is `status`, `raw` and `vector`, which live
-    // through the calls and have the size they announce. Zeros are valid registers.
     unsafe {
         if libc::ptrace(SEIZE as _, thread, NOTHING, NOTHING) != 0
             || libc::ptrace(INTERRUPT as _, thread, NOTHING, NOTHING) != 0
@@ -450,7 +410,6 @@ mod tests {
         fn start() -> Self {
             let child = Command::new("sleep").arg("60").stdin(Stdio::null()).spawn();
             let sleeper = Self(child.unwrap());
-            // Until it is no longer a copy of this program.
             while threads_of(sleeper.id()).unwrap()[0].name != "sleep" {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -522,7 +481,6 @@ mod tests {
         assert!(describe(id).is_none());
     }
 
-    /// The state of the programs is the same before and after.
     #[test]
     fn the_stack_of_a_thread_is_read_without_ending_it() {
         let mut sleeper = Sleeper::start();

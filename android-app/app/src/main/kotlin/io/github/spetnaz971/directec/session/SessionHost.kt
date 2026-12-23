@@ -24,7 +24,6 @@ import kotlinx.coroutines.flow.update
 
 private const val EVENT_WAIT_MS = 1_000
 
-/** How the mouse is to behave. */
 data class Pointer(val isLocked: Boolean, val cursor: String)
 
 data class ShaderProgress(val done: Int, val total: Int)
@@ -32,18 +31,15 @@ data class ShaderProgress(val done: Int, val total: Int)
 sealed interface SessionState {
     data object Idle : SessionState
 
-    /** `phase` is preparing, booting, shaders, running or closing. */
     data class Active(
         val phase: String,
         val isClosing: Boolean = false,
-        /** Null when they are not being prepared. */
         val shaders: ShaderProgress? = null,
     ) : SessionState
 
     data class Over(val failure: Failure?, val findings: List<Finding>, val exit: Exit? = null) : SessionState
 }
 
-/** The session of this process. It outlives the screen that shows it. */
 object SessionHost {
     private val FREE_POINTER = Pointer(isLocked = false, cursor = "default")
 
@@ -55,15 +51,12 @@ object SessionHost {
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
     val pointer: StateFlow<Pointer> = mutablePointer.asStateFlow()
 
-    /** The last strength the game asked for each controller: missing the end of one would never stop it. */
     val rumbles: StateFlow<Map<Int, Rumble>> = mutableRumbles.asStateFlow()
 
-    /** Each text that a program copies. */
     val copies: SharedFlow<String> = mutableCopies.asSharedFlow()
 
     val isActive: Boolean get() = mutableState.value is SessionState.Active
 
-    /** [refresh] is in millihertz. */
     fun start(request: String, surface: Surface, width: Int, height: Int, refresh: Int, phone: Phone) {
         try {
             val about = json.encodeToString(phone)
@@ -78,7 +71,6 @@ object SessionHost {
         thread(name = "session-events") { follow() }
     }
 
-    /** Asks the game to stop; [state] tells when it did. */
     fun close() {
         val current = mutableState.value
         if (current !is SessionState.Active) return
@@ -86,13 +78,10 @@ object SessionHost {
         NativeCore.cancelSession()
     }
 
-    /** The controller of this place left, or changed hands. */
     fun forgetRumble(slot: Int) = mutableRumbles.update { it - slot }
 
-    /** The rest of the shaders will be compiled while playing, as without DirectEC. */
     fun skipShaders() = NativeCore.skipShaders()
 
-    /** The next session starts afresh. */
     fun reset() {
         if (!isActive) mutableState.value = SessionState.Idle
     }
@@ -115,7 +104,6 @@ object SessionHost {
                 }
                 "pointer" -> mutablePointer.value = Pointer(event.isLocked, event.cursor ?: "default")
                 "copied" -> event.text?.let(mutableCopies::tryEmit)
-                // Wine limits them to a second, which Windows does not: the time is ignored.
                 "rumble" -> mutableRumbles.update { it + (event.slot to Rumble(event.low, event.high)) }
                 "ended", "failed" -> {
                     val log = json.decodeFromString<SessionLog>(NativeCore.log(0, 1))

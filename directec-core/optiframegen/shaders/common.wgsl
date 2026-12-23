@@ -1,15 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Shared by all the passes: each draws one triangle that covers its target.
 
 struct Pass {
-    /// Size of a texel of the target, in texture coordinates.
     texel: vec2<f32>,
-    /// Size of a pixel of the game.
     pixel: vec2<f32>,
-    /// When the generated image is shown: 0 is the previous image, 1 the new one.
     time: f32,
-    /// 0 for the coarsest search, 1 for those that start from another one.
     seeded: f32,
 }
 

@@ -50,13 +50,10 @@ import io.github.spetnaz971.directec.data.StoreGame
 import java.io.File
 import kotlinx.coroutines.launch
 
-/** Shape of a game box. */
 const val COVER_RATIO = 2f / 3f
 
-/** Wider than that, a picture cut to the shape of a box shows nothing any more. */
 private const val WIDEST_CUT = 0.9f
 
-/** Middle of what is drawn over a title, from the top. */
 private const val TITLED_CENTER = 0.4f
 
 @Composable
@@ -71,10 +68,8 @@ fun FileCover(covers: Covers, name: String, path: String?, modifier: Modifier = 
     Cover(name, picture, isIcon = false, modifier)
 }
 
-/** The picture of a game, or its initials on the colours of DirectEC, higher when a title [isTitled] lies below. */
 @Composable
 fun Cover(name: String, picture: ImageBitmap?, isIcon: Boolean, modifier: Modifier = Modifier, isTitled: Boolean = false) {
-    // Always the same for a game, slightly different from its neighbours.
     val shift = (name.hashCode() and 0xFF) / 255f
     val top = Color(0xFFFF8A2B).copy(green = 0.42f + 0.16f * shift)
     val brush = Brush.linearGradient(listOf(top, Color(0xFF6A2300), Color(0xFF120A06)))
@@ -83,7 +78,6 @@ fun Cover(name: String, picture: ImageBitmap?, isIcon: Boolean, modifier: Modifi
             picture == null -> Text(
                 initials(name),
                 Modifier.offset(y = if (isTitled) maxHeight * (TITLED_CENTER - 0.5f) else 0.dp),
-                // Three wide letters fit, whatever the size of the cover.
                 fontSize = with(LocalDensity.current) { (maxWidth * 0.26f).toSp() },
                 fontFamily = Outfit,
                 fontWeight = FontWeight.Black,
@@ -97,7 +91,6 @@ fun Cover(name: String, picture: ImageBitmap?, isIcon: Boolean, modifier: Modifi
                 contentScale = ContentScale.Fit,
             )
             picture.width > picture.height * WIDEST_CUT -> {
-                // The whole picture, on an enlarged one that fills the rest.
                 Image(picture, null, Modifier.fillMaxSize().blur(16.dp), contentScale = ContentScale.Crop, alpha = 0.6f)
                 Image(picture, null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
             }
@@ -106,7 +99,6 @@ fun Cover(name: String, picture: ImageBitmap?, isIcon: Boolean, modifier: Modifi
     }
 }
 
-/** Four tiles that come apart on the left, like those of the logo. */
 private fun DrawScope.tiles(center: Float) {
     val side = size.width * 0.42f
     val gap = size.width * 0.03f
@@ -122,13 +114,11 @@ private fun DrawScope.tiles(center: Float) {
     }
 }
 
-/** Distance to the tile, height and size, in parts of a tile. */
 private val Crumbs = listOf(
     Triple(0.2f, 0.12f, 0.14f), Triple(0.24f, 0.42f, 0.14f), Triple(0.19f, 0.72f, 0.14f),
     Triple(0.4f, 0.26f, 0.1f), Triple(0.42f, 0.6f, 0.1f), Triple(0.56f, 0.45f, 0.07f),
 )
 
-/** The three ways to change a cover. */
 @Composable
 fun CoverDialog(model: AppModel, game: Game, onClose: () -> Unit) {
     var isSearching by remember { mutableStateOf(false) }
@@ -172,7 +162,6 @@ private sealed interface Search {
 
     data object Running : Search
 
-    /** Null if Steam did not answer. */
     data class Done(val games: List<StoreGame>?) : Search
 }
 
@@ -224,7 +213,6 @@ private fun StoreDialog(model: AppModel, game: Game, onClose: () -> Unit) {
     )
 }
 
-/** Asked once, when it would be useful. */
 @Composable
 fun CoverQuestion(model: AppModel) = Panel(Modifier.fillMaxWidth(), tr("Ajouter des pochettes ?")) {
     Text(tr("DirectEC peut les chercher sur la boutique Steam. Seul le nom du jeu est envoyé, sans compte."))

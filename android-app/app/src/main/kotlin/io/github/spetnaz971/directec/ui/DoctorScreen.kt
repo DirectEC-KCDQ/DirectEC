@@ -47,16 +47,12 @@ import io.github.spetnaz971.directec.data.DoctorState
 import io.github.spetnaz971.directec.data.DoctorWork
 import io.github.spetnaz971.directec.data.Game
 
-/** The most recent ones: a game is examined after it was played. */
 private const val SHOWN_GAMES = 8
 
-/** After the title and the questions. */
 private const val FIRST_RESULT = 2
 
-/** Of the word "Doctor" in the picture of the doctor. Readable on both backgrounds. */
 private val DoctorBlue = Color(0xFF037FE3)
 
-/** What the player may see, by the names of the core. */
 private val symptoms get() = listOf(
     null to tr("Détection automatique"),
     "crash" to tr("Plantage"),
@@ -86,7 +82,6 @@ private fun certaintyOf(cause: Cause): String = when (cause.certainty) {
     else -> tr("Possible")
 }
 
-/** Finds why a game fails, and repairs it. Nothing starts by itself, and never during a game. */
 @Composable
 fun DoctorScreen(model: AppModel) {
     val games by model.library.games.collectAsStateWithLifecycle()
@@ -94,10 +89,8 @@ fun DoctorScreen(model: AppModel) {
     val modules by produceState(emptyList<WindowsModule>()) { value = model.modules() }
     var chosen by rememberSaveable { mutableStateOf(state.gameId) }
     var symptom by rememberSaveable { mutableStateOf(state.symptom) }
-    // One of them may have been removed.
     val game = games.find { it.id == chosen } ?: games.firstOrNull()
     val place = rememberLazyListState()
-    // In landscape, what was found is below the screen.
     LaunchedEffect(state.consultation) { if (state.consultation != null) place.animateScrollToItem(FIRST_RESULT) }
     LazyColumn(Modifier.fillMaxSize(), place, screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { Header() }
@@ -173,7 +166,6 @@ private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorS
     val catalog by model.setup.catalog.collectAsStateWithLifecycle()
     val states by model.setup.states.collectAsStateWithLifecycle()
     var asked by remember { mutableStateOf<Treatment?>(null) }
-    // Those that touch the files of the game ask first.
     val treat = { treatment: Treatment ->
         if (treatment.files.isEmpty()) model.treat(game, cause, treatment) else asked = treatment
     }
@@ -222,7 +214,6 @@ private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorS
     }
 }
 
-/** A treatment, in the words of the player. [key] is `kind=version` or `module=name`. */
 private fun nameOf(key: String, label: String, files: List<String>, catalog: List<CatalogEntry>, modules: List<WindowsModule>): String {
     val value = key.substringAfter('=')
     return when {

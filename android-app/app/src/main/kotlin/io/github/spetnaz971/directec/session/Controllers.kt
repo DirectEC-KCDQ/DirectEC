@@ -15,14 +15,11 @@ import kotlin.math.roundToInt
 private const val SLOTS = 8
 private const val TOUCH = Int.MIN_VALUE
 
-/** Something the player holds. */
 data class Peripheral(
     val id: Int,
     val name: String,
     val kind: Kind,
-    /** From 1, null for what is not a controller of the game. */
     val player: Int? = null,
-    /** In hundredths, null when it is not told. */
     val battery: Int? = null,
     val vibrates: Boolean = false,
 ) {
@@ -34,7 +31,6 @@ data class Peripheral(
     }
 }
 
-/** Where the state of the controllers goes. */
 interface PadSink {
     fun send(slot: Int, vendor: Int, product: Int, version: Int, buttons: Int, axes: ShortArray, name: String)
 
@@ -48,7 +44,6 @@ object CorePads : PadSink {
     override fun gone(slot: Int) = NativeCore.gamepadGone(slot)
 }
 
-/** Gives the controllers of the phone to the game. Belongs to the main thread. */
 class Controllers(
     private val input: InputManager,
     private val actsAsXbox: Boolean,
@@ -69,7 +64,6 @@ class Controllers(
             players.values.forEach(::send)
         }
 
-    /** Someone plays with a controller, real or drawn. */
     val isUsed: Boolean get() = players.isNotEmpty()
 
     fun seatOf(slot: Int): Seat? = players.values.find { it.slot == slot }?.let { Seat(it.motor) }
@@ -78,7 +72,6 @@ class Controllers(
 
     private val physicalCount: Int get() = players.keys.count { it != TOUCH }
 
-    /** To be called once the session exists. */
     fun start() {
         input.registerInputDeviceListener(this, null)
         input.inputDeviceIds.forEach(::onInputDeviceAdded)
@@ -104,8 +97,6 @@ class Controllers(
     }
 
     internal fun plug(id: Int, vendor: Int, product: Int, name: String, state: PadState, motor: Motor?) {
-        // The first controller takes the place of the one on the screen: many games only
-        // listen to the first player. For the game, an Xbox controller remains the same one.
         if (physicalCount == 0) {
             if (actsAsXbox) players -= TOUCH else remove(TOUCH)
         }
@@ -120,11 +111,9 @@ class Controllers(
 
     override fun onInputDeviceChanged(deviceId: Int) = Unit
 
-    /** Returns false if the event is not from a controller. */
     fun key(event: KeyEvent): Boolean {
         val player = players[event.deviceId] ?: return false
         if (!player.state.key(event.keyCode, event.action == KeyEvent.ACTION_DOWN)) return false
-        // Keys repeat while held, buttons do not.
         if (event.repeatCount == 0) send(player)
         return true
     }
@@ -137,20 +126,16 @@ class Controllers(
         return true
     }
 
-    /** The controller drawn on the screen is one more player, or the first one. */
     fun touch(buttons: Int, axes: ShortArray) {
         val isIdle = buttons == 0 && axes.all { it == 0.toShort() }
-        // Fingers that leave do not plug a controller in.
         if (isIdle && TOUCH !in players) return
         val player = players[TOUCH] ?: add(TOUCH, XBOX_VENDOR, XBOX_PRODUCT, XBOX_NAME, PadState(), null) ?: return
         player.state.set(buttons, axes)
         send(player)
     }
 
-    /** Turns the right stick of the first player, from -1 to 1, on top of the thumb. */
     fun aim(x: Float, y: Float) {
         val length = hypot(x, y)
-        // Games ignore the first part of the course of a stick.
         val factor = if (length == 0f) 0f else (IGNORED + (1 - IGNORED) * minOf(length, 1f)) / length
         if (aimX == x * factor && aimY == y * factor) return
         aimX = x * factor
@@ -158,7 +143,6 @@ class Controllers(
         players.values.minByOrNull { it.slot }?.let(::send)
     }
 
-    /** What is connected to the phone, controllers first. */
     fun peripherals(): List<Peripheral> = input.inputDeviceIds.toList().mapNotNull { id ->
         val device = input.getInputDevice(id) ?: return@mapNotNull null
         val kind = when {
@@ -175,7 +159,6 @@ class Controllers(
 
     fun removeTouch() = remove(TOUCH)
 
-    /** Nothing stays pressed while the player is elsewhere. */
     fun release() = players.values.forEach {
         it.state.release()
         send(it)
@@ -206,7 +189,6 @@ class Controllers(
         }
         val state = player.state
         val axes = Pad.tune(state.axes, settings.stickSpeed, settings.deadZone)
-        // The buttons of the screen have commands of their own: see [TouchPadState].
         val isDrawn = players[TOUCH] === player
         val buttons = if (isDrawn) state.buttons else Pad.translate(state.buttons, axes, settings.buttons)
         if (players.values.minOf { it.slot } == player.slot) {

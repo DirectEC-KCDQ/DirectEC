@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Which extensions are ours, the driver's, or hidden.
 
 use ash::vk;
 use std::ffi::CStr;
 
 pub type Extension = (&'static CStr, u32);
 
-/// Colours other than sRGB may only be named to programs that ask for it.
 pub const COLOUR_SPACES: &CStr = c"VK_EXT_swapchain_colorspace";
 
-/// Added to those of the instance.
 pub const INSTANCE: [Extension; 7] = [
     (c"VK_KHR_surface", 25),
     (c"VK_KHR_wayland_surface", 6),
@@ -21,7 +18,6 @@ pub const INSTANCE: [Extension; 7] = [
     (COLOUR_SPACES, 5),
 ];
 
-/// Added to those of the device.
 pub const DEVICE: [Extension; 6] = [
     (c"VK_KHR_swapchain", 70),
     (c"VK_KHR_swapchain_mutable_format", 1),
@@ -31,7 +27,6 @@ pub const DEVICE: [Extension; 6] = [
     (c"VK_KHR_present_wait", 1),
 ];
 
-/// Needed from the driver to share images and fences with the compositor.
 pub const REQUIRED: [&CStr; 4] = [
     c"VK_ANDROID_external_memory_android_hardware_buffer",
     c"VK_EXT_queue_family_foreign",
@@ -39,15 +34,12 @@ pub const REQUIRED: [&CStr; 4] = [
     c"VK_KHR_external_semaphore_fd",
 ];
 
-/// Reserved to the loader of Android.
 const HIDDEN: [&CStr; 1] = [c"VK_ANDROID_native_buffer"];
 
 fn name(properties: &vk::ExtensionProperties) -> &CStr {
     properties.extension_name_as_c_str().unwrap_or_default()
 }
 
-/// What the application is told: the driver's extensions, then ours. Ours win
-/// over homonyms, whose functions are intercepted anyway.
 pub fn advertise(
     driver: &[vk::ExtensionProperties],
     ours: &[Extension],
@@ -68,8 +60,6 @@ pub fn advertise(
     list
 }
 
-/// What the driver is asked: the extensions requested by the application
-/// without ours, and with those we need.
 pub fn forward<'a>(
     requested: &[&'a CStr],
     ours: &[Extension],
@@ -88,14 +78,8 @@ pub fn forward<'a>(
     list
 }
 
-/// Implements the calling convention of `vkEnumerate*`: without `output`, tells
-/// the number of items; otherwise fills as many as fit.
-///
-/// # Safety
-/// `count` must be valid, and `output` null or valid for `*count` items.
 pub unsafe fn enumerate<T: Copy>(items: &[T], count: *mut u32, output: *mut T) -> vk::Result {
     let available = items.len() as u32;
-    // SAFETY: valid according to the caller.
     unsafe {
         if output.is_null() {
             *count = available;
@@ -170,7 +154,6 @@ mod tests {
         let items = [1, 2, 3];
         let mut count = 0;
         let mut output = [0; 3];
-        // SAFETY: every pointer is valid for the given count.
         unsafe {
             assert_eq!(
                 enumerate(&items, &mut count, std::ptr::null_mut()),

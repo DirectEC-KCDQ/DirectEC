@@ -46,7 +46,6 @@ import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Need
 import io.github.spetnaz971.directec.data.Rotation
 
-/** Components to install before the first game, null while unknown. */
 @Composable
 fun missingComponents(model: AppModel): List<Need>? {
     val installed by model.setup.installed.collectAsStateWithLifecycle()
@@ -87,7 +86,6 @@ fun GamesScreen(model: AppModel) {
     }
 }
 
-/** How the menus are held, one press away. « Automatique » stays in the settings. */
 @Composable
 private fun RotationToggle(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
@@ -106,7 +104,6 @@ private fun Welcome() = Panel(Modifier.fillMaxWidth(), tr("Bienvenue")) {
     Help(tr("Tout dossier contenant un fichier .exe et ses données. Sans compte ni publicité."))
 }
 
-/** First steps: what games need, in one button when it can be downloaded. */
 @Composable
 fun SetupPanel(model: AppModel, missing: List<Need>) {
     val states by model.setup.states.collectAsStateWithLifecycle()
@@ -133,7 +130,6 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
     }
 }
 
-/** The cover is the card: its name lies on its lower part, always readable. */
 @Composable
 private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
@@ -172,7 +168,6 @@ private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
 
 private val Shade = Brush.verticalGradient(0f to Color(0x40000000), 0.25f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Color(0xB8000000), 1f to Color(0xE6000000))
 
-/** Readable on any picture. */
 @Composable
 private fun CoverBadge(text: String) = Surface(shape = MaterialTheme.shapes.small, color = Color(0xB3120A06), contentColor = Color(0xFFFFDCC4)) {
     Text(text, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)

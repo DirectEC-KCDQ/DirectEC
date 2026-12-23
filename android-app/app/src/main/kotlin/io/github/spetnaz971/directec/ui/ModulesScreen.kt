@@ -31,29 +31,23 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/** What Wine already does by itself, for those who look for it. */
 private val included get() = listOf(
     tr("DirectX 1 à 12"), tr("DirectInput et XInput"), tr("DirectSound, DirectMusic et DirectPlay"),
     tr("DirectShow et Media Foundation"), tr("XAudio 2.8 et 2.9"), tr("D3DCompiler 46 et 47"), "GDI+", tr("WinHTTP et WinINet"),
     tr("MSXML 3, 4 et 6"), "MSPatchA",
 )
 
-/** A module, as things are for a game. */
 private class Offer(
     val module: WindowsModule,
     val isOn: Boolean,
-    /** Wine has nothing instead. */
     val isNeeded: Boolean,
     val isUsed: Boolean,
-    /** What remains to be downloaded. */
     val missing: List<CatalogEntry>,
-    /** Installed, but no game has used it yet. */
     val isNew: Boolean,
 )
 
 private fun JsonObject.texts(key: String): List<String> = (this[key] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
 
-/** Null while unknown. */
 @Composable
 private fun offers(model: AppModel, game: Game, resolved: Resolved?): List<Offer>? {
     val modules by produceState<List<WindowsModule>?>(null) {
@@ -73,7 +67,6 @@ private fun offers(model: AppModel, game: Game, resolved: Resolved?): List<Offer
     return modules?.mapNotNull { module ->
         val absent = module.packagesFor(game.is32Bit).filter { it !in present }
         val entries = absent.mapNotNull { id -> catalog.components.find { it.id == id } }
-        // Nothing to download it from.
         if (entries.size < absent.size) return@mapNotNull null
         Offer(
             module,
@@ -86,7 +79,6 @@ private fun offers(model: AppModel, game: Game, resolved: Resolved?): List<Offer
     }
 }
 
-/** Downloads what modules lack. Hidden while it works: see [Progress]. */
 @Composable
 private fun InstallButton(model: AppModel, entries: List<CatalogEntry>, isMain: Boolean = false, onStart: () -> Unit = {}) {
     val states by model.setup.states.collectAsStateWithLifecycle()
@@ -105,7 +97,6 @@ private fun Progress(model: AppModel, entries: List<CatalogEntry>) {
     for (entry in entries) states[entry.id]?.let { InstallProgress(entry.name, it) }
 }
 
-/** Shown before the button to play: without these, the game cannot start. */
 @Composable
 fun MissingModules(model: AppModel, game: Game, resolved: Resolved) {
     val missing = offers(model, game, resolved)?.filter { it.isOn && it.missing.isNotEmpty() }
@@ -119,7 +110,6 @@ fun MissingModules(model: AppModel, game: Game, resolved: Resolved) {
     }
 }
 
-/** Libraries of Microsoft for the games that do not get along with those of Wine. */
 @Composable
 fun ModulesScreen(model: AppModel, id: String) {
     val games by model.library.games.collectAsStateWithLifecycle()

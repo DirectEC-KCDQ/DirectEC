@@ -5,7 +5,6 @@ use super::*;
 const HZ60: Nanos = 16_666_667;
 const HZ120: Nanos = 8_333_333;
 
-/// Deterministic noise in `[-1, 1]`, so failures are reproducible.
 struct Noise(u64);
 impl Noise {
     fn next(&mut self) -> f64 {
@@ -16,15 +15,12 @@ impl Noise {
     }
 }
 
-/// Runs a game that needs `cost(i)` ns per frame on a panel that latches each
-/// frame exactly when planned. Returns the visible timestamps.
 fn simulate(pacer: &mut Pacer, frames: usize, mut cost: impl FnMut(usize) -> Nanos) -> Vec<Nanos> {
     let mut now: Nanos = 1_000_000_000;
     pacer.on_vsync(now);
     let mut shown = Vec::new();
     let mut in_flight: Vec<PresentPlan> = Vec::new();
     for i in 0..frames {
-        // Back-pressure: the producer sleeps until a slot is free.
         while pacer.must_throttle() {
             let plan = in_flight.remove(0);
             if plan.present_at > now {
@@ -138,7 +134,6 @@ fn the_rate_recovers_after_a_heavy_scene() {
     assert_eq!(pacer.divisor(), 1);
 }
 
-/// Such a game never draws faster than it is shown: its rate alone tells nothing.
 #[test]
 fn the_rate_recovers_even_if_the_game_waits_for_the_screen() {
     let mut pacer = Pacer::new(PacerConfig::default());
@@ -156,7 +151,6 @@ fn the_rate_recovers_even_if_the_game_waits_for_the_screen() {
     assert!(time < 12_000_000_000, "after {time} ns");
 }
 
-/// The time of the graphics processor looks like a wait: such a game seems to have time.
 #[test]
 fn a_rate_the_game_cannot_keep_is_tried_less_and_less() {
     let mut pacer = Pacer::new(PacerConfig::default());
@@ -171,7 +165,6 @@ fn a_rate_the_game_cannot_keep_is_tried_less_and_less() {
         pacer.on_presented(plan.frame_id, now);
         shown.push(now);
     }
-    // Two refresh periods for each image, but for the attempts.
     let steady = |gaps: &[Nanos]| {
         let count = gaps
             .iter()
@@ -217,7 +210,6 @@ fn two_frames_never_target_the_same_vsync() {
     pacer.on_vsync(1_000_000_000);
     let mut last = 0;
     for i in 0..50 {
-        // The game bursts four frames in the same millisecond.
         let plan = pacer.plan(1_000_000_000 + i / 4 * HZ60 + i * 1_000);
         assert!(plan.present_at - last > HZ60 / 2);
         last = plan.present_at;
@@ -240,7 +232,6 @@ fn a_game_without_any_brake_keeps_to_the_ceiling() {
         target_fps: Some(60.0),
         ..*pacer.config()
     });
-    // Nothing tells the game that its frames were shown.
     let mut now = 1_002_000_000;
     let mut shown = Vec::new();
     for _ in 0..100 {
@@ -305,8 +296,6 @@ fn divisors_tolerate_fractional_refresh_rates() {
     assert_eq!(divisor_for(f64::NAN, 60.0), 1);
 }
 
-/// Runs a game whose images are completed with generated ones. Returns when each one is
-/// visible, with the moment of the game it shows, in frames.
 fn simulate_filled(
     pacer: &mut Pacer,
     factor: u32,
@@ -317,7 +306,6 @@ fn simulate_filled(
     let mut shown = Vec::new();
     let mut in_flight: Vec<PresentPlan> = Vec::new();
     for frame in 0..600 {
-        // Two frames of the game at most, whatever is generated.
         while in_flight.len() >= 2 {
             let plan = in_flight.remove(0);
             if plan.present_at > now {
@@ -350,7 +338,6 @@ fn at_120_hz() -> Pacer {
 
 #[test]
 fn generated_images_double_a_game_at_half_the_rate() {
-    // About 60 images per second, on a screen that displays 120.
     let shown = simulate_filled(&mut at_120_hz(), 2, |_| 14_000_000);
     for pair in shown[100..].windows(2) {
         assert!((pair[1].0 - pair[0].0 - HZ120).abs() < 1_000, "{pair:?}");
@@ -358,8 +345,6 @@ fn generated_images_double_a_game_at_half_the_rate() {
     }
 }
 
-/// 40 images per second leave three refreshes for each: two images cannot last the same
-/// time, but what they show goes on at the speed of the clock.
 #[test]
 fn motion_stays_steady_when_images_do_not_last_the_same_time() {
     for factor in [2, 3, 4] {
@@ -389,7 +374,6 @@ fn a_late_frame_still_gets_its_images() {
     });
     assert!(shown.windows(2).all(|pair| pair[1].0 > pair[0].0));
     assert!(shown.windows(2).all(|pair| pair[1].1 > pair[0].1));
-    // The pacer needs a dozen frames to see that the game is not as fast as the screen.
     assert!(shown.len() >= 1_200 - 12, "{}", shown.len());
 }
 

@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-//! Cuts recipes in small archives, in the order they are used in the game.
-//!
-//! A pack only needs those before it: any number of them can be downloaded and compiled,
-//! starting with the first minutes of the game.
 
 use crate::foz::{Archive, Key, Kind, Writer};
 use crate::recipes::{read, Collection};
@@ -12,9 +8,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Wanted size of a pack: about one scene, so that little is downloaded again when one grows.
 pub const SIZE: u64 = 512 << 10;
-/// A single pipeline may be larger than a pack.
 pub const LARGEST: u64 = 8 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,8 +19,6 @@ pub struct Cut {
     pub pipelines: Vec<Key>,
 }
 
-/// Writes `pipelines` to `<folder>/<number>.foz`, with all they need that is not in
-/// `known`, until `room` bytes are used. Damaged or incomplete ones are left out.
 pub fn cut(
     collection: &mut Collection,
     pipelines: &[Key],
@@ -88,8 +80,6 @@ fn finish((path, writer, pipelines): (PathBuf, Writer, Vec<Key>)) -> Result<Cut>
     })
 }
 
-/// Reads every recipe of packs that come from someone else. Each pack must be complete
-/// with those before it, and hold nothing that no pipeline needs.
 pub fn check(paths: &[PathBuf]) -> Result<Collection> {
     let mut collection = Collection::default();
     let mut used = HashSet::new();
@@ -140,13 +130,11 @@ mod tests {
         assert_eq!(checked.pipelines(), pipelines);
         assert_eq!(checked.applications().len(), 9);
 
-        // The end is left out rather than going over the limit.
         let room = cuts[0].bytes / 2;
         let some = cut(&mut collection, &pipelines, &nothing, folder.path(), room).unwrap();
         assert_eq!(some[0].pipelines, pipelines[..some[0].pipelines.len()]);
         assert!(some[0].bytes <= room + 16 && some[0].pipelines.len() > 2);
 
-        // What is known is not written again.
         let known: HashSet<Key> = checked.keys().collect();
         let source = archive(folder.path().join("b.foz"), 1..=10);
         let mut more = Collection::open([source]).unwrap();

@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
-# Builds the SPIR-V validator of Khronos, which must know what current translators use.
-# usage: build_spirv_val.sh <output>
 set -euo pipefail
 output=$1
-tools=340b4c41f92610d914abbf3754ba2354856a580f # v2026.5
-headers=fb1379425b16e58dcbdda7be0f8604a7f5cdce78 # of its DEPS
+tools=340b4c41f92610d914abbf3754ba2354856a580f
+headers=fb1379425b16e58dcbdda7be0f8604a7f5cdce78
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

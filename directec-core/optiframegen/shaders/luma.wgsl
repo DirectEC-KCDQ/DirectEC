@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-// Half the size, as brightness then color, for the search. What is brighter than white has no place in a search
-// on 8 bits.
 
 @fragment
 fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
