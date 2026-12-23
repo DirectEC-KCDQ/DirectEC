@@ -12,6 +12,7 @@ name = "directec_trampoline"
 crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+directec-cores = { path = "../cores" }
 libc.workspace = true
 
 [lints]

@@ -729,7 +729,7 @@ class AppModel @JvmOverloads constructor(
             )
             return@attempt
         }
-        val chosen = outcome.frameLimit?.let { mapOf("fps_cap" to JsonPrimitive(it)) }.orEmpty()
+        val chosen = outcome.images + outcome.frameLimit?.let { mapOf("fps_cap" to JsonPrimitive(it)) }.orEmpty()
         library.update(outcome.gameId) { it.changedBy(chosen).copy(playedSeconds = it.playedSeconds + outcome.seconds) }
         val worst = outcome.findings.firstOrNull { it.severity == "fatal" }
         val failure = outcome.failure

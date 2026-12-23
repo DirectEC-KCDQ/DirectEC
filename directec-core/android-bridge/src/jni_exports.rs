@@ -201,6 +201,16 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_finishImag
     with(|session| session.display.finish_images(finishing));
 }
 
+/// The side bar is over the game, or no longer.
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_showMenu(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+    is_shown: jboolean,
+) {
+    with(|session| session.display.show_menu(is_shown != 0));
+}
+
 /// Ends the session, which may take a few seconds.
 #[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_closeSession(

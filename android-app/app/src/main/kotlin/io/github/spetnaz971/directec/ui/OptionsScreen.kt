@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.layout.Arrangement
@@ -13,19 +16,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.Theme
+import io.github.spetnaz971.directec.data.batteryExclusion
+import io.github.spetnaz971.directec.data.gameSpaceOf
+import io.github.spetnaz971.directec.data.savesBattery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -95,6 +105,7 @@ fun OptionsScreen(model: AppModel) {
                 Help(tr("Le HUD (IPS, CPU, GPU, températures, consommation) s'active en jeu depuis la barre latérale : geste Retour, ou Select + Start."))
             }
         }
+        item { PhonePanel() }
         item {
             Panel(Modifier.fillMaxWidth(), tr("Clavier physique")) {
                 Choice(
@@ -121,6 +132,33 @@ fun OptionsScreen(model: AppModel) {
                 LinkRow(tr("Aide"), tr("Signaler un problème, journal, info-bulles"), { model.open(Screen.Feedback) })
                 LinkRow(tr("À propos"), tr("Appareil, mises à jour, contrat, confidentialité, licences"), { model.open(Screen.About) })
             }
+        }
+    }
+}
+
+/** What the phone itself decides for games. */
+@Composable
+private fun PhonePanel() {
+    val context = LocalContext.current
+    val space = remember { gameSpaceOf(context) }
+    var isLimited by remember { mutableStateOf(savesBattery(context)) }
+    LifecycleResumeEffect(Unit) {
+        isLimited = savesBattery(context)
+        onPauseOrDispose {}
+    }
+    fun open(intent: Intent) = try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+    Panel(Modifier.fillMaxWidth(), tr("Performances du téléphone")) {
+        LinkRow(
+            tr("Économie d'énergie"),
+            if (isLimited) tr("Empêche Android de ralentir les jeux.") else tr("Désactivée pour DirectEC."),
+            { open(batteryExclusion(context)) },
+        )
+        if (space != null) {
+            LinkRow(space.name, tr("Ajoute DirectEC à l'espace de jeu pour profiter de ses modes rapides."), { open(space.intent) })
         }
     }
 }

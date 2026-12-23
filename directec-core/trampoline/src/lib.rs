@@ -24,5 +24,3 @@ pub use rewrite::{decide, program_from_cmdline, search_candidate, through_linker
 mod hooks;
 #[cfg(any(target_os = "android", all(test, target_os = "linux")))]
 mod refused;
-#[cfg(any(target_os = "android", all(test, target_os = "linux")))]
-mod speculation;

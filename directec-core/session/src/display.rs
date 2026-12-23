@@ -8,6 +8,7 @@ use crate::stats::{FrameTimes, Smoothness};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Fit, SurfaceId};
 use directec_compositor::server::{Finishing, FrameRate, Monitor, PointerState, Server};
+use directec_cores::pico::{Pico, Stage, Wishes};
 use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use std::fs::File;
@@ -30,6 +31,7 @@ enum Command {
     ReleaseKeys(u32),
     LimitFrameRate(FrameRate),
     FinishImages(Finishing),
+    ShowMenu(bool),
     Stop,
 }
 
@@ -39,6 +41,8 @@ pub struct Config {
     pub monitor: Monitor,
     /// XKB name of the keyboard layout.
     pub keyboard_layout: String,
+    /// What the player asks of the graphics processor.
+    pub wishes: Wishes,
 }
 
 /// What the other threads may know of the session.
@@ -182,6 +186,11 @@ impl Display {
         self.send(Command::FinishImages(finishing));
     }
 
+    /// Whether the side bar is over the game.
+    pub fn show_menu(&self, is_shown: bool) {
+        self.send(Command::ShowMenu(is_shown));
+    }
+
     /// To be called when the application loses the focus.
     pub fn release_keys(&self, time: u32) {
         self.send(Command::ReleaseKeys(time));
@@ -219,6 +228,10 @@ struct Loop {
     awaited: Vec<Awaited>,
     pointer: PointerState,
     listeners: Listeners,
+    pico: Pico,
+    stage: Stage,
+    has_menu: bool,
+    is_detached: bool,
 }
 
 impl Loop {
@@ -233,6 +246,7 @@ impl Loop {
     ) -> io::Result<Self> {
         let looper = Looper::new().ok_or_else(|| io::Error::other("no looper"))?;
         let monitor = config.monitor;
+        let pico = Pico::start(config.wishes);
         let presenter = SurfacePresenter::new(window, size, (monitor.width, monitor.height))?;
         let mut server = Server::new(config.socket, monitor, &config.keyboard_layout, presenter)?;
         looper.add(wake.as_ref().as_fd())?;
@@ -248,6 +262,10 @@ impl Loop {
             awaited: Vec::new(),
             pointer: PointerState::default(),
             listeners,
+            pico,
+            stage: Stage::Loading,
+            has_menu: false,
+            is_detached: false,
         })
     }
 
@@ -268,6 +286,12 @@ impl Loop {
             self.status
                 .has_windows
                 .store(has_windows, Ordering::Relaxed);
+            self.enter(match (self.is_detached, self.has_menu, has_windows) {
+                (true, _, _) => Stage::Paused,
+                (_, true, _) => Stage::Menu,
+                (_, _, true) => Stage::Playing,
+                _ => Stage::Loading,
+            });
             let pointer = self.server.pointer();
             if pointer != self.pointer {
                 self.pointer = pointer;
@@ -287,12 +311,20 @@ impl Loop {
         }
     }
 
+    fn enter(&mut self, stage: Stage) {
+        if stage != self.stage {
+            self.stage = stage;
+            self.pico.enter(stage);
+        }
+    }
+
     /// Returns `false` when the session is over.
     fn execute(&mut self, command: Command) -> io::Result<bool> {
         match command {
             Command::Attach(window, size) => {
                 self.server.presenter().attach(&window, size)?;
                 self.server.set_paused(false);
+                self.is_detached = false;
             }
             Command::Resize(size) => {
                 self.server.presenter().resize(size);
@@ -301,6 +333,7 @@ impl Loop {
             Command::Detach(done) => {
                 self.server.set_paused(true);
                 self.server.presenter().detach();
+                self.is_detached = true;
                 let _ = done.send(());
             }
             Command::Input(event, time) => self.server.input(event, time),
@@ -309,6 +342,7 @@ impl Loop {
             Command::ReleaseKeys(time) => self.server.release_keys(time),
             Command::LimitFrameRate(rate) => self.server.limit_frame_rate(rate),
             Command::FinishImages(finishing) => self.server.finish_images(finishing),
+            Command::ShowMenu(is_shown) => self.has_menu = is_shown,
             Command::Stop => return Ok(false),
         }
         Ok(true)
@@ -360,8 +394,11 @@ impl Loop {
     fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) {
         let frames = &self.status.frames;
         let mut frames = frames.lock().unwrap_or_else(PoisonError::into_inner);
-        frames.push(surface, time);
+        let is_late = frames.push(surface, time);
         drop(frames);
+        if is_late {
+            self.pico.late();
+        }
         self.server.presented(surface, commit, time);
     }
 }

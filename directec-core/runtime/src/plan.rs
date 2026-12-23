@@ -311,12 +311,10 @@ pub fn plan(
         "WINEDLLOVERRIDES".into(),
         overrides(stack, modules, settings),
     );
-    // Applied by the trampoline.
-    match settings.force_ssbs {
-        Tristate::On => env.insert("DIRECTEC_SSBS".into(), "1".into()),
-        Tristate::Off => env.insert("DIRECTEC_SSBS".into(), "0".into()),
-        Tristate::Auto => None,
-    };
+    // For DirectEC Cores, in the trampoline.
+    let allows_bypass = settings.force_ssbs != Tristate::Off;
+    let ssbs = if allows_bypass { "1" } else { "0" };
+    env.insert("DIRECTEC_SSBS".into(), ssbs.into());
 
     // CPU translation.
     let box32 = uses_box64(settings.translator32, &stack.fex, &stack.wowbox64);
@@ -697,19 +695,18 @@ mod tests {
     }
 
     #[test]
-    fn ssbs_is_left_to_the_phone_unless_the_player_decides() {
+    fn ssbs_is_on_unless_it_was_refused() {
         for (choice, value) in [
-            (Tristate::Auto, None),
-            (Tristate::On, Some("1")),
-            (Tristate::Off, Some("0")),
+            (Tristate::Auto, "1"),
+            (Tristate::On, "1"),
+            (Tristate::Off, "0"),
         ] {
             let settings = Settings {
                 force_ssbs: choice,
                 ..Default::default()
             };
             let plan = launch(&settings, &dmc4());
-            let found = plan.environment.get("DIRECTEC_SSBS").map(String::as_str);
-            assert_eq!(found, value);
+            assert_eq!(plan.environment["DIRECTEC_SSBS"], value);
         }
     }
 
@@ -845,15 +842,19 @@ mod tests {
     }
 
     #[test]
-    fn android_hears_of_the_images_unless_the_battery_comes_first() {
-        let plan = launch(&Settings::default(), &dmc4());
-        assert_eq!(plan.environment["DIRECTEC_CORES"], "1");
-        let settings = Settings {
-            power_mode: PowerMode::Battery,
-            ..Default::default()
-        };
-        let plan = launch(&settings, &dmc4());
-        assert!(!plan.environment.contains_key("DIRECTEC_CORES"));
+    fn the_cores_always_run_and_know_what_the_player_prefers() {
+        for (power_mode, name) in [
+            (PowerMode::Battery, "battery"),
+            (PowerMode::Balanced, "balanced"),
+            (PowerMode::Performance, "performance"),
+        ] {
+            let settings = Settings {
+                power_mode,
+                ..Default::default()
+            };
+            let plan = launch(&settings, &dmc4());
+            assert_eq!(plan.environment["DIRECTEC_POWER"], name);
+        }
     }
 
     #[test]

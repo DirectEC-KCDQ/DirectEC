@@ -9,6 +9,7 @@ members = [
     "bcn",
     "buffer-protocol",
     "components",
+    "cores",
     "direct-debug",
     "direct-doctor",
     "epic",

@@ -63,8 +63,8 @@ private fun primitive(value: Any): JsonPrimitive = when (value) {
     else -> JsonPrimitive(value.toString())
 }
 
-/** Sizes of the screen shown to a game. Zero stands for the one of the phone. */
-val resolutions get() = listOf((640 to 480) to tr("Minimum"), (1280 to 720) to tr("Medium"), (0 to 0) to tr("Natif"))
+private fun resolution(width: Int, height: Int) =
+    listOf(JsonPrimitive(width), JsonPrimitive(height)) to if (width == 0) tr("Écran") else tr("{0} × {1}", width, height)
 
 val powerModes get() = listOf("battery" to tr("Batterie"), "balanced" to tr("Équilibré"), "performance" to tr("Performances"))
 
@@ -87,6 +87,15 @@ data class Finishing(
     /** In percent. */
     val sharpness: Int = 30,
 ) {
+    /** The settings that differ from those of [before]. */
+    fun changesFrom(before: Finishing): JsonObject = JsonObject(
+        buildMap {
+            if (images != before.images) put("frame_gen", JsonPrimitive(if (images == 1) "off" else "x$images"))
+            if (isEnlarged != before.isEnlarged) put("upscaler", JsonPrimitive(if (isEnlarged) "spatial" else "off"))
+            if (sharpness != before.sharpness) put("sharpness", JsonPrimitive(sharpness))
+        },
+    )
+
     companion object {
         fun of(settings: JsonObject): Finishing {
             fun text(id: String) = settings[id]?.jsonPrimitive?.contentOrNull
@@ -127,6 +136,12 @@ val engineSettings get() = listOf(
     SettingGroup(
         tr("Image"),
         listOf(
+            Setting.Choice(
+                listOf("width", "height"),
+                tr("Résolution vue par le jeu"),
+                tr("« Écran » offre l'image la plus nette. Une valeur plus basse allège le GPU."),
+                listOf(resolution(0, 0), resolution(1280, 720), resolution(1600, 900), resolution(1920, 1080), resolution(2560, 1440)),
+            ),
             choice(
                 "render_scale",
                 tr("Échelle de rendu"),
@@ -168,22 +183,10 @@ val engineSettings get() = listOf(
                 "HDR10",
                 tr("Couleurs et luminosité étendues, pour les jeux et écrans compatibles. Appliqué au prochain lancement. À désactiver si l'image paraît délavée ou trop sombre."),
             ),
-            choice(
-                "bcn_mode",
-                tr("Textures compressées (BC1 à BC7)"),
-                tr("Décode les textures que le GPU ne lit pas, notamment sur Mali. Elles occupent alors 4 à 8 fois plus de mémoire. « Toutes » : si un pilote les affiche mal."),
-                "auto" to tr("Automatique"), "full" to tr("Toutes"), "partial" to tr("BC6 et BC7"), "none" to tr("Aucune conversion"),
-            ),
-            choice(
-                "frame_gen",
-                "Opti'FrameGen",
-                tr("Ajoute des images intermédiaires pour des mouvements plus fluides, avec une légère latence. Recommandé à partir de 40 images par seconde. La limite d'images les inclut."),
-                "off" to tr("Désactivé"), "x2" to tr("× 2"), "x3" to tr("× 3"), "x4" to tr("× 4"),
-            ),
             Setting.Toggle(
                 "gpu_turbo",
                 tr("GPU Turbo (Adreno)"),
-                tr("Demande la fréquence maximale du GPU. Augmente la chauffe et la consommation. Pilote Qualcomm uniquement."),
+                tr("Maintient la fréquence maximale du GPU. Augmente la chauffe et la consommation."),
             ),
             Setting.Toggle(
                 "async_cache",
@@ -218,12 +221,6 @@ val engineSettings get() = listOf(
                 tr("Moteur 64 bits"),
                 tr("Traduit les jeux 64 bits (x86-64)."),
                 "auto" to tr("Automatique"), "fex" to "FEX", "box64" to "Box64EC",
-            ),
-            choice(
-                "force_ssbs",
-                "Force SSBS",
-                tr("Accélère les accès mémoire sur les processeurs compatibles."),
-                "auto" to tr("Automatique"), "on" to tr("Activé"), "off" to tr("Désactivé"),
             ),
             Setting.Variables(
                 "translation_env",

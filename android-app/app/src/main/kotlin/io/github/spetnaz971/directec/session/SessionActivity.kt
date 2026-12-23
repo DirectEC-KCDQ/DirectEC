@@ -26,6 +26,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -474,6 +475,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         val time = SystemClock.uptimeMillis()
         NativeCore.releaseKeys(time)
+        NativeCore.showMenu(isOpen)
         controllers.release()
         updateOverlay()
         updateTouchPad()
@@ -582,10 +584,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateOverlay()
     }
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun Figures() = HudView(HudState(hud, smoothness, readings)) { change(hud.copy(place = it)) }
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun Overlay() {
         val state by SessionHost.state.collectAsStateWithLifecycle()
         SessionOverlay(
@@ -774,7 +776,9 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (isFinishing) return
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
         val changed = limit.takeIf { it != chosenLimit() }
-        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed)))
+        val images = finishing.changesFrom(Finishing.of(launch.request.settings))
+        val outcome = SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed, images)
+        setResult(RESULT_OK, PlayGame.write(outcome))
         finish()
     }
 

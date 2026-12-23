@@ -288,6 +288,7 @@ dependencies = [
  "directec-auto-profiler",
  "directec-components",
  "directec-compositor",
+ "directec-cores",
  "directec-direct-debug",
  "directec-direct-doctor",
  "directec-epic",
@@ -350,6 +351,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "directec-cores"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "directec-direct-debug"
 version = "0.1.0"
 dependencies = [
@@ -399,6 +407,7 @@ dependencies = [
  "directec-bcn",
  "directec-buffer-protocol",
  "directec-compositor",
+ "directec-cores",
  "directec-frame-pacer",
  "directec-hardware-buffer",
  "directec-optiframegen",
@@ -435,6 +444,7 @@ version = "0.1.0"
 dependencies = [
  "directec-auto-profiler",
  "directec-components",
+ "directec-cores",
  "directec-direct-debug",
  "serde",
  "serde_json",
@@ -469,6 +479,7 @@ dependencies = [
  "directec-auto-profiler",
  "directec-components",
  "directec-compositor",
+ "directec-cores",
  "directec-direct-debug",
  "directec-presenter",
  "directec-runtime",
@@ -515,6 +526,7 @@ dependencies = [
 name = "directec-trampoline"
 version = "0.1.0"
 dependencies = [
+ "directec-cores",
  "libc",
 ]
 

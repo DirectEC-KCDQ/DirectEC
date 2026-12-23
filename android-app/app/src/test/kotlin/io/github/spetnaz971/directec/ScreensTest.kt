@@ -5,6 +5,9 @@ package io.github.spetnaz971.directec
 import android.app.AppOpsManager
 import android.app.Application
 import android.app.usage.StorageStatsManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -13,8 +16,10 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Environment
+import android.os.PowerManager
 import android.os.Process
 import android.os.storage.StorageManager
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,6 +85,7 @@ import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.frameLimits
+import io.github.spetnaz971.directec.data.gameSpaces
 import io.github.spetnaz971.directec.session.Arranging
 import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.ControlActions
@@ -250,24 +256,64 @@ class ScreensTest {
     }
 
     @Test
-    fun `the resolution is chosen on the page of the game`() {
+    fun `the resolution is chosen in the engine page`() {
         val model = show(FakeCore.ready(), Theme.Night, games)
         fun kept() = model.library.games.value.first { it.id == dmc.id }.player.let { it["width"] to it["height"] }
         model.open(Screen.GamePage(dmc.id))
-        waitFor("Résolution")
-        val top = { text: String -> compose.onNode(hasText(text)).fetchSemanticsNode().positionInRoot.y }
-        assertTrue(top("Résolution") < top("Énergie"))
-        // Until told otherwise, the one of the phone.
-        val phone = model.hardware.value!!
-        waitFor("${phone.displayWidth} × ${phone.displayHeight}")
-        for ((name, width, height) in listOf(Triple("Minimum", 640, 480), Triple("Medium", 1280, 720))) {
+        waitFor("Énergie")
+        compose.onAllNodes(hasText("Résolution", substring = true)).assertCountEquals(0)
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Résolution vue par le jeu"))
+        for ((name, width, height) in listOf(Triple("1280 × 720", 1280, 720), Triple("Écran", 0, 0))) {
             click(name)
             waitUntil { kept() == JsonPrimitive(width) to JsonPrimitive(height) }
-            waitFor("$width × $height")
         }
-        click("Natif")
-        waitUntil { kept() == JsonPrimitive(0) to JsonPrimitive(0) }
-        waitFor("${phone.displayWidth} × ${phone.displayHeight}")
+    }
+
+    @Test
+    fun `the phone can be told to let games run fast`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val power = shadowOf(application.getSystemService(PowerManager::class.java))
+        val started = { shadowOf(application).nextStartedActivity }
+        val model = show(FakeCore.ready(), Theme.Night)
+        val options = {
+            model.open(Screen.Main(Tab.Games))
+            compose.waitForIdle()
+            model.open(Screen.Main(Tab.Options))
+            compose.waitForIdle()
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Performances du téléphone"))
+        }
+        options()
+        waitFor("Empêche Android de ralentir les jeux.")
+        // Most phones have no game space.
+        compose.onAllNodes(hasText("espace de jeu", substring = true)).assertCountEquals(0)
+        click("Économie d'énergie")
+        val asked = started()
+        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, asked.action)
+        assertEquals("package:${application.packageName}", asked.dataString)
+
+        power.setIgnoringBatteryOptimizations(application.packageName, true)
+        val page = ComponentName("cn.nubia.gamelauncher", "cn.nubia.gamelauncher.Main")
+        with(shadowOf(application.packageManager)) {
+            addActivityIfNotPresent(page)
+            addIntentFilterForActivity(page, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        }
+        options()
+        waitFor("Désactivée pour DirectEC.")
+        waitFor("Ajoute DirectEC à l'espace de jeu")
+        picture("options-phone-night")
+        click("Économie d'énergie")
+        assertEquals(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, started().action)
+        compose.onNode(hasText("Ajoute DirectEC", substring = true)).performClick()
+        assertEquals(page, started().component)
+    }
+
+    @Test
+    fun `android shows the game spaces to directec`() {
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        val visible = Regex("<package android:name=\"(.+?)\"").findAll(manifest).map { it.groupValues[1] }.toList()
+        assertEquals(gameSpaces, visible)
     }
 
     @Test
@@ -431,8 +477,10 @@ class ScreensTest {
         model.ended(SessionOutcome(dmc.id, 60))
         waitUntil { model.library.games.value.first { it.id == dmc.id }.playedSeconds == played + 60 }
         assertEquals(JsonPrimitive(40), kept())
-        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 0))
+        val images = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2")))
+        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 0, images = images))
         waitUntil { kept() == JsonPrimitive(0) }
+        assertEquals(JsonPrimitive("x2"), model.library.games.value.first { it.id == dmc.id }.player["frame_gen"])
     }
 
     @Test
@@ -1036,7 +1084,7 @@ class ScreensTest {
         waitUntil { finishing.images == 3 }
         click("Agrandissement net")
         waitFor("Netteté")
-        compose.onNode(hasText("Valable pour cette partie", substring = true)).performScrollTo()
+        compose.onNode(hasText("Conservé pour ce jeu", substring = true)).performScrollTo()
         click("Forte")
         click("Légère")
         waitUntil { finishing == Finishing(images = 3, isEnlarged = true, sharpness = 30) }
@@ -1044,6 +1092,11 @@ class ScreensTest {
         show("Agrandissement net")
         click("Désactivé")
         waitUntil { finishing.images == 1 }
+        // Only what changed is kept for the game.
+        val changes = mapOf("frame_gen" to JsonPrimitive("off"), "upscaler" to JsonPrimitive("spatial"), "sharpness" to JsonPrimitive(30))
+        assertEquals(changes, finishing.changesFrom(Finishing.of(settings)).toMap())
+        assertEquals(finishing, Finishing.of(finishing.changesFrom(Finishing.of(settings))))
+        assertEquals(emptyMap<String, Any>(), finishing.changesFrom(finishing).toMap())
     }
 
     @Test

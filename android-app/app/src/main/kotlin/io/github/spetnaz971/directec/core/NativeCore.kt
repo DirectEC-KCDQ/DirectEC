@@ -38,6 +38,9 @@ object NativeCore {
      */
     external fun finishImages(images: Int, sharpness: Int)
 
+    /** DirectEC Cores let the phone rest while the side bar is open. */
+    external fun showMenu(isShown: Boolean)
+
     /** Starts the game without waiting for its shaders. */
     external fun skipShaders()
 

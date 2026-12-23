@@ -5,6 +5,7 @@
 use directec_auto_profiler::{
     AudioBackend, BcnMode, FrameGen, PowerMode, Settings, TranslationPreset, Tristate, Upscaler,
 };
+use directec_cores::Power;
 use std::collections::BTreeMap;
 
 pub(crate) type Env = BTreeMap<String, String>;
@@ -185,10 +186,8 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         // Read by GPLAsync builds, ignored by vanilla DXVK.
         put(env, &[("DXVK_ASYNC", "1")]);
     }
-    if settings.power_mode != PowerMode::Battery {
-        // The loader tells Android what the images of the game need, see its `hints.rs`.
-        put(env, &[("DIRECTEC_CORES", "1")]);
-    }
+    // For DirectEC Cores, which always runs.
+    put(env, &[(Power::VARIABLE, power(settings.power_mode).name())]);
     if settings.gpu_turbo {
         put(env, &[("DIRECTEC_GPU_TURBO", "1")]);
     }
@@ -210,6 +209,15 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     if settings.upscaler == Upscaler::Spatial {
         put(env, &[("DIRECTEC_UPSCALER", "spatial")]);
         env.insert("DIRECTEC_SHARPNESS".into(), settings.sharpness.to_string());
+    }
+}
+
+/// What the power mode means for DirectEC Cores.
+pub fn power(mode: PowerMode) -> Power {
+    match mode {
+        PowerMode::Battery => Power::Battery,
+        PowerMode::Balanced => Power::Balanced,
+        PowerMode::Performance => Power::Performance,
     }
 }
 

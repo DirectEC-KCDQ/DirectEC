@@ -6,7 +6,6 @@
 //! it, read by a thread of its own: an image given back by the display wakes the
 //! game at once, whatever Wine is doing.
 
-use crate::hints::Hints;
 use crate::images::Presented;
 use crate::platform::{block_signals, Buffer};
 use crate::swapchain::Shared;
@@ -16,6 +15,7 @@ use directec_buffer_protocol::client::{
     directec_surface_sync_v1::{self, DirectecSurfaceSyncV1},
 };
 use directec_buffer_protocol::{join_time, split_time};
+use directec_cores::nano::Nano;
 use directec_frame_pacer::{Between, Nanos, Pacer, PacerConfig, PresentPlan};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags};
 use rustix::net::{socketpair, AddressFamily, SocketFlags, SocketType};
@@ -106,7 +106,7 @@ struct Timeline {
     choice: Choice,
     /// Wanted by the player, 0 for none.
     limit: u32,
-    hints: Option<Hints>,
+    nano: Nano,
 }
 
 impl Timeline {
@@ -114,18 +114,15 @@ impl Timeline {
     fn resume(&mut self) {
         let time = now();
         self.pacer.on_resume(time);
-        if let Some(hints) = &mut self.hints {
-            hints.resume(time);
-        }
+        self.nano.resume(time);
     }
 
-    /// The game has made an image at `time`.
-    fn made(&mut self, time: Nanos) {
+    /// The game has made an image at `time`, that the graphics processor may still draw.
+    fn made(&mut self, time: Nanos, rendered: Option<&OwnedFd>) {
         let config = self.pacer.config();
         let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
-        if let Some(hints) = &mut self.hints {
-            hints.present(time, target);
-        }
+        let drawn = rendered.and_then(|fence| fence.try_clone().ok());
+        self.nano.present(time, target, drawn);
     }
 
     fn reconfigure(&mut self, change: impl FnOnce(&mut PacerConfig)) {
@@ -201,7 +198,7 @@ impl Link {
                 is_lost: false,
                 choice,
                 limit,
-                hints: Hints::new(),
+                nano: Nano::new(block_signals),
             }),
             changed: Condvar::new(),
         });
@@ -263,7 +260,7 @@ impl Link {
         let mut timeline = self.common.timeline();
         let is_paced = frame.is_paced || timeline.pacer.config().target_fps.is_some();
         let time = now();
-        timeline.made(time);
+        timeline.made(time, frame.rendered.as_ref());
         let plan = is_paced.then(|| timeline.pacer.plan(time));
         self.commit(timeline, frame, plan)?;
         self.wait_for_turn();
@@ -275,7 +272,7 @@ impl Link {
     pub fn plan_filled(&self, images: u32) -> Vec<Between> {
         let mut timeline = self.common.timeline();
         let time = now();
-        timeline.made(time);
+        timeline.made(time, None);
         timeline.pacer.plan_filled(time, images)
     }
 
