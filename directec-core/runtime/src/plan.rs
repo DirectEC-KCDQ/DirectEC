@@ -3,7 +3,7 @@
 use crate::environment::{self, Env};
 use crate::layout::Layout;
 use crate::prefix::HOME;
-use directec_auto_profiler::{Settings, TranslationPreset, Translator, Tristate};
+use directec_auto_profiler::{PowerMode, Settings, TranslationPreset, Translator, Tristate};
 use directec_components::Component;
 use directec_direct_debug::Verbosity;
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,7 @@ pub struct LaunchPlan {
     pub translator32: String,
     /// File installed as `libarm64ecfex.dll`, for the 64-bit programs.
     pub translator64: String,
+    pub power: PowerMode,
 }
 
 const LINKER: &str = "/system/bin/linker64";
@@ -300,6 +301,7 @@ pub fn plan(
         working_directory,
         translator32: translator32.into(),
         translator64: translator64.into(),
+        power: settings.power_mode,
     }
 }
 
@@ -654,6 +656,21 @@ mod tests {
             plan.environment["DXVK_CONFIG"],
             "dxvk.maxFrameRate=60;dxgi.maxFrameRate=60;d3d9.maxFrameRate=60"
         );
+    }
+
+    #[test]
+    fn power_and_gpu_turbo_are_only_what_the_player_asked() {
+        let usual = launch(&Settings::default(), &Target::Boot);
+        assert_eq!(usual.power, PowerMode::Balanced);
+        assert!(!usual.environment.contains_key("DIRECTEC_GPU_TURBO"));
+        let settings = Settings {
+            power_mode: PowerMode::Performance,
+            gpu_turbo: true,
+            ..Settings::default()
+        };
+        let fast = launch(&settings, &Target::Boot);
+        assert_eq!(fast.power, PowerMode::Performance);
+        assert_eq!(fast.environment["DIRECTEC_GPU_TURBO"], "1");
     }
 
     #[test]

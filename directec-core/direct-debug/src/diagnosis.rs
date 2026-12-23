@@ -89,7 +89,7 @@ pub(crate) fn diagnose(line: &Line<'_>) -> Option<Finding> {
             "device-lost",
             Severity::Fatal,
             "Le pilote graphique a cessé de répondre",
-            "Change de pilote GPU.",
+            "Désactive GPU Turbo s'il est actif, ou change de pilote GPU.",
             Some(Action::ChangeDriver),
         );
     }

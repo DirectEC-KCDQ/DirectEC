@@ -172,3 +172,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   said that the libraries of Microsoft were free software: they now have a part of their own.
 - 2026-12-23: a game with Easy Anti-Cheat or BattlEye had no warning at all. DirectEC now
   tells whether its studio enabled Linux, from the module Valve asks studios to add (ADR 6).
+- 2026-12-23: two settings had no effect, or little. The power mode now changes the
+  priority of the game, or keeps it off the fastest processors. "GPU Turbo" uses
+  `VK_QCOM_queue_perf_hint`, which the driver of the Adreno 840 has: a hint that ends with
+  the game. Neither was measured on a phone. That driver also reads BCn textures itself.

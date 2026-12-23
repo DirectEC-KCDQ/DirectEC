@@ -208,6 +208,7 @@ class ScreensTest {
         picture("game-night")
         click("Performances")
         waitUntil { "power_mode" in model.library.games.value.first { it.id == dmc.id }.player }
+        waitFor("Le jeu passe avant les autres applications.")
     }
 
     @Test

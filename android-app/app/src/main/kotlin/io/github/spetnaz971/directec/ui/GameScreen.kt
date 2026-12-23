@@ -42,6 +42,7 @@ import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.frameRateCaps
+import io.github.spetnaz971.directec.data.powerEffects
 import io.github.spetnaz971.directec.data.powerModes
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -129,9 +130,9 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     )
     Panel(Modifier.fillMaxWidth().tip(Tip.Power)) {
         Text("Énergie", style = MaterialTheme.typography.titleMedium)
-        Choice(powerModes, resolved?.value("power_mode")?.contentOrNull, {
-            model.change(game, mapOf("power_mode" to JsonPrimitive(it)))
-        })
+        val power = resolved?.value("power_mode")?.contentOrNull
+        Choice(powerModes, power, { model.change(game, mapOf("power_mode" to JsonPrimitive(it))) })
+        powerEffects[power]?.let { Help(it) }
         Text("Images par seconde", style = MaterialTheme.typography.titleMedium)
         Choice(frameRateCaps, resolved?.value("fps_cap")?.intOrNull, {
             model.change(game, mapOf("fps_cap" to JsonPrimitive(it)))

@@ -9,6 +9,8 @@ pub mod launch;
 #[cfg(target_os = "android")]
 mod looper;
 #[cfg(unix)]
+mod power;
+#[cfg(unix)]
 pub mod process;
 #[cfg(unix)]
 mod shaders;

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 #![cfg(target_os = "linux")]
 
+use directec_auto_profiler::PowerMode;
 use directec_direct_debug::Capture;
 use directec_runtime::LaunchPlan;
 use directec_session::process::{is_guest, is_running, stop_all, Exit, Program};
@@ -19,6 +20,7 @@ fn plan(program: &Path, arguments: &[&str]) -> LaunchPlan {
         working_directory: "/".into(),
         translator32: String::new(),
         translator64: String::new(),
+        power: PowerMode::Balanced,
     }
 }
 
@@ -48,6 +50,21 @@ fn output_and_exit_code_are_reported() {
     // The variables of the application are not passed on.
     wait_for(&capture, "out this .");
     wait_for(&capture, "problem");
+}
+
+#[test]
+fn the_power_mode_reaches_the_program() {
+    let nice = |power| {
+        let capture = Arc::new(Capture::new(100));
+        let mut plan = shell("read -r stat < /proc/self/stat; set -- $stat; exit ${19#-}");
+        plan.power = power;
+        Program::start(&plan, &capture).unwrap().wait(LONG)
+    };
+    assert_eq!(nice(PowerMode::Balanced), Some(Exit::Code(0)));
+    assert_eq!(nice(PowerMode::Battery), Some(Exit::Code(0)));
+    // Only allowed on Android, or to the administrator: the program starts anyway.
+    let faster = nice(PowerMode::Performance);
+    assert!(matches!(faster, Some(Exit::Code(0 | 8))), "{faster:?}");
 }
 
 #[test]

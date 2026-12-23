@@ -8,6 +8,7 @@ use crate::platform;
 use crate::recording::{self, Functions, Graphics, Program, Recording};
 use crate::surface::{self, Surface, PRESENT_MODES};
 use crate::swapchain::Swapchain;
+use crate::turbo;
 use crate::{chain, extensions, memory};
 use ash::vk::{self, Handle};
 use directec_shader_engine::{Object, Pipelines as PipelineKind};
@@ -803,7 +804,7 @@ unsafe extern "system" fn create_device(
     } else {
         &[]
     };
-    let forwarded: Vec<_> = extensions::forward(&requested, &extensions::DEVICE, needed)
+    let mut forwarded: Vec<_> = extensions::forward(&requested, &extensions::DEVICE, needed)
         .into_iter()
         .map(CStr::as_ptr)
         .collect();
@@ -816,15 +817,36 @@ unsafe extern "system" fn create_device(
     };
     let chain = info.p_next;
     info.p_next = without.head();
-    // SAFETY: the structure is valid for the call.
-    let result =
-        unsafe { (instance.raw.fp_v1_0().create_device)(physical, &info, allocator, output) };
+    let create = |info: &vk::DeviceCreateInfo<'_>| {
+        // SAFETY: the structure is valid for the call.
+        unsafe { (instance.raw.fp_v1_0().create_device)(physical, info, allocator, output) }
+    };
+    let turbo = can_turbo(&instance, physical, &requested) && {
+        let features = turbo::Features::before(info.p_next);
+        forwarded.push(turbo::EXTENSION.as_ptr());
+        let mut faster = info;
+        faster.enabled_extension_count = forwarded.len() as u32;
+        faster.pp_enabled_extension_names = forwarded.as_ptr();
+        faster.p_next = ptr::from_ref(&features).cast();
+        create(&faster) == vk::Result::SUCCESS
+    };
+    let result = if turbo {
+        vk::Result::SUCCESS
+    } else {
+        // `push` may have moved the names.
+        info.pp_enabled_extension_names = forwarded.as_ptr();
+        create(&info)
+    };
     drop(without);
     if result == vk::Result::SUCCESS {
         // SAFETY: the driver wrote the handle.
         let handle = unsafe { *output };
         // SAFETY: the device is alive.
         let raw = unsafe { ash::Device::load(instance.raw.fp_v1_0(), handle) };
+        if turbo {
+            // SAFETY: the device is new, and was created with this.
+            unsafe { start_turbo(&instance, physical, &raw, &info) };
+        }
         // An application that asks for this extension keeps its shaders itself, but the
         // replay of recipes asks for everything there is.
         let keeps_shaders = requested.contains(&c"VK_KHR_pipeline_binary")
@@ -853,6 +875,47 @@ unsafe extern "system" fn create_device(
         DEVICES.insert(handle, Arc::new(device));
     }
     result
+}
+
+fn can_turbo(instance: &Instance, physical: vk::PhysicalDevice, requested: &[&CStr]) -> bool {
+    // An application that uses the extension decides by itself.
+    turbo::is_wanted()
+        && !requested.contains(&turbo::EXTENSION)
+        && driver_extensions(instance, physical).is_ok_and(|list| {
+            list.iter()
+                .any(|found| found.extension_name_as_c_str() == Ok(turbo::EXTENSION))
+        })
+}
+
+/// # Safety
+/// `device` must have just been created from `info` with the extension of [`turbo`].
+unsafe fn start_turbo(
+    instance: &Instance,
+    physical: vk::PhysicalDevice,
+    device: &ash::Device,
+    info: &vk::DeviceCreateInfo<'_>,
+) {
+    // SAFETY: the physical device belongs to the instance, the type is that of both names,
+    // and the rest is according to the caller.
+    let started = unsafe {
+        let Some(query) = instance.function::<vk::PFN_vkGetPhysicalDeviceProperties2>(&[
+            c"vkGetPhysicalDeviceProperties2",
+            c"vkGetPhysicalDeviceProperties2KHR",
+        ]) else {
+            return;
+        };
+        let supported = turbo::supported_queues(query, physical);
+        let families = instance
+            .raw
+            .get_physical_device_queue_family_properties(physical);
+        let function = (instance.raw.fp_v1_0().get_device_proc_addr)(
+            device.handle(),
+            turbo::SET_HINT.as_ptr(),
+        );
+        let created = slice(info.p_queue_create_infos, info.queue_create_info_count);
+        turbo::start(device, function, &families, supported, created)
+    };
+    eprintln!("directec-vulkan: GPU Turbo on {started} queues");
 }
 
 /// Starts keeping the recipes of the pipelines of a new device.

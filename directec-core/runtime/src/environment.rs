@@ -187,6 +187,9 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         // Read by GPLAsync builds, ignored by vanilla DXVK.
         put(env, &[("DXVK_ASYNC", "1")]);
     }
+    if settings.gpu_turbo {
+        put(env, &[("DIRECTEC_GPU_TURBO", "1")]);
+    }
     if settings.hdr {
         put(env, &[("DXVK_HDR", "1"), ("DIRECTEC_HDR", "1")]);
     }

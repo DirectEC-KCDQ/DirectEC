@@ -62,6 +62,13 @@ private fun resolution(width: Int, height: Int) =
 
 val powerModes = listOf("battery" to "Batterie", "balanced" to "Équilibré", "performance" to "Performances")
 
+/** What each mode really does. */
+val powerEffects = mapOf(
+    "battery" to "Écran plus lent, et le jeu évite les cœurs les plus gourmands du processeur.",
+    "balanced" to "Android répartit le travail.",
+    "performance" to "Le jeu passe avant les autres applications.",
+)
+
 val frameRateCaps = listOf(0 to "Sans limite", 30 to "30", 40 to "40", 60 to "60", 90 to "90", 120 to "120", 144 to "144")
 
 /** The menu "Moteur PC" of a game: its shaders, its components, then everything else. */
@@ -115,6 +122,11 @@ val engineSettings = listOf(
                 "Compression UBWC (Adreno)",
                 "Économise la mémoire et la batterie. À désactiver si l'image est corrompue.",
                 "auto" to "Automatique", "off" to "Désactivée",
+            ),
+            Setting.Toggle(
+                "gpu_turbo",
+                "GPU Turbo (Adreno)",
+                "Demande au pilote de Qualcomm de garder le GPU à sa vitesse maximale. Le téléphone chauffe plus et la batterie fond : à réserver aux jeux qui ralentissent. Sans effet avec un pilote Turnip.",
             ),
             Setting.Toggle(
                 "async_cache",

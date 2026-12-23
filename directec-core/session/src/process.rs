@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 //! Starts, watches and stops the processes of Wine.
 
+use crate::power;
 use directec_direct_debug::Capture;
 use directec_runtime::LaunchPlan;
 use std::fs;
@@ -52,7 +53,8 @@ pub struct Program {
 impl Program {
     /// Starts `plan`, whose output goes to `capture`.
     pub fn start(plan: &LaunchPlan, capture: &Arc<Capture>) -> io::Result<Self> {
-        let mut child = Command::new(&plan.program)
+        let mut command = Command::new(&plan.program);
+        command
             .args(&plan.arguments)
             // Nothing of the application may leak into the program.
             .env_clear()
@@ -60,8 +62,18 @@ impl Program {
             .current_dir(&plan.working_directory)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+            .stderr(Stdio::piped());
+        // The program, and all that it starts, gets the priority and the processors of the
+        // thread that starts it. This one ends right after.
+        let mut child = std::thread::scope(|scope| {
+            let starter = std::thread::Builder::new()
+                .name("directec-start".into())
+                .spawn_scoped(scope, || {
+                    power::apply(plan.power);
+                    command.spawn()
+                })?;
+            (starter.join()).unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
+        })?;
         // Each stream is read by its own thread, until every process that
         // inherited it is gone. This may be long after the program ended.
         if let Some(stream) = child.stdout.take() {

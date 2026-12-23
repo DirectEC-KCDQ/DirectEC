@@ -27,6 +27,8 @@ mod recording;
 mod surface;
 #[cfg(unix)]
 mod swapchain;
+#[cfg(unix)]
+mod turbo;
 
 #[cfg(unix)]
 pub use driver::{install, Driver};
