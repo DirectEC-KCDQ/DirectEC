@@ -19,6 +19,7 @@ use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region,
     wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
+    wl_touch,
 };
 use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 use wayland_protocols::wp::cursor_shape::v1::client::{
@@ -135,6 +136,11 @@ record! {
         }
         wl_pointer::Event::AxisDiscrete { discrete, .. } => Some(format!("notches {discrete}")),
         wl_pointer::Event::Axis { value, .. } => Some(format!("scroll {value}")),
+        _ => None,
+    };
+    wl_touch::WlTouch => |_, event| match event {
+        wl_touch::Event::Down { id, x, y, .. } => Some(format!("down {id} {x},{y}")),
+        wl_touch::Event::Motion { id, x, y, .. } => Some(format!("touch {id} {x},{y}")),
         _ => None,
     };
     zwp_locked_pointer_v1::ZwpLockedPointerV1 => |_, event| match event {
@@ -596,6 +602,56 @@ fn input_reaches_the_window_in_its_own_coordinates() {
         session.log(),
         ["key 42 Released", "mods 0 0", "key 30 Released"]
     );
+}
+
+#[test]
+fn a_game_in_a_window_is_displayed_on_the_whole_screen() {
+    let mut session = Session::new();
+    let handle = session.queue.handle();
+    let pointer = session.seat.get_pointer(&handle, ());
+    let _touch = session.seat.get_touch(&handle, ());
+    let constraints: zwp_pointer_constraints_v1::ZwpPointerConstraintsV1 =
+        session.globals.bind(&handle, 1..=1, ()).unwrap();
+    // As Wine does: the window has a title bar, and its view leaves it the pointer.
+    let (window, _toplevel) = session.window(966, 572);
+    let view = session.surface();
+    let subsurface = (session.subcompositor).get_subsurface(&view, &window, &handle, ());
+    subsurface.set_position(3, 29);
+    subsurface.set_desync();
+    let nothing = session.compositor.create_region(&handle, ());
+    view.set_input_region(Some(&nothing));
+    let viewport = session.viewporter.get_viewport(&view, &handle, ());
+    viewport.set_destination(960, 540);
+    view.attach(Some(&session.hardware_image(7)), 0, 0);
+    view.commit();
+    window.commit();
+    session.pump();
+    let layers: Vec<_> = (session.recorder().layers.iter())
+        .map(|layer| layer.target)
+        .collect();
+    assert_eq!(layers, [Rect::new(0, 0, 1920, 1080)]);
+
+    // The pointer has not moved from the corner, now the one of the view.
+    assert!(session.log().contains(&"enter 3,29".into()));
+    assert_eq!(session.send(motion(1000.0, 501.0)), ["motion 503,279.5"]);
+    let region = session.compositor.create_region(&handle, ());
+    region.add(3, 29, 100, 100);
+    let lifetime = zwp_pointer_constraints_v1::Lifetime::Persistent;
+    constraints.confine_pointer(&window, &pointer, Some(&region), lifetime, &handle, ());
+    assert_eq!(session.log(), ["confined"]);
+    assert_eq!(session.send(motion(1900.0, 1000.0)), ["motion 102.5,128.5"]);
+    let down = InputEvent::TouchDown {
+        finger: 1,
+        x: 200.0,
+        y: 100.0,
+    };
+    assert_eq!(session.send(down), ["down 1 103,79"]);
+    let moved = InputEvent::TouchMotion {
+        finger: 1,
+        x: 210.0,
+        y: 100.0,
+    };
+    assert_eq!(session.send(moved), ["touch 1 108,79"]);
 }
 
 #[test]

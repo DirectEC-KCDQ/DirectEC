@@ -216,19 +216,15 @@ impl<P: Presenter> Compositor<P> {
         let Some(constraint) = self.seat.constraints.active() else {
             return position;
         };
-        let Some(area) = self.area(constraint.surface) else {
+        let Some(area) = self.scene.area(constraint.surface) else {
             return position;
-        };
-        let moved = |rect: &Rect| {
-            let (x, y) = (area.x.saturating_add(rect.x), area.y.saturating_add(rect.y));
-            Rect::new(x, y, rect.width, rect.height)
         };
         let allowed: Vec<_> = match &constraint.region {
             Some(region) => region
                 .iter()
-                .filter_map(|rect| intersection(moved(rect), area))
+                .filter_map(|rect| intersection(area.part(rect), area.visible))
                 .collect(),
-            None => vec![area],
+            None => vec![area.visible],
         };
         let distance = |point: &(f64, f64)| (point.0 - position.0).hypot(point.1 - position.1);
         allowed
@@ -290,8 +286,8 @@ impl<P: Presenter> Compositor<P> {
         };
         let constraint = constraints.remove(index);
         let hint = constraint.hint.filter(|_| constraint.is_active);
-        if let (Some((x, y)), Some(area)) = (hint, self.area(constraint.surface)) {
-            let position = (f64::from(area.x) + x, f64::from(area.y) + y);
+        if let (Some((x, y)), Some(area)) = (hint, self.scene.area(constraint.surface)) {
+            let position = area.to_monitor(x, y);
             let monitor = Rect::new(0, 0, self.monitor.width, self.monitor.height);
             self.place_pointer(closest(monitor, position));
             self.refresh_pointer_focus();

@@ -204,7 +204,7 @@ class LanguagesTest {
                 showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true,
                 findings = listOf(finding), controls = controls, peripherals = listOf(pad), hasGyroscope = true,
             )
-            DirectEcTheme(Theme.Night) { SessionOverlay(game.name, SessionState.Active("running"), null, true, state, actions) }
+            DirectEcTheme(Theme.Night) { SessionOverlay(game.name, SessionState.Active("running"), true, state, actions) }
         }
         val found = translated.flatMap { language ->
             compose.runOnUiThread { speak(language) }

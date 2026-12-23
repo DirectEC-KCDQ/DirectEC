@@ -89,13 +89,11 @@ class Arranging(
     val split: () -> Unit = {},
 )
 
-/** What is shown over the game: its start, the figures and the side bar. */
+/** What is shown over the game: its start and the side bar. */
 @Composable
 fun SessionOverlay(
     name: String,
     state: SessionState,
-    /** Null when it is hidden. */
-    hud: HudState?,
     /** The game runs, but has not drawn anything yet. */
     isLaunching: Boolean,
     /** Null when it is closed. */
@@ -115,7 +113,6 @@ fun SessionOverlay(
         }
         // The game shows through: nothing can hide it if its pictures were not noticed.
         if (isLaunching && message == null && sidebar == null) Launching(name)
-        if (hud != null && message == null) HudView(hud)
         if (achievement != null && message == null) AchievementBanner(achievement, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (sidebar != null) SessionSidebar(sidebar, actions)
         if (arranging != null) ArrangeBar(arranging, Modifier.align(Alignment.TopCenter).padding(top = 90.dp))

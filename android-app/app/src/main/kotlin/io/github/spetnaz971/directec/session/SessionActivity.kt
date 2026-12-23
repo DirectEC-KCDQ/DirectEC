@@ -99,6 +99,7 @@ private const val LAUNCH_MS = 45_000L
 class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var launch: SessionLaunch
     private lateinit var game: GameView
+    private lateinit var figures: ComposeView
     private lateinit var overlay: ComposeView
     private lateinit var controllers: Controllers
     private var touchPad: TouchPadView? = null
@@ -172,11 +173,16 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
         game = GameView(this)
         game.holder.addCallback(this)
+        figures = ComposeView(this).apply {
+            setContent { DirectEcTheme(launch.options.theme) { Figures() } }
+        }
         overlay = ComposeView(this).apply {
             setContent { DirectEcTheme(launch.options.theme) { Overlay() } }
         }
         val root = FrameLayout(this)
         root.addView(game)
+        // Under the buttons of the screen, which the figures must not keep from being pressed.
+        root.addView(figures)
         root.addView(overlay)
         setContentView(root)
         game.requestFocus()
@@ -344,6 +350,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun updateOverlay() {
+        val hasFigures = hud.isShown && messageOf(SessionHost.state.value) == null
+        figures.visibility = if (hasFigures) View.VISIBLE else View.GONE
         overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
         updateTouchPad()
     }
@@ -447,7 +455,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Without anything over it, the game goes straight to the screen. */
     private fun needsOverlay(state: SessionState): Boolean =
-        isMenuOpen || isArranging || hud.isShown || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
+        isMenuOpen || isArranging || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
     /** A controller can press the button that starts the game at once. */
     private fun setPreparing(isPreparing: Boolean) {
@@ -540,7 +548,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             val view = TouchPadView(this, controls, launch.options.keyboard, controllers::touch, ::send, firstToPlace)
             if (isArranging) view.onArrange = ::follow
             touchPad = view
-            root.addView(view, 1)
+            root.addView(view, root.indexOfChild(overlay))
         } else if (!isShown && current != null) {
             removeTouchPad()
             if (!isMenuOpen) controllers.removeTouch()
@@ -568,13 +576,21 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         touchPad = null
     }
 
+    private fun change(hud: Hud) {
+        this.hud = hud
+        HudStore(this).write(hud)
+        updateOverlay()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Figures() = HudView(HudState(hud, smoothness, readings)) { change(hud.copy(place = it)) }
+
     @androidx.compose.runtime.Composable
     private fun Overlay() {
         val state by SessionHost.state.collectAsStateWithLifecycle()
         SessionOverlay(
             name = launch.name,
             state = state,
-            hud = if (hud.isShown) HudState(hud, smoothness, readings) else null,
             isLaunching = isLaunching,
             sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
@@ -583,10 +599,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     setMenu(false)
                     getSystemService(InputMethodManager::class.java).showSoftInput(game, 0)
                 },
-                changeHud = {
-                    hud = it
-                    HudStore(this@SessionActivity).write(it)
-                },
+                changeHud = ::change,
                 close = {
                     setMenu(false)
                     SessionHost.close()

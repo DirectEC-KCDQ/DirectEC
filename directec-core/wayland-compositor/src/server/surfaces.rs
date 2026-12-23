@@ -129,6 +129,7 @@ impl<P: Presenter> Dispatch<WlCompositor, ()> for Compositor<P> {
                         synchronised: false,
                         viewport: None,
                         buffer_size: None,
+                        is_view: false,
                         scale: 1,
                         source: None,
                         destination: None,

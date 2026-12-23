@@ -184,6 +184,8 @@ struct SurfaceState<H> {
     synchronised: bool,
     viewport: Option<wp_viewport::WpViewport>,
     buffer_size: Option<(i32, i32)>,
+    /// Whether the last image was drawn by the graphics processor.
+    is_view: bool,
     scale: i32,
     source: Option<Crop>,
     destination: Option<(i32, i32)>,
@@ -310,8 +312,10 @@ impl<P: Presenter> Compositor<P> {
             content
         });
         let children = state.children.clone();
+        let is_view = state.is_view;
         if let Some(surface) = self.scene.get_mut(id) {
             surface.content = content;
+            surface.is_view = is_view;
             surface.window = new.window.or(surface.window);
             if let Some(input) = new.input {
                 surface.input = input;
@@ -363,6 +367,7 @@ impl<P: Presenter> Compositor<P> {
         }
         if let Some(state) = self.surfaces.get_mut(&id) {
             state.buffer_size = size;
+            state.is_view = false;
         }
     }
 }

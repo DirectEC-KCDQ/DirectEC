@@ -47,7 +47,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account, even while this repository is private. Its example is checked by VERIFY and read by the tests of the application |
 | Wine | tested on the bench | Proton 11 with sixteen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
 | FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
-| Android application | tested on a computer | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; never installed on a phone yet |
+| Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, up to its title screen |
 
 ## Known gaps
 
@@ -88,7 +88,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   for Visual C++ in the registry, not by its libraries, do not find it.
 - Easy Anti-Cheat: [EAC-TEST.md](EAC-TEST.md) says how to try the genuine one with a product
   of our own. It needs an account that only the owner can open, and the second engine.
-- Videos inside games: GStreamer and FFmpeg are in the package of Wine, never tried yet.
+- Videos inside games: only the opening of one game was seen on a phone, in Windows Media.
+- A window shows its frame until the first image of its game, then disappears.
+- A game drawn without the graphics processor stays in its window: nothing tells it from a
+  launcher.
 - CodeQL only runs while the repository is public, see ADR 2.
 - Online games with an anti-cheat do not work. The official modules for Linux need a second
   engine, and the agreement of each studio, see ADR 6.
@@ -402,3 +405,15 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   vie privée en cours ». The view of the game told Android it was a visible password, to avoid
   suggestions. It is now an ordinary text without suggestions, and what the keyboard is still
   composing is typed letter by letter.
+- 2026-12-23: every game fills the screen, even the one that opens in a window. The compositor
+  enlarges its view without distorting it and hides the frame, which still receives the pointer
+  as Wine wants it. Seen on the Redmagic with Devil May Cry 4 Special Edition.
+- 2026-12-23: the opening video of this game was black: the media converter of Proton replaces
+  the decoders by an empty video when Steam has prepared none. It is left out, and `capssetter`,
+  which Wine asks for, is linked. Seen on the Redmagic with `proton-11.0-3-directec5`.
+- 2026-12-23: the resolution of a game is chosen on its page: 640 by 480, 1280 by 720, or the one
+  of the phone. It was in the engine, with other sizes; those already chosen are kept.
+- 2026-12-23: a controller was recognised by a real game on the phone.
+- 2026-12-23: the figures over the game are dragged with a finger and stay where they are left,
+  never out of the screen. They are under the buttons of the screen, which still answer. Without
+  buttons, nothing but the figures covers the game any more. Not tried on a phone yet.

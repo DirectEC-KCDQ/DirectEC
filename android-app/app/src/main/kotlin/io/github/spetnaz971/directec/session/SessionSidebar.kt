@@ -359,7 +359,9 @@ private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) {
     }
     SliderRow(tr("Transparence"), hud.transparency, 0..100, 10, { change(hud.copy(transparency = it)) }, tr("Transparence du HUD"))
     Text(tr("Position"), style = MaterialTheme.typography.titleMedium)
-    Choice(Corner.entries.map { it to it.label }, hud.corner, { change(hud.copy(corner = it)) })
+    val corner = hud.corner.takeIf { hud.place == null }
+    Choice(Corner.entries.map { it to it.label }, corner, { change(hud.copy(corner = it, place = null)) })
+    Help(tr("Pendant la partie, faites glisser le HUD pour le placer."))
 }
 
 /** What the measure says now, or why it says nothing. */
