@@ -42,19 +42,23 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Place
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.data.SteamStore
+import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.liveLimits
 import io.github.spetnaz971.directec.session.Arranging
+import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.ControlActions
 import io.github.spetnaz971.directec.session.HudState
 import io.github.spetnaz971.directec.session.Pad
@@ -577,7 +581,7 @@ class ScreensTest {
         var peripherals by mutableStateOf(emptyList<Peripheral>())
         val actions = SessionActions(
             {}, {}, {}, {}, {}, {}, {},
-            ControlActions({ controls = it }, { done += "arrange" }, { awaited = it }, { done += "test $it" }),
+            ControlActions({ controls = it }, { done += "arrange $it" }, { awaited = it }, { done += "test $it" }),
         )
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = false, hud = Hud(), readings = readings,
@@ -593,6 +597,34 @@ class ScreensTest {
         waitUntil { controls.aimsByGyro }
         picture("sidebar-touch-night")
         click("Changer la disposition")
+        click("Changer les commandes")
+        click("RT")
+        waitFor("« RT » envoie :")
+        click("Le placer sur l'écran")
+        click("Souris")
+        click("Clic gauche")
+        waitFor("RT → Clic gauche")
+        click("A")
+        click("Clavier")
+        show("Entrée")
+        picture("sidebar-command-night")
+        click("Espace")
+        waitFor("A → Espace")
+        waitUntil { controls.touch.size == 2 }
+        // Its row only scrolls sideways.
+        show("Le stick droit envoie")
+        click("Touches ZQSD")
+        picture("sidebar-commands-night")
+        val space = Command(Command.Kind.Key, 57)
+        assertEquals(mapOf("RT" to Command(Command.Kind.Mouse, BUTTON_LEFT), "A" to space), controls.touch)
+        waitUntil { controls.sticks == mapOf("left-stick" to StickUse.Letters) }
+        // Its own command again leaves no trace.
+        click("A → Espace")
+        click("Manette")
+        click("A")
+        waitUntil { controls.touch.keys == setOf("RT") }
+        click("Remettre les commandes d'origine")
+        waitUntil { controls.touch.isEmpty() && controls.sticks.isEmpty() }
         click("Afficher les boutons")
         waitUntil { controls.showsPad == false }
         show("Reprendre")
@@ -618,7 +650,7 @@ class ScreensTest {
         waitUntil { controls.rumble == RumbleTarget.Both }
         click("Aucune")
         waitUntil { compose.onAllNodes(hasText("Tester le téléphone")).fetchSemanticsNodes().isEmpty() }
-        assertEquals(listOf("arrange", "test 4", "test null"), done)
+        assertEquals(listOf("arrange null", "arrange RT", "test 4", "test null"), done)
     }
 
     @Test
@@ -627,13 +659,20 @@ class ScreensTest {
         var hasChosen by mutableStateOf(false)
         val done = mutableListOf<String>()
         var places by mutableStateOf(emptyMap<String, Place>())
+        val touch = mapOf(
+            "A" to Command(Command.Kind.Key, 57), "RT" to Command(Command.Kind.Mouse, BUTTON_LEFT),
+            "B" to Command(Command.Kind.Key, 14), "X" to Command(Command.Kind.Key, 18),
+        )
         val chosen = mapOf("A" to Place(-0.05f, -0.1f, 1.5f), "arrows" to Place(0.06f, -0.12f))
         val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Night) {
                 Box(Modifier.fillMaxSize().background(game)) {
-                    key(places) { AndroidView({ TouchPadView(it, places, 1f) { _, _ -> } }, Modifier.fillMaxSize()) }
-                    val arranging = Arranging(hasChosen, { done += if (it > 1) "bigger" else "smaller" }, { done += "reset" }, { done += "end" })
+                    key(places) {
+                        val settings = Controls(places = places, touch = touch)
+                        AndroidView({ TouchPadView(it, settings, KeyboardLayout.French, { _, _ -> }, { _, _ -> }) }, Modifier.fillMaxSize())
+                    }
+                    val arranging = Arranging(hasChosen, { done += if (it > 1) "bigger" else "smaller" }, { done += "reset" }, { done += "end" }, hasChosen, { done += "split" })
                     SessionOverlay(dmc.name, SessionState.Active("running"), null, false, null, actions, arranging)
                 }
             }
@@ -646,9 +685,10 @@ class ScreensTest {
         waitFor("change sa taille")
         picture("pad-black")
         press("Agrandir")
+        press("Regrouper")
         press("Tout remettre")
         press("Terminer")
-        assertEquals(listOf("bigger", "reset", "end"), done)
+        assertEquals(listOf("bigger", "split", "reset", "end"), done)
     }
 
     @Test

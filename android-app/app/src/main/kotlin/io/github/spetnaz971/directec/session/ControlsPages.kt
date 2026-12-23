@@ -56,7 +56,8 @@ internal fun TouchPage(state: SidebarState, actions: ControlActions) {
         )
         if (state.showsTouchPad) {
             SliderRow("Opacité des boutons", controls.padOpacity, 20..100, 10, { actions.change(controls.copy(padOpacity = it)) })
-            ActionButton("Changer la disposition", actions.arrange)
+            ActionButton("Changer la disposition", { actions.arrange(null) })
+            TouchCommands(controls, state.keyboard, actions)
         }
         SliderRow("Sensibilité de la souris virtuelle", controls.mouseSpeed, 20..300, 20, { actions.change(controls.copy(mouseSpeed = it)) })
         Help("Vitesse de la vue quand tu glisses le doigt. Dans un menu, la souris reste sous ton doigt.")
@@ -176,12 +177,13 @@ internal fun ArrangeBar(arranging: Arranging, modifier: Modifier = Modifier) {
     ) {
         Column(Modifier.padding(12.dp, 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
             Text(
-                if (arranging.hasChosen) "Fais-le glisser, ou change sa taille." else "Touche un bouton, puis fais-le glisser.",
+                if (arranging.hasChosen) "Fais-le glisser, ou change sa taille." else "Touche un bouton, puis fais-le glisser où tu veux.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton("Réduire", { arranging.resize(1 / STEP) }, isEnabled = arranging.hasChosen)
                 ActionButton("Agrandir", { arranging.resize(STEP) }, isEnabled = arranging.hasChosen)
+                arranging.isSplit?.let { ActionButton(if (it) "Regrouper" else "Séparer", arranging.split) }
                 ActionButton("Tout remettre", arranging.reset)
                 ActionButton("Terminer", arranging.end, isMain = true)
             }

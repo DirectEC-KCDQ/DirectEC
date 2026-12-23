@@ -44,6 +44,7 @@ import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.hudLines
@@ -78,6 +79,7 @@ data class SidebarState(
     val controls: Controls = Controls(),
     val peripherals: List<Peripheral> = emptyList(),
     val hasGyroscope: Boolean = false,
+    val keyboard: KeyboardLayout = KeyboardLayout.French,
     /** The button of the game waiting for one of the controller. */
     val awaited: Int? = null,
 )

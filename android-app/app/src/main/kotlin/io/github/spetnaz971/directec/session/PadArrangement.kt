@@ -5,9 +5,18 @@ package io.github.spetnaz971.directec.session
 import io.github.spetnaz971.directec.data.Place
 import kotlin.math.hypot
 
-/** The controls where the player put them. Those of one [Control.id] move together. */
-fun arrange(controls: List<Control>, places: Map<String, Place>, width: Float, height: Float): List<Control> =
-    controls.groupBy { it.id }.flatMap { (id, group) ->
+/**
+ * The controls where the player put them. Those of one [Control.id] move together, then each
+ * one by its own [Control.name].
+ */
+fun arrange(controls: List<Control>, places: Map<String, Place>, width: Float, height: Float): List<Control> {
+    val together = place(controls.groupBy { it.id }, places, width, height)
+    val ids = controls.map { it.id }.toSet()
+    return place(together.groupBy { it.name }, places - ids, width, height)
+}
+
+private fun place(groups: Map<String, List<Control>>, places: Map<String, Place>, width: Float, height: Float): List<Control> =
+    groups.flatMap { (id, group) ->
         val place = places[id] ?: return@flatMap group
         val box = boxOf(group)
         val x = within(box.x + place.dx * width, box.width * place.scale, width)
@@ -42,21 +51,32 @@ class PadArrangement(
     private val width: Float,
     private val height: Float,
     places: Map<String, Place>,
+    /** By name: what the player wants to place. */
+    first: String? = null,
 ) {
+    /** Whether the arrows move one by one. */
+    var isSplit = usual.any { it.name != it.id && (it.name in places || it.name == first) }
+        private set
+
     var places = places
         private set
     var controls = arrange(usual, places, width, height)
         private set
 
     /** The last one touched. */
-    var chosen: String? = null
+    var chosen: String? = first
         private set
     private var isHeld = false
+
+    /** Whether what is chosen can be split, or put together again. */
+    val hasParts: Boolean get() = usual.any { it.name != it.id && (it.id == chosen || it.name == chosen) }
+
+    fun isChosen(control: Control): Boolean = chosen != null && (chosen == control.id || chosen == control.name)
 
     fun grab(x: Float, y: Float) {
         val nearest = controls.minByOrNull { hypot(x - it.x, y - it.y) - it.radius } ?: return
         isHeld = hypot(x - nearest.x, y - nearest.y) <= nearest.radius * REACH
-        if (isHeld) chosen = nearest.id
+        if (isHeld) chosen = if (isSplit) nearest.name else nearest.id
     }
 
     fun drag(dx: Float, dy: Float) {
@@ -68,8 +88,9 @@ class PadArrangement(
         isHeld = false
         val id = chosen ?: return
         // Stopped by the edge, it must move as soon as the finger comes back.
-        val now = boxOf(controls.filter { it.id == id })
-        val before = boxOf(usual.filter { it.id == id })
+        val now = boxOf(controls.filter(::isChosen))
+        // Where it would be without a place of its own.
+        val before = boxOf(arrange(usual, places - id, width, height).filter(::isChosen))
         change(id) { it.copy(dx = (now.x - before.x) / width, dy = (now.y - before.y) / height) }
     }
 
@@ -78,8 +99,18 @@ class PadArrangement(
         change(id) { it.copy(scale = (it.scale * factor).coerceIn(SMALLEST, LARGEST)) }
     }
 
+    /** Lets the arrows move one by one, or brings them back together. */
+    fun split() {
+        val group = usual.first { it.name != it.id && isChosen(it) }.id
+        isSplit = !isSplit
+        chosen = if (isSplit) null else group
+        if (!isSplit) places = places - usual.filter { it.id == group }.map { it.name }.toSet()
+        controls = arrange(usual, places, width, height)
+    }
+
     fun reset() {
         chosen = null
+        isSplit = false
         places = emptyMap()
         controls = usual
     }

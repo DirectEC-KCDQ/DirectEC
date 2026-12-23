@@ -8,6 +8,7 @@ import android.hardware.input.InputManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.os.VibratorManager
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -37,6 +38,7 @@ import io.github.spetnaz971.directec.core.NativeCore
 import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.ControlsStore
 import io.github.spetnaz971.directec.data.Hud
@@ -100,6 +102,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var answer = KeyEvent.KEYCODE_UNKNOWN
     private var isArranging by mutableStateOf(false)
     private var chosen by mutableStateOf<String?>(null)
+    private var isSplit by mutableStateOf<Boolean?>(null)
+    private var firstToPlace: String? = null
     private var smoothness by mutableStateOf(Smoothness())
     private var isPreparing = false
     private var wasRunning = false
@@ -355,8 +359,9 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun arrange() {
-        chosen = null
+    private fun arrange(first: String?) {
+        chosen = first
+        firstToPlace = first
         isArranging = true
         setMenu(false)
     }
@@ -364,6 +369,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun endArranging() {
         val places = touchPad?.arrangement?.places
         isArranging = false
+        firstToPlace = null
+        isSplit = null
         if (places != null) change(controls.copy(places = places))
         // The view in place is made for arranging: the next one is for playing.
         removeTouchPad()
@@ -378,13 +385,27 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         val root = game.parent as FrameLayout
         val current = touchPad
         if (isShown && current == null) {
-            val view = TouchPadView(this, controls.places, controls.padOpacity / 100f, controllers::touch)
-            if (isArranging) view.onArrange = { chosen = it }
+            val view = TouchPadView(this, controls, launch.options.keyboard, controllers::touch, ::send, firstToPlace)
+            if (isArranging) view.onArrange = ::follow
             touchPad = view
             root.addView(view, 1)
         } else if (!isShown && current != null) {
             removeTouchPad()
             if (!isMenuOpen) controllers.removeTouch()
+        }
+    }
+
+    private fun follow(chosen: String?) {
+        this.chosen = chosen
+        isSplit = touchPad?.arrangement?.run { isSplit.takeIf { hasParts } }
+    }
+
+    private fun send(command: Command, isPressed: Boolean) {
+        val time = SystemClock.uptimeMillis()
+        when (command.kind) {
+            Command.Kind.Key -> NativeCore.key(command.code, isPressed, time)
+            Command.Kind.Mouse -> NativeCore.pointerButton(command.code, isPressed, time)
+            Command.Kind.Pad -> Unit
         }
     }
 
@@ -443,6 +464,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             touchPad?.redraw()
         },
         end = ::endArranging,
+        isSplit = isSplit,
+        split = {
+            touchPad?.arrangement?.split()
+            touchPad?.redraw()
+        },
     )
 
     private fun sidebar() = SidebarState(
@@ -461,6 +487,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         controls = controls,
         peripherals = peripherals,
         hasGyroscope = gyroscope.exists,
+        keyboard = launch.options.keyboard,
         awaited = awaited,
     )
 
@@ -515,17 +542,28 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             answer = KeyEvent.KEYCODE_UNKNOWN
             return true
         }
-        val button = awaited ?: return false
+        if (awaited == null) return false
         val pressed = PadState.bitOf(event.keyCode)?.takeIf { bit -> Pad.names.any { it.first == bit } } ?: return false
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
         answer = event.keyCode
-        awaited = null
-        change(controls.copy(buttons = Pad.exchange(controls.buttons, button, pressed)))
+        answerWith(pressed)
         return true
     }
 
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        isAttached && !isMenuOpen && !isArranging && !isPreparing && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
+    private fun answerWith(pressed: Int) {
+        val button = awaited ?: return
+        awaited = null
+        change(controls.copy(buttons = Pad.exchange(controls.buttons, button, pressed)))
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        // Most triggers only move an axis.
+        if (awaited != null && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            PadState.triggerOf(event::getAxisValue)?.let(::answerWith)
+            return true
+        }
+        return isAttached && !isMenuOpen && !isArranging && !isPreparing && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
+    }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

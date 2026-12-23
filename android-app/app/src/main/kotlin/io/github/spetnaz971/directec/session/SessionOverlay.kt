@@ -58,8 +58,8 @@ class SessionActions(
 /** What the side bar changes of the way to play. */
 class ControlActions(
     val change: (Controls) -> Unit = {},
-    /** Lets the player move the buttons of the screen. */
-    val arrange: () -> Unit = {},
+    /** Lets the player move the buttons of the screen, beginning with the one named. */
+    val arrange: (String?) -> Unit = {},
     /** A bit of [Pad], or null to give up. */
     val await: (Int?) -> Unit = {},
     /** An identifier of [Peripheral], or null for the phone. */
@@ -73,6 +73,9 @@ class Arranging(
     val resize: (Float) -> Unit,
     val reset: () -> Unit,
     val end: () -> Unit,
+    /** Whether the arrows are apart. Null when something else is chosen. */
+    val isSplit: Boolean? = null,
+    val split: () -> Unit = {},
 )
 
 /** What is shown over the game: its start, the figures and the side bar. */

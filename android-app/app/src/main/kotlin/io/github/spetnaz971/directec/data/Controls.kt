@@ -21,6 +21,24 @@ enum class RumbleTarget(val label: String) {
 @Serializable
 data class Place(val dx: Float = 0f, val dy: Float = 0f, val scale: Float = 1f)
 
+/** What a button of the screen sends to the game. */
+@Serializable
+data class Command(val kind: Kind, val code: Int) {
+    enum class Kind(val label: String) {
+        /** [code] is a bit of the controller. */
+        Pad("Manette"),
+
+        /** [code] is a position of the keyboard, from `linux/input-event-codes.h`. */
+        Key("Clavier"),
+
+        /** [code] comes from the same file. */
+        Mouse("Souris"),
+    }
+}
+
+/** What a stick of the screen sends: itself, or four keys. */
+enum class StickUse { Stick, Letters, Arrows }
+
 /** How a game is played. Speeds and strengths are in hundredths. */
 @Serializable
 data class Controls(
@@ -28,6 +46,9 @@ data class Controls(
     val showsPad: Boolean? = null,
     val padOpacity: Int = 100,
     val places: Map<String, Place> = emptyMap(),
+    /** What was changed, by name of the button of the screen. */
+    val touch: Map<String, Command> = emptyMap(),
+    val sticks: Map<String, StickUse> = emptyMap(),
     val mouseSpeed: Int = 100,
     val aimsByGyro: Boolean = false,
     val gyroSpeedX: Int = 100,

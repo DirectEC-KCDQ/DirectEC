@@ -199,10 +199,10 @@ class Controllers(
             onMenu()
         }
         val state = player.state
-        // The buttons of the screen already have the names the game shows.
-        val isDrawn = players[TOUCH] === player
-        val buttons = if (isDrawn) state.buttons else Pad.translate(state.buttons, settings.buttons)
         val axes = Pad.tune(state.axes, settings.stickSpeed, settings.deadZone)
+        // The buttons of the screen have commands of their own: see [TouchPadState].
+        val isDrawn = players[TOUCH] === player
+        val buttons = if (isDrawn) state.buttons else Pad.translate(state.buttons, axes, settings.buttons)
         if (players.values.minOf { it.slot } == player.slot) {
             axes[Pad.RIGHT_X] = PadState.toShort(axes[Pad.RIGHT_X] / FULL + aimX)
             axes[Pad.RIGHT_Y] = PadState.toShort(axes[Pad.RIGHT_Y] / FULL + aimY)

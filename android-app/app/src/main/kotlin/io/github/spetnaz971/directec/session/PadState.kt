@@ -26,6 +26,11 @@ object Pad {
     const val LEFT = 1 shl 13
     const val RIGHT = 1 shl 14
 
+    /** Triggers are axes: these bits only name them, and never reach the core. */
+    const val LEFT_TRIGGER_BIT = 1 shl 16
+    const val RIGHT_TRIGGER_BIT = 1 shl 17
+    private const val TRIGGER_BITS = LEFT_TRIGGER_BIT or RIGHT_TRIGGER_BIT
+
     const val LEFT_X = 0
     const val LEFT_Y = 1
     const val RIGHT_X = 2
@@ -37,6 +42,7 @@ object Pad {
     /** Buttons the player can exchange, by the names written on an Xbox controller. */
     val names = listOf(
         A to "A", B to "B", X to "X", Y to "Y", LEFT_SHOULDER to "LB", RIGHT_SHOULDER to "RB",
+        LEFT_TRIGGER_BIT to "LT", RIGHT_TRIGGER_BIT to "RT",
         LEFT_STICK to "L3", RIGHT_STICK to "R3", BACK to "Select", START to "Start",
         UP to "Haut", DOWN to "Bas", LEFT to "Gauche", RIGHT to "Droite",
     )
@@ -52,9 +58,35 @@ object Pad {
         return changed.filter { (from, to) -> from != to }
     }
 
-    /** What the game receives for the buttons held. */
-    fun translate(held: Int, buttons: Map<Int, Int>): Int {
+    /** What the game receives for the buttons held. The triggers are changed in [axes]. */
+    fun translate(held: Int, axes: ShortArray, buttons: Map<Int, Int>): Int {
         if (buttons.isEmpty()) return held
+        val left = axes[LEFT_TRIGGER]
+        val right = axes[RIGHT_TRIGGER]
+        var pressed = held
+        if (left > PRESSED) pressed = pressed or LEFT_TRIGGER_BIT
+        if (right > PRESSED) pressed = pressed or RIGHT_TRIGGER_BIT
+        val given = exchanged(pressed, buttons)
+        // A trigger that remains one keeps its whole course.
+        val course = { trigger: Int ->
+            when {
+                buttons[LEFT_TRIGGER_BIT] ?: LEFT_TRIGGER_BIT == trigger -> left
+                buttons[RIGHT_TRIGGER_BIT] ?: RIGHT_TRIGGER_BIT == trigger -> right
+                else -> 0
+            }
+        }
+        axes[LEFT_TRIGGER] = maxOf(course(LEFT_TRIGGER_BIT), digital(given, LEFT_TRIGGER_BIT, buttons))
+        axes[RIGHT_TRIGGER] = maxOf(course(RIGHT_TRIGGER_BIT), digital(given, RIGHT_TRIGGER_BIT, buttons))
+        return given and TRIGGER_BITS.inv()
+    }
+
+    /** All the way when a button, not a trigger, does what [trigger] does. */
+    private fun digital(given: Int, trigger: Int, buttons: Map<Int, Int>): Short {
+        val isFromTrigger = listOf(LEFT_TRIGGER_BIT, RIGHT_TRIGGER_BIT).any { (buttons[it] ?: it) == trigger }
+        return if (given and trigger != 0 && !isFromTrigger) Short.MAX_VALUE else 0
+    }
+
+    private fun exchanged(held: Int, buttons: Map<Int, Int>): Int {
         var given = 0
         var rest = held
         while (rest != 0) {
@@ -64,6 +96,9 @@ object Pad {
         }
         return given
     }
+
+    /** Half of the course of a trigger. */
+    const val PRESSED = Short.MAX_VALUE / 2
 
     /** Applies the choices of the player to both sticks. [speed] and [deadZone] are in hundredths. */
     fun tune(axes: ShortArray, speed: Int, deadZone: Int): ShortArray {
@@ -159,7 +194,16 @@ class PadState(
 
         fun toShort(value: Float): Short = (value.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
 
+        /** The trigger pressed, as a bit of [Pad]. */
+        fun triggerOf(axis: (Int) -> Float): Int? = when {
+            maxOf(axis(MotionEvent.AXIS_LTRIGGER), axis(MotionEvent.AXIS_BRAKE)) > HALF -> Pad.LEFT_TRIGGER_BIT
+            maxOf(axis(MotionEvent.AXIS_RTRIGGER), axis(MotionEvent.AXIS_GAS)) > HALF -> Pad.RIGHT_TRIGGER_BIT
+            else -> null
+        }
+
         fun bitOf(keyCode: Int): Int? = when (keyCode) {
+            KeyEvent.KEYCODE_BUTTON_L2 -> Pad.LEFT_TRIGGER_BIT
+            KeyEvent.KEYCODE_BUTTON_R2 -> Pad.RIGHT_TRIGGER_BIT
             KeyEvent.KEYCODE_BUTTON_A -> Pad.A
             KeyEvent.KEYCODE_BUTTON_B -> Pad.B
             KeyEvent.KEYCODE_BUTTON_X -> Pad.X

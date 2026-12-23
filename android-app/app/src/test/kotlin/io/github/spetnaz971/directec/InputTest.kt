@@ -8,13 +8,18 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import androidx.test.core.app.ApplicationProvider
+import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.ControlsStore
+import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Place
 import io.github.spetnaz971.directec.data.RumbleTarget
+import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.BUTTON_RIGHT
+import io.github.spetnaz971.directec.session.Control
 import io.github.spetnaz971.directec.session.Controllers
+import io.github.spetnaz971.directec.session.LETTER_KEYS
 import io.github.spetnaz971.directec.session.Motor
 import io.github.spetnaz971.directec.session.MouseSink
 import io.github.spetnaz971.directec.session.Pad
@@ -29,6 +34,9 @@ import io.github.spetnaz971.directec.session.Turn
 import io.github.spetnaz971.directec.session.Vibrations
 import io.github.spetnaz971.directec.session.arrange
 import io.github.spetnaz971.directec.session.codeOf
+import io.github.spetnaz971.directec.session.keyNames
+import io.github.spetnaz971.directec.session.nameOf
+import io.github.spetnaz971.directec.session.touchButtons
 import io.github.spetnaz971.directec.session.touchControls
 import io.github.spetnaz971.directec.session.turnOf
 import kotlin.math.hypot
@@ -114,8 +122,24 @@ class PadChoicesTest {
 
     @Test
     fun `the game receives the buttons chosen`() {
-        assertEquals(Pad.B or Pad.UP or Pad.GUIDE, Pad.translate(Pad.A or Pad.UP or Pad.GUIDE, Pad.lettersSwapped))
-        assertEquals(Pad.A or Pad.B, Pad.translate(Pad.A or Pad.B, Pad.lettersSwapped))
+        assertEquals(Pad.B or Pad.UP or Pad.GUIDE, Pad.translate(Pad.A or Pad.UP or Pad.GUIDE, ShortArray(Pad.AXES), Pad.lettersSwapped))
+        assertEquals(Pad.A or Pad.B, Pad.translate(Pad.A or Pad.B, ShortArray(Pad.AXES), Pad.lettersSwapped))
+    }
+
+    @Test
+    fun `triggers are exchanged too`() {
+        val swapped = Pad.exchange(emptyMap(), Pad.LEFT_TRIGGER_BIT, Pad.RIGHT_TRIGGER_BIT)
+        val axes = shortArrayOf(0, 0, 0, 0, 9000, 0)
+        assertEquals(Pad.A, Pad.translate(Pad.A, axes, swapped))
+        // The whole course remains.
+        assertArrayEquals(shortArrayOf(0, 0, 0, 0, 0, 9000), axes)
+        val onShoulder = Pad.exchange(emptyMap(), Pad.LEFT_TRIGGER_BIT, Pad.LEFT_SHOULDER)
+        val pressed = shortArrayOf(0, 0, 0, 0, 30000, 0)
+        assertEquals(Pad.LEFT_SHOULDER, Pad.translate(0, pressed, onShoulder))
+        assertEquals(0.toShort(), pressed[Pad.LEFT_TRIGGER])
+        val idle = ShortArray(Pad.AXES)
+        assertEquals(0, Pad.translate(Pad.LEFT_SHOULDER, idle, onShoulder))
+        assertEquals(Short.MAX_VALUE, idle[Pad.LEFT_TRIGGER])
     }
 
     @Test
@@ -154,6 +178,40 @@ class PadArrangementTest {
         assertEquals(usual.filter { it.id != "arrows" }, arrangement.controls.filter { it.id != "arrows" })
         // What is saved gives the same places back.
         assertEquals(arrangement.controls, arrange(usual, arrangement.places, 2688f, 1216f))
+    }
+
+    @Test
+    fun `the arrows can be placed one by one`() {
+        val before = of("arrows")
+        fun move(control: Control, dx: Float) {
+            arrangement.grab(control.x, control.y)
+            arrangement.drag(dx, 0f)
+            arrangement.drop()
+        }
+        move(before[0], 100f)
+        assertTrue(arrangement.hasParts)
+        arrangement.split()
+        val up = of("arrows")[0]
+        move(up, 200f)
+        assertEquals("up", arrangement.chosen)
+        assertEquals(listOf(300f, 100f, 100f, 100f), of("arrows").zip(before).map { (new, old) -> (new.x - old.x).roundToInt() + 0f })
+        // The next game finds them apart, and in the same places.
+        val again = PadArrangement(usual, 2688f, 1216f, arrangement.places)
+        assertTrue(again.isSplit)
+        assertEquals(arrangement.controls, again.controls)
+        arrangement.split()
+        assertEquals(listOf(100f, 100f, 100f, 100f), of("arrows").zip(before).map { (new, old) -> (new.x - old.x).roundToInt() + 0f })
+        assertFalse(PadArrangement(usual, 2688f, 1216f, arrangement.places).isSplit)
+        arrangement.grab(of("A")[0].x, of("A")[0].y)
+        assertFalse(arrangement.hasParts)
+    }
+
+    @Test
+    fun `what the player wants to place is chosen first`() {
+        val left = PadArrangement(usual, 2688f, 1216f, emptyMap(), "left")
+        assertTrue(left.isSplit)
+        assertEquals(listOf("left"), left.controls.filter(left::isChosen).map { it.name })
+        assertFalse(PadArrangement(usual, 2688f, 1216f, emptyMap(), "A").isSplit)
     }
 
     @Test
@@ -281,7 +339,7 @@ class ControllersTest {
     }
 
     @Test
-    fun `chosen buttons apply to controllers, not to the screen`() {
+    fun `buttons exchanged on a controller do not change those of the screen`() {
         val all = controllers()
         all.settings = Controls(buttons = Pad.lettersSwapped)
         all.touch(Pad.A, ShortArray(Pad.AXES))
@@ -302,7 +360,8 @@ class ControlsStoreTest {
         assertEquals(Controls(), ControlsStore(context, "a").read())
         val mine = Controls(
             showsPad = false, padOpacity = 40, places = mapOf("A" to Place(0.1f, 0f, 1.2f)),
-            aimsByGyro = true, buttons = Pad.lettersSwapped, rumble = RumbleTarget.Both,
+            aimsByGyro = true, buttons = Pad.lettersSwapped,
+            touch = mapOf("A" to Command(Command.Kind.Key, 57)), sticks = mapOf("left-stick" to StickUse.Letters), rumble = RumbleTarget.Both,
         )
         ControlsStore(context, "a").write(mine)
         assertEquals(mine, ControlsStore(context, "a").read())
@@ -592,6 +651,70 @@ class TouchPadTest {
         assertEquals(Pad.RIGHT_STICK, pad.buttons)
         pad.endClick()
         assertEquals(0, pad.buttons)
+    }
+
+    @Test
+    fun `each control can send something else`() {
+        val space = Command(Command.Kind.Key, 57)
+        val click = Command(Command.Kind.Mouse, BUTTON_LEFT)
+        val pad = TouchPadState(
+            controls, mapOf("A" to space, "RT" to click, "up" to Command(Command.Kind.Pad, Pad.LEFT_TRIGGER_BIT), "right-stick" to space),
+        )
+        for ((finger, label) in listOf("A", "RT", "▲", "B").withIndex()) control(label).let { pad.down(finger, it.x, it.y, 0) }
+        assertEquals(setOf(space, click), pad.presses)
+        assertEquals(Pad.B, pad.buttons)
+        assertEquals(Short.MAX_VALUE, pad.axes[Pad.LEFT_TRIGGER])
+        assertEquals(0.toShort(), pad.axes[Pad.RIGHT_TRIGGER])
+        for (finger in 0..3) pad.up(finger, 500)
+        assertEquals(emptySet<Command>(), pad.presses)
+        val stick = controls.first { it.name == "right-stick" }
+        pad.down(1, stick.x, stick.y, 0)
+        pad.up(1, 100)
+        assertEquals(setOf(space), pad.presses)
+        pad.endClick()
+        assertEquals(emptySet<Command>(), pad.presses)
+    }
+
+    @Test
+    fun `a stick can press the keys that walk`() {
+        val pad = TouchPadState(controls, sticks = mapOf("left-stick" to StickUse.Letters))
+        val stick = controls.first { it.name == "left-stick" }
+        fun keysAt(x: Float, y: Float): List<Int> {
+            pad.move(1, stick.x + x * stick.radius, stick.y + y * stick.radius)
+            return pad.presses.map { it.code }
+        }
+        pad.down(1, stick.x, stick.y, 0)
+        assertEquals(emptyList<Int>(), keysAt(0.1f, 0.1f))
+        assertEquals(listOf(17), keysAt(0f, -1f))
+        assertEquals(listOf(17), keysAt(0.3f, -1f))
+        assertEquals(listOf(17, 32), keysAt(0.7f, -0.7f))
+        assertEquals(listOf(31, 30), keysAt(-0.7f, 0.7f))
+        assertTrue(pad.axes.all { it == 0.toShort() })
+        pad.up(1, 500)
+        assertEquals(emptySet<Command>(), pad.presses)
+        // Nor does a tap plug a controller in.
+        pad.down(1, stick.x, stick.y, 600)
+        pad.up(1, 650)
+        assertEquals(0, pad.buttons)
+    }
+
+    @Test
+    fun `the side bar knows every control of the screen`() {
+        assertEquals(controls.associate { it.name to it.button }, touchButtons.toMap())
+        assertEquals(controls.size, touchButtons.size)
+    }
+
+    @Test
+    fun `keys have the names written on the keyboard of the player`() {
+        fun names(layout: KeyboardLayout) = LETTER_KEYS.joinToString("") { nameOf(Command(Command.Kind.Key, it), layout) }
+        assertEquals("ZSQD", names(KeyboardLayout.French))
+        assertEquals("WSAD", names(KeyboardLayout.American))
+        for (layout in KeyboardLayout.entries) {
+            val keys = keyNames(layout)
+            assertEquals(26, keys.count { it.second.length == 1 && it.second[0] in 'A'..'Z' })
+            assertEquals(keys.size, keys.distinctBy { it.first }.size)
+            assertEquals(keys.size, keys.distinctBy { it.second }.size)
+        }
     }
 
     @Test
