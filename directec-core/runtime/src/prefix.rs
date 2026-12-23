@@ -8,7 +8,7 @@ use crate::registry::{RegistryFile, Value};
 use crate::windows::{self, Windows};
 use directec_auto_profiler::{AudioBackend, Settings};
 use directec_components::archive::extract_mapped;
-use directec_components::{Component, Limits, Target as FileTarget};
+use directec_components::{Component, Kind, Limits, Target as FileTarget};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -192,6 +192,9 @@ impl Prefix {
     }
 
     /// Brings files and registry in line with the stack and the settings.
+    ///
+    /// The Windows modules only come once Windows was started: Wine would copy them, and
+    /// not register its own classes, whose names they share. To call again after a boot.
     pub fn update(
         &self,
         stack: &Stack,
@@ -200,11 +203,15 @@ impl Prefix {
     ) -> Result<PrefixUpdate, PrefixError> {
         let stamp = self.read_stamp();
         let mut wanted: BTreeMap<String, (PathBuf, String)> = BTreeMap::new();
-        for component in stack.overlays(settings) {
+        let needs_boot = stamp.wine != stack.wine.id;
+        let is_ready =
+            |component: &&Component| !needs_boot || component.info.kind != Kind::WindowsModules;
+        for component in stack.overlays(settings).into_iter().filter(is_ready) {
             for file in &component.info.files {
                 let directory = match file.target {
                     FileTarget::System32 => "drive_c/windows/system32",
                     FileTarget::Syswow64 => "drive_c/windows/syswow64",
+                    FileTarget::WinSxs => "drive_c/windows/winsxs",
                     FileTarget::WineUnix => continue,
                 };
                 let source = component.path.join(&file.source);
@@ -256,7 +263,6 @@ impl Prefix {
         }
 
         self.write_registry(settings)?;
-        let needs_boot = stamp.wine != stack.wine.id;
         let is_new = stamp.wine.is_empty();
         self.write_stamp(&Stamp {
             wine: stamp.wine,
@@ -291,7 +297,7 @@ impl Prefix {
         for (file, class) in classes {
             let view = match file.target {
                 FileTarget::Syswow64 => "Wow6432Node\\",
-                FileTarget::System32 | FileTarget::WineUnix => "",
+                _ => "",
             };
             let key = format!("Software\\Classes\\{view}CLSID\\{{{class}}}\\InprocServer32");
             // 32-bit programs see their own folder under this name.
@@ -431,7 +437,7 @@ mod tests {
     use super::*;
     use crate::{plan, Layout, Target};
     use directec_auto_profiler::Translator;
-    use directec_components::{FileMapping, InstallRequest, Kind, Store};
+    use directec_components::{FileMapping, InstallRequest, Store};
     use std::io::Write;
 
     fn package(dir: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
@@ -708,16 +714,28 @@ mod tests {
         fs::write(package.path.join("file"), b"microsoft").unwrap();
         f.stack.modules.push(package);
         let settings = Settings::default();
-        update(&f, &settings);
         let path = f.prefix.path();
-        for folder in ["system32", "syswow64"] {
-            let library = path.join("drive_c/windows").join(folder);
-            let library = fs::read(library.join("xactengine2_10.dll")).unwrap();
-            assert_eq!(library, b"microsoft");
+        let libraries = ["system32", "syswow64"].map(|folder| {
+            let folder = path.join("drive_c/windows").join(folder);
+            folder.join("xactengine2_10.dll")
+        });
+        // Wine starts Windows without them.
+        assert!(update(&f, &settings).needs_boot);
+        assert!(libraries.iter().all(|library| !library.exists()));
+        f.prefix.after_boot(&f.stack.wine, None).unwrap();
+        update(&f, &settings);
+        for library in &libraries {
+            assert_eq!(fs::read(library).unwrap(), b"microsoft");
         }
-        let launch = plan(&f.layout, &f.stack, &settings, path, "id", &Target::Boot);
-        let overrides = &launch.environment["WINEDLLOVERRIDES"];
-        assert!(overrides.contains("xactengine2_10=n,b"), "{overrides}");
+        let steam = Target::Steam {
+            app_id: None,
+            big_picture: true,
+        };
+        for (target, is_preferred) in [(Target::Boot, false), (steam, true)] {
+            let launch = plan(&f.layout, &f.stack, &settings, path, "id", &target);
+            let overrides = &launch.environment["WINEDLLOVERRIDES"];
+            assert_eq!(overrides.contains("xactengine2_10=n,b"), is_preferred);
+        }
 
         f.prefix.register_modules(&f.stack).unwrap();
         let system = fs::read_to_string(path.join("system.reg")).unwrap();
@@ -729,9 +747,7 @@ mod tests {
 
         f.stack.modules.clear();
         update(&f, &settings);
-        assert!(!path
-            .join("drive_c/windows/system32/xactengine2_10.dll")
-            .exists());
+        assert!(!libraries[0].exists());
         // Nothing to register: the registry is not even read.
         fs::remove_file(path.join("system.reg")).unwrap();
         f.prefix.register_modules(&f.stack).unwrap();

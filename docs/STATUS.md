@@ -25,7 +25,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow only runs on GitHub once it is on `main` |
 | Side bar in game, live frame limit | tested on a computer | screen tests; the limit through a real Wayland connection on Linux; never seen over a running game |
 | Vibrations, controls of the side bar | tested on a computer | unit tests of the routing, of the exchange of buttons, of the sticks, of the gyroscope and of the layout; pictures of the screens. No motor, no gyroscope and no controller tried on a phone yet |
-| Windows modules on demand | tested on a computer | unit tests; the 14 installers of Microsoft unpacked, every library of the manifest found; pictures of the screens. No library loaded by a game yet |
+| Windows modules on demand | tested on the bench | with every module chosen, a program for x86-64 loads 189 libraries of Microsoft and one for x86 loads 192, all of them; a shader is compiled, XAudio 2.7, XACT 2.10 and 3.7 are created. Pictures of the screens. No game tried yet |
+| Commands and places of the buttons of the screen | tested on a computer | unit tests of what each control sends: a command of the controller, a key, a click, or four keys for a stick; each control is placed freely, the arrows one by one if the player wants; pictures. Never used over a running game |
 | Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
 | Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white; no figure read on a phone by DirectEC yet |
 | `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
@@ -151,7 +152,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   these in each game: nothing to wait for, no window, and the same files everywhere.
   Three facts to remember. Wine prefers its own library to one found in `system32`, so
   each needs `n,b` in `WINEDLLOVERRIDES`. Visual C++ 2012 to 2022 pack their files with
-  MSZIP around LZX. Those of 2005 and 2008 refuse to start outside of a side-by-side
-  assembly: only MFC and ATL are taken from them, on top of the C library of Wine.
+  MSZIP around LZX. Of 2005 and 2008, only MFC and ATL are taken, on top of the C library
+  of Wine.
 - 2026-12-23: Direct Debug advised a setting for videos that does not exist, and named
   modules that nothing could install. Both corrected.
+- 2026-12-23: the bench found three defects of the Windows modules that no unit test saw.
+  Installers for 32 and 64 bits had the same name once imported by hand: one replaced the
+  other. With modules chosen for the first launch, Wine copied them (210 MB) and did not
+  register XAudio and XACT: they now come after the first start of Windows. ATL and MFC of
+  2005 and 2008 blocked the program with the error R6034 in `system32`: they are placed in
+  `winsxs`, with a manifest.

@@ -65,9 +65,10 @@ fn select_modules(installed: &[Component], settings: &Settings) -> Vec<Component
         .filter(|component| component.info.kind == Kind::WindowsModules);
     let mut packages: Vec<_> = packages.cloned().collect();
     for package in &mut packages {
-        package.info.files.retain(|file| {
-            chosen_modules(settings).any(|module| module.files.contains(&file.name))
-        });
+        package
+            .info
+            .files
+            .retain(|file| chosen_modules(settings).any(|module| module.holds(file)));
     }
     packages.retain(|package| !package.info.files.is_empty());
     // The files of the player go last, where they replace those of the catalogue.
@@ -80,7 +81,7 @@ impl Stack {
     pub fn missing_modules(&self, settings: &Settings) -> Vec<&'static str> {
         let is_missing = |module: &&Module| {
             let mut files = self.modules.iter().flat_map(|package| &package.info.files);
-            !files.any(|file| module.files.contains(&file.name))
+            !files.any(|file| module.holds(file))
         };
         chosen_modules(settings)
             .filter(is_missing)

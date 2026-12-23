@@ -30,6 +30,95 @@ pub struct Module {
     pub files: Vec<String>,
 }
 
+impl Module {
+    /// Whether a file of a package is one of this module.
+    pub fn holds(&self, file: &FileMapping) -> bool {
+        let name = file.library();
+        if file.target == Target::WinSxs && name.ends_with(MANIFEST) {
+            let assemblies = self
+                .files
+                .iter()
+                .filter_map(|library| Assembly::of(library));
+            return assemblies.map(|a| a.name()).any(|own| name.contains(&own));
+        }
+        self.files.iter().any(|library| library == name)
+    }
+}
+
+impl FileMapping {
+    /// Its name, without the folder it may be in.
+    pub fn library(&self) -> &str {
+        self.name
+            .rsplit_once('/')
+            .map_or(&self.name, |(_, name)| name)
+    }
+}
+
+const MANIFEST: &str = ".manifest";
+
+/// Where the libraries of Visual C++ 2005 and 2008 live. They show the error R6034 instead
+/// of starting when Windows found them anywhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Assembly {
+    /// As `80`.
+    compiler: &'static str,
+    version: &'static str,
+    part: &'static str,
+}
+
+impl Assembly {
+    fn of(library: &str) -> Option<Self> {
+        let stem = library.strip_suffix(".dll")?;
+        [("80", "8.0.50727.6195"), ("90", "9.0.30729.6161")]
+            .into_iter()
+            .find_map(|(compiler, version)| {
+                let (family, rest) = stem.split_once(compiler)?;
+                let part = match (family, rest) {
+                    ("atl", "") => "atl",
+                    ("mfc", "" | "u") => "mfc",
+                    // The texts of each language.
+                    ("mfc", _) => "mfcloc",
+                    _ => return None,
+                };
+                Some(Self {
+                    compiler,
+                    version,
+                    part,
+                })
+            })
+    }
+
+    fn name(self) -> String {
+        format!("microsoft.vc{}.{}_", self.compiler, self.part)
+    }
+
+    /// Its folder, by the rules of Windows. The last word tells who made it.
+    fn folder(self, arch: &str) -> String {
+        format!(
+            "{arch}_{}{TOKEN}_{}_none_directec",
+            self.name(),
+            self.version
+        )
+    }
+
+    fn manifest(self, arch: &str, libraries: &[String]) -> String {
+        let name = format!("Microsoft.VC{}.{}", self.compiler, self.part.to_uppercase());
+        let files: String = (libraries.iter())
+            .map(|library| format!("  <file name=\"{library}\"/>\n"))
+            .collect();
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
+             <assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\n  \
+             <assemblyIdentity type=\"win32\" name=\"{name}\" version=\"{}\" \
+             processorArchitecture=\"{arch}\" publicKeyToken=\"{TOKEN}\"/>\n{files}</assembly>\n",
+            self.version
+        )
+    }
+}
+
+/// Names Microsoft in the assemblies of Visual C++.
+const TOKEN: &str = "1fc8b3b9a1e18e3b";
+
 #[derive(Deserialize)]
 struct Manifest {
     schema: u32,
@@ -104,7 +193,7 @@ pub fn unpack(
         };
         let folder = match target {
             Target::System32 => "system32",
-            Target::Syswow64 | Target::WineUnix => "syswow64",
+            _ => "syswow64",
         };
         // The same name comes in several versions: the last one replaces the others.
         let key = (folder, name);
@@ -118,25 +207,62 @@ pub fn unpack(
     if found.is_empty() {
         return Err(Error::UnsupportedKind("program".into()));
     }
-    let holds = |module: &&Module| found.keys().any(|(_, name)| module.files.contains(name));
-    let names: Vec<_> = (modules().iter())
-        .filter(holds)
-        .map(|module| module.name.as_str())
-        .collect();
-    let files = found.keys().map(|(folder, name)| FileMapping {
-        source: format!("{folder}/{name}"),
-        target: if *folder == "system32" {
-            Target::System32
-        } else {
-            Target::Syswow64
-        },
-        name: name.clone(),
-    });
+    let is_held = |module: &&Module| found.keys().any(|(_, name)| module.files.contains(name));
+    let held: Vec<_> = modules().iter().filter(is_held).collect();
+    let names: Vec<_> = held.iter().map(|module| module.name.as_str()).collect();
+    // The name of the catalogue: installers for 32 and 64 bits are told apart, and the
+    // player may bring one.
+    let suffix = match found.keys().next() {
+        Some((folder, _)) if *folder == "system32" => "-x64",
+        _ => "-x86",
+    };
+    let packages: Vec<_> = held.iter().flat_map(|module| &module.packages).collect();
+    let package = (packages.iter())
+        .find(|package| package.ends_with(suffix))
+        .or(packages.first());
+    let mut files = Vec::new();
+    let mut assemblies: BTreeMap<(&str, Assembly), Vec<String>> = BTreeMap::new();
+    for (folder, name) in found.keys() {
+        let (target, arch) = match *folder {
+            "system32" => (Target::System32, "amd64"),
+            _ => (Target::Syswow64, "x86"),
+        };
+        let source = format!("{folder}/{name}");
+        let assembly = Assembly::of(name);
+        files.push(match assembly {
+            Some(assembly) => FileMapping {
+                source,
+                target: Target::WinSxs,
+                name: format!("{}/{name}", assembly.folder(arch)),
+            },
+            None => FileMapping {
+                source,
+                target,
+                name: name.clone(),
+            },
+        });
+        if let Some(assembly) = assembly {
+            let libraries = assemblies.entry((arch, assembly)).or_default();
+            libraries.push(name.clone());
+        }
+    }
+    for ((arch, assembly), libraries) in assemblies {
+        let source = assembly.folder(arch) + MANIFEST;
+        fs::write(
+            destination.join(&source),
+            assembly.manifest(arch, &libraries),
+        )?;
+        files.push(FileMapping {
+            name: format!("manifests/{source}"),
+            source,
+            target: Target::WinSxs,
+        });
+    }
     Ok(PackageInfo {
         kind: Kind::WindowsModules,
-        version: names.join(" "),
+        version: package.map_or_else(|| names.join(" "), ToString::to_string),
         description: names.join(", "),
-        files: files.collect(),
+        files,
         wine: None,
         library: None,
         min_api: None,
@@ -220,9 +346,48 @@ pub(crate) mod tests {
         assert_eq!(info.kind, Kind::WindowsModules);
         assert!(info.description.contains("Visual C++ 2010"));
 
+        // Those for 32 and 64 bits do not replace each other.
+        for (machine, name) in [(0x14C, "vcrun2010-x86"), (0x8664, "vcrun2010-x64")] {
+            let library = library(machine, 1, "library");
+            let mut installer = b"MZ".to_vec();
+            installer.extend(cabinet(&[("F_CENTRAL_mfc100_x86", &library)]));
+            fs::write(&path, installer).unwrap();
+            let info = unpack(&path, folder.path(), Limits::default(), &mut |_| true).unwrap();
+            assert_eq!(info.version, name);
+        }
+
         fs::write(&path, b"MZ a game").unwrap();
         let refused = unpack(&path, folder.path(), Limits::default(), &mut |_| true);
         assert!(matches!(refused, Err(Error::UnsupportedKind(_))));
+    }
+
+    #[test]
+    fn libraries_of_2005_and_2008_come_side_by_side() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = library(0x14C, 1, "library");
+        let names = ["mfc80.dll", "mfc80u.dll", "mfc80fra.dll"];
+        let entries = names.map(|name| (name, library.as_slice()));
+        let mut installer = b"MZ".to_vec();
+        installer.extend(cabinet(&entries));
+        let path = folder.path().join("setup.exe");
+        fs::write(&path, installer).unwrap();
+        let info = unpack(&path, folder.path(), Limits::default(), &mut |_| true).unwrap();
+        assert!(info.files.iter().all(|file| file.target == Target::WinSxs));
+        let main = "x86_microsoft.vc80.mfc_1fc8b3b9a1e18e3b_8.0.50727.6195_none_directec";
+        let find = |name: String| info.files.iter().find(|file| file.name == name).unwrap();
+        assert_eq!(
+            find(format!("{main}/mfc80u.dll")).source,
+            "syswow64/mfc80u.dll"
+        );
+        let manifest = find(format!("manifests/{main}.manifest"));
+        let text = fs::read_to_string(folder.path().join(&manifest.source)).unwrap();
+        assert!(text.contains(r#"name="Microsoft.VC80.MFC" version="8.0.50727.6195""#));
+        assert!(text.contains(r#"<file name="mfc80u.dll"/>"#) && !text.contains("fra"));
+        let holders = |file| {
+            let holders = modules().iter().filter(|module| module.holds(file));
+            holders.map(|module| module.id.as_str()).collect::<Vec<_>>()
+        };
+        assert!(info.files.iter().all(|file| holders(file) == ["vcrun2005"]));
     }
 
     /// `DIRECTEC_INSTALLERS` names a folder with the packages of the catalogue, each under

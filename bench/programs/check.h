@@ -67,6 +67,7 @@ HANDLE start_self(const char *arguments, HANDLE output);
     X(pictures) \
     X(window) \
     X(gamepad) \
+    X(modules) \
     DIRECT3D_TESTS(X)
 
 #define DECLARE(name) void test_##name(void);

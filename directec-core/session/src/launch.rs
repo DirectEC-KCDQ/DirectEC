@@ -166,6 +166,7 @@ impl Launch {
                     host.stop_all();
                     let model = update.is_new.then_some(model.as_path());
                     prefix.after_boot(&self.stack.wine, model)?;
+                    prefix.update(&self.stack, &self.settings, &plan)?;
                 }
                 _ if host.is_cancelled() => return Ok(None),
                 exit => return Err(LaunchError::Boot(exit)),

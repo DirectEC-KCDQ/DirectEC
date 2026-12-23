@@ -15,6 +15,8 @@ pub enum Target {
     Syswow64,
     /// Unix side of a Wine module, found through `WINEDLLPATH`.
     WineUnix,
+    /// `C:\windows\winsxs`, where the versions of a library live side by side.
+    WinSxs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +24,7 @@ pub struct FileMapping {
     /// Path inside the component directory.
     pub source: String,
     pub target: Target,
-    /// File name at the destination.
+    /// File name at the destination, below a folder of its own for [`Target::WinSxs`].
     pub name: String,
 }
 

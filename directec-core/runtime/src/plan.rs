@@ -212,7 +212,15 @@ pub fn plan(
     let mut dll_path = unix_overlays;
     dll_path.push(wine_lib.join("wine"));
     env.insert("WINEDLLPATH".into(), join(&dll_path));
-    env.insert("WINEDLLOVERRIDES".into(), overrides(stack, settings));
+    // Wine starts Windows with its own libraries: see [`crate::Prefix::update`].
+    let modules = match target {
+        Target::Boot => &[][..],
+        _ => &stack.modules,
+    };
+    env.insert(
+        "WINEDLLOVERRIDES".into(),
+        overrides(stack, modules, settings),
+    );
     // Applied by the trampoline.
     match settings.force_ssbs {
         Tristate::On => env.insert("DIRECTEC_SSBS".into(), "1".into()),
@@ -351,7 +359,7 @@ fn target_arguments(
     }
 }
 
-fn overrides(stack: &Stack, settings: &Settings) -> String {
+fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> String {
     let mut entries: Vec<(String, String)> = Vec::new();
     if !settings.use_wined3d {
         for component in [&stack.dxvk, &stack.vkd3d, &stack.d7vk]
@@ -367,9 +375,9 @@ fn overrides(stack: &Stack, settings: &Settings) -> String {
         }
     }
     // Wine prefers its own libraries to those of its system folders.
-    let names: BTreeSet<&str> = (stack.modules.iter())
+    let names: BTreeSet<&str> = (modules.iter())
         .flat_map(|package| &package.info.files)
-        .map(|file| file.name.trim_end_matches(".dll"))
+        .filter_map(|file| file.library().strip_suffix(".dll"))
         .collect();
     entries.extend(names.into_iter().map(|name| (name.into(), "n,b".into())));
     // Wine would otherwise offer to download Mono and Gecko in a dialog.
