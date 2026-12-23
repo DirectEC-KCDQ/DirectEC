@@ -63,8 +63,8 @@ private fun primitive(value: Any): JsonPrimitive = when (value) {
     else -> JsonPrimitive(value.toString())
 }
 
-private fun resolution(width: Int, height: Int) =
-    listOf(JsonPrimitive(width), JsonPrimitive(height)) to if (width == 0) tr("Écran") else tr("{0} × {1}", width, height)
+/** Sizes of the screen shown to a game. Zero stands for the one of the phone. */
+val resolutions get() = listOf((640 to 480) to tr("Minimum"), (1280 to 720) to tr("Medium"), (0 to 0) to tr("Natif"))
 
 val powerModes get() = listOf("battery" to tr("Batterie"), "balanced" to tr("Équilibré"), "performance" to tr("Performances"))
 
@@ -99,8 +99,6 @@ data class Finishing(
     }
 }
 
-val frameRateCaps get() = listOf(0 to tr("Sans limite"), 30 to "30", 40 to "40", 60 to "60", 90 to "90", 120 to "120", 144 to "144")
-
 /** The menu "Moteur PC" of a game: its shaders, its components, then everything else. */
 val engineSettings get() = listOf(
     SettingGroup(
@@ -129,12 +127,6 @@ val engineSettings get() = listOf(
     SettingGroup(
         tr("Image"),
         listOf(
-            Setting.Choice(
-                listOf("width", "height"),
-                tr("Résolution vue par le jeu"),
-                tr("« Écran » offre l'image la plus nette. Une valeur plus basse allège le GPU."),
-                listOf(resolution(0, 0), resolution(1280, 720), resolution(1600, 900), resolution(1920, 1080), resolution(2560, 1440)),
-            ),
             choice(
                 "render_scale",
                 tr("Échelle de rendu"),

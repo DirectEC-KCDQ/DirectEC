@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.HudPlace
 import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
@@ -183,7 +184,7 @@ class HudStoreTest {
     @Test
     fun `the choices of the player are kept`() {
         assertEquals(Hud(), HudStore(context).read())
-        val hud = Hud(isShown = true, measures = setOf(Measure.Power), transparency = 70, corner = Corner.BottomEnd)
+        val hud = Hud(isShown = true, measures = setOf(Measure.Power), transparency = 70, corner = Corner.BottomEnd, place = HudPlace(0.25f, 0.5f))
         HudStore(context).write(hud)
         assertEquals(hud, HudStore(context).read())
     }

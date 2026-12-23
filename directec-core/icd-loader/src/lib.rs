@@ -28,6 +28,8 @@ mod platform;
 #[cfg(unix)]
 mod recording;
 #[cfg(unix)]
+mod repairs;
+#[cfg(unix)]
 mod surface;
 #[cfg(unix)]
 mod swapchain;

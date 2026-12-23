@@ -6,6 +6,7 @@ use crate::driver::{self, Driver};
 use crate::pipelines::{Keeper, Store, QUIET};
 use crate::platform;
 use crate::recording::{self, Functions, Graphics, Program, Recording};
+use crate::repairs::{self, graphics_stages, Stages};
 use crate::surface::{self, Surface, PRESENT_MODES};
 use crate::swapchain::Swapchain;
 use crate::{chain, extensions, memory, textures, turbo};
@@ -40,6 +41,10 @@ pub struct Device {
     drawing_queues: HashMap<u64, u32>,
     /// Only if the driver lacks formats of the games.
     pub textures: Option<textures::Textures>,
+    /// The driver refuses shaders that it should accept, see `repairs.rs`.
+    needs_repairs: bool,
+    /// Names a shader without creating it, if the driver can.
+    identify_code: Option<vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT>,
 }
 
 /// Compiled shaders, kept for a driver that does not do it.
@@ -614,6 +619,30 @@ unsafe extern "system" fn get_features2(
     }
 }
 
+unsafe extern "system" fn get_properties2(
+    physical: vk::PhysicalDevice,
+    properties: *mut vk::PhysicalDeviceProperties2<'_>,
+) {
+    let Some(instance) = PHYSICAL_DEVICES.get(physical) else {
+        return;
+    };
+    // SAFETY: the type is that of both names; the chain is valid and writable
+    // according to the application.
+    unsafe {
+        if let Some(function) = instance.function::<vk::PFN_vkGetPhysicalDeviceProperties2>(&[
+            c"vkGetPhysicalDeviceProperties2",
+            c"vkGetPhysicalDeviceProperties2KHR",
+        ]) {
+            function(physical, properties);
+        }
+        let driver = driver_properties(&instance, physical).driver_id;
+        let name = (*properties).properties.device_name_as_c_str();
+        if name.is_ok_and(|name| repairs::reads_any_texel(driver, name)) {
+            repairs::announce_any_texel((*properties).p_next);
+        }
+    }
+}
+
 fn memory_limit() -> Option<u64> {
     static LIMIT: LazyLock<Option<u64>> = LazyLock::new(|| {
         memory::limit_from(std::env::var("DIRECTEC_VRAM_MB").ok().as_deref())
@@ -978,7 +1007,21 @@ unsafe extern "system" fn create_device(
         } else {
             HashMap::new()
         };
+        let driver = driver_properties(&instance, physical).driver_id;
+        // SAFETY: the device is alive, and the type is that of the name.
+        let identify_code = unsafe {
+            let load = instance.raw.fp_v1_0().get_device_proc_addr;
+            std::mem::transmute::<
+                Option<Function>,
+                Option<vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT>,
+            >(load(
+                handle,
+                c"vkGetShaderModuleCreateInfoIdentifierEXT".as_ptr(),
+            ))
+        };
         let device = Device {
+            needs_repairs: driver == vk::DriverId::QUALCOMM_PROPRIETARY,
+            identify_code,
             pipelines,
             recording,
             drawing_queues,
@@ -1126,10 +1169,9 @@ unsafe fn record(
                 Option<Function>,
                 Option<vk::PFN_vkGetShaderModuleIdentifierEXT>,
             >(identify(c"vkGetShaderModuleIdentifierEXT")),
-            identify_code: std::mem::transmute::<
-                Option<Function>,
-                Option<vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT>,
-            >(identify(c"vkGetShaderModuleCreateInfoIdentifierEXT")),
+            // Ours: recipes hold the shaders of the game, named like those it created.
+            identify_code: identify(c"vkGetShaderModuleCreateInfoIdentifierEXT")
+                .map(|_| identify_code as vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT),
         };
         let graphics = Graphics {
             properties: &instance.raw.get_physical_device_properties(physical),
@@ -1174,10 +1216,14 @@ unsafe extern "system" fn create_graphics_pipelines(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let create = device.raw.fp_v1_0().create_graphics_pipelines;
+    // SAFETY: valid according to the application, which must not touch them during the call.
+    let repaired = (device.needs_repairs)
+        .then(|| unsafe { Stages::repair(graphics_stages(infos, count), is_writable) });
     // SAFETY: valid according to the application.
     let result = device.compile(cache, |cache| unsafe {
         create(handle, cache, count, infos, allocator, output)
     });
+    drop(repaired);
     // SAFETY: as above.
     unsafe { device.keep_pipelines(PipelineKind::Graphics, infos, count, output, result) };
     result
@@ -1195,10 +1241,16 @@ unsafe extern "system" fn create_compute_pipelines(
         return vk::Result::ERROR_INITIALIZATION_FAILED;
     };
     let create = device.raw.fp_v1_0().create_compute_pipelines;
+    // SAFETY: valid according to the application, which must not touch them during the call.
+    let repaired = device.needs_repairs.then(|| unsafe {
+        let stages = slice(infos, count).iter().map(|info| &info.stage);
+        Stages::repair(stages, is_writable)
+    });
     // SAFETY: valid according to the application.
     let result = device.compile(cache, |cache| unsafe {
         create(handle, cache, count, infos, allocator, output)
     });
+    drop(repaired);
     // SAFETY: as above.
     unsafe { device.keep_pipelines(PipelineKind::Compute, infos, count, output, result) };
     result
@@ -1296,12 +1348,40 @@ unsafe extern "system" fn create_shader_module(
     };
     let create = device.raw.fp_v1_0().create_shader_module;
     // SAFETY: valid according to the application.
-    let result = unsafe { create(handle, info, allocator, output) };
+    let result = unsafe {
+        if device.needs_repairs {
+            repairs::with_module(&*info, |info| create(handle, info, allocator, output))
+        } else {
+            create(handle, info, allocator, output)
+        }
+    };
     if let (vk::Result::SUCCESS, Some(recording)) = (result, &device.recording) {
         // SAFETY: the driver wrote the handle, for this structure.
         unsafe { recording.keep_module(handle, *output, &*info) };
     }
     result
+}
+
+/// The name has to be that of the shader the driver was given.
+unsafe extern "system" fn identify_code(
+    handle: vk::Device,
+    info: *const vk::ShaderModuleCreateInfo<'_>,
+    output: *mut vk::ShaderModuleIdentifierEXT<'_>,
+) {
+    let Some(device) = DEVICES.get(handle) else {
+        return;
+    };
+    let Some(identify) = device.identify_code else {
+        return;
+    };
+    // SAFETY: valid according to the application.
+    unsafe {
+        if device.needs_repairs {
+            repairs::with_module(&*info, |info| identify(handle, info, output));
+        } else {
+            identify(handle, info, output);
+        }
+    }
 }
 
 // Swapchains
@@ -1560,6 +1640,13 @@ fn intercept_device(name: &[u8]) -> Option<Interception> {
             create_compute_pipelines,
             vk::PFN_vkCreateComputePipelines
         )),
+        b"vkCreateShaderModule" => {
+            Wrapped(erase!(create_shader_module, vk::PFN_vkCreateShaderModule))
+        }
+        b"vkGetShaderModuleCreateInfoIdentifierEXT" => Wrapped(erase!(
+            identify_code,
+            vk::PFN_vkGetShaderModuleCreateInfoIdentifierEXT
+        )),
         b"vkCreateSwapchainKHR" => Ours(erase!(create_swapchain, vk::PFN_vkCreateSwapchainKHR)),
         b"vkDestroySwapchainKHR" => Ours(erase!(destroy_swapchain, vk::PFN_vkDestroySwapchainKHR)),
         b"vkGetSwapchainImagesKHR" => Ours(erase!(
@@ -1599,7 +1686,6 @@ fn intercept_recorded(name: &[u8]) -> Option<Interception> {
             erase!(create_set_layout, vk::PFN_vkCreateDescriptorSetLayout)
         }
         b"vkCreatePipelineLayout" => erase!(create_pipeline_layout, vk::PFN_vkCreatePipelineLayout),
-        b"vkCreateShaderModule" => erase!(create_shader_module, vk::PFN_vkCreateShaderModule),
         b"vkCreateRenderPass" => erase!(create_render_pass, vk::PFN_vkCreateRenderPass),
         b"vkCreateRenderPass2" | b"vkCreateRenderPass2KHR" => {
             erase!(create_render_pass2, vk::PFN_vkCreateRenderPass2)
@@ -1636,6 +1722,9 @@ fn intercept_instance(name: &[u8]) -> Option<Interception> {
         b"vkGetPhysicalDeviceFeatures2" | b"vkGetPhysicalDeviceFeatures2KHR" => {
             Wrapped(erase!(get_features2, vk::PFN_vkGetPhysicalDeviceFeatures2))
         }
+        b"vkGetPhysicalDeviceProperties2" | b"vkGetPhysicalDeviceProperties2KHR" => Wrapped(
+            erase!(get_properties2, vk::PFN_vkGetPhysicalDeviceProperties2),
+        ),
         b"vkGetPhysicalDeviceMemoryProperties" => Wrapped(erase!(
             get_memory_properties,
             vk::PFN_vkGetPhysicalDeviceMemoryProperties

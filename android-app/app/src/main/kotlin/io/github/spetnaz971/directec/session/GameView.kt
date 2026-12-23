@@ -187,6 +187,8 @@ class GameView(context: Context) : SurfaceView(context) {
         }
     }
 
+    private fun erase(count: Int) = repeat(count) { press(KeyEvent.KEYCODE_DEL) }
+
     private fun press(keyCode: Int) {
         val code = codeOf(keyCode) ?: return
         val time = SystemClock.uptimeMillis()
@@ -197,36 +199,35 @@ class GameView(context: Context) : SurfaceView(context) {
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(attributes: EditorInfo): InputConnection {
-        // Letters are given one by one: games have no use for suggestions.
-        attributes.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // Games have no use for suggestions. Never a password, even a visible one, which would
+        // also avoid them: some phones hide the game from an external screen for that.
+        attributes.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         attributes.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_ACTION_NONE
         return TextConnection()
     }
 
     private inner class TextConnection : BaseInputConnection(this@GameView, false) {
-        private var composing = ""
+        private val composer = Composer(::erase, ::type)
 
         override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
-            composing = text.toString()
+            composer.compose(text.toString())
             return true
         }
 
         override fun finishComposingText(): Boolean {
-            type(composing)
-            composing = ""
+            composer.finish()
             return true
         }
 
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-            composing = ""
-            type(text.toString())
+            composer.compose(text.toString())
+            composer.finish()
             return true
         }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            repeat(beforeLength) { press(KeyEvent.KEYCODE_DEL) }
+            composer.shorten(beforeLength)
             repeat(afterLength) { press(KeyEvent.KEYCODE_FORWARD_DEL) }
             return true
         }

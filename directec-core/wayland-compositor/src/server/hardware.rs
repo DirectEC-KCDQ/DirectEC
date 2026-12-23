@@ -43,6 +43,7 @@ impl<H: Send + Sync + 'static> SurfaceState<H> {
             return false;
         };
         self.buffer_size = data.image.is_some().then_some(data.size);
+        self.is_view = true;
         self.commits = self.commits.wrapping_add(1);
         self.next = data.image.clone().map(|image| Next {
             buffer: buffer.clone(),

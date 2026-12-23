@@ -9,7 +9,7 @@ package io.github.spetnaz971.directec.session
  *
  * [rates] are those the screen can keep, from the highest.
  */
-class HeatGuard(floor: Int, private val rates: List<Int>) {
+class HeatGuard(floor: Int, var rates: List<Int>) {
     var floor = floor
         set(value) {
             if (limit == field) limit = value

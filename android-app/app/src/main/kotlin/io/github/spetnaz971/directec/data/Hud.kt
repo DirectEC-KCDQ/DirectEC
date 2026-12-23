@@ -36,6 +36,10 @@ enum class Corner(private val french: String) {
     val label: String get() = tr(french)
 }
 
+/** Where the player dragged the figures, in shares of the room left: 0 by 0 is the top left corner. */
+@Serializable
+data class HudPlace(val x: Float, val y: Float)
+
 /** The figures over the game and what they decide, as the player wants them. */
 @Serializable
 data class Hud(
@@ -44,6 +48,8 @@ data class Hud(
     /** In hundredths: 0 is a plain background, 100 none at all. */
     val transparency: Int = 40,
     val corner: Corner = Corner.TopStart,
+    /** Null while they stay in their corner. */
+    val place: HudPlace? = null,
     /** Lowers the frame limit before the phone slows itself down. */
     val avoidsHeat: Boolean = true,
     /** Gives up a little of the speed early, so that the heat never gets there. */

@@ -4,9 +4,11 @@ package io.github.spetnaz971.directec
 
 import android.content.Context
 import android.hardware.input.InputManager
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import android.view.inputmethod.EditorInfo
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
@@ -17,8 +19,10 @@ import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.BUTTON_RIGHT
+import io.github.spetnaz971.directec.session.Composer
 import io.github.spetnaz971.directec.session.Control
 import io.github.spetnaz971.directec.session.Controllers
+import io.github.spetnaz971.directec.session.GameView
 import io.github.spetnaz971.directec.session.LETTER_KEYS
 import io.github.spetnaz971.directec.session.Motor
 import io.github.spetnaz971.directec.session.MouseSink
@@ -452,6 +456,51 @@ class VibrationsTest {
         after({ orders = mapOf(0 to Rumble(0xFFFF, 0)) })
         assertEquals(listOf("phone stops"), after({ isPaused = true }))
         assertEquals(listOf("phone 255/0"), after({ isPaused = false }))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class TextTest {
+    @Test
+    fun `an external screen shows the game while the player types`() {
+        val editor = EditorInfo()
+        GameView(ApplicationProvider.getApplicationContext()).onCreateInputConnection(editor)
+        assertEquals(InputType.TYPE_CLASS_TEXT, editor.inputType and InputType.TYPE_MASK_CLASS)
+        // The Redmagic covers its external screen for any kind of password, even a visible one.
+        assertEquals(InputType.TYPE_TEXT_VARIATION_NORMAL, editor.inputType and InputType.TYPE_MASK_VARIATION)
+    }
+
+    @Test
+    fun `each letter is typed at once`() {
+        val typed = mutableListOf<String>()
+        val composer = Composer({ typed += "erase $it" }, { typed += it })
+        for (word in listOf("h", "he", "het", "hey")) composer.compose(word)
+        assertEquals(listOf("h", "e", "t", "erase 1", "y"), typed)
+        // The keyboard confirms the word it held, then goes on.
+        typed.clear()
+        composer.compose("hey ")
+        composer.finish()
+        composer.compose("a")
+        assertEquals(listOf(" ", "a"), typed)
+        // A single character for the player, in two parts for the computer.
+        typed.clear()
+        composer.compose("a\uD83D\uDE80")
+        composer.compose("a")
+        assertEquals(listOf("\uD83D\uDE80", "erase 1"), typed)
+    }
+
+    @Test
+    fun `letters taken back are not erased twice`() {
+        val typed = mutableListOf<String>()
+        val composer = Composer({ typed += "erase $it" }, { typed += it })
+        composer.compose("hey")
+        composer.shorten(1)
+        composer.compose("hex")
+        // More than the word: the rest was typed before it.
+        composer.shorten(5)
+        composer.compose("a")
+        assertEquals(listOf("hey", "erase 1", "x", "erase 5", "a"), typed)
     }
 }
 

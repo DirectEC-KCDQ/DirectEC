@@ -42,9 +42,9 @@ import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
-import io.github.spetnaz971.directec.data.frameRateCaps
 import io.github.spetnaz971.directec.data.powerEffects
 import io.github.spetnaz971.directec.data.powerModes
+import io.github.spetnaz971.directec.data.resolutions
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -129,15 +129,12 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
         isMain = true,
         icon = R.drawable.ic_play,
     )
+    ResolutionPanel(model, game, resolved)
     Panel(Modifier.fillMaxWidth().tip(Tip.Power)) {
         Text(tr("Énergie"), style = MaterialTheme.typography.titleMedium)
         val power = resolved?.value("power_mode")?.contentOrNull
         Choice(powerModes, power, { model.change(game, mapOf("power_mode" to JsonPrimitive(it))) })
         powerEffects[power]?.let { Help(it) }
-        Text(tr("Images par seconde"), style = MaterialTheme.typography.titleMedium)
-        Choice(frameRateCaps, resolved?.value("fps_cap")?.intOrNull, {
-            model.change(game, mapOf("fps_cap" to JsonPrimitive(it)))
-        })
         ActionButton(tr("Moteur PC"), { model.open(Screen.Engine(game.id)) }, icon = R.drawable.ic_options)
     }
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
@@ -146,6 +143,20 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     if (game.isFromSteam) AchievementsPanel(model, game)
     ShadersPanel(model, game)
     Management(model, game)
+}
+
+@Composable
+private fun ResolutionPanel(model: AppModel, game: Game, resolved: Resolved?) {
+    val hardware by model.hardware.collectAsStateWithLifecycle()
+    Panel(Modifier.fillMaxWidth()) {
+        Text(tr("Résolution"), style = MaterialTheme.typography.titleMedium)
+        val chosen = resolved?.let { (it.value("width")?.intOrNull ?: 0) to (it.value("height")?.intOrNull ?: 0) }
+        Choice(resolutions, chosen, { (width, height) ->
+            model.change(game, mapOf("width" to JsonPrimitive(width), "height" to JsonPrimitive(height)))
+        })
+        val shown = if (chosen?.first == 0) hardware?.let { it.displayWidth to it.displayHeight } else chosen
+        shown?.let { (width, height) -> Help(tr("{0} × {1}", width, height)) }
+    }
 }
 
 @Composable

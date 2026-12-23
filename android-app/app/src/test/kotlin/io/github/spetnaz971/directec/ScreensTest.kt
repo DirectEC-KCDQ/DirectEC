@@ -25,7 +25,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -40,11 +42,14 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -62,6 +67,7 @@ import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.HudPlace
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Place
@@ -73,11 +79,12 @@ import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Theme
-import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.session.Arranging
 import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.ControlActions
 import io.github.spetnaz971.directec.session.HudState
+import io.github.spetnaz971.directec.session.HudView
 import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.SessionActions
@@ -243,6 +250,27 @@ class ScreensTest {
     }
 
     @Test
+    fun `the resolution is chosen on the page of the game`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        fun kept() = model.library.games.value.first { it.id == dmc.id }.player.let { it["width"] to it["height"] }
+        model.open(Screen.GamePage(dmc.id))
+        waitFor("Résolution")
+        val top = { text: String -> compose.onNode(hasText(text)).fetchSemanticsNode().positionInRoot.y }
+        assertTrue(top("Résolution") < top("Énergie"))
+        // Until told otherwise, the one of the phone.
+        val phone = model.hardware.value!!
+        waitFor("${phone.displayWidth} × ${phone.displayHeight}")
+        for ((name, width, height) in listOf(Triple("Minimum", 640, 480), Triple("Medium", 1280, 720))) {
+            click(name)
+            waitUntil { kept() == JsonPrimitive(width) to JsonPrimitive(height) }
+            waitFor("$width × $height")
+        }
+        click("Natif")
+        waitUntil { kept() == JsonPrimitive(0) to JsonPrimitive(0) }
+        waitFor("${phone.displayWidth} × ${phone.displayHeight}")
+    }
+
+    @Test
     fun `the player knows what an anti-cheat allows`() {
         fun found(found: String, enabled: String) =
             dmc.copy(inspection = FakeCore.parse("""{"anti_cheats":[$found],"enabled_for_linux":[$enabled]}""").jsonObject)
@@ -385,6 +413,26 @@ class ScreensTest {
         model.ended(SessionOutcome(dmc.id, 60))
         waitUntil { model.setup.fresh.value.isEmpty() }
         waitUntil { compose.onAllNodes(hasText("Nouveau : ", substring = true)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `the limit chosen during a game is kept for the next ones`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        fun kept() = model.library.games.value.first { it.id == dmc.id }.player["fps_cap"]
+        model.open(Screen.GamePage(dmc.id))
+        waitFor("Énergie")
+        // It belongs to the side bar, where its effect is seen. The engine stays here.
+        compose.onAllNodes(hasText("Images par seconde")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Moteur PC")).assertCountEquals(1)
+        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 40))
+        waitUntil { kept() == JsonPrimitive(40) }
+        // Not touched during the next one.
+        val played = model.library.games.value.first { it.id == dmc.id }.playedSeconds
+        model.ended(SessionOutcome(dmc.id, 60))
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.playedSeconds == played + 60 }
+        assertEquals(JsonPrimitive(40), kept())
+        model.ended(SessionOutcome(dmc.id, 60, frameLimit = 0))
+        waitUntil { kept() == JsonPrimitive(0) }
     }
 
     @Test
@@ -711,7 +759,7 @@ class ScreensTest {
         val one = Achievement("A", "Chasseur de démons", isUnlocked = true, unlockedAt = 2_000)
         compose.setContent {
             DirectEcTheme(Theme.Night) {
-                SessionOverlay(dmc.name, SessionState.Active("running"), null, false, null, SessionActions({}, {}, {}, {}, {}, {}, {}), achievement = one)
+                SessionOverlay(dmc.name, SessionState.Active("running"), false, null, SessionActions({}, {}, {}, {}, {}, {}, {}), achievement = one)
             }
         }
         waitFor("Succès débloqué")
@@ -796,7 +844,7 @@ class ScreensTest {
         val actions = SessionActions({}, {}, {}, {}, { skipped++ }, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Night) {
-                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, false, null, actions)
+                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), false, null, actions)
             }
         }
         waitFor("320 / 900")
@@ -814,7 +862,7 @@ class ScreensTest {
         compose.setContent {
             DirectEcTheme(Theme.Night) {
                 Box(Modifier.fillMaxSize().background(game)) {
-                    SessionOverlay(dmc.name, SessionState.Active(phase), null, isLaunching, null, actions)
+                    SessionOverlay(dmc.name, SessionState.Active(phase), isLaunching, null, actions)
                 }
             }
         }
@@ -839,12 +887,10 @@ class ScreensTest {
     fun `the figures can be read over any game`() {
         var hud by mutableStateOf(Hud(isShown = true, measures = Measure.entries.toSet()))
         var game by mutableStateOf(Color.White)
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Day) {
                 Box(Modifier.fillMaxSize().background(game)) {
-                    val state = HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)
-                    SessionOverlay(dmc.name, SessionState.Active("running"), state, false, null, actions)
+                    HudView(HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)) { hud = hud.copy(place = it) }
                 }
             }
         }
@@ -856,6 +902,50 @@ class ScreensTest {
         hud = Hud(isShown = true, measures = setOf(Measure.Frames, Measure.Gpu), corner = Corner.TopEnd)
         waitFor("88 %")
         picture("hud-small")
+    }
+
+    @Test
+    fun `a finger places the figures anywhere on the screen`() {
+        var hud by mutableStateOf(Hud(isShown = true, measures = setOf(Measure.Frames, Measure.Gpu)))
+        var isMoved = 0
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                Box(Modifier.fillMaxSize().background(Color.Black).testTag("game")) {
+                    HudView(HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)) {
+                        isMoved++
+                        hud = hud.copy(place = it)
+                    }
+                }
+            }
+        }
+        waitFor("88 %")
+        fun bounds() = compose.onNodeWithText("88 %").fetchSemanticsNode().boundsInRoot
+        fun drag(by: Offset) = compose.onNodeWithTag("game").performTouchInput {
+            val start = bounds().center
+            down(start)
+            for (step in 1..10) moveTo(start + by * (step / 10f))
+            up()
+        }
+        val before = bounds()
+        drag(Offset(400f, 300f))
+        waitUntil { isMoved == 1 }
+        compose.waitForIdle()
+        // The first pixels only tell a drag from a touch.
+        assertEquals(400f, bounds().left - before.left, 60f)
+        assertEquals(300f, bounds().top - before.top, 60f)
+        // It cannot be lost out of the screen.
+        drag(Offset(9000f, 9000f))
+        waitUntil { hud.place == HudPlace(1f, 1f) }
+        picture("hud-moved")
+        val screen = compose.onNodeWithTag("game").fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds().right < screen.right && bounds().bottom < screen.bottom)
+        // Too short to be a drag.
+        compose.onNodeWithTag("game").performTouchInput {
+            down(bounds().center)
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(2, isMoved)
     }
 
     @Test
@@ -871,11 +961,11 @@ class ScreensTest {
         val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
-            showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
-            step = Step(72, 2),
+            showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
+            step = Step(72, 2), heldRate = 60,
         )
         compose.setContent {
-            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar(), actions) }
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), true, sidebar(), actions) }
         }
         waitFor("Reprendre")
         click("Performances")
@@ -890,8 +980,10 @@ class ScreensTest {
         picture("sidebar-steady-night")
         click("Réglages de la batterie")
         // Values in a row only scroll sideways by themselves.
-        show("Limite pour cette partie")
-        click("48")
+        show("Images par seconde")
+        waitFor("Écran limité à 60 Hz par le téléphone.")
+        picture("sidebar-limit-night")
+        click("40")
         waitFor("Mémoire presque pleine")
         click("Réglages")
         click("Afficher sur le jeu")
@@ -919,7 +1011,7 @@ class ScreensTest {
         picture("sidebar-closing-night")
         click("Rester")
         click("Fermer")
-        assertEquals(listOf("battery", "limit 48", "keys 2", "paste", "resume", "close"), done)
+        assertEquals(listOf("battery", "limit 40", "keys 2", "paste", "resume", "close"), done)
     }
 
     @Test
@@ -931,9 +1023,9 @@ class ScreensTest {
         compose.setContent {
             val state = SidebarState(
                 dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
-                limits = liveLimits(144, 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(), finishing = finishing,
+                limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(), finishing = finishing,
             )
-            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, state, actions) }
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), true, state, actions) }
         }
         waitFor("Reprendre")
         click("Performances")
@@ -970,7 +1062,7 @@ class ScreensTest {
             findings = emptyList(), controls = controls, peripherals = peripherals, hasGyroscope = true, awaited = awaited,
         )
         compose.setContent {
-            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, false, sidebar(), actions) }
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar(), actions) }
         }
         click("Visée gyroscopique")
         click("Viser en bougeant le téléphone")
@@ -1047,7 +1139,7 @@ class ScreensTest {
             limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
         )
         compose.setContent {
-            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, false, sidebar, actions) }
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) }
         }
         click("Performances")
         // Nothing is read while nobody looks.
@@ -1112,7 +1204,7 @@ class ScreensTest {
                         AndroidView({ TouchPadView(it, settings, KeyboardLayout.French, { _, _ -> }, { _, _ -> }) }, Modifier.fillMaxSize())
                     }
                     val arranging = Arranging(hasChosen, { done += if (it > 1) "bigger" else "smaller" }, { done += "reset" }, { done += "end" }, hasChosen, { done += "split" })
-                    SessionOverlay(dmc.name, SessionState.Active("running"), null, false, null, actions, arranging)
+                    SessionOverlay(dmc.name, SessionState.Active("running"), false, null, actions, arranging)
                 }
             }
         }

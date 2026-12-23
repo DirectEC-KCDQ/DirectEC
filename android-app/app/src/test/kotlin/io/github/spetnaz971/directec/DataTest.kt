@@ -126,9 +126,8 @@ class SettingsTest {
     @Test
     fun `settings exist in the core`() {
         val source = File(repository, "directec-core/auto-profiler/src/settings.rs").readText()
-        for (setting in engineSettings.flatMap { it.settings }) {
-            for (key in setting.keys) assertTrue(key, "pub $key:" in source)
-        }
+        val keys = engineSettings.flatMap { it.settings }.flatMap { it.keys } + listOf("width", "height", "power_mode")
+        for (key in keys) assertTrue(key, "pub $key:" in source)
     }
 
     @Test

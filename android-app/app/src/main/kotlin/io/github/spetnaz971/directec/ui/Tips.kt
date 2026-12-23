@@ -64,7 +64,7 @@ enum class Tip(val lesson: Lesson, private val french: String) {
     Cover(Lesson.Discover, "Pochette ajoutée automatiquement. Touche-la pour la remplacer."),
     Power(
         Lesson.Discover,
-        "Choisis le mode d'énergie et la limite d'images. Le reste est réglé automatiquement.",
+        "Choisis le mode d'énergie. Le reste est réglé automatiquement.",
     ),
     Components(
         Lesson.Discover,

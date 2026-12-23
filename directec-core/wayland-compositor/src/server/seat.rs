@@ -6,7 +6,7 @@ use super::pointer::{Constraints, Cursor};
 use super::text::TextInput;
 use super::{Compositor, Presenter, SessionClient};
 use crate::input::{InputEvent, Keyboard};
-use crate::scene::{Rect, SurfaceId};
+use crate::scene::{Area, SurfaceId};
 use rustix::fs::{memfd_create, MemfdFlags};
 use std::collections::HashMap;
 use std::io::Write;
@@ -55,7 +55,7 @@ pub(super) struct Seat {
     /// Scrolled since the last whole notch.
     scrolled: (f64, f64),
     /// Surface touched by each finger, with its origin on the monitor.
-    fingers: HashMap<i32, (SurfaceId, f64, f64)>,
+    fingers: HashMap<i32, (SurfaceId, Area)>,
 }
 
 impl Seat {
@@ -141,7 +141,7 @@ impl<P: Presenter> Compositor<P> {
     fn move_pointer_focus(&mut self) -> bool {
         let (x, y) = self.seat.position;
         let target = self.scene.surface_at(x, y);
-        let focus = target.map(|(id, ..)| id);
+        let focus = target.map(|(id, _)| id);
         if focus == self.seat.pointer_focus {
             return false;
         }
@@ -158,7 +158,8 @@ impl<P: Presenter> Compositor<P> {
         }
         self.seat.pointer_focus = focus;
         let new = self.surface(focus);
-        if let (Some(new), Some((_, x, y))) = (&new, target) {
+        if let (Some(new), Some((_, area))) = (&new, target) {
+            let (x, y) = area.to_surface(x, y);
             for pointer in of_client(&self.seat.pointers, new) {
                 pointer.enter(serial, new, x, y);
                 end_frame(pointer);
@@ -254,20 +255,11 @@ impl<P: Presenter> Compositor<P> {
         });
     }
 
-    /// Where a surface is on the monitor.
-    pub(super) fn area(&self, id: SurfaceId) -> Option<Rect> {
-        let layers = self.scene.layers();
-        let layer = layers.iter().find(|layer| layer.surface == id)?;
-        Some(layer.target)
-    }
-
     /// Position relative to the surface holding the pointer, even outside of it.
     fn pointer_position(&self) -> Option<(f64, f64)> {
-        let area = self.area(self.seat.pointer_focus?)?;
-        Some((
-            self.seat.position.0 - f64::from(area.x),
-            self.seat.position.1 - f64::from(area.y),
-        ))
+        let area = self.scene.area(self.seat.pointer_focus?)?;
+        let (x, y) = self.seat.position;
+        Some(area.to_surface(x, y))
     }
 
     pub(super) fn handle_input(&mut self, event: InputEvent, time: u32) {
@@ -316,26 +308,26 @@ impl<P: Presenter> Compositor<P> {
             InputEvent::PointerScroll { dx, dy } => self.scroll((dx, dy), time),
             InputEvent::Key { code, pressed } => self.key(code, pressed, time),
             InputEvent::TouchDown { finger, x, y } => {
-                let Some((id, local_x, local_y)) = self.scene.surface_at(x, y) else {
+                let Some((id, area)) = self.scene.surface_at(x, y) else {
                     return;
                 };
                 let Some(surface) = self.surface(Some(id)) else {
                     return;
                 };
                 let serial = self.next_serial();
-                self.seat
-                    .fingers
-                    .insert(finger, (id, x - local_x, y - local_y));
+                self.seat.fingers.insert(finger, (id, area));
+                let (local_x, local_y) = area.to_surface(x, y);
                 for touch in of_client(&self.seat.touches, &surface) {
                     touch.down(serial, time, &surface, finger, local_x, local_y);
                     touch.frame();
                 }
             }
             InputEvent::TouchMotion { finger, x, y } => {
-                let Some(&(id, left, top)) = self.seat.fingers.get(&finger) else {
+                let Some(&(id, area)) = self.seat.fingers.get(&finger) else {
                     return;
                 };
-                self.each_touch(id, |touch| touch.motion(time, finger, x - left, y - top));
+                let (x, y) = area.to_surface(x, y);
+                self.each_touch(id, |touch| touch.motion(time, finger, x, y));
             }
             InputEvent::TouchUp { finger } => {
                 let Some((id, ..)) = self.seat.fingers.remove(&finger) else {

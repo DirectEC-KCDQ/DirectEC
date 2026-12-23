@@ -4,6 +4,8 @@
 //!
 //! Coordinates are those of the virtual monitor announced to Wine. [`Fit`]
 //! converts them to the pixels of the phone.
+//!
+//! A game always fills the monitor, even the one that opens in a window: see [`Zoom`].
 
 use std::collections::HashMap;
 
@@ -128,6 +130,8 @@ enum Role {
 pub struct Surface {
     role: Role,
     pub content: Option<Content>,
+    /// Whether the graphics processor draws it, as the view of a game.
+    pub is_view: bool,
     /// Part of the surface that is the window, without shadows.
     pub window: Option<Rect>,
     /// `None` accepts input everywhere.
@@ -144,6 +148,92 @@ pub struct Layer {
     pub surface: SurfaceId,
     pub crop: Crop,
     pub target: Rect,
+}
+
+/// Where a surface is on the monitor, and its own size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    /// The part that the pointer can reach.
+    pub visible: Rect,
+    target: Rect,
+    size: (i32, i32),
+}
+
+impl Area {
+    fn scale(&self) -> (f64, f64) {
+        let ratio = |target: i32, size: i32| f64::from(target.max(1)) / f64::from(size.max(1));
+        (
+            ratio(self.target.width, self.size.0),
+            ratio(self.target.height, self.size.1),
+        )
+    }
+
+    /// Converts a point of the monitor, even outside of the surface.
+    pub fn to_surface(&self, x: f64, y: f64) -> (f64, f64) {
+        let scale = self.scale();
+        (
+            (x - f64::from(self.target.x)) / scale.0,
+            (y - f64::from(self.target.y)) / scale.1,
+        )
+    }
+
+    pub fn to_monitor(&self, x: f64, y: f64) -> (f64, f64) {
+        let scale = self.scale();
+        (
+            f64::from(self.target.x) + x * scale.0,
+            f64::from(self.target.y) + y * scale.1,
+        )
+    }
+
+    /// A part of the surface, on the monitor.
+    pub fn part(&self, part: &Rect) -> Rect {
+        let (left, top) = self.to_monitor(f64::from(part.x), f64::from(part.y));
+        let (right, bottom) = self.to_monitor(
+            f64::from(part.x) + f64::from(part.width),
+            f64::from(part.y) + f64::from(part.height),
+        );
+        between(left, top, right, bottom)
+    }
+}
+
+/// Edges are rounded, not sizes: what touches keeps touching.
+fn between(left: f64, top: f64, right: f64, bottom: f64) -> Rect {
+    let [left, top, right, bottom] = [left, top, right, bottom].map(|edge| edge.round() as i32);
+    Rect::new(
+        left,
+        top,
+        right.saturating_sub(left),
+        bottom.saturating_sub(top),
+    )
+}
+
+/// A layer that may only be there for the pointer.
+struct Placed {
+    layer: Layer,
+    /// For the frame of a game, what takes its place on the monitor.
+    hidden_by: Option<Rect>,
+}
+
+/// Makes the view of a game as big as the monitor, without distorting it. The frame of its
+/// window is not displayed, nor are the windows behind it. It still receives the pointer: Wine
+/// lets what happens on the view reach it.
+struct Zoom {
+    /// Place of the window in the stack.
+    index: usize,
+    window: SurfaceId,
+    view: Rect,
+    fit: Fit,
+}
+
+impl Zoom {
+    fn apply(&self, rect: Rect) -> Rect {
+        self.fit.to_display(Rect::new(
+            rect.x - self.view.x,
+            rect.y - self.view.y,
+            rect.width,
+            rect.height,
+        ))
+    }
 }
 
 #[derive(Debug)]
@@ -389,7 +479,10 @@ impl Scene {
 
     /// Everything visible, from bottom to top.
     pub fn layers(&self) -> Vec<Layer> {
-        let mut layers = self.windows();
+        let windows = self.windows().into_iter();
+        let mut layers: Vec<_> = (windows.filter(|placed| placed.hidden_by.is_none()))
+            .map(|placed| placed.layer)
+            .collect();
         layers.extend(self.cursor_layer());
         layers
     }
@@ -411,16 +504,65 @@ impl Scene {
         })
     }
 
-    fn windows(&self) -> Vec<Layer> {
-        let mut layers = Vec::new();
-        for &id in &self.stack {
+    /// The front window that is a game: its view takes most of it, unlike the preview of a
+    /// launcher, and is no smaller than the first screens of computers, unlike a tooltip.
+    fn zoom(&self) -> Option<Zoom> {
+        let area = |rect: Rect| i64::from(rect.width) * i64::from(rect.height);
+        let windows = self.stack.iter().copied().enumerate().rev();
+        windows.into_iter().find_map(|(index, window)| {
+            let surface = self.surfaces.get(&window)?;
+            if surface.role != Role::Toplevel {
+                return None;
+            }
+            let mut layers = Vec::new();
+            self.collect(window, self.origin(window, 0)?, &mut layers);
+            let views = layers.iter().filter(|layer| {
+                let surface = self.surfaces.get(&layer.surface);
+                surface.is_some_and(|surface| surface.is_view)
+            });
+            let view = views.map(|layer| layer.target).max_by_key(|&r| area(r))?;
+            let content = surface.content?;
+            let whole = Rect::new(0, 0, content.width, content.height);
+            let is_most = area(view) * 4 >= area(surface.window.unwrap_or(whole)) * 3;
+            let is_screen = view.width >= 320 && view.height >= 200;
+            (is_most && is_screen).then(|| Zoom {
+                index,
+                window,
+                view,
+                fit: Fit::new((view.width, view.height), self.monitor),
+            })
+        })
+    }
+
+    /// The surfaces of the windows, from bottom to top.
+    fn windows(&self) -> Vec<Placed> {
+        let zoom = self.zoom();
+        let mut placed = Vec::new();
+        for (index, &id) in self.stack.iter().enumerate() {
+            if zoom.as_ref().is_some_and(|zoom| index < zoom.index) {
+                continue;
+            }
+            let mut layers = Vec::new();
             if let Some(origin) = self.origin(id, 0) {
                 self.collect(id, origin, &mut layers);
             }
+            let zoom = (zoom.as_ref())
+                .filter(|zoom| id == zoom.window || self.is_owned_by(id, zoom.window));
+            placed.extend(layers.into_iter().map(|mut layer| {
+                let mut hidden_by = None;
+                if let Some(zoom) = zoom {
+                    layer.target = zoom.apply(layer.target);
+                    let surface = self.surfaces.get(&layer.surface);
+                    let is_view = surface.is_some_and(|surface| surface.is_view);
+                    let is_frame = layer.surface == zoom.window && !is_view;
+                    hidden_by = is_frame.then(|| zoom.apply(zoom.view));
+                }
+                Placed { layer, hidden_by }
+            }));
         }
         let monitor = Rect::new(0, 0, self.monitor.0, self.monitor.1);
-        layers.retain(|layer| layer.target.intersects(&monitor));
-        layers
+        placed.retain(|placed| placed.layer.target.intersects(&monitor));
+        placed
     }
 
     /// A subsurface without content hides its own subsurfaces.
@@ -451,17 +593,34 @@ impl Scene {
         }
     }
 
-    /// Surface under a point of the monitor, with the point in its coordinates.
-    pub fn surface_at(&self, x: f64, y: f64) -> Option<(SurfaceId, f64, f64)> {
-        self.windows().into_iter().rev().find_map(|layer| {
-            if !layer.target.contains(x, y) {
+    fn area_of(&self, placed: &Placed) -> Option<Area> {
+        let content = self.surfaces.get(&placed.layer.surface)?.content?;
+        Some(Area {
+            visible: placed.hidden_by.unwrap_or(placed.layer.target),
+            target: placed.layer.target,
+            size: (content.width, content.height),
+        })
+    }
+
+    /// Where a window or a part of it is on the monitor.
+    pub fn area(&self, id: SurfaceId) -> Option<Area> {
+        let windows = self.windows();
+        self.area_of(windows.iter().find(|placed| placed.layer.surface == id)?)
+    }
+
+    /// Surface under a point of the monitor.
+    pub fn surface_at(&self, x: f64, y: f64) -> Option<(SurfaceId, Area)> {
+        self.windows().iter().rev().find_map(|placed| {
+            let area = self.area_of(placed)?;
+            if !area.visible.contains(x, y) {
                 return None;
             }
-            let local = (x - f64::from(layer.target.x), y - f64::from(layer.target.y));
-            let input = self.surfaces.get(&layer.surface)?.input.as_ref();
+            let id = placed.layer.surface;
+            let local = area.to_surface(x, y);
+            let input = self.surfaces.get(&id)?.input.as_ref();
             input
                 .is_none_or(|region| region.iter().any(|rect| rect.contains(local.0, local.1)))
-                .then_some((layer.surface, local.0, local.1))
+                .then_some((id, area))
         })
     }
 }
@@ -487,19 +646,13 @@ impl Fit {
         }
     }
 
-    /// Edges are rounded, not sizes: adjacent windows stay adjacent.
     pub fn to_display(&self, rect: Rect) -> Rect {
-        let edge = |value: i32, margin: f64| (f64::from(value) * self.scale + margin).round();
-        let (left, right) = (
+        let edge = |value: i32, margin: f64| f64::from(value) * self.scale + margin;
+        between(
             edge(rect.x, self.left),
+            edge(rect.y, self.top),
             edge(rect.x + rect.width, self.left),
-        );
-        let (top, bottom) = (edge(rect.y, self.top), edge(rect.y + rect.height, self.top));
-        Rect::new(
-            left as i32,
-            top as i32,
-            (right - left) as i32,
-            (bottom - top) as i32,
+            edge(rect.y + rect.height, self.top),
         )
     }
 
@@ -535,6 +688,96 @@ mod tests {
     fn targets(scene: &Scene) -> Vec<(SurfaceId, Rect)> {
         let layers = scene.layers();
         layers.iter().map(|l| (l.surface, l.target)).collect()
+    }
+
+    /// Surface under a point, with the point in its coordinates.
+    fn under(scene: &Scene, x: f64, y: f64) -> Option<(SurfaceId, (f64, f64))> {
+        let (id, area) = scene.surface_at(x, y)?;
+        Some((id, area.to_surface(x, y)))
+    }
+
+    /// A game of 960 by 540 in a window with a title bar, as Wine displays it.
+    fn scene_with_framed_game() -> Scene {
+        let mut scene = scene_with_game(966, 572);
+        scene.add(VIEW);
+        scene.set_subsurface(VIEW, GAME);
+        scene.move_subsurface(VIEW, 3, 29);
+        let view = scene.get_mut(VIEW).unwrap();
+        view.content = content(960, 540);
+        view.is_view = true;
+        view.input = Some(Vec::new());
+        scene
+    }
+
+    #[test]
+    fn a_game_in_a_window_fills_the_monitor_without_its_frame() {
+        let mut scene = scene_with_framed_game();
+        assert_eq!(targets(&scene), [(VIEW, Rect::new(0, 0, 1920, 1080))]);
+        // A game of another shape is not distorted.
+        scene.get_mut(VIEW).unwrap().content = content(720, 540);
+        scene.get_mut(GAME).unwrap().content = content(726, 572);
+        assert_eq!(targets(&scene), [(VIEW, Rect::new(240, 0, 1440, 1080))]);
+    }
+
+    #[test]
+    fn what_a_game_opens_follows_it_and_what_is_behind_it_is_hidden() {
+        const BEHIND: SurfaceId = 7;
+        const DIALOG: SurfaceId = 8;
+        let mut scene = scene_with_framed_game();
+        scene.add(MENU);
+        scene.set_popup(MENU, GAME, 13, 39);
+        scene.get_mut(MENU).unwrap().content = content(100, 50);
+        for id in [BEHIND, DIALOG] {
+            scene.add(id);
+            scene.set_toplevel(id);
+            scene.get_mut(id).unwrap().content = content(400, 200);
+        }
+        scene.raise(GAME);
+        scene.raise(DIALOG);
+        assert_eq!(
+            targets(&scene),
+            [
+                (VIEW, Rect::new(0, 0, 1920, 1080)),
+                (MENU, Rect::new(20, 20, 200, 100)),
+                (DIALOG, Rect::new(760, 440, 400, 200)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_preview_of_a_launcher_and_a_tooltip_are_not_games() {
+        let mut scene = scene_with_framed_game();
+        scene.get_mut(VIEW).unwrap().content = content(400, 300);
+        assert_eq!(targets(&scene)[0], (GAME, Rect::new(477, 254, 966, 572)));
+        scene.get_mut(VIEW).unwrap().content = content(200, 40);
+        scene.get_mut(GAME).unwrap().content = content(200, 40);
+        assert_eq!(targets(&scene)[0], (GAME, Rect::new(860, 520, 200, 40)));
+    }
+
+    #[test]
+    fn what_is_out_of_the_monitor_is_not_displayed() {
+        let mut scene = scene_with_framed_game();
+        scene.add(MENU);
+        scene.set_popup(MENU, GAME, -300, 0);
+        scene.get_mut(MENU).unwrap().content = content(100, 50);
+        assert_eq!(targets(&scene), [(VIEW, Rect::new(0, 0, 1920, 1080))]);
+    }
+
+    #[test]
+    fn a_point_of_the_enlarged_game_is_the_one_the_player_sees() {
+        let mut scene = scene_with_framed_game();
+        // The hidden window receives it, in its own coordinates.
+        assert_eq!(under(&scene, 1000.0, 501.0), Some((GAME, (503.0, 279.5))));
+        let area = scene.area(GAME).unwrap();
+        assert_eq!(area.visible, Rect::new(0, 0, 1920, 1080));
+        assert_eq!(area.to_monitor(503.0, 279.5), (1000.0, 501.0));
+        let view = Rect::new(3, 29, 960, 540);
+        assert_eq!(area.part(&view), area.visible);
+        // Its frame is out of reach, even beside a narrower game.
+        scene.get_mut(VIEW).unwrap().content = content(720, 540);
+        scene.get_mut(GAME).unwrap().content = content(726, 572);
+        assert_eq!(under(&scene, 238.0, 500.0), None);
+        assert_eq!(under(&scene, 240.0, 500.0), Some((GAME, (3.0, 279.0))));
     }
 
     #[test]
@@ -642,10 +885,10 @@ mod tests {
         scene.set_subsurface(VIEW, GAME);
         scene.move_subsurface(VIEW, 100, 100);
         scene.get_mut(VIEW).unwrap().content = content(200, 200);
-        assert_eq!(scene.surface_at(150.0, 160.5), Some((VIEW, 50.0, 60.5)));
+        assert_eq!(under(&scene, 150.0, 160.5), Some((VIEW, (50.0, 60.5))));
         // Wine lets the input of its rendering surfaces reach the window.
         scene.get_mut(VIEW).unwrap().input = Some(Vec::new());
-        assert_eq!(scene.surface_at(150.0, 160.5), Some((GAME, 150.0, 160.5)));
+        assert_eq!(under(&scene, 150.0, 160.5), Some((GAME, (150.0, 160.5))));
         assert_eq!(scene.surface_at(1920.0, 0.0), None);
     }
 

@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.os.Bundle
 import android.os.SystemClock
@@ -26,6 +27,7 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -57,8 +59,11 @@ import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.data.coolingModeFor
-import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.modeFor
+import io.github.spetnaz971.directec.data.heldRate
+import io.github.spetnaz971.directec.data.refreshRatesOf
+import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -94,6 +99,7 @@ private const val LAUNCH_MS = 45_000L
 class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var launch: SessionLaunch
     private lateinit var game: GameView
+    private lateinit var figures: ComposeView
     private lateinit var overlay: ComposeView
     private lateinit var controllers: Controllers
     private var touchPad: TouchPadView? = null
@@ -135,6 +141,16 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var step by mutableStateOf<Step?>(null)
     private var mode: Display.Mode? = null
     private var coolMode: Display.Mode? = null
+
+    /** What the screen does, in images per second: the phone has the last word. */
+    private var realRate by mutableFloatStateOf(0f)
+    private val screenListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = Unit
+        override fun onDisplayRemoved(id: Int) = Unit
+        override fun onDisplayChanged(id: Int) {
+            if (id == display?.displayId) followScreen()
+        }
+    }
     private var finishing by mutableStateOf(Finishing())
     private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
@@ -153,15 +169,20 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         hud = HudStore(this).read()
         controls = ControlsStore(this, launch.gameId).read()
         startedAt = savedInstanceState?.getLong(STARTED_AT) ?: SystemClock.elapsedRealtime()
-        prepareWindow()
+        prepareWindow(savedInstanceState?.getInt(LIMIT) ?: chosenLimit())
 
         game = GameView(this)
         game.holder.addCallback(this)
+        figures = ComposeView(this).apply {
+            setContent { DirectEcTheme(launch.options.theme) { Figures() } }
+        }
         overlay = ComposeView(this).apply {
             setContent { DirectEcTheme(launch.options.theme) { Overlay() } }
         }
         val root = FrameLayout(this)
         root.addView(game)
+        // Under the buttons of the screen, which the figures must not keep from being pressed.
+        root.addView(figures)
         root.addView(overlay)
         setContentView(root)
         game.requestFocus()
@@ -190,6 +211,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             finishWith(SessionState.Over(error.failure, emptyList()))
             return
         }
+        getSystemService(DisplayManager::class.java).registerDisplayListener(screenListener, null)
         if (!SessionHost.isActive) SessionHost.reset()
         SessionService.start(this, launch.name)
         observe()
@@ -197,22 +219,16 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (steamApp != null && launch.options.announcesAchievements) followAchievements(core, steamApp)
     }
 
-    private fun prepareWindow() {
+    /** The limit this game was started with. */
+    private fun chosenLimit(): Int = launch.request.settings["fps_cap"]?.jsonPrimitive?.intOrNull ?: 0
+
+    private fun prepareWindow(limit: Int) {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val settings = launch.request.settings
-        val savesPower = settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
-        val limit = settings["fps_cap"]?.jsonPrimitive?.intOrNull ?: 0
-        val mode = modeFor(display ?: return, limit, savesPower)
+        finishing = Finishing.of(launch.request.settings)
+        limits = frameLimits(refreshRatesOf(display ?: return), limit)
+        val mode = choose(limit) ?: return
         refresh = (mode.refreshRate * 1000).roundToInt()
-        limits = liveLimits(mode.refreshRate.roundToInt(), limit)
-        this.limit = limit
         appliedLimit = limit
-        finishing = Finishing.of(settings)
-        val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode, finishing.images)
-        this.mode = mode
-        this.coolMode = coolMode
-        guard = HeatGuard(coolLimit, limits.drop(1).map { it.first })
-        steady = SteadySpeed(liveLimits(mode.refreshRate.roundToInt(), 0).drop(1).map { it.first })
         window.addFlags(LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             preferredDisplayModeId = mode.modeId
@@ -220,6 +236,24 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideBars()
+    }
+
+    /** Finds the mode of the screen that suits [limit], and what a hot phone falls back to from there. */
+    private fun choose(limit: Int): Display.Mode? {
+        val display = display ?: return null
+        val savesPower = launch.request.settings["power_mode"]?.jsonPrimitive?.contentOrNull == "battery"
+        val mode = modeFor(display, limit, savesPower)
+        val (coolLimit, coolMode) = coolingModeFor(display, mode, step?.images ?: finishing.images)
+        val rates = wholeRates(mode.refreshRate.roundToInt())
+        this.limit = limit
+        this.mode = mode
+        this.coolMode = coolMode
+        guard = guard?.also {
+            it.floor = coolLimit
+            it.rates = rates
+        } ?: HeatGuard(coolLimit, rates)
+        steady = steady?.also { it.rates = rates } ?: SteadySpeed(rates)
+        return mode
     }
 
     private fun hideBars() = WindowInsetsControllerCompat(window, window.decorView).run {
@@ -231,7 +265,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         lifecycleScope.launch {
             SessionHost.state.collect { state ->
                 val isRunning = state is SessionState.Active && state.phase == "running"
-                if (isRunning && !wasRunning) awaitPicture()
+                if (isRunning && !wasRunning) {
+                    awaitPicture()
+                    followScreen()
+                }
                 wasRunning = isRunning
                 updateOverlay()
                 setPreparing(state is SessionState.Active && state.phase == "shaders")
@@ -313,6 +350,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun updateOverlay() {
+        val hasFigures = hud.isShown && messageOf(SessionHost.state.value) == null
+        figures.visibility = if (hasFigures) View.VISIBLE else View.GONE
         overlay.visibility = if (needsOverlay(SessionHost.state.value)) View.VISIBLE else View.GONE
         updateTouchPad()
     }
@@ -340,7 +379,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun limitFrameRate(rate: Int) {
-        limit = rate
+        choose(rate)
         applyLimit(guard?.limit?.takeIf { rate == 0 || it < rate } ?: rate)
     }
 
@@ -367,7 +406,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         // At 144 Hz, 30 images per second would be 28.8: the hot phone gets a slower screen.
         val shown = (if (rate != limit && rate == guard?.floor) coolMode else mode) ?: return
         window.attributes = window.attributes.apply { preferredDisplayModeId = shown.modeId }
-        NativeCore.limitFrameRate(rate, (shown.refreshRate * 1000).roundToInt())
+        followScreen()
+    }
+
+    /** Images are paced after what the screen really does, not after what was asked for. */
+    private fun followScreen() {
+        realRate = display?.refreshRate ?: return
+        NativeCore.limitFrameRate(appliedLimit, (realRate * 1000).roundToInt())
     }
 
     private suspend fun guardAgainstHeat(read: suspend () -> Heat) {
@@ -410,7 +455,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     /** Without anything over it, the game goes straight to the screen. */
     private fun needsOverlay(state: SessionState): Boolean =
-        isMenuOpen || isArranging || hud.isShown || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
+        isMenuOpen || isArranging || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
     /** A controller can press the button that starts the game at once. */
     private fun setPreparing(isPreparing: Boolean) {
@@ -503,7 +548,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             val view = TouchPadView(this, controls, launch.options.keyboard, controllers::touch, ::send, firstToPlace)
             if (isArranging) view.onArrange = ::follow
             touchPad = view
-            root.addView(view, 1)
+            root.addView(view, root.indexOfChild(overlay))
         } else if (!isShown && current != null) {
             removeTouchPad()
             if (!isMenuOpen) controllers.removeTouch()
@@ -531,13 +576,21 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         touchPad = null
     }
 
+    private fun change(hud: Hud) {
+        this.hud = hud
+        HudStore(this).write(hud)
+        updateOverlay()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun Figures() = HudView(HudState(hud, smoothness, readings)) { change(hud.copy(place = it)) }
+
     @androidx.compose.runtime.Composable
     private fun Overlay() {
         val state by SessionHost.state.collectAsStateWithLifecycle()
         SessionOverlay(
             name = launch.name,
             state = state,
-            hud = if (hud.isShown) HudState(hud, smoothness, readings) else null,
             isLaunching = isLaunching,
             sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
@@ -546,10 +599,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     setMenu(false)
                     getSystemService(InputMethodManager::class.java).showSoftInput(game, 0)
                 },
-                changeHud = {
-                    hud = it
-                    HudStore(this@SessionActivity).write(it)
-                },
+                changeHud = ::change,
                 close = {
                     setMenu(false)
                     SessionHost.close()
@@ -606,6 +656,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         limits = limits,
         limit = limit,
         coolingLimit = coolingLimit,
+        heldRate = mode?.let { heldRate(it.refreshRate, realRate, limit) }.takeIf { coolingLimit == null && realRate > 0 },
         deliversShaders = launch.request.settings["shader_delivery"]?.jsonPrimitive?.booleanOrNull != false,
         findings = findings,
         controls = controls,
@@ -706,10 +757,12 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(STARTED_AT, startedAt)
+        outState.putInt(LIMIT, limit)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(screenListener)
         if (!::vibrations.isInitialized) return
         gyroscope.isOn = false
         vibrations.isPaused = true
@@ -720,11 +773,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun finishWith(end: SessionState.Over) {
         if (isFinishing) return
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
-        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit)))
+        val changed = limit.takeIf { it != chosenLimit() }
+        setResult(RESULT_OK, PlayGame.write(SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed)))
         finish()
     }
 
     private companion object {
         const val STARTED_AT = "started-at"
+        const val LIMIT = "limit"
     }
 }

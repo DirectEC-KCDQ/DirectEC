@@ -17,6 +17,9 @@ import kotlin.math.roundToInt
 private const val LOWEST_REFRESH = 60
 private const val LOWEST_LIMIT = 24
 
+/** What players know, offered where the screen can keep it. */
+private val usualLimits = listOf(30, 40, 60, 90, 120, 144)
+
 /** What a game keeps on a phone that is too hot, chosen by the owner of the project. */
 private const val COOL_RATE = 30
 
@@ -35,15 +38,21 @@ fun refreshFor(rates: List<Float>, limit: Int, savesPower: Boolean): Float? {
     return if (savesPower) fitting.minOrNull() else fitting.maxOrNull()
 }
 
+/** What a screen staying at [refresh] Hz can keep, from the highest: a frame stays for whole periods. */
+fun wholeRates(refresh: Int): List<Int> = (1..4).map { refresh / it }.filter { it >= LOWEST_LIMIT }
+
 /**
- * What the limit can become during a game started with [atStart], on a screen at [refresh] Hz.
- * A frame stays for whole periods of the screen, and the libraries of the game never go over
- * the limit they were started with.
+ * The limits offered during a game, on a screen that can show [rates]. The one already [chosen]
+ * always is among them, 0 being no limit.
  */
-fun liveLimits(refresh: Int, atStart: Int): List<Pair<Int, String>> {
-    val rates = (1..4).map { refresh / it }.filter { it >= LOWEST_LIMIT && (atStart == 0 || it < atStart) }
-    val first = atStart to if (atStart == 0) tr("Sans limite") else "$atStart"
-    return listOf(first) + rates.map { it to "$it" }
+fun frameLimits(rates: List<Float>, chosen: Int): List<Pair<Int, String>> {
+    val comfortable = rates.filter { it > LOWEST_REFRESH - 1 }.ifEmpty { rates }
+    val highest = comfortable.maxOf { it.roundToInt() }
+    val usual = usualLimits.filter { limit -> comfortable.any { isMultiple(it, limit) } }
+    // A screen with a single unusual rate only keeps its own shares.
+    val limits = if (usual.size >= 4) usual + highest else wholeRates(highest)
+    val sorted = (limits + chosen).filter { it > 0 }.distinct().sorted()
+    return listOf(0 to tr("Sans limite")) + sorted.map { it to "$it" }
 }
 
 /**
@@ -64,6 +73,15 @@ private fun modesOf(display: Display): List<Display.Mode> {
     return display.supportedModes
         .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
 }
+
+/**
+ * The rate at which the phone holds a screen that was [asked] for more, when a game would notice
+ * it with this [limit], 0 being none. Some phones slow down any game they do not know.
+ */
+fun heldRate(asked: Float, real: Float, limit: Int): Int? =
+    real.roundToInt().takeIf { it < asked.roundToInt() - 1 && (limit == 0 || limit > it) }
+
+fun refreshRatesOf(display: Display): List<Float> = modesOf(display).map(Display.Mode::getRefreshRate)
 
 /** The mode for such a game, at the current resolution. */
 fun modeFor(display: Display, limit: Int = 0, savesPower: Boolean = false): Display.Mode {

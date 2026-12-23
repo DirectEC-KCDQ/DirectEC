@@ -11,8 +11,10 @@ import android.net.LinkProperties
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.coolingFor
-import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.data.frameLimits
+import io.github.spetnaz971.directec.data.heldRate
 import io.github.spetnaz971.directec.data.refreshFor
+import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.session.Phone
 import io.github.spetnaz971.directec.session.SessionActivity
 import io.github.spetnaz971.directec.session.phoneForWindows
@@ -20,6 +22,7 @@ import java.net.InetAddress
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -63,12 +66,31 @@ class RefreshTest {
     }
 
     @Test
+    fun `the player is told when the phone holds its screen back`() {
+        assertEquals(60, heldRate(asked = 144f, real = 60f, limit = 0))
+        assertEquals(60, heldRate(asked = 90f, real = 60.000004f, limit = 90))
+        // Nobody would see the difference.
+        assertNull(heldRate(asked = 120f, real = 60f, limit = 30))
+        assertNull(heldRate(asked = 60f, real = 59.94f, limit = 0))
+        assertNull(heldRate(asked = 60f, real = 144f, limit = 0))
+    }
+
+    @Test
     fun `only true limits are offered during a game`() {
-        // At 144 Hz, 60 would become 48 without a word.
-        assertEquals(listOf(0, 144, 72, 48, 36), liveLimits(144, 0).map { it.first })
-        assertEquals(listOf(60, 40, 30), liveLimits(120, 60).map { it.first })
-        assertEquals(listOf(0 to "Sans limite", 60 to "60", 30 to "30"), liveLimits(60, 0))
-        assertEquals(listOf(30 to "30"), liveLimits(60, 30))
+        // The screen changes its rate along with the limit.
+        assertEquals(listOf(0, 30, 40, 60, 90, 120, 144), frameLimits(rates, 0).map { it.first })
+        assertEquals(listOf(0 to "Sans limite", 30 to "30", 60 to "60"), frameLimits(listOf(60f), 0))
+        // At 144 Hz only, 60 would become 48 without a word.
+        assertEquals(listOf(0, 36, 48, 72, 144), frameLimits(listOf(144f), 0).map { it.first })
+        assertEquals(listOf(0, 30, 40, 60, 90, 120, 165), frameLimits(rates.dropLast(1) + 165f, 0).map { it.first })
+        // What was chosen on another screen stays visible.
+        assertEquals(listOf(0, 30, 40, 60), frameLimits(listOf(60f), 40).map { it.first })
+    }
+
+    @Test
+    fun `a screen that keeps its rate only has its own shares`() {
+        assertEquals(listOf(144, 72, 48, 36), wholeRates(144))
+        assertEquals(listOf(60, 30), wholeRates(60))
     }
 }
 

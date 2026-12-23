@@ -94,6 +94,8 @@ data class SidebarState(
     val limit: Int,
     /** The lower limit the heat imposes for now. */
     val coolingLimit: Int?,
+    /** The rate at which the phone holds the screen, lower than what was asked for. */
+    val heldRate: Int? = null,
     val deliversShaders: Boolean,
     val findings: List<Finding>,
     val controls: Controls = Controls(),
@@ -261,9 +263,11 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
             Figure("%.0f".format(Texts.locale, state.smoothness.onePercentLow), tr("1 % les plus lentes"))
             Figure("%.1f ms".format(Texts.locale, state.smoothness.worstMs), tr("pire image"))
         }
-        if (state.limits.size > 1) {
-            Text(tr("Limite pour cette partie"), style = MaterialTheme.typography.titleMedium)
-            Choice(state.limits, state.limit, actions.limitFrameRate)
+        Text(tr("Images par seconde"), style = MaterialTheme.typography.titleMedium)
+        Choice(state.limits, state.limit, actions.limitFrameRate)
+        Help(tr("Mémorisé pour ce jeu."))
+        if (state.heldRate != null) {
+            Text(tr("Écran limité à {0} Hz par le téléphone. À régler dans son espace de jeu.", state.heldRate), color = MaterialTheme.colorScheme.primary)
         }
         SwitchRow(
             tr("Vitesse stable"), state.hud.steadiesSpeed,
@@ -355,7 +359,9 @@ private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) {
     }
     SliderRow(tr("Transparence"), hud.transparency, 0..100, 10, { change(hud.copy(transparency = it)) }, tr("Transparence du HUD"))
     Text(tr("Position"), style = MaterialTheme.typography.titleMedium)
-    Choice(Corner.entries.map { it to it.label }, hud.corner, { change(hud.copy(corner = it)) })
+    val corner = hud.corner.takeIf { hud.place == null }
+    Choice(Corner.entries.map { it to it.label }, corner, { change(hud.copy(corner = it, place = null)) })
+    Help(tr("Pendant la partie, faites glisser le HUD pour le placer."))
 }
 
 /** What the measure says now, or why it says nothing. */
