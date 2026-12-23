@@ -75,6 +75,7 @@ import io.github.spetnaz971.directec.ui.DirectEcTheme
 import io.github.spetnaz971.directec.ui.Screen
 import io.github.spetnaz971.directec.ui.Tab
 import io.github.spetnaz971.directec.ui.Tip
+import io.github.spetnaz971.directec.ui.antiCheatNotice
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
@@ -83,6 +84,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -206,6 +208,21 @@ class ScreensTest {
         picture("game-night")
         click("Performances")
         waitUntil { "power_mode" in model.library.games.value.first { it.id == dmc.id }.player }
+    }
+
+    @Test
+    fun `the player knows what an anti-cheat allows`() {
+        fun found(found: String, enabled: String) =
+            dmc.copy(inspection = FakeCore.parse("""{"anti_cheats":[$found],"enabled_for_linux":[$enabled]}""").jsonObject)
+        assertNull(antiCheatNotice(dmc))
+        assertNull(antiCheatNotice(found("\"denuvo\"", "")))
+        assertTrue("choisis par le studio" in antiCheatNotice(found("\"battl-eye\"", ""))!!)
+        assertTrue("installe un pilote" in antiCheatNotice(games.last())!!)
+        val game = found("\"easy-anti-cheat\"", "\"easy-anti-cheat\"")
+        val model = show(FakeCore.ready(), Theme.Night, listOf(game))
+        model.open(Screen.GamePage(game.id))
+        waitFor("Le studio autorise Easy Anti-Cheat")
+        picture("game-anti-cheat-night")
     }
 
     @Test

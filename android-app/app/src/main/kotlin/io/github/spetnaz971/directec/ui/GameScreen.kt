@@ -113,12 +113,10 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
 
-    if (game.impossibleAntiCheats.isNotEmpty()) {
+    antiCheatNotice(game)?.let { notice ->
         Panel(Modifier.fillMaxWidth(), "Multijoueur bloqué") {
-            val names = game.impossibleAntiCheats.joinToString(", ") { antiCheatName(it) }
-            EmojiRow(Emoji.Blocked) {
-                Text("$names installe un pilote dans Windows, ce qu'Android ne permet pas. Seul le mode hors ligne peut fonctionner.")
-            }
+            EmojiRow(Emoji.Blocked) { Text(notice) }
+            Help("DirectEC ne contourne aucun anti-triche : ton compte pourrait être banni.")
         }
     }
     if (resolved != null) MissingModules(model, game, resolved)

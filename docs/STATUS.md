@@ -60,6 +60,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   in the registry, not by its libraries, do not find it.
 - Videos inside games: GStreamer and FFmpeg are in the package of Wine, never tried yet.
 - CodeQL only runs while the repository is public, see ADR 2.
+- Online games with an anti-cheat do not work. The official modules for Linux need a second
+  engine, and the agreement of each studio, see ADR 6.
 
 - The phone finds Wine in the catalogue of the application. The public API will have it
   after the merge into `main`.
@@ -168,3 +170,5 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-23: `tools/licences.py` writes the licences of the 100 projects inside the
   application at each build, and fails for one without a text. The screen of the licences
   said that the libraries of Microsoft were free software: they now have a part of their own.
+- 2026-12-23: a game with Easy Anti-Cheat or BattlEye had no warning at all. DirectEC now
+  tells whether its studio enabled Linux, from the module Valve asks studios to add (ADR 6).

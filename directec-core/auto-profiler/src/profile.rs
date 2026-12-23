@@ -284,6 +284,7 @@ mod tests {
             apis: apis.iter().copied().collect(),
             engine,
             anti_cheats: BTreeSet::new(),
+            enabled_for_linux: BTreeSet::new(),
             uses_steam: false,
             uses_wmv: false,
             redistributables: BTreeSet::new(),

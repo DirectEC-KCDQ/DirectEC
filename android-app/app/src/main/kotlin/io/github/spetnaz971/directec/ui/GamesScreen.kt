@@ -124,7 +124,7 @@ private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
             Box(Modifier.fillMaxSize().background(Shade))
             Row(Modifier.padding(10.dp), Arrangement.spacedBy(6.dp)) {
                 if (game.isFromSteam) CoverBadge("Steam")
-                if (game.impossibleAntiCheats.isNotEmpty()) {
+                if (antiCheatNotice(game) != null) {
                     Badge("Anti-triche", isWarning = true)
                 } else {
                     apiName(game.api)?.let { CoverBadge(it) }

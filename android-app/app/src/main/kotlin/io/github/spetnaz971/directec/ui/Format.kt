@@ -2,12 +2,15 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import io.github.spetnaz971.directec.data.Game
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonPrimitive
 
 /** 1 536 000 becomes "1,5 Mo". */
 fun readableSize(bytes: Long): String {
@@ -76,4 +79,27 @@ fun readableDate(day: String): String = try {
     days.format(LocalDate.parse(day))
 } catch (_: DateTimeParseException) {
     day
+}
+
+/** Anti-cheats that a studio may allow under Linux, among those of a game. */
+private val permitted = setOf("easy-anti-cheat", "battl-eye")
+
+private fun Game.antiCheats(key: String): Set<String> =
+    (inspection[key] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }.toSet() intersect permitted
+
+/** What the player has to know before playing online. DirectEC never gets around an anti-cheat. */
+fun antiCheatNotice(game: Game): String? {
+    val impossible = game.impossibleAntiCheats.joinToString(", ") { antiCheatName(it) }
+    val present = game.antiCheats("anti_cheats")
+    val enabled = game.antiCheats("enabled_for_linux")
+    val names = present.joinToString(", ") { antiCheatName(it) }
+    return when {
+        impossible.isNotEmpty() ->
+            "$impossible installe un pilote dans Windows, ce qu'Android ne permet pas. Seul le mode hors ligne peut fonctionner."
+        present.isEmpty() -> null
+        enabled.containsAll(present) ->
+            "Le studio autorise $names sous Linux, mais son module est fait pour les processeurs de PC : DirectEC ne sait pas encore le lancer. Seul le mode hors ligne peut fonctionner."
+        else ->
+            "$names n'accepte que les systèmes choisis par le studio du jeu, et DirectEC ne sait pas encore lancer son module officiel. Seul le mode hors ligne peut fonctionner."
+    }
 }

@@ -76,6 +76,10 @@ pub struct GameReport {
     pub apis: BTreeSet<GraphicsApi>,
     pub engine: Engine,
     pub anti_cheats: BTreeSet<AntiCheat>,
+    /// Those the studio enabled for Linux, by adding their official module to the game.
+    /// Newer versions of Easy Anti-Cheat download it: nothing in the files tells.
+    #[serde(default)]
+    pub enabled_for_linux: BTreeSet<AntiCheat>,
     /// Folder contains Steam's runtime library.
     pub uses_steam: bool,
     /// Windows Media videos: needs the Media Foundation / DirectShow codecs.
@@ -205,6 +209,7 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     Ok(GameReport {
         fingerprint: fingerprint(executable, &pe)?,
         anti_cheats: detect_anti_cheats(&listing, &modules),
+        enabled_for_linux: detect_linux_modules(&listing),
         uses_steam: listing.file("steam_api.dll") || listing.file("steam_api64.dll"),
         uses_wmv: listing.file_ending(".wmv") || listing.file_ending(".asf"),
         redistributables: detect_redistributables(&modules),
@@ -355,6 +360,16 @@ fn detect_anti_cheats(listing: &Listing, modules: &BTreeSet<String>) -> BTreeSet
         AntiCheat::Denuvo,
     );
     found
+}
+
+/// The names Valve asks studios to use, see "Steam Hardware and Proton" of Steamworks.
+fn detect_linux_modules(listing: &Listing) -> BTreeSet<AntiCheat> {
+    let names = ["easyanticheat_x64.so", "easyanticheat_x86.so"];
+    let is_enabled = names.into_iter().any(|name| listing.file(name));
+    is_enabled
+        .then_some(AntiCheat::EasyAntiCheat)
+        .into_iter()
+        .collect()
 }
 
 /// MFC, for texts of one or two bytes: `mfc100` and `mfc100u`.
@@ -541,6 +556,21 @@ mod tests {
         assert!(report.anti_cheats.contains(&AntiCheat::EasyAntiCheat));
         assert!(!AntiCheat::EasyAntiCheat.needs_kernel_driver());
         assert!(AntiCheat::Vanguard.needs_kernel_driver());
+        assert!(report.enabled_for_linux.is_empty());
+    }
+
+    #[test]
+    fn a_studio_can_enable_its_anti_cheat_for_linux() {
+        let exe = synthetic(Arch::X64, &["kernel32.dll"], b".idata\0\0");
+        let dir = folder(&[
+            ("game.exe", &exe),
+            ("Plugins/EasyAntiCheat_x64.dll", b""),
+            ("Plugins/easyanticheat_x64.so", b""),
+        ]);
+        let report = inspect(&dir.path().join("game.exe")).unwrap();
+        let expected = BTreeSet::from([AntiCheat::EasyAntiCheat]);
+        assert_eq!(report.anti_cheats, expected);
+        assert_eq!(report.enabled_for_linux, expected);
     }
 
     #[test]
