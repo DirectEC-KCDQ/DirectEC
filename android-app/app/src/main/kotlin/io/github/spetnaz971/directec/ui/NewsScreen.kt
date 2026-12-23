@@ -57,8 +57,8 @@ fun NewsScreen(model: AppModel) {
 private fun explain(state: NewsState): String {
     val date = state.checkedAt?.let { tr("Vérifié le {0}.", readableDate(it)) }
     val problem = when (state.problem) {
-        NewsProblem.Offline -> tr("Hors ligne : voici les dernières actualités connues.")
-        NewsProblem.TooManyRequests -> tr("Trop de vérifications en une heure. Réessaie un peu plus tard.")
+        NewsProblem.Offline -> tr("Hors ligne : dernières actualités enregistrées.")
+        NewsProblem.TooManyRequests -> tr("Limite horaire atteinte. Réessaie plus tard.")
         NewsProblem.Unavailable -> tr("Les actualités ne sont pas disponibles pour le moment.")
         null -> null
     }

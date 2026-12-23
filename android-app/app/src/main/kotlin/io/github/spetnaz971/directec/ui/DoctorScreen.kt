@@ -58,12 +58,12 @@ private val DoctorBlue = Color(0xFF037FE3)
 
 /** What the player may see, by the names of the core. */
 private val symptoms get() = listOf(
-    null to tr("Je ne sais pas"),
-    "crash" to tr("Il plante"),
-    "no-start" to tr("Il ne démarre pas"),
+    null to tr("Détection automatique"),
+    "crash" to tr("Plantage"),
+    "no-start" to tr("Démarrage impossible"),
     "black-screen" to tr("Écran noir"),
-    "slow" to tr("Lent ou saccadé"),
-    "graphics" to tr("Image abîmée"),
+    "slow" to tr("Lenteurs"),
+    "graphics" to tr("Défauts graphiques"),
     "no-sound" to tr("Pas de son"),
     "videos" to tr("Vidéos illisibles"),
 )
@@ -81,8 +81,8 @@ private fun originName(origin: String): String = when (origin) {
 }
 
 private fun certaintyOf(cause: Cause): String = when (cause.certainty) {
-    "sure" -> tr("Constaté pendant la dernière partie")
-    "likely" -> tr("Très probable")
+    "sure" -> tr("Constaté")
+    "likely" -> tr("Probable")
     else -> tr("Possible")
 }
 
@@ -103,19 +103,19 @@ fun DoctorScreen(model: AppModel) {
         item { Header() }
         if (game == null) {
             item {
-                Panel(Modifier.fillMaxWidth(), tr("Aucun patient")) {
-                    Text(tr("Ajoute un jeu et lance-le : s'il se passe mal, reviens ici."))
+                Panel(Modifier.fillMaxWidth(), tr("Aucun jeu")) {
+                    Text(tr("Ajoute un jeu pour lancer un diagnostic."))
                 }
             }
             return@LazyColumn
         }
         item {
-            Panel(Modifier.fillMaxWidth().tip(Tip.Doctor), tr("Quel jeu ?")) {
+            Panel(Modifier.fillMaxWidth().tip(Tip.Doctor), tr("Jeu à analyser")) {
                 Choice(games.take(SHOWN_GAMES).map { it.id to it.name }, game.id, { chosen = it })
-                Text(tr("Que se passe-t-il ?"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Problème rencontré"), style = MaterialTheme.typography.titleMedium)
                 Choice(symptoms, symptom, { symptom = it })
                 ActionButton(
-                    workName(state.work) ?: tr("Examiner"), { model.examine(game, symptom) },
+                    workName(state.work) ?: tr("Analyser"), { model.examine(game, symptom) },
                     Modifier.fillMaxWidth(), isMain = true, isEnabled = state.work == null,
                 )
             }
@@ -123,7 +123,7 @@ fun DoctorScreen(model: AppModel) {
         val found = state.consultation?.takeIf { state.gameId == game.id } ?: return@LazyColumn
         if (found.treatments.isNotEmpty()) {
             item {
-                Panel(Modifier.fillMaxWidth(), tr("Corrections en place")) {
+                Panel(Modifier.fillMaxWidth(), tr("Corrections appliquées")) {
                     for (treatment in found.treatments) AppliedRow(model, game, treatment, state, modules)
                 }
             }
@@ -134,7 +134,7 @@ fun DoctorScreen(model: AppModel) {
 }
 
 private fun workName(work: DoctorWork?): String? = when (work) {
-    DoctorWork.Examining -> tr("Examen en cours…")
+    DoctorWork.Examining -> tr("Analyse en cours…")
     DoctorWork.Installing -> tr("Installation en cours…")
     DoctorWork.Treating -> tr("Correction en cours…")
     null -> null
@@ -153,17 +153,17 @@ private fun Header() = Row(
             withStyle(SpanStyle(DoctorBlue)) { append("Doctor") }
         }
         Text(name, style = MaterialTheme.typography.headlineMedium)
-        Help(tr("Trouve pourquoi un jeu plante, puis le corrige. Sans Internet, et jamais pendant une partie."))
+        Help(tr("Diagnostic et réparation des jeux."))
     }
 }
 
 @Composable
-private fun NothingWrong(hasLog: Boolean) = Panel(Modifier.fillMaxWidth(), if (hasLog) tr("Rien d'anormal") else tr("Pas encore de journal")) {
+private fun NothingWrong(hasLog: Boolean) = Panel(Modifier.fillMaxWidth(), if (hasLog) tr("Aucun problème détecté") else tr("Aucun journal disponible")) {
     Text(
         if (hasLog) {
-            tr("La dernière partie s'est bien passée. Si quelque chose te gêne quand même, dis ce que tu vois, puis examine à nouveau.")
+            tr("La dernière partie s'est terminée normalement. Si un problème persiste, sélectionne-le, puis relance l'analyse.")
         } else {
-            tr("Le docteur lit le journal de la dernière partie, et ce n'était pas ce jeu. Lance-le, puis reviens, ou dis ce que tu vois.")
+            tr("Seule la dernière partie peut être analysée. Lance ce jeu ou sélectionne le problème rencontré.")
         },
     )
 }
@@ -192,14 +192,14 @@ private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorS
         }
         for ((index, treatment) in cause.treatments.withIndex()) {
             val needed = model.doctor.needs(game, treatment, modules)
-            if (index == 1) Text(tr("Sinon, dans l'ordre"), style = MaterialTheme.typography.titleMedium)
+            if (index == 1) Text(tr("Autres solutions"), style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(nameOf(treatment.key, treatment.label, treatment.files, catalog.components, modules))
                     if (needed.isNotEmpty()) Help(tr("À télécharger : {0}", readableSize(needed.sumOf { it.bytes })))
-                    if (treatment.hasWorked) Help(tr("A déjà marché sur ce téléphone"))
+                    if (treatment.hasWorked) Help(tr("Déjà efficace sur ce téléphone"))
                 }
-                ActionButton(if (index == 0) tr("Corriger") else tr("Essayer"), { treat(treatment) }, isMain = index == 0, isEnabled = state.work == null)
+                ActionButton(if (index == 0) tr("Corriger") else tr("Appliquer"), { treat(treatment) }, isMain = index == 0, isEnabled = state.work == null)
             }
             for (entry in needed) states[entry.id]?.let { InstallProgress(entry.name, it) }
         }
@@ -207,12 +207,12 @@ private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorS
     asked?.let { treatment ->
         AlertDialog(
             onDismissRequest = { asked = null },
-            title = { Text(tr("Garde une copie de tes parties")) },
+            title = { Text(tr("Sauvegarde recommandée")) },
             text = {
-                Text(tr("Cette correction met de côté : {0}. DirectEC copie d'abord les sauvegardes qu'il trouve, mais garde aussi la tienne. Tout peut être remis en place d'un geste.", treatment.files.joinToString(", ")))
+                Text(tr("Fichiers du jeu désactivés : {0}. DirectEC copie d'abord les sauvegardes détectées ; conserve aussi ta propre copie. Modification réversible.", treatment.files.joinToString(", ")))
             },
             confirmButton = {
-                ActionButton(tr("Copier et corriger"), {
+                ActionButton(tr("Continuer"), {
                     asked = null
                     model.treat(game, cause, treatment)
                 }, isMain = true)
@@ -226,7 +226,7 @@ private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorS
 private fun nameOf(key: String, label: String, files: List<String>, catalog: List<CatalogEntry>, modules: List<WindowsModule>): String {
     val value = key.substringAfter('=')
     return when {
-        files.isNotEmpty() -> tr("Mettre de côté : {0}", files.joinToString(", "))
+        files.isNotEmpty() -> tr("Désactiver : {0}", files.joinToString(", "))
         label.isNotEmpty() -> tr(label)
         value == "system" -> tr("Pilote du téléphone")
         key.startsWith("module=") -> tr("Installer {0}", modules.find { it.id == value }?.let { tr(it.name) } ?: value)
@@ -242,18 +242,18 @@ private fun AppliedRow(model: AppModel, game: Game, treatment: AppliedTreatment,
         Text(nameOf(treatment.treatment, treatment.label, treatment.files, catalog.components, modules), style = MaterialTheme.typography.titleMedium)
         Help(
             when {
-                treatment.hasWorked == true -> tr("{0} : réglé.", trCore(treatment.title))
-                treatment.hasWorked == false -> tr("{0} : toujours là. La prochaine correction remplacera celle-ci.", trCore(treatment.title))
-                treatment.isTried -> tr("{0} : est-ce réglé ?", trCore(treatment.title))
-                else -> tr("{0} : relance le jeu, puis reviens ici.", trCore(treatment.title))
+                treatment.hasWorked == true -> tr("{0} : résolu.", trCore(treatment.title))
+                treatment.hasWorked == false -> tr("{0} : non résolu. Essaie une autre solution.", trCore(treatment.title))
+                treatment.isTried -> tr("{0} : problème résolu ?", trCore(treatment.title))
+                else -> tr("{0} : relance le jeu pour vérifier.", trCore(treatment.title))
             },
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (treatment.isTried && treatment.hasWorked == null) {
-                ActionButton(tr("Oui, réglé"), { model.conclude(game, treatment, true) }, isMain = true, isEnabled = isIdle)
-                ActionButton(tr("Non, toujours pareil"), { model.conclude(game, treatment, false) }, isEnabled = isIdle)
+                ActionButton(tr("Résolu"), { model.conclude(game, treatment, true) }, isMain = true, isEnabled = isIdle)
+                ActionButton(tr("Non résolu"), { model.conclude(game, treatment, false) }, isEnabled = isIdle)
             }
-            ActionButton(tr("Tout remettre comme avant"), { model.undo(game, treatment) }, isEnabled = isIdle)
+            ActionButton(tr("Annuler la correction"), { model.undo(game, treatment) }, isEnabled = isIdle)
         }
     }
 }

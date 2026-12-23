@@ -358,3 +358,6 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   « Paramètres ».
 - 2026-12-23: the mark of a new OptiScaler leaves once a game replaces DLSS, and nothing is
   linked in the environment of a game when a file of the player forbids it.
+- 2026-12-23: the texts of the interface were written again, shorter and more neutral, in the
+  four languages. A test keeps the screen of a game in landscape, whatever the rotation of the
+  phone.

@@ -670,15 +670,15 @@ class AppModel @JvmOverloads constructor(
             when {
                 !fetched.isKnown && fetched.others.isNotEmpty() -> {
                     val others = fetched.others.joinToString(", ") { describe(it) }
-                    tr("La bibliothèque connaît ce jeu, mais pas pour ton téléphone. Elle a : {0}. Rien n'a été téléchargé, le jeu se lance comme d'habitude.", others)
+                    tr("Aucun shader compatible avec ce téléphone. Disponibles : {0}. Rien n'a été téléchargé.", others)
                 }
-                !fetched.isKnown -> tr("La bibliothèque n'a encore rien pour ce jeu. Partage les tiens pour la lancer !")
-                fetched.added == 0 -> tr("Tu as déjà tout ce que la bibliothèque propose pour ce téléphone.")
+                !fetched.isKnown -> tr("Aucun shader disponible pour ce jeu. Partage les tiens pour contribuer.")
+                fetched.added == 0 -> tr("Shaders à jour pour ce téléphone.")
                 !fetched.isExact -> {
                     val added = tr(fetched.added, "{0} shader|{0} shaders")
-                    tr("{0} en plus, rencontrés avec une puce ou un pilote proches des tiens. Ton pilote peut en refuser quelques-uns, sans risque pour le jeu.", added)
+                    tr("{0} ajoutés, issus d'une puce ou d'un pilote proches. Certains peuvent être ignorés.", added)
                 }
-                else -> tr("{0} en plus. DirectEC les prépare au prochain lancement.", tr(fetched.added, "{0} shader|{0} shaders"))
+                else -> tr("{0} ajoutés. Préparation au prochain lancement.", tr(fetched.added, "{0} shader|{0} shaders"))
             },
         )
     }
@@ -722,8 +722,8 @@ class AppModel @JvmOverloads constructor(
         if (played?.epic != null || outcome?.gameId == EPIC_CLIENT) refreshEpic()
         if (outcome == null) {
             mutableNotice.value = Notice(
-                tr("Le jeu s'est arrêté brutalement"),
-                tr("Le journal Direct Debug contient peut-être la raison."),
+                tr("Arrêt inattendu du jeu"),
+                tr("Consulte le journal Direct Debug pour plus de détails."),
             )
             return@attempt
         }

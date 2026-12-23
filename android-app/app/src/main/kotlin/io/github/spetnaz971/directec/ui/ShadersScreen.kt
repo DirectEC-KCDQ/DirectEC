@@ -58,8 +58,8 @@ private fun shadersOf(model: AppModel, game: Game, refresh: Int): ShaderStatus? 
 internal fun describe(summary: ShaderSummary): String {
     val known = summary.recorded + summary.shared
     return when {
-        known == 0 -> tr("Aucun shader connu pour l'instant. DirectEC les retient pendant la première partie.")
-        summary.compiled + summary.refused >= known -> tr("{0} prêts : rien à compiler au prochain lancement.", tr(summary.compiled, "{0} shader|{0} shaders"))
+        known == 0 -> tr("Aucun shader. L'enregistrement commence dès la première partie.")
+        summary.compiled + summary.refused >= known -> tr("{0} prêts. Aucune compilation nécessaire.", tr(summary.compiled, "{0} shader|{0} shaders"))
         else -> tr("{0} prêts sur {1}. Le reste sera préparé au prochain lancement.", grouped(summary.compiled), tr(known, "{0} shader|{0} shaders"))
     }
 }
@@ -80,7 +80,7 @@ fun ShadersPanel(model: AppModel, game: Game) {
     Panel(Modifier.fillMaxWidth(), "Direct Shader Delivery") {
         status?.let { Text(describe(it.total)) }
         if (options.receivesShaders == null) {
-            Text(tr("Recevoir aussi les shaders rencontrés par les autres joueurs ? Moins de saccades dès la première partie."))
+            Text(tr("Recevoir les shaders partagés par les autres joueurs ? Réduit les saccades dès la première partie."))
             Help(tr("Demandés à GitHub en Wi-Fi, une fois par jour et par jeu, sans compte."))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(tr("Les recevoir"), { model.receiveShaders(true) })
@@ -106,13 +106,13 @@ fun ShadersScreen(model: AppModel, id: String) {
     ) {
         ScreenTitle(tr("Shaders"), model::back)
         Panel(Modifier.fillMaxWidth(), game.name) {
-            Text(tr("Un jeu PC fabrique ses shaders en pleine partie, et chacun peut causer une saccade. DirectEC les retient, puis les prépare avant de lancer le jeu."))
+            Text(tr("La compilation des shaders en jeu cause des saccades. DirectEC les prépare avant le lancement."))
             status?.let { State(it.total) }
             isDelivered?.let { isOn ->
                 SwitchRow(
                     tr("Préparer avant de jouer"), isOn,
                     { model.change(game, mapOf("shader_delivery" to JsonPrimitive(it))) },
-                    tr("Le jeu peut toujours être lancé sans attendre, avec « Passer »."),
+                    tr("« Passer » lance le jeu sans attendre."),
                 )
             }
         }
@@ -129,7 +129,7 @@ fun ShadersScreen(model: AppModel, id: String) {
         AlertDialog(
             onDismissRequest = { isDeleting = false },
             title = { Text(tr("Supprimer les shaders ?")) },
-            text = { Text(tr("Les saccades reviendront le temps que DirectEC les apprenne à nouveau. Tes sauvegardes ne sont pas touchées.")) },
+            text = { Text(tr("Des saccades peuvent réapparaître pendant les prochaines parties. Les sauvegardes sont conservées.")) },
             confirmButton = {
                 ActionButton(tr("Supprimer"), {
                     isDeleting = false
@@ -158,9 +158,9 @@ private fun Receiving(model: AppModel, game: Game, profile: ShaderProfile?, onCh
     var isAsking by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<String?>(null) }
     Panel(Modifier.fillMaxWidth(), tr("Recevoir")) {
-        Text(tr("Les shaders rencontrés par les joueurs qui ont le même jeu. Ils sont signés par DirectEC, puis compilés par ton propre pilote."))
+        Text(tr("Shaders partagés par d'autres joueurs, signés par DirectEC et compilés par ton pilote."))
         profile?.let {
-            Help(tr("Ton téléphone : {0}. Seuls sont téléchargés les shaders de la même génération de puce ou du même pilote.", describe(it)))
+            Help(tr("Téléphone : {0}. Seuls les shaders d'une même génération de puce ou d'un même pilote sont téléchargés.", describe(it)))
         }
         SwitchRow(
             tr("Automatiquement"), options.receivesShaders == true, { model.receiveShaders(it) },
@@ -202,8 +202,8 @@ private fun Sharing(model: AppModel, game: Game, isPossible: Boolean) {
         export.launch("${game.name}.directec-shaders.zip")
     }
     Panel(Modifier.fillMaxWidth(), tr("Partager")) {
-        Text(tr("Tes shaders épargnent des saccades aux autres. Un shader n'est publié que lorsque trois joueurs différents ont envoyé exactement le même."))
-        Help(tr("Le fichier contient les shaders, le nom du jeu, le modèle du processeur graphique, son pilote et la version d'Android. Rien d'autre."))
+        Text(tr("Réduit les saccades des autres joueurs. Un shader est publié après trois envois identiques de joueurs différents."))
+        Help(tr("Contenu du fichier : shaders, nom du jeu, modèle et pilote du processeur graphique, version d'Android."))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(tr("Envoyer à la bibliothèque"), { isExplaining = true }, isMain = true, isEnabled = isPossible)
             ActionButton(tr("Exporter en .zip"), { write(false) }, isEnabled = isPossible)

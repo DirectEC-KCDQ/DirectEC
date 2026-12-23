@@ -132,7 +132,7 @@ fun ComponentsScreen(model: AppModel) {
         AlertDialog(
             onDismissRequest = { removed = null },
             title = { Text(tr("Supprimer {0} ?", tr(component.version))) },
-            text = { Text(tr("Les jeux qui l'utilisent demanderont une autre version.")) },
+            text = { Text(tr("Les jeux concernés devront utiliser une autre version.")) },
             confirmButton = {
                 ActionButton(tr("Supprimer"), {
                     model.remove(component)
@@ -167,7 +167,7 @@ private fun nextStep(component: Component, users: List<Game>): String = when {
     component.kind == "windows-modules" -> tr("Nouveau : active-le dans « Moteur PC », « Modules Windows ».")
     // Without a choice, DirectEC prefers the versions it was tested with.
     component.imported -> tr("Nouveau : choisis-le dans « Moteur PC » pour l'utiliser.")
-    else -> tr("Nouveau : aucun jeu ne l'a encore utilisé.")
+    else -> tr("Nouveau : pas encore utilisé.")
 }
 
 @Composable

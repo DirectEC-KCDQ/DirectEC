@@ -83,8 +83,8 @@ fun GamesScreen(model: AppModel) {
 
 @Composable
 private fun Welcome() = Panel(Modifier.fillMaxWidth(), tr("Bienvenue")) {
-    Text(tr("Ajoute le dossier d'un jeu Windows : DirectEC trouve son programme et choisit les bons réglages."))
-    Help(tr("Tous les jeux fournis avec un fichier .exe et leurs données sont acceptés, sans compte ni publicité."))
+    Text(tr("Ajoute le dossier d'un jeu Windows. DirectEC le configure automatiquement."))
+    Help(tr("Tout dossier contenant un fichier .exe et ses données. Sans compte ni publicité."))
 }
 
 /** First steps: what games need, in one button when it can be downloaded. */
@@ -105,7 +105,7 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
                 isMain = true,
                 isEnabled = !isBusy,
             )
-            Help(tr("Chaque fichier vient de son éditeur ou de DirectEC, et son empreinte est vérifiée avant l'installation."))
+            Help(tr("Fichiers fournis par leurs éditeurs ou par DirectEC, vérifiés avant l'installation."))
         }
         if (others.isNotEmpty()) {
             Text(tr("À importer toi-même : {0}.", others.joinToString(", ") { it.name }))

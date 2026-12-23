@@ -73,9 +73,9 @@ fun SavesScreen(model: AppModel, id: String) {
         item { ScreenTitle(tr("Sauvegardes"), model::back) }
         item {
             Panel(Modifier.fillMaxWidth(), sharedName(game) ?: game.name) {
-                Text(tr("DirectEC copie les sauvegardes après chaque partie, et garde les douze derniers états différents."))
-                if (game.isFromSteam) Help(tr("Steam envoie déjà les siennes dans son cloud. Ces copies concernent tous les jeux de Steam à la fois."))
-                if (game.epic != null) Help(tr("Epic Games envoie celles de certains jeux dans son cloud. Ces copies concernent tous ses jeux à la fois."))
+                Text(tr("Copie automatique après chaque partie. Les 12 dernières versions sont conservées."))
+                if (game.isFromSteam) Help(tr("En complément du cloud de Steam. Chaque copie regroupe tous les jeux de Steam."))
+                if (game.epic != null) Help(tr("En complément du cloud d'Epic Games. Chaque copie regroupe tous ses jeux."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton(tr("Copier maintenant"), {
                         model.keepSaves(game) {
@@ -88,7 +88,7 @@ fun SavesScreen(model: AppModel, id: String) {
                 answer?.let { Help(it) }
             }
         }
-        if (copies?.isEmpty() == true) item { Text(tr("Aucune copie pour l'instant : joue une première partie.")) }
+        if (copies?.isEmpty() == true) item { Text(tr("Aucune copie. La première sera créée après une partie.")) }
         items(copies.orEmpty(), key = { it.id }) { copy ->
             Panel(Modifier.fillMaxWidth()) {
                 Text(date(copy.modified), style = MaterialTheme.typography.titleMedium)
@@ -110,7 +110,7 @@ fun SavesScreen(model: AppModel, id: String) {
             title = { Text(tr("Revenir à cet état ?")) },
             text = {
                 val older = if (copy.modified < newest) tr(" Ta partie la plus récente date du {0}.", date(newest)) else ""
-                Text(tr("Ces sauvegardes datent du {0}.{1} L'état actuel sera gardé dans la liste.", date(copy.modified), older))
+                Text(tr("Sauvegardes du {0}.{1} L'état actuel sera conservé dans la liste.", date(copy.modified), older))
             },
             confirmButton = {
                 ActionButton(tr("Revenir"), {

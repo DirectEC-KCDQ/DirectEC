@@ -125,7 +125,7 @@ class LanguagesTest {
     fun `texts of the core are translated, names in them are not`() {
         speak(Language.Spanish)
         assertEquals("Falta una biblioteca: d3dx9_43.dll", trCore("Bibliothèque manquante : d3dx9_43.dll"))
-        assertEquals("El juego ha fallado", trCore("Le jeu a planté"))
+        assertEquals("Cierre inesperado del juego", trCore("Plantage du jeu"))
         assertEquals("something : new", trCore("something : new"))
         // A value is never read as a place.
         assertEquals("¿Quitar {0}?", tr("Retirer {0} ?", "{0}"))

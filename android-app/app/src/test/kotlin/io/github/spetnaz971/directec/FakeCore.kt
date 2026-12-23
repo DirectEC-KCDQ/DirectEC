@@ -100,7 +100,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         "doctor/treat" -> {
             val key = body.getValue("treatment").jsonPrimitive.content
             treated += parse(
-                """{"id":${treated.size + 1},"title":"Le jeu a planté","treatment":${JsonPrimitive(key)},
+                """{"id":${treated.size + 1},"title":"Plantage du jeu","treatment":${JsonPrimitive(key)},
                     "label":"${if (key == "set-aside") "" else "Traduction « Compatible »"}","is_tried":true,
                     "files":${if (key == "set-aside") """["dxgi.dll"]""" else "[]"}}""",
             )
@@ -175,8 +175,8 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
     /** Of a game that fell in a library added by a mod. */
     private fun consultation(symptom: JsonPrimitive?): JsonElement {
-        val crash = """{"id":"crash","origin":"dxvk","severity":"fatal","certainty":"sure","title":"Le jeu a planté",
-            "advice":"La cause exacte n'est pas écrite dans le journal. DirectEC essaie une correction à la fois, de la plus probable à la plus lourde.",
+        val crash = """{"id":"crash","origin":"dxvk","severity":"fatal","certainty":"sure","title":"Plantage du jeu",
+            "advice":"Cause exacte non identifiée. Applique les solutions une par une, dans l'ordre proposé.",
             "evidence":["wine: Unhandled page fault on read access to 0000 at address 7B01 (thread 0024), starting debugger..."],"opens":null,
             "treatments":[{"key":"translation_preset=\"compatible\"","label":"Traduction « Compatible »","changes":{},"component":null,"module":null,"files":[],"has_worked":true},
                 {"key":"dxvk=dxvk-2.7.1-arm64ec","label":"","changes":{},"component":{"kind":"dxvk","id":"dxvk-2.7.1-arm64ec"},"module":null,"files":[],"has_worked":false},

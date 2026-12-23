@@ -76,7 +76,7 @@ internal fun TouchCommands(controls: Controls, layout: KeyboardLayout, actions: 
         Assign(button, controls, layout, actions) { chosen = null }
         return
     }
-    Help(tr("Touche un bouton pour choisir ce qu'il envoie à ce jeu : une autre commande de la manette, une touche ou un clic."))
+    Help(tr("Touche un bouton pour lui associer une commande, une touche ou un clic."))
     Buttons(touchButtons) { (name, bit) ->
         val command = controls.touch[name]
         val title = titleOf(bit)

@@ -63,7 +63,7 @@ fun EngineScreen(model: AppModel, id: String) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Moteur PC"), model::back, emoji = Emoji.Settings) }
-        item { Help(tr("{0}. Pris en compte au prochain lancement. Un réglage modifié porte un bouton « Auto » qui rend la main à DirectEC.", game.name)) }
+        item { Help(tr("{0}. Appliqué au prochain lancement. « Auto » rétablit le réglage de DirectEC.", game.name)) }
         item(key = "search") { SearchField(search) { search = it } }
         if (groups.isEmpty()) item(key = "nothing") { NothingFound(search) }
         if (resolved != null) {
@@ -73,7 +73,7 @@ fun EngineScreen(model: AppModel, id: String) {
                         SettingRow(model, setting, game, resolved, installed.orEmpty(), fresh) { model.change(game, it) }
                     }
                     if (hasModules) {
-                        if (fresh.any { it.startsWith("windows-modules/") }) NewMark(tr("Un nouveau module attend d'être utilisé."))
+                        if (fresh.any { it.startsWith("windows-modules/") }) NewMark(tr("Nouveau module disponible."))
                         Line(modules[0], modules[1]) {
                             ActionButton(tr("Choisir"), { model.open(Screen.Modules(game.id)) })
                         }
@@ -153,7 +153,7 @@ private fun VolumeChoice(model: AppModel, selected: String, onSelect: (String) -
     Choice(listOf("" to tr("Téléphone")) + usable + absent, selected, onSelect)
     val refused = found.filter { it.folder == null }
     when {
-        found.isEmpty() -> Help(tr("Branche un disque USB ou insère une carte, puis reviens ici."))
+        found.isEmpty() -> Help(tr("Connecte un disque USB ou insère une carte mémoire."))
         refused.any { it.canAsk } -> {
             Help(tr("{0} : Android demande d'autoriser DirectEC à accéder aux fichiers.", refused.joinToString(", ") { it.name }))
             ActionButton(tr("Autoriser"), {

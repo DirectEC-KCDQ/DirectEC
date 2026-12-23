@@ -68,7 +68,7 @@ pub fn diagnose(line: &Line<'_>) -> Option<Finding> {
         return finding(
             "crash",
             Severity::Fatal,
-            "Le jeu a planté",
+            "Plantage du jeu",
             "Essaie d'abord la traduction « Compatible ». Si le plantage persiste, exporte le journal depuis cet écran.",
             Some(Action::ChangeSetting {
                 key: "translation_preset",

@@ -104,7 +104,7 @@ fun StorageScreen(model: AppModel) {
                 for (game in copied.sortedByDescending { known.games.getValue(it.id) }) {
                     LinkRow(game.name, readableSize(known.games.getValue(game.id)), { model.open(Screen.GamePage(game.id)) })
                 }
-                Help(tr("Un jeu joué depuis son propre dossier ne prend pas de place ici. La page d'un jeu permet de le supprimer."))
+                Help(tr("Les jeux lancés depuis leur propre dossier ne sont pas comptés. Suppression depuis la page du jeu."))
             }
         }
         item {
@@ -124,14 +124,14 @@ fun StorageScreen(model: AppModel) {
     removed?.let { component ->
         Question(
             tr("Supprimer {0} ?", tr(component.version)),
-            tr("Les jeux qui l'utilisent ne démarreront plus sans un autre. Tu pourras le réinstaller depuis « Composants »."),
+            tr("Les jeux concernés nécessiteront un autre composant. Réinstallation possible depuis « Composants »."),
             tr("Supprimer"), { removed = null },
         ) { model.remove(component) }
     }
     if (isClearing) {
         Question(
             tr("Vider le cache ?"),
-            tr("Les shaders appris par tes jeux partent aussi : attends-toi à des saccades au prochain lancement. Les jeux, les sauvegardes et les composants restent."),
+            tr("Supprime aussi les shaders enregistrés et la mémoire de Direct'Doctor. Des saccades peuvent réapparaître. Jeux, sauvegardes et composants sont conservés."),
             tr("Vider le cache"), { isClearing = false },
         ) { model.clearCaches().invokeOnCompletion { refresh++ } }
     }

@@ -130,7 +130,7 @@ fun ModulesScreen(model: AppModel, id: String) {
         item { ScreenTitle(tr("Modules Windows"), model::back) }
         item {
             Help(
-                tr("{0}. Remplacent les bibliothèques de Wine par celles de Microsoft, pour ce jeu seulement. Téléchargées chez Microsoft, dont elles suivent la licence. DirectX, XAudio et XACT partagent un seul téléchargement.", game.name),
+                tr("{0}. Bibliothèques officielles de Microsoft, pour ce jeu uniquement. Téléchargées chez Microsoft et soumises à sa licence. DirectX, XAudio et XACT partagent un même téléchargement.", game.name),
             )
         }
         item(key = "search") { SearchField(search) { search = it } }

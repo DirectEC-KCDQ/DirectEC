@@ -236,7 +236,7 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
                 Help(state.phone)
                 if (state.isHot) {
                     EmojiRow(Emoji.Hot) {
-                        Text(tr("Le téléphone chauffe : une limite d'images plus basse le soulage."), color = MaterialTheme.colorScheme.primary)
+                        Text(tr("Téléphone chaud : une limite d'images plus basse est conseillée."), color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -248,7 +248,7 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
                 Page.Settings -> SettingsPage(state, actions)
                 Page.Leave -> Closing(actions)
             }
-            Help(tr("Manette : Select et Start ensemble ouvrent cette barre."))
+            Help(tr("Manette : Select + Start ouvre cette barre."))
         }
     }
 }
@@ -268,14 +268,14 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
         SwitchRow(
             tr("Vitesse stable"), state.hud.steadiesSpeed,
             { actions.changeHud(state.hud.copy(steadiesSpeed = it)) },
-            tr("Baisse un peu la limite dès que le téléphone chauffe, avant qu'il ne ralentisse d'un coup. Sous 45 images calculées par seconde, Opti'FrameGen ajoute les autres."),
+            tr("Ajuste progressivement la limite d'images selon la chauffe. Sous 45 images par seconde, Opti'FrameGen compense."),
         )
         state.step?.let { Text(stepLine(it), color = MaterialTheme.colorScheme.primary) }
         BatteryAdvice(state.readings, actions.openBatterySettings)
         SwitchRow(
             tr("Protection contre la surchauffe"), state.hud.avoidsHeat,
             { actions.changeHud(state.hud.copy(avoidsHeat = it)) },
-            tr("À 95 % de chauffe, la limite descend à 30 images par seconde, jamais en dessous. Elle remonte par paliers quand le téléphone a refroidi."),
+            tr("À 95 % de chauffe, limite le jeu à 30 images par seconde. La limite remonte par paliers après refroidissement."),
         )
         if (state.coolingLimit != null) {
             Text(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit), color = MaterialTheme.colorScheme.primary)
@@ -295,14 +295,14 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
 
 private fun stepLine(step: Step): String =
     if (step.images == 1) tr("Limite de {0} pour garder une vitesse stable.", step.limit)
-    else tr("{0} images par seconde pour une vitesse stable, dont {1} calculées par le jeu.", step.limit, step.drawn)
+    else tr("{0} images par seconde, dont {1} calculées par le jeu.", step.limit, step.drawn)
 
 /** No application may stop the charge: the phone itself can, on some models. */
 @Composable
 private fun BatteryAdvice(readings: Readings, openSettings: () -> Unit) {
     val heat = readings.battery?.takeIf { readings.isPlugged && it >= HOT_BATTERY } ?: return
     Text(tr("Batterie à {0} °C pendant la charge", "%.0f".format(Texts.locale, heat)), style = MaterialTheme.typography.titleMedium)
-    Help(tr("Si ton téléphone propose la charge directe, active-la : il alimente le jeu sans remplir la batterie. Sinon, débranche le chargeur un moment."))
+    Help(tr("Active la charge directe si le téléphone la propose, ou débranche le chargeur."))
     ActionButton(tr("Réglages de la batterie"), openSettings)
 }
 
@@ -313,13 +313,13 @@ private fun ImagesPanel(finishing: Finishing, change: (Finishing) -> Unit) {
     SwitchRow(
         tr("Agrandissement net"), finishing.isEnlarged,
         { change(finishing.copy(isEnlarged = it)) },
-        tr("Redessine les contours quand le jeu calcule moins de pixels que l'écran."),
+        tr("Affine les contours de l'image agrandie."),
     )
     if (finishing.isEnlarged) {
         Text(tr("Netteté"), style = MaterialTheme.typography.titleMedium)
         Choice(sharpnesses, finishing.sharpness, { change(finishing.copy(sharpness = it)) })
     }
-    Help(tr("Valable pour cette partie : l'image peut se figer un instant. Pour garder ces choix, règle-les dans « Moteur PC »."))
+    Help(tr("Valable pour cette partie ; l'image peut se figer un instant. Réglage permanent : « Moteur PC »."))
 }
 
 @Composable
@@ -328,7 +328,7 @@ private fun SettingsPage(state: SidebarState, actions: SessionActions) {
     Section(actions.layout, Part.Shaders) {
         Text(
             if (state.deliversShaders) {
-                tr("Activé. Les shaders rencontrés maintenant seront prêts au prochain lancement.")
+                tr("Activé. Les nouveaux shaders seront prêts au prochain lancement.")
             } else {
                 tr("Désactivé pour ce jeu.")
             },
@@ -362,10 +362,10 @@ private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) {
 private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): String {
     val known = lines.filter { it.second != null }
     return when {
-        known.isEmpty() -> tr("Ton téléphone ne donne pas cette mesure aux applications.")
+        known.isEmpty() -> tr("Mesure non fournie par ce téléphone.")
         measure == Measure.ChipHeat && known.size == 1 && known[0].first == tr("Chauffe") ->
-            tr("Ton téléphone cache ces températures. À la place, la chauffe : {0}. À 100 %, il se bride.", known[0].second)
-        known.size == 1 -> tr("En ce moment : {0}", known[0].second)
+            tr("Températures non fournies par ce téléphone. Chauffe : {0} (bridage à 100 %).", known[0].second)
+        known.size == 1 -> tr("Actuellement : {0}", known[0].second)
         else -> known.joinToString("  ·  ") { (name, value) -> "$name $value" }
     }
 }
@@ -380,7 +380,7 @@ private fun Figure(value: String, label: String) = Column {
 @Composable
 private fun Closing(actions: SessionActions) {
     Panel(Modifier.fillMaxWidth(), tr("Fermer le jeu ?")) {
-        Text(tr("Ce que le jeu n'a pas encore sauvegardé sera perdu."))
+        Text(tr("Toute progression non sauvegardée sera perdue."))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionButton(tr("Rester"), actions.resume)
             ActionButton(tr("Fermer"), actions.close, isMain = true)

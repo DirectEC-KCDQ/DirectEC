@@ -74,7 +74,7 @@ fun AchievementsPanel(model: AppModel, game: Game) {
     val achievements = achievementsOf(model, game) ?: return
     Panel(Modifier.fillMaxWidth(), tr("Succès Steam")) {
         if (achievements.isEmpty()) {
-            Help(tr("Steam les enregistre quand le jeu démarre. Certains jeux n'en ont pas."))
+            Help(tr("Disponibles après le premier lancement du jeu, s'il en propose."))
             return@Panel
         }
         Obtained(achievements)
