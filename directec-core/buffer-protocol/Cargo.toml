@@ -1,0 +1,22 @@
+[package]
+name = "directec-buffer-protocol"
+description = "Private Wayland extension carrying game images"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[features]
+client = ["dep:wayland-client"]
+server = ["dep:wayland-server"]
+
+[target.'cfg(unix)'.dependencies]
+bitflags = "2"
+wayland-backend = "0.3"
+wayland-client = { version = "0.31", optional = true }
+wayland-scanner = "0.31"
+wayland-server = { version = "0.31", optional = true }
+
+[lints]
+workspace = true

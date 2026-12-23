@@ -1,0 +1,22 @@
+[package]
+name = "directec-bcn"
+description = "The textures of PC games, for the drivers that cannot read them"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.89"
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["debug", "std"] }
+
+[build-dependencies]
+naga = { version = "31", default-features = false, features = ["wgsl-in", "spv-out"] }
+rspirv = "0.13"
+
+[dev-dependencies]
+ash = { version = "0.38", default-features = false, features = ["debug", "loaded", "std"] }
+naga = { version = "31", default-features = false, features = ["wgsl-in", "spv-out"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary -->
+<!-- Copyright (c) 2026 Spetnaz971. All rights reserved. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Components are downloaded, and games may play online. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Servers of names of the network, for the games that ask Windows for them. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Rumble of the controllers. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Updates of DirectEC itself, when the player asks for them. Android asks each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Only asked to play a game from its own folder instead of copying it. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:appCategory="game"
+        android:dataExtractionRules="@xml/data_extraction"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/DirectEC">
+
+        <!-- The refresh rate and the resolution are chosen here, not by Android. -->
+        <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode" />
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Apart from the interface: a crash of a game leaves the rest alone. -->
+        <activity
+            android:name=".session.SessionActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|touchscreen|uiMode|fontScale|locale|layoutDirection|colorMode"
+            android:exported="false"
+            android:process=":session"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/DirectEC.Game"
+            android:windowSoftInputMode="adjustNothing"
+            tools:ignore="DiscouragedApi" />
+
+        <service
+            android:name=".session.SessionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":session">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the game started by the player running while another application is shown." />
+        </service>
+    </application>
+</manifest>

@@ -1,0 +1,58 @@
+Keep the surface of a window that shows a game
+
+Once a program draws in a window with Vulkan or OpenGL, Proton takes the surface of the window
+away: X11 does without. Under Wayland, the images of the game are placed on this surface. They
+were never displayed, and the game waited for them forever.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -2097,22 +2097,6 @@
+     return TRUE;
+ }
+ 
+-static BOOL window_clip_client_surfaces( HWND hwnd )
+-{
+-    WND *win = get_win_ptr( hwnd );
+-    RECT win_rect;
+-    BOOL ret;
+-
+-    if (!win || win == WND_DESKTOP || win == WND_OTHER_PROCESS) return FALSE;
+-    ret = win->clip_clients;
+-    win_rect = win->rects.window;
+-    release_win_ptr( win );
+-
+-    if (ret) return !force_present_to_surface( &win_rect );
+-
+-    return ret;
+-}
+-
+ static struct window_surface *get_window_surface( HWND hwnd, UINT swp_flags, BOOL create_layered,
+                                                   struct window_rects *rects, RECT *surface_rect )
+ {
+@@ -2121,7 +2105,6 @@
+     struct window_surface *new_surface;
+     struct window_rects monitor_rects;
+     UINT raw_dpi, style, ex_style;
+-    DWORD layered_flags;
+     RECT dummy;
+     HRGN shape;
+ 
+@@ -2162,13 +2145,7 @@
+     if (IsRectEmpty( surface_rect )) needs_surface = FALSE;
+     else if (create_layered || is_layered) needs_surface = TRUE;
+ 
+-    if (needs_surface && !is_layered && !create_layered && window_clip_client_surfaces( hwnd )
+-        && !(!create_opaque && NtUserGetLayeredWindowAttributes( hwnd, NULL, NULL, &layered_flags ) && layered_flags & LWA_COLORKEY))
+-    {
+-        if (new_surface) window_surface_release( new_surface );
+-        new_surface = NULL;
+-    }
+-    else if (needs_surface)
++    if (needs_surface)
+         create_window_surface( hwnd, create_layered, surface_rect, raw_dpi, &new_surface );
+     else if (new_surface && new_surface != &dummy_surface)
+     {

@@ -8,15 +8,21 @@
 
 #![forbid(unsafe_code)]
 
+mod artwork;
 mod game;
+mod library;
 mod pe;
 mod profile;
+mod resources;
 mod settings;
 
+pub use artwork::find_cover;
 pub use game::{inspect, AntiCheat, Engine, GameReport, GraphicsApi};
+pub use library::{find_executables, Executable};
 pub use pe::{Arch, PeError, PeInfo};
-pub use profile::{Decision, Hardware, ProfileDb, ProfileError, Resolved};
+pub use profile::{Decision, GpuFamily, Hardware, ProfileDb, ProfileError, Resolved};
+pub use resources::{icon, product_name};
 pub use settings::{
-    AudioBackend, BcnMode, BcnType, FrameGen, PowerMode, ResourceType, Settings, TranslationPreset,
+    AudioBackend, BcnMode, FrameGen, PowerMode, ResourceType, Settings, TranslationPreset,
     Translator, Tristate, Upscaler, VRAM_CHOICES_MB,
 };

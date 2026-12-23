@@ -1,0 +1,47 @@
+Let the environment choose the language of Windows on Android
+
+The C library of Android only knows the C locale: every program would be told that the
+user speaks English. LC_ALL may be the name of a Unix locale or of a Windows one.
+
+Many regions known to phones have no identifier on Windows, as Guadeloupe or Algeria for
+French. Programs would not recognise the language from the value that stands for them:
+the identifier of the language itself is used.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/ntdll/unix/env.c b/dlls/ntdll/unix/env.c
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -741,6 +741,10 @@
+         FIXME_(nls)( "Failed to set LC_CTYPE to %s, is the locale supported?\n", debugstr_a(ctype) );
+     if (!(messages = setlocale( LC_MESSAGES, "" )) && (messages = getenv( "LC_MESSAGES" )))
+         FIXME_(nls)( "Failed to set LC_MESSAGES to %s, is the locale supported?\n", debugstr_a(messages) );
++#ifdef __ANDROID__
++    /* setlocale() only knows the C locale there. */
++    if ((all = getenv( "LC_ALL" ))) ctype = messages = all;
++#endif
+ 
+     if (!unix_to_win_locale( ctype, system_locale )) system_locale[0] = 0;
+     TRACE_(nls)( "Unix LC_CTYPE is %s, setting system locale to %s\n", debugstr_a(ctype), debugstr_a(user_locale) );
+@@ -817,7 +821,9 @@
+     if ((header = read_nls_file( "locale.nls" )))
+     {
+         locale_table = (const NLS_LOCALE_HEADER *)((char *)header + header->locales);
+-        while (!(locale = get_win_locale( locale_table, system_locale )))
++        /* Guadeloupe has no identifier: its players speak French, not a custom language. */
++        while (!(locale = get_win_locale( locale_table, system_locale )) ||
++               locale->idefaultlanguage == LOCALE_CUSTOM_UNSPECIFIED)
+         {
+             if (!(p = strrchr( system_locale, '-' ))) break;
+             *p = 0;
+@@ -825,7 +831,8 @@
+         if (locale && locale->idefaultlanguage != LOCALE_CUSTOM_UNSPECIFIED)
+             system_lcid = locale->idefaultlanguage;
+ 
+-        while (!(locale = get_win_locale( locale_table, user_locale )))
++        while (!(locale = get_win_locale( locale_table, user_locale )) ||
++               locale->idefaultlanguage == LOCALE_CUSTOM_UNSPECIFIED)
+         {
+             if (!(p = strrchr( user_locale, '-' ))) break;
+             *p = 0;

@@ -1,0 +1,461 @@
+Synchronise without the server on Android
+
+Proton avoids most calls to the server with memory shared by all processes and
+futex_waitv(). Android has no shm_open(), and kills the applications that call
+futex_waitv(). The server thus sends an anonymous memory to each process, and a
+thread that waits on several objects sleeps on a futex of its own, which each of
+these objects knows: see include/wine/fsync_android.h.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/ntdll/unix/fsync.c b/dlls/ntdll/unix/fsync.c
+--- a/dlls/ntdll/unix/fsync.c
++++ b/dlls/ntdll/unix/fsync.c
+@@ -63,6 +63,16 @@
+ int fsync_enabled;
+ static int current_pid;
+ 
++static void *get_shm( unsigned int idx );
++
++#ifdef __ANDROID__
++#include "wine/fsync_android.h"
++
++#define FSYNC_OBJECT_SIZE sizeof(struct fsync_object)
++#else
++#define FSYNC_OBJECT_SIZE 16
++#endif
++
+ /* futex_waitv interface */
+ 
+ #ifndef __NR_futex_waitv
+@@ -138,6 +148,31 @@
+     usleep(0);
+ }
+ 
++#ifdef __ANDROID__
++
++static inline int futex_wait_multiple( const struct futex_waitv *futexes,
++        int count, const struct timespec64 *end, clockid_t clock_id )
++{
++    struct fsync_wait waits[MAXIMUM_WAIT_OBJECTS + 1];
++    int i, used = 0;
++
++    for (i = 0; i < count; i++)
++    {
++        if (!futexes[i].flags) continue;  /* not an object */
++        waits[used].object = u64_to_ptr( futexes[i].uaddr );
++        waits[used++].value = futexes[i].val;
++    }
++    /* Thread ids are multiples of 4. */
++    return fsync_sleep( get_shm( 0 ), GetCurrentThreadId() / 4, waits, used, end, clock_id );
++}
++
++static inline void futex_wake( int *addr, int val )
++{
++    fsync_ring( get_shm( 0 ), (struct fsync_object *)addr );
++}
++
++#else
++
+ static inline int futex_wait_multiple( const struct futex_waitv *futexes,
+         int count, const struct timespec64 *end, clockid_t clock_id )
+ {
+@@ -152,6 +187,8 @@
+     return syscall( __NR_futex, addr, 1, val, NULL, 0, 0 );
+ }
+ 
++#endif
++
+ struct fsync
+ {
+     enum fsync_type type;
+@@ -185,19 +222,18 @@
+ };
+ C_ASSERT(sizeof(struct mutex) == 16);
+ 
+-static char shm_name[29];
+ static int shm_fd;
+ static volatile void *shm_addrs[8192];
+ 
+ static void *get_shm( unsigned int idx )
+ {
+-    int entry  = (idx * 16) / FSYNC_SHM_PAGE_SIZE;
+-    int offset = (idx * 16) % FSYNC_SHM_PAGE_SIZE;
++    int entry  = (idx * FSYNC_OBJECT_SIZE) / FSYNC_SHM_PAGE_SIZE;
++    int offset = (idx * FSYNC_OBJECT_SIZE) % FSYNC_SHM_PAGE_SIZE;
+ 
+     if (entry >= ARRAY_SIZE(shm_addrs))
+     {
+         ERR( "idx %u exceeds maximum of %u.\n", idx,
+-             (unsigned int)ARRAY_SIZE(shm_addrs) * (FSYNC_SHM_PAGE_SIZE / 16) );
++             (unsigned int)(ARRAY_SIZE(shm_addrs) * (FSYNC_SHM_PAGE_SIZE / FSYNC_OBJECT_SIZE)) );
+         return NULL;
+     }
+ 
+@@ -293,8 +329,8 @@
+     {
+         if (shm >= (char *)shm_addrs[i] && shm < (char *)shm_addrs[i] + FSYNC_SHM_PAGE_SIZE)
+         {
+-            idx_offset = (shm - (char *)shm_addrs[i]) / 16;
+-            return i * (FSYNC_SHM_PAGE_SIZE / 16) + idx_offset;
++            idx_offset = (shm - (char *)shm_addrs[i]) / FSYNC_OBJECT_SIZE;
++            return i * (FSYNC_SHM_PAGE_SIZE / FSYNC_OBJECT_SIZE) + idx_offset;
+         }
+     }
+ 
+@@ -450,8 +486,24 @@
+     return STATUS_INVALID_HANDLE;
+ }
+ 
++#ifdef __ANDROID__
++
+ void fsync_init( DWORD pid )
+ {
++    obj_handle_t handle;
++
++    fsync_enabled = 1;
++    shm_fd = wine_server_receive_fd( &handle );
++    assert( handle == FSYNC_USED_BY_SERVER );
++    current_pid = pid;
++    assert( current_pid );
++}
++
++#else
++
++void fsync_init( DWORD pid )
++{
++    char shm_name[29];
+     struct stat st;
+ 
+ 
+@@ -485,6 +537,8 @@
+     assert( current_pid );
+ }
+ 
++#endif
++
+ NTSTATUS fsync_release_semaphore( HANDLE handle, ULONG count, ULONG *prev )
+ {
+     struct fsync obj;
+@@ -941,6 +995,9 @@
+                 {
+                     /* Avoid breaking things entirely. */
+                     futex_vector_set( &futexes[i], &dummy_futex, dummy_futex );
++#ifdef __ANDROID__
++                    futexes[i].flags = 0;
++#endif
+                 }
+             }
+ 
+@@ -1182,8 +1239,10 @@
+                 }
+                 default:
+                     /* doesn't need to be put back */
+-                    break;
++                    continue;
+                 }
++                /* Someone may have gone to sleep while we held it. */
++                futex_wake( obj->shm, INT_MAX );
+             }
+         } /* while (1) */
+     } /* else (wait-all) */
+diff --git a/include/Makefile.in b/include/Makefile.in
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -969,6 +969,7 @@
+ 	wine/epm.idl \
+ 	wine/exception.h \
+ 	wine/fil_data.idl \
++	wine/fsync_android.h \
+ 	wine/gdi_driver.h \
+ 	wine/glu.h \
+ 	wine/hid.h \
+diff --git a/include/wine/fsync_android.h b/include/wine/fsync_android.h
+new file mode 100644
+--- /dev/null
++++ b/include/wine/fsync_android.h
+@@ -0,0 +1,96 @@
++/*
++ * Waiting on several objects on Android
++ *
++ * Copyright (c) 2026 Spetnaz971
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * Android kills the applications that call futex_waitv(), and a plain futex only sleeps on one
++ * address. A thread that waits on several objects thus sleeps on its bell, after it told each
++ * object to ring it. The bells are at the start of the memory shared by the processes.
++ */
++
++#ifndef __WINE_FSYNC_ANDROID_H
++#define __WINE_FSYNC_ANDROID_H
++
++#include <errno.h>
++#include <limits.h>
++#include <stdint.h>
++#include <time.h>
++#include <unistd.h>
++#include <linux/futex.h>
++#include <sys/syscall.h>
++
++#define FSYNC_BELLS         64
++#define FSYNC_BELL_SIZE     64  /* one line of the processor cache */
++#define FSYNC_FIRST_OBJECT  (FSYNC_BELLS * FSYNC_BELL_SIZE / sizeof(struct fsync_object))
++
++struct fsync_object
++{
++    int      value;     /* state, count or owner, depending on the type */
++    int      extra;
++    int      ref;
++    int      last_pid;
++    uint64_t bells;     /* one bit for each bell to ring */
++    uint64_t unused;
++};
++
++struct fsync_wait
++{
++    struct fsync_object *object;
++    int                  value;  /* sleep as long as the object has it */
++};
++
++static inline int *fsync_get_bell( void *shm, unsigned int bell )
++{
++    return (int *)((char *)shm + bell * FSYNC_BELL_SIZE);
++}
++
++/* Wakes those who wait on an object whose value was just changed. */
++static inline void fsync_ring( void *shm, struct fsync_object *object )
++{
++    uint64_t bells;
++
++    syscall( __NR_futex, &object->value, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
++
++    if (!__atomic_load_n( &object->bells, __ATOMIC_SEQ_CST )) return;
++    for (bells = __atomic_exchange_n( &object->bells, 0, __ATOMIC_SEQ_CST ); bells; bells &= bells - 1)
++    {
++        int *bell = fsync_get_bell( shm, __builtin_ctzll( bells ));
++
++        __atomic_add_fetch( bell, 1, __ATOMIC_SEQ_CST );
++        syscall( __NR_futex, bell, FUTEX_WAKE, INT_MAX, NULL, NULL, 0 );
++    }
++}
++
++/* Sleeps until one of the objects may have changed, or until the given time. Returns -1 and sets
++ * errno like futex_waitv(). The caller looks at the objects again in all cases. */
++static inline int fsync_sleep( void *shm, unsigned int thread, const struct fsync_wait *waits, int count,
++                               const void *end, clockid_t clock_id )
++{
++    int op = FUTEX_WAIT_BITSET | (clock_id == CLOCK_REALTIME ? FUTEX_CLOCK_REALTIME : 0);
++    uint64_t bit = (uint64_t)1 << (thread % FSYNC_BELLS);
++    int i, rung, *bell;
++
++    if (count == 1)
++        return syscall( __NR_futex, &waits->object->value, op, waits->value, end, NULL, FUTEX_BITSET_MATCH_ANY );
++
++    /* The order matters. Whoever changes an object afterwards sees our bit, and rings after we
++     * have read the bell. Whoever changed it before is noticed here. */
++    bell = fsync_get_bell( shm, thread % FSYNC_BELLS );
++    rung = __atomic_load_n( bell, __ATOMIC_SEQ_CST );
++    for (i = 0; i < count; i++)
++    {
++        if (!(__atomic_load_n( &waits[i].object->bells, __ATOMIC_SEQ_CST ) & bit))
++            __atomic_fetch_or( &waits[i].object->bells, bit, __ATOMIC_SEQ_CST );
++    }
++    for (i = 0; i < count; i++)
++    {
++        if (__atomic_load_n( &waits[i].object->value, __ATOMIC_SEQ_CST ) == waits[i].value) continue;
++        errno = EAGAIN;
++        return -1;
++    }
++    if (syscall( __NR_futex, bell, op, rung, end, NULL, FUTEX_BITSET_MATCH_ANY ) == -1) return -1;
++    return 1;
++}
++
++#endif  /* __WINE_FSYNC_ANDROID_H */
+diff --git a/server/fsync.c b/server/fsync.c
+--- a/server/fsync.c
++++ b/server/fsync.c
+@@ -52,11 +52,21 @@
+ #define __NR_futex_waitv 449
+ #endif
+ 
++#ifdef __ANDROID__
++#include "wine/fsync_android.h"
++
++#define FSYNC_OBJECT_SIZE sizeof(struct fsync_object)
++#else
++#define FSYNC_OBJECT_SIZE 16
++#endif
++
+ int do_fsync_cached = -1;
+ 
+ int fsync_check_support(void)
+ {
+-#ifdef __linux__
++#ifdef __ANDROID__
++    return getenv( "WINEFSYNC" ) && atoi(getenv( "WINEFSYNC" ));
++#elif defined(__linux__)
+     syscall( __NR_futex_waitv, 0, 0, 0, 0, 0 );
+     return getenv( "WINEFSYNC" ) && atoi(getenv( "WINEFSYNC" )) && errno != ENOSYS && errno != EPERM;
+ #else
+@@ -64,7 +74,9 @@
+ #endif
+ }
+ 
++#ifndef __ANDROID__
+ static char shm_name[29];
++#endif
+ static int shm_fd;
+ static off_t shm_size;
+ static void **shm_addrs;
+@@ -78,6 +90,22 @@
+ 
+ #define BITS_IN_FREE_MAP_WORD (8 * sizeof(*shm_idx_free_map))
+ 
++#ifdef __ANDROID__
++
++/* Android has no shm_open(). The processes receive this memory when they start. */
++static void shm_create(void)
++{
++    if ((shm_fd = memfd_create( "wine-fsync", MFD_CLOEXEC )) == -1)
++        perror( "memfd_create" );
++}
++
++int fsync_get_shm_fd(void)
++{
++    return shm_fd;
++}
++
++#else
++
+ static void shm_cleanup(void)
+ {
+     close( shm_fd );
+@@ -85,7 +113,7 @@
+         perror( "shm_unlink" );
+ }
+ 
+-void fsync_init(void)
++static void shm_create(void)
+ {
+     struct stat st;
+ 
+@@ -104,6 +132,15 @@
+     if (shm_fd == -1)
+         perror( "shm_open" );
+ 
++    atexit( shm_cleanup );
++}
++
++#endif
++
++void fsync_init(void)
++{
++    shm_create();
++
+     shm_addrs = calloc( 128, sizeof(shm_addrs[0]) );
+     shm_addrs_size = 128;
+ 
+@@ -119,8 +156,9 @@
+     shm_idx_free_map = malloc( shm_idx_free_map_size * sizeof(*shm_idx_free_map) );
+     memset( shm_idx_free_map, 0xff, shm_idx_free_map_size * sizeof(*shm_idx_free_map) );
+     shm_idx_free_map[0] &= ~(uint64_t)1; /* Avoid allocating shm_index 0. */
+-
+-    atexit( shm_cleanup );
++#ifdef __ANDROID__
++    memset( shm_idx_free_map, 0, FSYNC_FIRST_OBJECT / 8 );  /* where the bells are */
++#endif
+ }
+ 
+ static struct list mutex_list = LIST_INIT(mutex_list);
+@@ -135,8 +173,8 @@
+ 
+ static void *get_shm( unsigned int idx )
+ {
+-    int entry  = (idx * 16) / FSYNC_SHM_PAGE_SIZE;
+-    int offset = (idx * 16) % FSYNC_SHM_PAGE_SIZE;
++    int entry  = (idx * FSYNC_OBJECT_SIZE) / FSYNC_SHM_PAGE_SIZE;
++    int offset = (idx * FSYNC_OBJECT_SIZE) % FSYNC_SHM_PAGE_SIZE;
+ 
+     if (entry >= shm_addrs_size)
+     {
+@@ -219,14 +257,13 @@
+         shm_idx = alloc_shm_idx_from_word( old_size );
+     }
+ 
+-    while (shm_idx * 16 >= shm_size)
++    while (shm_idx * FSYNC_OBJECT_SIZE >= shm_size)
+     {
+         /* Better expand the shm section. */
+         shm_size += FSYNC_SHM_PAGE_SIZE;
+         if (ftruncate( shm_fd, shm_size ) == -1)
+         {
+-            fprintf( stderr, "fsync: couldn't expand %s to size %jd: ",
+-                shm_name, shm_size );
++            fprintf( stderr, "fsync: couldn't expand the shared memory to size %jd: ", (intmax_t)shm_size );
+             perror( "ftruncate" );
+         }
+     }
+@@ -237,6 +274,9 @@
+     shm[1] = high;
+     shm[2] = 1; /* Reference count. */
+     shm[3] = 0; /* Last reference process id. */
++#ifdef __ANDROID__
++    ((struct fsync_object *)shm)->bells = 0;
++#endif
+ 
+     return shm_idx;
+ #else
+@@ -291,7 +331,7 @@
+         shmbase = get_shm( i * BITS_IN_FREE_MAP_WORD );
+         for (j = !i; j < BITS_IN_FREE_MAP_WORD; ++j)
+         {
+-            shm = (int *)((char *)shmbase + j * 16);
++            shm = (int *)((char *)shmbase + j * FSYNC_OBJECT_SIZE);
+             if (!(free_word & ((uint64_t)1 << j)) && shm[3] == id
+                   && __atomic_load_n( &shm[2], __ATOMIC_SEQ_CST ) == 1)
+                 fsync_free_shm_idx( i * BITS_IN_FREE_MAP_WORD + j );
+@@ -308,10 +348,17 @@
+     return shm_idx;
+ }
+ 
++#ifdef __ANDROID__
++static inline void futex_wake( int *addr, int val )
++{
++    fsync_ring( get_shm( 0 ), (struct fsync_object *)addr );
++}
++#else
+ static inline int futex_wake( int *addr, int val )
+ {
+     return syscall( __NR_futex, addr, 1, val, NULL, 0, 0 );
+ }
++#endif
+ 
+ /* shm layout for events or event-like objects. */
+ struct fsync_event
+diff --git a/server/fsync.h b/server/fsync.h
+--- a/server/fsync.h
++++ b/server/fsync.h
+@@ -19,6 +19,9 @@
+  */
+ 
+ extern void fsync_init(void);
++#ifdef __ANDROID__
++extern int fsync_get_shm_fd(void);
++#endif
+ extern unsigned int fsync_alloc_shm( int low, int high );
+ extern void fsync_free_shm_idx( int shm_idx );
+ int fsync_grab_shm_idx( unsigned int shm_idx );
+diff --git a/server/thread.c b/server/thread.c
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -1835,6 +1835,9 @@
+     if (do_fsync())
+     {
+         reply->inproc_device = FSYNC_USED_BY_SERVER;
++#ifdef __ANDROID__
++        send_client_fd( process, fsync_get_shm_fd(), FSYNC_USED_BY_SERVER );
++#endif
+     }
+     else if ((fd = get_inproc_device_fd()) >= 0)
+     {

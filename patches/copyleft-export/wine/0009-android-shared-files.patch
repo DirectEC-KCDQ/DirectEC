@@ -1,0 +1,134 @@
+Let every prefix share the files of Windows
+
+Wine copies all its libraries in each prefix, close to a gigabyte. On Android, DirectEC puts
+links instead, to the only copy that an application installs. A program that is about to
+change such a file, or to remove it, gets a copy of its own first: the server would otherwise
+follow the link.
+
+SetFileAttributes() now asks for the right to change the attributes, as it does on Windows.
+The server gives it for a read-only file too: this right does not let anyone write in it.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/kernelbase/file.c b/dlls/kernelbase/file.c
+--- a/dlls/kernelbase/file.c
++++ b/dlls/kernelbase/file.c
+@@ -3018,7 +3018,7 @@
+     }
+ 
+     InitializeObjectAttributes( &attr, &nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
+-    status = NtOpenFile( &handle, SYNCHRONIZE, &attr, &io, 0,
++    status = NtOpenFile( &handle, SYNCHRONIZE | FILE_WRITE_ATTRIBUTES, &attr, &io, 0,
+                          FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT );
+     RtlFreeUnicodeString( &nt_name );
+ 
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -105,6 +105,9 @@
+ #endif
+ #include <time.h>
+ #include <unistd.h>
++#ifdef __ANDROID__
++# include <sys/sendfile.h>
++#endif
+ 
+ #include "ntstatus.h"
+ #define WIN32_NO_STATUS
+@@ -4876,6 +4879,68 @@
+ }
+ 
+ 
++#ifdef __ANDROID__
++/***********************************************************************
++ *           unshare_file
++ *
++ * The folders of Windows hold absolute links to files that every prefix shares: those of
++ * Wine and the fonts of the system. A program about to change one gets its own copy.
++ */
++static NTSTATUS unshare_file( const char *name )
++{
++    NTSTATUS status = STATUS_SUCCESS;
++    struct stat st;
++    char *copy = NULL, target;
++    ssize_t len;
++    int in, out;
++
++    if (lstat( name, &st ) || !S_ISLNK( st.st_mode )) return STATUS_SUCCESS;
++    if (readlink( name, &target, 1 ) != 1 || target != '/') return STATUS_SUCCESS;
++    if ((in = open( name, O_RDONLY | O_CLOEXEC )) == -1) return STATUS_SUCCESS;
++    if (fstat( in, &st ) || !S_ISREG( st.st_mode )) goto done;
++
++    if (asprintf( &copy, "%s.%x", name, (int)GetCurrentThreadId() ) == -1)
++    {
++        copy = NULL;
++        status = STATUS_NO_MEMORY;
++        goto done;
++    }
++    if ((out = open( copy, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644 )) == -1)
++    {
++        status = errno_to_status( errno );
++        goto done;
++    }
++    while (st.st_size && (len = sendfile( out, in, NULL, st.st_size )))
++    {
++        if (len == -1) break;
++        st.st_size -= len;
++    }
++    if (st.st_size || rename( copy, name ))
++    {
++        status = errno_to_status( errno );
++        ERR( "cannot copy %s: %s\n", debugstr_a(name), strerror( errno ));
++        unlink( copy );
++    }
++    close( out );
++
++done:
++    free( copy );
++    close( in );
++    return status;
++}
++
++static BOOL is_changing_file( ACCESS_MASK access, ULONG disposition, ULONG options )
++{
++    const ACCESS_MASK changes = GENERIC_ALL | GENERIC_WRITE | MAXIMUM_ALLOWED | DELETE | WRITE_DAC | WRITE_OWNER |
++                                FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES;
++
++    if (disposition == FILE_CREATE) return FALSE;
++    if (access & changes) return TRUE;
++    if (options & FILE_DELETE_ON_CLOSE) return TRUE;
++    return disposition == FILE_SUPERSEDE || disposition == FILE_OVERWRITE || disposition == FILE_OVERWRITE_IF;
++}
++#endif
++
+ /******************************************************************************
+  *              NtCreateFile   (NTDLL.@)
+  */
+@@ -4923,6 +4988,11 @@
+         created = TRUE;
+         status = STATUS_SUCCESS;
+     }
++
++#ifdef __ANDROID__
++    if (status == STATUS_SUCCESS && is_changing_file( access, disposition, options ))
++        status = unshare_file( unix_name );
++#endif
+ 
+     if (status == STATUS_SUCCESS)
+     {
+diff --git a/server/fd.c b/server/fd.c
+--- a/server/fd.c
++++ b/server/fd.c
+@@ -1995,6 +1995,11 @@
+             if ((access & FILE_UNIX_WRITE_ACCESS) || (flags & O_CREAT))
+                 fd->unix_fd = open( name, O_RDONLY | (flags & ~(O_TRUNC | O_CREAT | O_EXCL)), *mode );
+         }
++        /* the attributes of a read-only file can be changed */
++        else if (errno == EACCES && (access & FILE_UNIX_WRITE_ACCESS) && !(access & (FILE_WRITE_DATA | FILE_APPEND_DATA)))
++        {
++            fd->unix_fd = open( name, O_RDONLY | (flags & ~(O_TRUNC | O_CREAT | O_EXCL)), *mode );
++        }
+ 
+         if (fd->unix_fd == -1)
+         {

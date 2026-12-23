@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="directec_buffer_v1">
+  <copyright>
+    SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+    Copyright (c) 2026 Spetnaz971. All rights reserved.
+  </copyright>
+
+  <interface name="directec_buffer_manager_v1" version="3">
+    <description summary="images living in graphics memory">
+      Private to DirectEC: spoken between its Vulkan loader and its compositor.
+    </description>
+    <enum name="error">
+      <entry name="invalid_buffer" value="0" summary="no usable image came with the request"/>
+      <entry name="sync_exists" value="1" summary="the surface already has a sync object"/>
+    </enum>
+    <request name="destroy" type="destructor"/>
+    <request name="create_buffer">
+      <description summary="share an AHardwareBuffer">
+        The client writes the image to the other end of the socket with
+        AHardwareBuffer_sendHandleToUnixSocket before sending this request. The
+        compositor never waits for it: an absent image is a protocol error.
+      </description>
+      <arg name="id" type="new_id" interface="wl_buffer"/>
+      <arg name="socket" type="fd"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+    <request name="get_surface_sync">
+      <arg name="id" type="new_id" interface="directec_surface_sync_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+  </interface>
+
+  <interface name="directec_surface_sync_v1" version="3">
+    <description summary="fences and timing of a surface">
+      Requests are double-buffered: they apply to the next wl_surface.commit.
+    </description>
+    <request name="destroy" type="destructor"/>
+    <request name="set_acquire_fence">
+      <description summary="sync file signalled when the image is rendered"/>
+      <arg name="fence" type="fd"/>
+    </request>
+    <request name="set_target_time">
+      <description summary="earliest display time, on CLOCK_MONOTONIC"/>
+      <arg name="seconds_high" type="uint"/>
+      <arg name="seconds_low" type="uint"/>
+      <arg name="nanoseconds" type="uint"/>
+    </request>
+    <event name="released">
+      <description summary="the image may be drawn to once the fence is signalled">
+        Sent instead of wl_buffer.release when the display is still reading.
+      </description>
+      <arg name="buffer" type="object" interface="wl_buffer"/>
+      <arg name="fence" type="fd"/>
+    </event>
+    <event name="presented">
+      <description summary="when the image of a commit reached the screen">
+        Commits attaching an image are numbered from 1 for each sync object.
+      </description>
+      <arg name="commit" type="uint"/>
+      <arg name="seconds_high" type="uint"/>
+      <arg name="seconds_low" type="uint"/>
+      <arg name="nanoseconds" type="uint"/>
+    </event>
+    <event name="frame_rate" since="2">
+      <description summary="the player changed the highest frame rate">
+        Replaces the limit the program was started with. The screen may change its
+        refresh rate at the same time, which the wl_output does not tell: Windows
+        would see another monitor.
+      </description>
+      <arg name="limit" type="uint" summary="in frames per second, 0 without limit"/>
+      <arg name="refresh" type="uint" summary="of the screen, in millihertz"/>
+    </event>
+    <event name="finishing" since="3">
+      <description summary="the player changed what is added to the images">
+        Replaces the choice the program was started with, for the next chain of images.
+      </description>
+      <arg name="images" type="uint" summary="displayed for each one of the game, 1 to 4"/>
+      <arg name="sharpness" type="int"
+        summary="of images enlarged to the screen, 0 to 100, or -1 to leave their size"/>
+    </event>
+  </interface>
+</protocol>

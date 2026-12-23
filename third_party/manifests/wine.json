@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "version": "proton-11.0-3-directec2",
+  "source": {
+    "url": "https://github.com/ValveSoftware/wine.git",
+    "commit": "957ac7cfa4f533fe995b3cccdddf9646b25f16f0",
+    "license": "LGPL-2.1-or-later"
+  },
+  "toolchain": {
+    "package": "llvm-mingw",
+    "version": "20261215",
+    "license": "Apache-2.0 WITH LLVM-exception",
+    "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz",
+    "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be"
+  },
+  "gstreamer": {
+    "package": "gstreamer-1.0-android-universal",
+    "version": "1.28.10",
+    "license": "LGPL-2.1-or-later",
+    "url": "https://gstreamer.freedesktop.org/data/pkg/android/1.28.10/gstreamer-1.0-android-universal-1.28.10.tar.xz",
+    "sha256": "3d009925764625f582ff6185af5b3e3083445ef23c6116b2c9576e069a9a56ad",
+    "libraries": [
+      "gstreamer-1.0",
+      "gstallocators-1.0",
+      "gstapp-1.0",
+      "gstaudio-1.0",
+      "gstbadaudio-1.0",
+      "gstbase-1.0",
+      "gstcodecparsers-1.0",
+      "gstcontroller-1.0",
+      "gstgl-1.0",
+      "gstmpegts-1.0",
+      "gstnet-1.0",
+      "gstpbutils-1.0",
+      "gstriff-1.0",
+      "gstrtp-1.0",
+      "gstrtsp-1.0",
+      "gstsdp-1.0",
+      "gsttag-1.0",
+      "gstvideo-1.0",
+      "avcodec",
+      "avfilter",
+      "avformat",
+      "avutil",
+      "swresample",
+      "swscale",
+      "FLAC",
+      "mpg123",
+      "ogg",
+      "opus",
+      "theoradec",
+      "theoraenc",
+      "vorbis",
+      "vorbisenc",
+      "vpx",
+      "gio-2.0",
+      "glib-2.0",
+      "gmodule-2.0",
+      "gobject-2.0",
+      "graphene-1.0",
+      "orc-0.4",
+      "pcre2-8",
+      "ffi",
+      "intl",
+      "iconv",
+      "bz2",
+      "z"
+    ],
+    "licenses": [
+      "bzip2",
+      "ffmpeg",
+      "flac",
+      "glib",
+      "graphene",
+      "gst-plugins-bad-1.0",
+      "gst-plugins-base-1.0",
+      "gstreamer-1.0",
+      "libffi",
+      "libiconv",
+      "libogg",
+      "libtheora",
+      "libvorbis",
+      "libvpx",
+      "mpg123",
+      "opus",
+      "orc",
+      "pcre2",
+      "proxy-libintl",
+      "zlib"
+    ]
+  },
+  "fonts": [
+    {
+      "package": "liberation-fonts",
+      "version": "2.1.5",
+      "license": "OFL-1.1",
+      "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+      "sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0",
+      "files": {
+        "arial.ttf": "LiberationSans-Regular.ttf",
+        "arialbd.ttf": "LiberationSans-Bold.ttf",
+        "ariali.ttf": "LiberationSans-Italic.ttf",
+        "arialbi.ttf": "LiberationSans-BoldItalic.ttf",
+        "times.ttf": "LiberationSerif-Regular.ttf",
+        "timesbd.ttf": "LiberationSerif-Bold.ttf",
+        "timesi.ttf": "LiberationSerif-Italic.ttf",
+        "timesbi.ttf": "LiberationSerif-BoldItalic.ttf",
+        "cour.ttf": "LiberationMono-Regular.ttf",
+        "courbd.ttf": "LiberationMono-Bold.ttf",
+        "couri.ttf": "LiberationMono-Italic.ttf",
+        "courbi.ttf": "LiberationMono-BoldItalic.ttf"
+      }
+    },
+    {
+      "package": "selawik",
+      "version": "1.01",
+      "license": "OFL-1.1",
+      "url": "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip",
+      "sha256": "3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423",
+      "files": {
+        "segoeui.ttf": "selawk.ttf",
+        "segoeuib.ttf": "selawkb.ttf",
+        "segoeuil.ttf": "selawkl.ttf",
+        "seguisb.ttf": "selawksb.ttf",
+        "segoeuisl.ttf": "selawksl.ttf"
+      }
+    }
+  ],
+  "libraries": [
+    "libwayland-client.so",
+    "libwayland-egl.so",
+    "libxkbcommon.so",
+    "libxkbregistry.so"
+  ],
+  "packages": [
+    {
+      "package": "alsa-lib",
+      "version": "1.2.16.1",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/a/alsa-lib/alsa-lib_1.2.16.1_aarch64.deb",
+      "sha256": "34d850de4cf6a832b638a125ac2b029a46697e7a44c66f88fb388486c93314a5"
+    },
+    {
+      "package": "libwayland",
+      "version": "1.26.0",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libw/libwayland/libwayland_1.26.0_aarch64.deb",
+      "sha256": "f03ea02f7d523399514e2463c5459dab234b802bbda41a61c0340b4011dc773d"
+    },
+    {
+      "package": "libxkbcommon",
+      "version": "1.13.3",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/libx/libxkbcommon/libxkbcommon_1.13.3_aarch64.deb",
+      "sha256": "f6cacdee4067d602eabbef31cfb728f3aa01323b6304529813e5458e66dc7e69"
+    },
+    {
+      "package": "sdl2",
+      "version": "2.32.10",
+      "license": "Zlib",
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/s/sdl2/sdl2_2.32.10_aarch64.deb",
+      "sha256": "36cbe224a238e32cb253ca53d3f750c17f489267e96f0d9ad95e403e7791e44e"
+    },
+    {
+      "package": "xkeyboard-config",
+      "version": "2.49",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-x11/pool/main/x/xkeyboard-config/xkeyboard-config_2.49_all.deb",
+      "sha256": "9523dbe04fd7fba2218451813041872957dca459d86dfed9c23a3b247e8fa371"
+    }
+  ]
+}

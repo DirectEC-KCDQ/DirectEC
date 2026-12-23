@@ -1,0 +1,34 @@
+Versão de 23 de dezembro de 2026. Tradução: em caso de diferença, vale o texto em francês.
+
+# Em resumo
+O DirectEC não pede nenhuma conta, não mostra anúncios e não contém ferramentas de medição de audiência nem relatórios automáticos de falhas. O autor não recebe nada, exceto o que você mesmo envia.
+
+# O que fica no seu celular
+Sua biblioteca, suas configurações, seus saves, os shaders aprendidos pelos jogos e o registro do Direct Debug ficam no espaço privado do DirectEC. Eles somem junto com o aplicativo. Os tokens, as senhas e os números de conta do Steam são ocultados antes de gravar o registro.
+
+# Quando o DirectEC se conecta
+Cada servidor contatado vê o seu endereço IP, como qualquer site, e aplica a própria política.
+•  GitHub: novidades quando você abre a página delas, atualizações quando você pede, componentes que você instala e shaders de outros jogadores, se você aceitou recebê-los.
+•  Valve: o nome dos jogos sem capa, se você aceitou as capas online ou quando procura uma. O instalador do Steam, se você o instalar.
+•  Microsoft: os módulos do Windows que você adiciona a um jogo.
+
+# O que os jogos fazem
+Um jogo, ou o cliente do Steam, se conecta como faria em um PC. O DirectEC não lê essas trocas nem guarda suas credenciais. Consulte a política da empresa responsável.
+
+# O que você mesmo envia
+•  Um comentário: ele é público no GitHub, com o nome da sua conta do GitHub, o texto, o contato que você escreveu e, se você anexar, as informações do aparelho e as capturas. Você vê tudo antes de enviar.
+•  Shaders: o arquivo exportado contém o nome do jogo, o modelo do chip gráfico, a versão do driver e a do Android. Ele só sai se você o publicar.
+•  Um registro ou saves exportados vão somente para onde você os guarda.
+
+# Permissões do Android
+•  Internet e estado da rede: downloads e jogos online.
+•  Acesso aos arquivos: só se você escolher jogar de uma pasta sem copiá-la.
+•  Instalação de aplicativos: só para atualizar o DirectEC, com a sua confirmação.
+•  Vibração e serviço em primeiro plano: controles e partida em andamento.
+O DirectEC não pede sua localização, seus contatos, seu microfone, sua câmera nem o estado do telefone.
+
+# Seus direitos
+Como o autor não tem nenhum dado sobre você, excluir o aplicativo apaga tudo o que ele guardou. Para retirar um comentário publicado, exclua-o ou peça isso no GitHub.
+
+# Contato
+“Configurações” e depois “Ajuda”, ou a página de problemas do DirectEC no GitHub.

@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! Whole sessions, where a shell plays the part of Wine.
+#![cfg(target_os = "linux")]
+
+use directec_auto_profiler::Settings;
+use directec_components::{Component, Kind, PackageInfo};
+use directec_direct_debug::Capture;
+use directec_runtime::{EpicGame, LaunchPlan, Layout, Stack, Target};
+use directec_session::launch::{Host, Launch, LaunchError, Phase};
+use directec_session::process::{Exit, Program};
+use directec_shader_delivery::foz::Writer;
+use std::cell::{Cell, RefCell};
+use std::fs::Permissions;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+struct FakeHost {
+    /// Scripts played by the first start of Windows and by the program.
+    boot: &'static str,
+    program: &'static str,
+    log: RefCell<Vec<String>>,
+    /// Number of times a window is still seen.
+    windows: Cell<u32>,
+    /// Number of questions before the player leaves.
+    cancelled_after: Cell<u32>,
+    /// Number of times the game, then Steam, are still seen.
+    game: Cell<u32>,
+    steam: Cell<u32>,
+    is_impatient: bool,
+}
+
+fn count_down(left: &Cell<u32>) -> bool {
+    let before = left.get();
+    left.set(before.saturating_sub(1));
+    before > 0
+}
+
+impl FakeHost {
+    fn new(boot: &'static str, program: &'static str) -> Self {
+        Self {
+            boot,
+            program,
+            log: RefCell::default(),
+            windows: Cell::new(0),
+            cancelled_after: Cell::new(u32::MAX),
+            game: Cell::new(0),
+            steam: Cell::new(0),
+            is_impatient: false,
+        }
+    }
+
+    fn log(&self) -> Vec<String> {
+        self.log.take()
+    }
+}
+
+impl Host for FakeHost {
+    fn start(&self, plan: &LaunchPlan) -> io::Result<Program> {
+        let is_boot = plan.arguments.iter().any(|a| a == "wineboot.exe");
+        let script = if is_boot { self.boot } else { self.program };
+        self.log.borrow_mut().push(plan.arguments[1..].join(" "));
+        let mut plan = plan.clone();
+        plan.program = "/bin/sh".into();
+        plan.arguments = vec!["-c".into(), script.into()];
+        Program::start(&plan, &Arc::new(Capture::new(100)))
+    }
+
+    fn stop_all(&self) {
+        self.log.borrow_mut().push("stop".into());
+    }
+
+    fn has_windows(&self) -> bool {
+        count_down(&self.windows)
+    }
+
+    fn is_running(&self, part: &str) -> bool {
+        count_down(
+            if part.contains("steamapps") || part == "\\games\\otter\\" {
+                &self.game
+            } else {
+                &self.steam
+            },
+        )
+    }
+
+    fn is_cancelled(&self) -> bool {
+        !count_down(&self.cancelled_after)
+    }
+
+    fn created(&self) {
+        self.log.borrow_mut().push("created".into());
+    }
+
+    fn enter(&self, phase: Phase) {
+        self.log.borrow_mut().push(format!("{phase:?}"));
+    }
+
+    fn compiled(&self, done: usize, total: usize) {
+        self.log.borrow_mut().push(format!("{done}/{total}"));
+    }
+
+    fn is_impatient(&self) -> bool {
+        self.is_impatient
+    }
+
+    fn note(&self, text: &str) {
+        self.log.borrow_mut().push(format!("note: {text}"));
+    }
+
+    fn patience(&self) -> Duration {
+        Duration::from_millis(150)
+    }
+
+    fn farewell(&self) -> Duration {
+        Duration::from_millis(500)
+    }
+}
+
+fn launch(root: &Path) -> Launch {
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    let wine = Component {
+        id: "11".into(),
+        info: PackageInfo {
+            kind: Kind::Wine,
+            version: "11".into(),
+            description: String::new(),
+            files: Vec::new(),
+            wine: None,
+            library: None,
+            min_api: None,
+        },
+        sha256: String::new(),
+        unpacked_bytes: 0,
+        imported: false,
+        path: root.join("wine"),
+    };
+    Launch {
+        layout: Layout::new(root, root.join("lib")),
+        stack: Stack {
+            wine,
+            dxvk: None,
+            vkd3d: None,
+            d7vk: None,
+            fex: None,
+            wowbox64: None,
+            box64ec: None,
+            gpu_driver: None,
+            runtime_libs: None,
+            modules: Vec::new(),
+            mono: None,
+        },
+        settings: Settings::default(),
+        prefix: root.join("prefixes/game"),
+        fingerprint: "id".into(),
+        target: Target::Program {
+            folder: game,
+            executable: "game.exe".into(),
+        },
+        build: "build".into(),
+        panel: (2688, 1216),
+    }
+}
+
+/// What `wineboot` leaves behind.
+const BOOT: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"";
+
+/// The plan only leaves the folders of Wine and Android in `PATH`.
+const WAIT: &str = "exec /bin/sleep 60";
+
+#[test]
+fn windows_is_started_once_then_the_game_every_time() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = launch(root.path());
+    let host = FakeHost::new(BOOT, r#"[ "$DIRECTEC_PANEL" = 2688x1216 ] && exit 7"#);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(7)));
+    assert_eq!(
+        host.log(),
+        [
+            "Preparing",
+            "stop",
+            "Booting",
+            "wineboot.exe -u",
+            // Its server writes the registry.
+            "stop",
+            "created",
+            "Running",
+            "G:\\game.exe",
+            "stop"
+        ]
+    );
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(7)));
+    assert_eq!(
+        host.log(),
+        ["Preparing", "stop", "Running", "G:\\game.exe", "stop"]
+    );
+}
+
+/// A game with two known shaders, once Windows was started. `script` stands for the
+/// program that compiles them.
+fn with_shaders(root: &Path, script: &str) -> Launch {
+    let launch = launch(root);
+    launch.run(&FakeHost::new(BOOT, "exit 0")).unwrap();
+    let folder = launch.layout.cache("id").join("shaders/dxvk-3.2.1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut recipes = Writer::create(&folder.join("recorded.1.foz")).unwrap();
+    for key in ["7.0000000000000001", "6.0000000000000002"] {
+        recipes.add(key.parse().unwrap(), b"{}").unwrap();
+    }
+    recipes.finish().unwrap();
+    let program = launch.layout.native_libs.join("libdirectec_replay.so");
+    std::fs::create_dir_all(&launch.layout.native_libs).unwrap();
+    std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+    launch
+}
+
+const COMPILE: &str = "echo begin 0 0; echo end 0 0 compiled; echo begin 0 1; \
+                       echo end 0 1 compiled; echo done";
+
+#[test]
+fn the_known_shaders_are_compiled_before_the_game_starts() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_shaders(root.path(), COMPILE);
+    let host = FakeHost::new(BOOT, "exit 0");
+    launch.run(&host).unwrap();
+    let start = ["Preparing", "stop"];
+    let end = ["Running", "G:\\game.exe", "stop"];
+    let shaders = ["Shaders", "0/2", "1/2", "2/2"];
+    assert_eq!(host.log(), [&start[..], &shaders, &end].concat());
+    // There is nothing left to do.
+    launch.run(&host).unwrap();
+    assert_eq!(host.log(), [&start[..], &end].concat());
+}
+
+#[test]
+fn a_game_starts_even_without_its_shaders() {
+    for (script, is_impatient) in [("exit 1", false), ("read line", true)] {
+        let root = tempfile::tempdir().unwrap();
+        let launch = with_shaders(root.path(), script);
+        let mut host = FakeHost::new(BOOT, "exit 5");
+        host.is_impatient = is_impatient;
+        assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(5)));
+        let log = host.log();
+        assert!(log.contains(&"Running".to_owned()), "{log:?}");
+        let has_note = log.iter().any(|line| line.starts_with("note:"));
+        assert_eq!(has_note, !is_impatient, "{log:?}");
+    }
+}
+
+#[test]
+fn a_failed_start_of_windows_is_reported_and_tried_again() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = launch(root.path());
+    let host = FakeHost::new("exit 1", "exit 0");
+    for _ in 0..2 {
+        let error = launch.run(&host).unwrap_err();
+        assert!(matches!(error, LaunchError::Boot(Some(Exit::Code(1)))));
+        let log = host.log();
+        assert!(log.contains(&"Booting".to_owned()));
+        assert!(!log.contains(&"created".to_owned()));
+        assert!(!log.contains(&"Running".to_owned()));
+        assert_eq!(log.last().unwrap(), "stop");
+    }
+}
+
+#[test]
+fn a_launcher_may_hand_over_to_the_game() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = launch(root.path());
+    let host = FakeHost::new(BOOT, "exit 0");
+    host.windows.set(5);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(0)));
+    // The session lasted as long as there was a window.
+    assert_eq!(host.windows.get(), 0);
+}
+
+#[test]
+fn the_player_can_leave_at_any_time() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = launch(root.path());
+    let host = FakeHost::new(WAIT, WAIT);
+    host.cancelled_after.set(2);
+    assert_eq!(launch.run(&host).unwrap(), None);
+    assert_eq!(host.log().last().unwrap(), "stop");
+
+    let host = FakeHost::new(BOOT, WAIT);
+    host.cancelled_after.set(30);
+    assert_eq!(launch.run(&host).unwrap(), None);
+    let log = host.log();
+    assert!(log.contains(&"Running".to_owned()));
+    assert_eq!(log.last().unwrap(), "stop");
+}
+
+const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
+
+/// Programs start in their folder: Steam has to be installed.
+const BOOT_WITH_STEAM: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"; \
+     /bin/mkdir -p \"$WINEPREFIX/drive_c/Program Files (x86)/Steam\"";
+
+fn steam(root: &Path, app_id: Option<u32>) -> Launch {
+    Launch {
+        target: Target::Steam {
+            big_picture: false,
+            page: None,
+            app_id,
+        },
+        ..launch(root)
+    }
+}
+
+/// What happened once Windows was started.
+fn after_running(host: &FakeHost) -> Vec<String> {
+    let log = host.log();
+    let start = log.iter().position(|line| line == "Running").unwrap();
+    log[start + 1..].to_vec()
+}
+
+#[test]
+fn steam_sends_the_saves_once_the_game_ended() {
+    let root = tempfile::tempdir().unwrap();
+    // The first process of Steam ends at once, to be updated.
+    let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
+    host.game.set(3);
+    // Still there after the game, and for a while after being asked to end.
+    host.steam.set(3);
+    // Those of Steam, which must not keep the session.
+    host.windows.set(u32::MAX);
+    steam(root.path(), Some(329050)).run(&host).unwrap();
+    let exit = format!("{STEAM} -shutdown");
+    let first = format!("{STEAM} -applaunch 329050");
+    assert_eq!(after_running(&host), [&first, "Closing", &exit, "stop"]);
+    assert_eq!((host.game.get(), host.steam.get()), (0, 0));
+}
+
+/// The installer leaves the launcher where it is started from.
+const BOOT_WITH_EPIC: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"
+/bin/mkdir -p \"$WINEPREFIX/drive_c/Program Files/Epic Games/Launcher/Portal/Binaries/Win64\"";
+
+#[test]
+fn epic_keeps_time_to_send_the_saves() {
+    let root = tempfile::tempdir().unwrap();
+    let game = EpicGame {
+        id: "a:b:c".into(),
+        folder: "D:\\games/otter\\".into(),
+    };
+    let epic = |game| Launch {
+        target: Target::Epic { game },
+        ..launch(root.path())
+    };
+    // The first process hands over to another one. Its window outlives the game.
+    let host = FakeHost::new(BOOT_WITH_EPIC, "exit 0");
+    host.game.set(3);
+    host.steam.set(3);
+    host.windows.set(u32::MAX);
+    epic(Some(game)).run(&host).unwrap();
+    let log = after_running(&host);
+    assert!(log[0].ends_with("apps/a%3Ab%3Ac?action=launch&silent=true"));
+    assert_eq!(log[1..], ["Closing", "stop"]);
+    assert_eq!((host.game.get(), host.steam.get()), (0, 0));
+
+    // The player leaves: the launcher cannot send anything while the game runs.
+    let host = FakeHost::new(BOOT_WITH_EPIC, WAIT);
+    host.cancelled_after.set(30);
+    host.steam.set(u32::MAX);
+    assert_eq!(epic(None).run(&host).unwrap(), None);
+    assert_eq!(after_running(&host)[1..], ["stop"]);
+}
+
+#[test]
+fn steam_ends_properly_when_the_player_leaves() {
+    let root = tempfile::tempdir().unwrap();
+    let host = FakeHost::new(BOOT_WITH_STEAM, WAIT);
+    host.cancelled_after.set(30);
+    // It never ends: the session does not wait for ever.
+    host.steam.set(u32::MAX);
+    assert_eq!(steam(root.path(), None).run(&host).unwrap(), None);
+    let exit = format!("{STEAM} -shutdown");
+    assert_eq!(after_running(&host), [STEAM, "Closing", &exit, "stop"]);
+
+    // The player ended it: there is nothing to close.
+    let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
+    host.steam.set(2);
+    let exit = steam(root.path(), None).run(&host).unwrap();
+    assert_eq!(exit, Some(Exit::Code(0)));
+    assert_eq!(after_running(&host), [STEAM, "stop"]);
+}

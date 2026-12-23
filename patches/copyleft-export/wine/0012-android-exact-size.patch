@@ -1,0 +1,57 @@
+Give the images of games the exact size of their window
+
+While a display mode is emulated, sizes were computed from the DPI of the monitor, which is an
+integer: a game in 800x600 left two columns and a line of the screen uncovered.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/winewayland.drv/wayland_surface.c b/dlls/winewayland.drv/wayland_surface.c
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -1098,6 +1098,35 @@
+     return NULL;
+ }
+ 
++static int scale_length(int length, int to, int from)
++{
++    return from > 0 ? (int)((2 * (long long)length * to + from) / (2 * from)) : length;
++}
++
++/**********************************************************************
++ *          get_client_rect_in_toplevel
++ *
++ * Where the client area is inside of the one of the toplevel, whose place on
++ * the monitor is given. The DPI of a monitor is an integer: while a display mode
++ * is emulated, sizes computed from it are short of a few pixels.
++ */
++static RECT get_client_rect_in_toplevel(HWND hwnd, HWND toplevel, const RECT *place)
++{
++    UINT dpi = NtUserGetDpiForWindow(toplevel);
++    int width = place->right - place->left, height = place->bottom - place->top;
++    RECT whole = {0}, rect = {0};
++
++    NtUserGetClientRect(toplevel, &whole, dpi);
++    NtUserGetClientRect(hwnd, &rect, dpi);
++    NtUserMapWindowPoints(hwnd, toplevel, (POINT *)&rect, 2, dpi);
++
++    rect.left = scale_length(rect.left, width, whole.right);
++    rect.right = scale_length(rect.right, width, whole.right);
++    rect.top = scale_length(rect.top, height, whole.bottom);
++    rect.bottom = scale_length(rect.bottom, height, whole.bottom);
++    return rect;
++}
++
+ void wayland_client_surface_attach(struct wayland_client_surface *client, HWND toplevel)
+ {
+     struct wayland_win_data *toplevel_data;
+@@ -1142,8 +1171,7 @@
+         client->toplevel = toplevel;
+     }
+ 
+-    NtUserGetClientRect(hwnd, &client_rect, NtUserGetWinMonitorDpi(hwnd, MDT_RAW_DPI));
+-    NtUserMapWindowPoints(hwnd, toplevel, (POINT *)&client_rect, 2, NtUserGetWinMonitorDpi(hwnd, MDT_RAW_DPI));
++    client_rect = get_client_rect_in_toplevel(hwnd, toplevel, &toplevel_data->rects.client);
+ 
+     wayland_surface_reconfigure_client(surface, client, &client_rect);
+     /* Commit to apply subsurface positioning. */

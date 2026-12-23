@@ -1,0 +1,46 @@
+[package]
+name = "directec-bridge"
+description = "What the Android application calls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+name = "directec"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+directec-auto-profiler = { path = "../auto-profiler" }
+directec-components = { path = "../components" }
+directec-runtime = { path = "../runtime" }
+directec-saves = { path = "../saves" }
+directec-shader-delivery = { path = "../shader-delivery" }
+directec-epic = { path = "../epic" }
+directec-steam = { path = "../steam" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+directec-compositor = { path = "../wayland-compositor" }
+directec-direct-debug = { path = "../direct-debug" }
+directec-gamepad-hub = { path = "../gamepad-hub" }
+directec-presenter = { path = "../surface-presenter" }
+directec-session = { path = "../session" }
+jni = { version = "0.21.1", default-features = false }
+libc.workspace = true
+
+[dev-dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+tempfile = "3"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+
+# For the bench, which replaces the application.
+[target.'cfg(target_os = "android")'.dev-dependencies]
+directec-hardware-buffer = { path = "../hardware-buffer" }
+rustix = { version = "1", features = ["event", "fs", "time"] }
+
+[lints]
+workspace = true

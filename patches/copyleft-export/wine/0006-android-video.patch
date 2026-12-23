@@ -1,0 +1,117 @@
+Play videos on Android
+
+A phone has no GStreamer, and an application cannot install one where it would look for its
+plugins. They are linked in winegstreamer.so, which registers them. The conversions made by
+OpenGL, the default of 32-bit programs, are left to the processor: they would need a context
+and more plugins.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/winegstreamer/plugins_android.h b/dlls/winegstreamer/plugins_android.h
+new file mode 100644
+--- /dev/null
++++ b/dlls/winegstreamer/plugins_android.h
+@@ -0,0 +1,63 @@
++/*
++ * Plugins of GStreamer for Android
++ *
++ * Copyright (c) 2026 Spetnaz971
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ *
++ * A phone has no GStreamer, and an application cannot install one: the plugins that games need
++ * are linked in this library, and only have to be registered. The build reads this list too.
++ */
++
++#ifndef __WINE_PLUGINS_ANDROID_H
++#define __WINE_PLUGINS_ANDROID_H
++
++#define ANDROID_PLUGINS \
++    X(adpcmdec) \
++    X(aiff) \
++    X(alaw) \
++    X(apetag) \
++    X(asf) \
++    X(audiobuffersplit) \
++    X(audioconvert) \
++    X(audioparsers) \
++    X(audioresample) \
++    X(avi) \
++    X(coreelements) \
++    X(debugutilsbad) \
++    X(deinterlace) \
++    X(flac) \
++    X(flv) \
++    X(id3demux) \
++    X(isomp4) \
++    X(ivfparse) \
++    X(libav) \
++    X(matroska) \
++    X(mpegpsdemux) \
++    X(mpegtsdemux) \
++    X(mpg123) \
++    X(mulaw) \
++    X(ogg) \
++    X(opus) \
++    X(opusparse) \
++    X(playback) \
++    X(theora) \
++    X(typefindfunctions) \
++    X(videoconvertscale) \
++    X(videofilter) \
++    X(videoparsersbad) \
++    X(vorbis) \
++    X(vpx) \
++    X(wavparse)
++
++#define X(name) GST_PLUGIN_STATIC_DECLARE( name );
++ANDROID_PLUGINS
++#undef X
++
++static inline void register_android_plugins(void)
++{
++#define X(name) GST_PLUGIN_STATIC_REGISTER( name );
++    ANDROID_PLUGINS
++#undef X
++}
++
++#endif  /* __WINE_PLUGINS_ANDROID_H */
+diff --git a/dlls/winegstreamer/unixlib.c b/dlls/winegstreamer/unixlib.c
+--- a/dlls/winegstreamer/unixlib.c
++++ b/dlls/winegstreamer/unixlib.c
+@@ -39,6 +39,10 @@
+ 
+ #include "unix_private.h"
+ 
++#ifdef __ANDROID__
++#include "plugins_android.h"
++#endif
++
+ /* GStreamer callbacks may be called on threads not created by Wine, and
+  * therefore cannot access the Wine TEB. This means that we must use GStreamer
+  * debug logging instead of Wine debug logging. In order to be safe we forbid
+@@ -301,6 +305,10 @@
+         strcat(gst_reg, arch);
+         setenv("GST_REGISTRY_1_0", gst_reg, 1);
+     }
++#ifdef __ANDROID__
++    /* It would only list the plugins found in files. */
++    setenv("GST_REGISTRY_DISABLE", "yes", 1);
++#endif
+ 
+     if (!gst_init_check(&argc, &argv, &err))
+     {
+@@ -323,8 +331,13 @@
+     if (!gst_element_register_winegstreamerstepper(NULL))
+         GST_ERROR("Failed to register the stepper element");
+ 
++#ifdef __ANDROID__
++    /* Without a display, videos are converted by the processor, which needs no other plugin. */
++    register_android_plugins();
++#else
+     if (!(gl_display = gst_gl_display_new()))
+         GST_ERROR("Failed to create OpenGL display");
++#endif
+ 
+     if (!media_converter_init())
+     {

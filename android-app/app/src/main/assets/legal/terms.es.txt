@@ -1,0 +1,33 @@
+Versión del 23 de diciembre de 2026. Traducción: si hay diferencias, prevalece el texto en francés.
+
+# 1. Qué es DirectEC
+DirectEC es una aplicación gratuita, publicada por Spetnaz971, que permite probar programas de Windows en un teléfono Android. No contiene ni Windows ni ningún juego.
+Al usar DirectEC aceptas estas condiciones. Si no las aceptas, desinstala la aplicación.
+
+# 2. Tus juegos
+Usa solo juegos y programas que tengas derecho a usar. DirectEC no ayuda a eludir una protección contra copia.
+Las condiciones de los juegos, de Steam y de las demás tiendas siguen siendo aplicables. Algunas prohíben los sistemas no previstos por su editor: compruébalo antes de jugar.
+
+# 3. Juegos en línea y antitrampas
+DirectEC no elude ningún antitrampas ni se hace pasar por otro sistema. Un juego protegido puede negarse a arrancar, y su editor puede sancionar una cuenta. Juegas en línea bajo tu responsabilidad.
+
+# 4. Lo que puedes hacer con DirectEC
+Puedes instalar y usar DirectEC gratis, para tu uso personal. El código propio de DirectEC sigue siendo propiedad de su autor: no lo vendas, no lo modifiques para redistribuirlo y no lo hagas pasar por tuyo sin su acuerdo.
+El software libre incluido en DirectEC, o descargado por él, conserva su propia licencia, que prevalece sobre estas condiciones en lo que le concierne. La lista está en «Licencias y avisos legales».
+
+# 5. Módulos de Microsoft
+Algunos juegos necesitan bibliotecas de Microsoft. Tu teléfono las toma de los servidores de Microsoft, a petición tuya. Se rigen por las condiciones de Microsoft.
+
+# 6. Sin garantía
+DirectEC se ofrece tal cual. Nadie puede prometer que un juego funcionará ni que irá fluido. Conserva una copia de tus partidas guardadas importantes.
+Un juego exigente calienta el teléfono y agota la batería. DirectEC ofrece protecciones, pero vigila tu dispositivo y para si se calienta demasiado.
+Dentro de los límites que permite la ley, el autor no es responsable de las pérdidas de datos, de las sanciones decididas por un editor ni de los daños relacionados con el uso de la aplicación. No se reducen los derechos que la ley da a los consumidores.
+
+# 7. Marcas
+Windows, DirectX y Xbox son marcas de Microsoft. Steam es una marca de Valve. Los demás nombres pertenecen a sus propietarios. DirectEC no está editado ni aprobado por ellos.
+
+# 8. Cambios
+Estas condiciones pueden cambiar con una nueva versión de DirectEC. La fecha al principio de esta página lo indica.
+
+# 9. Contacto
+«Ajustes» y después «Ayuda», o la página de incidencias de DirectEC en GitHub.

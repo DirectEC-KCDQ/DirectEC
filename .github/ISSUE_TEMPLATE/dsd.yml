@@ -1,0 +1,25 @@
+name: Envoyer des shaders
+description: Direct Shader Delivery, pour épargner des saccades aux autres joueurs
+title: "[DSD] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Dans DirectEC : page du jeu, **Gérer les shaders**, puis **Envoyer à la bibliothèque**.
+        La vérification est automatique et répond ici en quelques minutes.
+  - type: textarea
+    id: file
+    attributes:
+      label: Le fichier .zip
+      description: Touche cette zone, puis l'icône de pièce jointe, et choisis le fichier que DirectEC vient d'enregistrer.
+    validations:
+      required: true
+  - type: checkboxes
+    id: agreement
+    attributes:
+      label: Confirmation
+      options:
+        - label: Ces shaders viennent de mon propre jeu, sur mon propre téléphone.
+          required: true
+        - label: Je sais que ce fichier et mon nom GitHub sont publics sur cette page.
+          required: true

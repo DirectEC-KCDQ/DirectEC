@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec
+
+import com.sun.net.httpserver.HttpServer
+import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Failure
+import io.github.spetnaz971.directec.core.Task
+import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.core.messageOf
+import io.github.spetnaz971.directec.core.readAnswer
+import io.github.spetnaz971.directec.data.Catalog
+import io.github.spetnaz971.directec.data.CatalogEntry
+import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Library
+import io.github.spetnaz971.directec.data.LoadMeter
+import io.github.spetnaz971.directec.data.TaskOrder
+import io.github.spetnaz971.directec.data.TaskPriority
+import io.github.spetnaz971.directec.data.componentKinds
+import io.github.spetnaz971.directec.data.needs
+import io.github.spetnaz971.directec.data.download
+import io.github.spetnaz971.directec.data.engineSettings
+import io.github.spetnaz971.directec.data.gameId
+import io.github.spetnaz971.directec.data.isPlainName
+import io.github.spetnaz971.directec.data.pathOfDocument
+import io.github.spetnaz971.directec.data.readableName
+import io.github.spetnaz971.directec.data.textToVariables
+import io.github.spetnaz971.directec.data.valueOf
+import io.github.spetnaz971.directec.data.variablesToText
+import java.io.File
+import java.io.IOException
+import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** The root of the repository; tests run from the module. */
+private val repository = File("../..")
+
+class CoreTest {
+    @Test
+    fun `answers of the core are values or errors`() {
+        assertEquals(JsonNull, readAnswer("""{"ok":null}"""))
+        assertEquals(JsonPrimitive(3), readAnswer("""{"ok":3}"""))
+        val error = assertThrows(CoreException::class.java) {
+            readAnswer("""{"error":{"code":"storage-full","detail":"No space left"}}""")
+        }
+        assertEquals(Failure("storage-full", "No space left"), error.failure)
+    }
+
+    @Test
+    fun `every error of the core is explained`() {
+        val codes = File(repository, "directec-core/android-bridge/src").walk()
+            .filter { it.extension == "rs" }
+            .flatMap { file -> Regex("""(?:Failure|Self)::new\(\s*"([a-z-]+)"""").findAll(file.readText()) }
+            .map { it.groupValues[1] }
+            // These are mistakes of DirectEC itself.
+            .filter { it !in setOf("bad-request", "unknown-method", "internal", "bad-profile") }
+            .toSet()
+        assertTrue("$codes", codes.size >= 5)
+        for (code in codes + setOf("nothing-to-share", "bad-signature", "bad-shaders")) assertFalse(code, messageOf(Failure(code)).startsWith("Erreur interne"))
+    }
+}
+
+class CatalogTest {
+    private val catalog: Catalog =
+        json.decodeFromString(File(repository, "third_party/manifests/catalog.json").readText())
+
+    @Test
+    fun `downloads are pinned`() {
+        for (entry in catalog.components) {
+            assertTrue(entry.id, entry.url.startsWith("https://"))
+            assertTrue(entry.id, Regex("[0-9a-f]{64}").matches(entry.sha256))
+            assertTrue(entry.id, entry.bytes > 0 && entry.license.isNotEmpty())
+            assertTrue(entry.id, entry.kind in componentKinds)
+        }
+        assertEquals(catalog.components.size, catalog.components.distinctBy { it.id }.size)
+    }
+
+    @Test
+    fun `components come from approved publishers`() {
+        for (entry in catalog.components) {
+            // The same list as the tool that publishes the catalogue.
+            for (url in entry.urls) assertTrue(url, publishers.any { url.startsWith(it) })
+        }
+    }
+
+    private val publishers = Regex("\"(https://[^\"]+/)\"")
+        .findAll(File(repository, "tools/build_api.py").readText().substringAfter("PUBLISHERS = (").substringBefore("\n)"))
+        .map { it.groupValues[1] }.toList()
+
+    @Test
+    fun `everything a game needs is offered, or asked to the player`() {
+        val driver = CatalogEntry(
+            "turnip", "gpu-driver", "Turnip", "https://example.com/t.zip", "0".repeat(64), 1, "MIT", "", true, "adreno",
+        )
+        val some = Catalog(1, 1, listOf(driver, driver.copy(id = "dxvk-9", kind = "dxvk", name = "DXVK 9", gpu = null)))
+        val adreno = some.needs(emptySet(), "Adreno (TM) 840")
+        assertEquals(listOf("wine", "fex", "dxvk", "vkd3d", "gpu-driver"), adreno.map { it.kind })
+        assertEquals(listOf("dxvk-9", "turnip"), adreno.mapNotNull { it.entry?.id })
+        assertEquals("Windows (Proton)", adreno.first().name)
+        assertTrue(adreno.all { it.isVital })
+        val mono = Catalog(1, 1, listOf(driver.copy(id = "mono-9", kind = "mono", gpu = null)))
+        assertFalse(mono.needs(setOf("wine", "fex", "dxvk", "vkd3d"), "Mali-G925").single().isVital)
+        // The driver of the phone does without one.
+        assertTrue(driver.copy(gpu = "Mali|Adreno (TM) 8").suits("Adreno (TM) 840"))
+        assertFalse(driver.copy(gpu = "Adreno (TM) 6|Adreno (TM) 7").suits("Adreno (TM) 840"))
+        assertEquals(4, some.needs(emptySet(), "Mali-G925").size)
+        assertEquals(listOf("fex"), some.needs(setOf("wine", "dxvk", "vkd3d", "gpu-driver"), "Adreno (TM) 840").map { it.kind })
+    }
+}
+
+class SettingsTest {
+    @Test
+    fun `settings exist in the core`() {
+        val source = File(repository, "directec-core/auto-profiler/src/settings.rs").readText()
+        for (setting in engineSettings.flatMap { it.settings }) {
+            for (key in setting.keys) assertTrue(key, "pub $key:" in source)
+        }
+    }
+
+    @Test
+    fun `variables survive a round trip`() {
+        val value = textToVariables("FEX_TSO=1\n\n  A = b=c \nnothing\n=x")
+        assertEquals(mapOf("FEX_TSO" to JsonPrimitive("1"), "A" to JsonPrimitive("b=c")), value.toMap())
+        assertEquals("FEX_TSO=1\nA=b=c", variablesToText(value))
+    }
+
+    @Test
+    fun `remedies have the type of the setting`() {
+        assertEquals(JsonPrimitive(true), valueOf("true"))
+        assertEquals(JsonPrimitive(2048), valueOf("2048"))
+        assertEquals(JsonPrimitive("compatible"), valueOf("compatible"))
+    }
+}
+
+class NamesTest {
+    @Test
+    fun `executables get a readable name`() {
+        assertEquals("Devil May Cry 4 Special Edition", readableName("DevilMayCry4SpecialEdition.exe"))
+        assertEquals("Hollow Knight", readableName("bin/hollow_knight.exe").replace("knight", "Knight"))
+        assertEquals("Game", readableName("Game-Win64-Shipping.exe"))
+        assertEquals("RE 2", readableName("RE2.exe").replace("RE2", "RE 2"))
+        assertEquals("Jeu", readableName(".exe"))
+    }
+
+    @Test
+    fun `identifiers are accepted by the core`() {
+        val id = gameId("Pokémon : Édition Spéciale — très très très très longue", "0123456789abcdef")
+        assertTrue(id, Regex("[a-z0-9-]{1,64}").matches(id))
+        assertTrue(id, id.endsWith("-01234567"))
+        assertEquals("89abcdef", gameId("原神", "89abcdef01"))
+    }
+
+    @Test
+    fun `folders of the storage have a path`() {
+        assertEquals("/storage/emulated/0/Jeux/DMC4", pathOfDocument("primary:Jeux/DMC4"))
+        assertEquals("/storage/emulated/0", pathOfDocument("primary:"))
+        assertEquals("/storage/1A2B-3C4D/Jeux", pathOfDocument("1A2B-3C4D:Jeux"))
+        assertNull(pathOfDocument("msd:42"))
+        assertNull(pathOfDocument("nothing"))
+    }
+
+    @Test
+    fun `names cannot leave their folder`() {
+        assertTrue(isPlainName("data.pak"))
+        for (name in listOf("", ".", "..", "a/b", "a\u0000")) assertFalse(name, isPlainName(name))
+    }
+}
+
+class LibraryTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private fun game(id: String, lastPlayed: Long = 0) = Game(
+        id = id, name = id, folder = "/games/$id", executable = "$id.exe", fingerprint = "f-$id",
+        inspection = JsonObject(emptyMap()), is32Bit = true, lastPlayed = lastPlayed,
+    )
+
+    @Test
+    fun `games are found again, last played first`() = runBlocking {
+        val file = File(folder.root, "library.json")
+        val library = Library(file)
+        library.save(game("b"))
+        library.save(game("a"))
+        library.save(game("c", lastPlayed = 5))
+        library.update("a") { it.copy(playedSeconds = 60) }
+        assertEquals(listOf("c", "a", "b"), Library(file).games.value.map(Game::id))
+        assertEquals(60, Library(file).games.value[1].playedSeconds)
+        library.remove("c")
+        assertEquals(listOf("a", "b"), Library(file).games.value.map(Game::id))
+    }
+}
+
+class DownloadTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val content = ByteArray(700_000) { (it * 31).toByte() }
+
+    /** Serves [content], and cuts the first [cuts] answers in the middle. */
+    private fun <T> withServer(cuts: Int = 0, ranges: MutableList<String?> = mutableListOf(), action: (String) -> T): T {
+        var left = cuts
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/file") { exchange ->
+            val range = exchange.requestHeaders.getFirst("Range")
+            ranges += range
+            val start = range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            exchange.sendResponseHeaders(if (range == null) 200 else 206, (content.size - start).toLong())
+            val end = if (left-- > 0) start + 300_000 else content.size
+            try {
+                exchange.responseBody.write(content, start, end - start)
+                exchange.close()
+            } catch (_: IOException) {
+                // Closing before the announced size is what cuts the connection.
+            }
+        }
+        server.start()
+        return try {
+            action("http://127.0.0.1:${server.address.port}/file")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a file is downloaded with its progress`() = withServer { url ->
+        val target = File(folder.root, "x/file")
+        val steps = mutableListOf<Long>()
+        runBlocking { download(url, target, steps::add) }
+        assertArrayEquals(content, target.readBytes())
+        assertEquals(content.size.toLong(), steps.last())
+        assertEquals(steps.sorted(), steps)
+    }
+
+    @Test
+    fun `an interrupted download goes on`() {
+        val ranges = mutableListOf<String?>()
+        withServer(cuts = 1, ranges) { url ->
+            val target = File(folder.root, "file")
+            assertThrows(IOException::class.java) { runBlocking { download(url, target) {} } }
+            assertFalse(target.exists())
+            runBlocking { download(url, target) {} }
+            assertArrayEquals(content, target.readBytes())
+        }
+        assertNull(ranges[0])
+        assertTrue("$ranges", ranges[1]!!.startsWith("bytes="))
+    }
+
+    @Test
+    fun `the publisher answers when our copy does not`() = withServer { url ->
+        val missing = url.replace("file", "none")
+        val target = File(folder.root, "file")
+        runBlocking { download(listOf(missing, url), target) {} }
+        assertArrayEquals(content, target.readBytes())
+        val other = File(folder.root, "other")
+        assertThrows(IOException::class.java) { runBlocking { download(listOf(missing, missing), other) {} } }
+        assertFalse(other.exists())
+    }
+
+    @Test
+    fun `a missing file is an error`() {
+        withServer { url ->
+            val target = File(folder.root, "file")
+            assertThrows(IOException::class.java) { runBlocking { download(url.replace("file", "none"), target) {} } }
+            assertFalse(target.exists())
+        }
+    }
+
+    @Test
+    fun `the load of a program is its share of the whole processor`() {
+        val meter = LoadMeter(processors = 8)
+        assertTrue(meter.update(1_000, mapOf(1 to 500L, 2 to 0L)).isEmpty())
+        // Two processors out of eight during one second. The third one has just started.
+        assertEquals(mapOf(1 to 25.0, 2 to 0.0), meter.update(2_000, mapOf(1 to 2_500L, 2 to 0L, 3 to 90L)))
+        assertEquals(mapOf(3 to 0.0), meter.update(3_000, mapOf(3 to 90L)))
+    }
+
+    @Test
+    fun `programs are sorted by what they take`() {
+        val tasks = listOf(
+            Task(1, "b.exe", threads = 1, memory = 10, swapped = 90, cpuMs = 0, nice = 10),
+            Task(2, "A.exe", threads = 1, memory = 50, cpuMs = 0, nice = -8),
+            Task(3, "c.exe", threads = 1, memory = 20, cpuMs = 0),
+        )
+        fun order(order: TaskOrder) = order.sort(tasks, mapOf(3 to 60.0, 1 to 5.0)).map { it.id }
+        assertEquals(listOf(3, 1, 2), order(TaskOrder.Processor))
+        assertEquals(listOf(1, 2, 3), order(TaskOrder.Memory))
+        assertEquals(listOf(2, 3, 1), order(TaskOrder.Priority))
+        assertEquals(listOf(2, 1, 3), order(TaskOrder.Name))
+        assertEquals(listOf(TaskPriority.High, TaskPriority.Normal, TaskPriority.Low), listOf(-8, 0, 10).map(TaskPriority::of))
+    }
+}

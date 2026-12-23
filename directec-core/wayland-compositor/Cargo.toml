@@ -1,0 +1,24 @@
+[package]
+name = "directec-compositor"
+description = "Wayland compositor showing Wine's windows on an Android surface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+directec-buffer-protocol = { path = "../buffer-protocol", features = ["server"] }
+rustix = { version = "1", features = ["event", "fs"] }
+wayland-protocols = { version = "0.32", features = ["server", "staging", "unstable"] }
+# Its version 1.23 is the one where the space for late clients can be chosen.
+wayland-server = { version = "0.31", features = ["libwayland_1_23"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+directec-buffer-protocol = { path = "../buffer-protocol", features = ["client"] }
+tempfile = "3"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+
+[lints]
+workspace = true

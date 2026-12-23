@@ -13,12 +13,16 @@
 #![forbid(unsafe_code)]
 
 pub mod archive;
+mod authors;
+mod cabinet;
 mod kind;
+mod modules;
 mod profile;
 mod store;
 
 pub use archive::{sha256_file, Format, Limits};
 pub use kind::Kind;
+pub use modules::{modules, Module};
 pub use profile::{FileMapping, PackageInfo, Target, WineLayout};
 pub use store::{Component, InstallRequest, Progress, Store};
 
@@ -42,6 +46,8 @@ pub enum Error {
     /// The package type is not one DirectEC knows how to use.
     UnsupportedKind(String),
     MissingFile(PathBuf),
+    /// A Wine that can only draw on an X server, which DirectEC does not have.
+    NoWayland,
     NotInstalled(String),
     Cancelled,
 }
@@ -59,6 +65,7 @@ impl std::fmt::Display for Error {
             Self::BadMetadata(why) => write!(f, "invalid package metadata: {why}"),
             Self::UnsupportedKind(kind) => write!(f, "unsupported component type: {kind}"),
             Self::MissingFile(p) => write!(f, "file listed but absent: {}", p.display()),
+            Self::NoWayland => f.write_str("this Wine has no Wayland driver"),
             Self::NotInstalled(id) => write!(f, "component not installed: {id}"),
             Self::Cancelled => f.write_str("cancelled"),
         }

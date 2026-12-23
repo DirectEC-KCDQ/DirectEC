@@ -1,0 +1,128 @@
+Add dbgcore.dll, which the dbghelp.dll of Microsoft needs to write minidumps
+
+Programs made with the Unreal Engine, the launcher of Epic Games among them, bring this
+dbghelp.dll. Without dbgcore.dll its MiniDumpWriteDump fails while it is being found, inside
+of the code that reports errors: it calls itself until the stack is full.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/configure.ac b/configure.ac
+--- a/configure.ac
++++ b/configure.ac
+@@ -2716,6 +2716,7 @@ WINE_CONFIG_MAKEFILE(dlls/d3dxof/tests)
+ WINE_CONFIG_MAKEFILE(dlls/dataexchange)
+ WINE_CONFIG_MAKEFILE(dlls/dataexchange/tests)
+ WINE_CONFIG_MAKEFILE(dlls/davclnt)
++WINE_CONFIG_MAKEFILE(dlls/dbgcore)
+ WINE_CONFIG_MAKEFILE(dlls/dbgeng)
+ WINE_CONFIG_MAKEFILE(dlls/dbgeng/tests)
+ WINE_CONFIG_MAKEFILE(dlls/dbghelp)
+diff --git a/dlls/dbgcore/Makefile.in b/dlls/dbgcore/Makefile.in
+new file mode 100644
+--- /dev/null
++++ b/dlls/dbgcore/Makefile.in
+@@ -0,0 +1,6 @@
++MODULE    = dbgcore.dll
++IMPORTS   = kernelbase
++
++SOURCES = \
++	main.c \
++	version.rc
+diff --git a/dlls/dbgcore/dbgcore.spec b/dlls/dbgcore/dbgcore.spec
+new file mode 100644
+--- /dev/null
++++ b/dlls/dbgcore/dbgcore.spec
+@@ -0,0 +1,2 @@
++@ stdcall MiniDumpReadDumpStream(ptr long ptr ptr ptr)
++@ stdcall MiniDumpWriteDump(ptr long ptr long ptr ptr ptr)
+diff --git a/dlls/dbgcore/main.c b/dlls/dbgcore/main.c
+new file mode 100644
+--- /dev/null
++++ b/dlls/dbgcore/main.c
+@@ -0,0 +1,67 @@
++/*
++ * Minidumps, for the dbghelp.dll of Microsoft that programs bring with them
++ *
++ * Theirs sends MiniDumpWriteDump here. The one of Wine does the work: it is loaded by its
++ * full name, because the name alone would lead back to the library of the program.
++ *
++ * Copyright (c) 2026 Spetnaz971
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++#include <stdarg.h>
++
++#include "windef.h"
++#include "winbase.h"
++#include "winver.h"
++#include "winternl.h"
++#include "dbghelp.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(dbghelp);
++
++static FARPROC get_function(const char *name, FARPROC own)
++{
++    static const WCHAR libraryW[] = L"\\dbghelp.dll";
++    WCHAR path[MAX_PATH];
++    UINT len = GetSystemDirectoryW(path, ARRAY_SIZE(path) - ARRAY_SIZE(libraryW));
++    HMODULE module;
++    FARPROC function;
++
++    if (!len || len >= ARRAY_SIZE(path) - ARRAY_SIZE(libraryW)) return NULL;
++    lstrcpynW(path + len, libraryW, ARRAY_SIZE(path) - len);
++    if (!(module = LoadLibraryW(path))) return NULL;
++    function = GetProcAddress(module, name);
++    if (function && function != own) return function;
++    ERR("%s has no %s of its own\n", debugstr_w(path), name);
++    SetLastError(ERROR_PROC_NOT_FOUND);
++    return NULL;
++}
++
++/***********************************************************************
++ *           MiniDumpWriteDump   (DBGCORE.@)
++ */
++BOOL WINAPI MiniDumpWriteDump(HANDLE process, DWORD pid, HANDLE file, MINIDUMP_TYPE type,
++                              PMINIDUMP_EXCEPTION_INFORMATION exception,
++                              PMINIDUMP_USER_STREAM_INFORMATION streams,
++                              PMINIDUMP_CALLBACK_INFORMATION callback)
++{
++    BOOL (WINAPI *function)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
++                            PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
++
++    TRACE("%p %#lx %p %#x\n", process, pid, file, type);
++    if (!(function = (void *)get_function("MiniDumpWriteDump", (FARPROC)MiniDumpWriteDump))) return FALSE;
++    return function(process, pid, file, type, exception, streams, callback);
++}
++
++/***********************************************************************
++ *           MiniDumpReadDumpStream   (DBGCORE.@)
++ */
++BOOL WINAPI MiniDumpReadDumpStream(void *base, ULONG index, PMINIDUMP_DIRECTORY *directory,
++                                   void **stream, ULONG *size)
++{
++    BOOL (WINAPI *function)(void *, ULONG, PMINIDUMP_DIRECTORY *, void **, ULONG *);
++
++    if (!(function = (void *)get_function("MiniDumpReadDumpStream", (FARPROC)MiniDumpReadDumpStream)))
++        return FALSE;
++    return function(base, index, directory, stream, size);
++}
+diff --git a/dlls/dbgcore/version.rc b/dlls/dbgcore/version.rc
+new file mode 100644
+--- /dev/null
++++ b/dlls/dbgcore/version.rc
+@@ -0,0 +1,13 @@
++/*
++ * Version of dbgcore
++ *
++ * Copyright (c) 2026 Spetnaz971
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++#define WINE_FILEDESCRIPTION_STR "Wine minidump library"
++#define WINE_FILENAME_STR "dbgcore.dll"
++#define WINE_FILEVERSION 10,0,19041,1
++#define WINE_PRODUCTVERSION 10,0,19041,1
++
++#include "wine/wine_common_ver.rc"

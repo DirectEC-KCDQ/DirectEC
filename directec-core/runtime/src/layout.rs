@@ -26,17 +26,26 @@ impl Layout {
         self.files.join("prefixes")
     }
 
+    /// A Windows environment as this Wine makes it, that new games start from.
+    pub fn model(&self, wine: &str) -> PathBuf {
+        self.models().join(wine)
+    }
+
+    pub fn models(&self) -> PathBuf {
+        self.files.join("windows")
+    }
+
     /// Sockets live here. Kept short: a Unix socket path is limited to 107 bytes.
     pub fn run(&self) -> PathBuf {
         self.files.join("run")
     }
 
-    pub fn home(&self) -> PathBuf {
-        self.files.join("home")
-    }
-
     pub fn tmp(&self) -> PathBuf {
         self.files.join("tmp")
+    }
+
+    pub fn logs(&self) -> PathBuf {
+        self.files.join("logs")
     }
 
     /// Links giving the libraries of the APK the names Wine expects.
@@ -46,13 +55,21 @@ impl Layout {
 
     /// Shader and translated-code caches of one game.
     pub fn cache(&self, fingerprint: &str) -> PathBuf {
-        self.files.join("cache").join(fingerprint)
+        self.caches().join(fingerprint)
+    }
+
+    /// Those of all the games.
+    pub fn caches(&self) -> PathBuf {
+        self.files.join("cache")
     }
 
     /// `(name expected by Wine, library shipped in the APK)`.
-    pub const SHIMS: [(&'static str, &'static str); 2] = [
+    pub const SHIMS: [(&'static str, &'static str); 4] = [
         ("libvulkan.so.1", "libdirectec_vulkan.so"),
         ("libasound.so", "libdirectec_alsa.so"),
+        // Wine tries both names.
+        ("libSDL2-2.0.so", "libdirectec_sdl.so"),
+        ("libSDL2-2.0.so.0", "libdirectec_sdl.so"),
     ];
 
     /// Creates the directories and refreshes the shims. The native library
@@ -62,8 +79,8 @@ impl Layout {
             self.components(),
             self.prefixes(),
             self.run(),
-            self.home(),
             self.tmp(),
+            self.logs(),
             self.shims(),
         ] {
             std::fs::create_dir_all(directory)?;

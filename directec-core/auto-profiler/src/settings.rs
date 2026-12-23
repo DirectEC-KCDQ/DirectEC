@@ -53,20 +53,13 @@ pub enum Tristate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BcnMode {
-    /// Emulate only what the driver lacks.
+    /// Decode only the formats that the driver lacks.
     Auto,
+    /// All of them, for a driver that shows them wrong.
     Full,
     /// BC6H and BC7 only.
     Partial,
     None,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum BcnType {
-    Auto,
-    Software,
-    Compute,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,18 +122,24 @@ pub struct Settings {
     pub wine: String,
     pub dxvk: String,
     pub vkd3d: String,
+    pub d7vk: String,
+    pub fex: String,
+    pub wowbox64: String,
+    pub box64ec: String,
+    /// `system` selects the driver of the phone.
     pub gpu_driver: String,
     /// Keep Wine's own Direct3D instead of DXVK.
     pub use_wined3d: bool,
 
     pub ubwc: Tristate,
     pub async_cache: bool,
+    /// Direct Shader Delivery: keep how the game makes its shaders, and compile them again
+    /// before it starts whenever the driver changed.
+    pub shader_delivery: bool,
     pub gpu_turbo: bool,
     /// Reported video memory in MiB, 0 for the driver's own figure.
     pub vram_limit_mb: u32,
     pub bcn_mode: BcnMode,
-    pub bcn_type: BcnType,
-    pub bcn_cache: bool,
     pub resource_type: ResourceType,
     pub hdr: bool,
 
@@ -161,10 +160,15 @@ pub struct Settings {
     pub pagefile_mb: u32,
     pub direct_debug: bool,
 
+    /// Libraries of Microsoft used instead of those of Wine, by the names of
+    /// `windows-modules.json`. `false` refuses one that DirectEC would choose.
+    pub modules: BTreeMap<String, bool>,
     /// `WINEDLLOVERRIDES` entries, for example `"d3d9": "n,b"`.
     pub dll_overrides: BTreeMap<String, String>,
     pub arguments: String,
     pub env: BTreeMap<String, String>,
+    /// Name of a language of Windows, as `fr-FR`. Empty for that of the phone.
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -182,15 +186,18 @@ impl Default for Settings {
             wine: String::new(),
             dxvk: String::new(),
             vkd3d: String::new(),
+            d7vk: String::new(),
+            fex: String::new(),
+            wowbox64: String::new(),
+            box64ec: String::new(),
             gpu_driver: String::new(),
             use_wined3d: false,
             ubwc: Tristate::Auto,
             async_cache: true,
+            shader_delivery: true,
             gpu_turbo: false,
             vram_limit_mb: 0,
             bcn_mode: BcnMode::Auto,
-            bcn_type: BcnType::Auto,
-            bcn_cache: true,
             resource_type: ResourceType::Auto,
             hdr: false,
             frame_gen: FrameGen::Off,
@@ -202,9 +209,11 @@ impl Default for Settings {
             media_codecs: true,
             pagefile_mb: 0,
             direct_debug: false,
+            modules: BTreeMap::new(),
             dll_overrides: BTreeMap::new(),
             arguments: String::new(),
             env: BTreeMap::new(),
+            language: String::new(),
         }
     }
 }

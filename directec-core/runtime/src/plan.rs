@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use crate::environment::{self, Env};
 use crate::layout::Layout;
-use directec_auto_profiler::{Settings, TranslationPreset, Translator, Tristate};
+use crate::prefix::HOME;
+use directec_auto_profiler::{PowerMode, Settings, TranslationPreset, Translator, Tristate};
 use directec_components::Component;
 use directec_direct_debug::Verbosity;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Installed components selected for a launch.
@@ -21,6 +23,10 @@ pub struct Stack {
     /// `None` uses the driver of the phone.
     pub gpu_driver: Option<Component>,
     pub runtime_libs: Option<Component>,
+    /// Only with the files of the modules that were chosen.
+    pub modules: Vec<Component>,
+    /// Shared by every game: Wine is told where it is.
+    pub mono: Option<Component>,
 }
 
 impl Stack {
@@ -32,12 +38,63 @@ impl Stack {
             .into_iter()
             .chain(direct3d.into_iter().filter(|_| !settings.use_wined3d))
             .flatten()
+            .chain(&self.modules)
             .collect()
+    }
+
+    /// The folder of Mono, as Windows sees it.
+    pub(crate) fn mono_folder(&self) -> Option<String> {
+        let mono = self.mono.as_ref()?;
+        let library = mono.path.join(mono.info.library.as_ref()?);
+        let folder = library.parent()?.parent()?;
+        Some(format!("Z:{}", text(folder).replace('/', "\\")))
+    }
+}
+
+/// What the Steam client shows first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SteamPage {
+    Downloads,
+    Store,
+}
+
+impl SteamPage {
+    fn address(self) -> &'static str {
+        match self {
+            Self::Downloads => "steam://open/downloads",
+            Self::Store => "steam://store/",
+        }
+    }
+}
+
+/// A game of the Epic Games launcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpicGame {
+    /// As the launcher calls it: three names separated by colons.
+    pub id: String,
+    /// Where it is for Windows.
+    pub folder: String,
+}
+
+impl EpicGame {
+    /// The launcher starts the game without showing itself.
+    fn address(&self) -> String {
+        let mut id = String::new();
+        for byte in self.id.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-_.".contains(&byte) {
+                id.push(byte.into());
+            } else {
+                id.push_str(&format!("%{byte:02X}"));
+            }
+        }
+        format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true")
     }
 }
 
 /// What to start inside the prefix.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Target {
     /// Any program, with its folder reachable as drive `G:`.
     Program { folder: PathBuf, executable: String },
@@ -47,7 +104,18 @@ pub enum Target {
     Steam {
         big_picture: bool,
         app_id: Option<u32>,
+        #[serde(default)]
+        page: Option<SteamPage>,
     },
+    /// Asks the running Steam client to finish its work, then to end.
+    SteamExit,
+    /// The Epic Games launcher installed in the prefix, or one of its games.
+    Epic {
+        #[serde(default)]
+        game: Option<EpicGame>,
+    },
+    /// The task manager of Windows, beside the program that runs.
+    TaskManager,
     /// Prefix creation and updates.
     Boot,
 }
@@ -58,14 +126,17 @@ pub struct LaunchPlan {
     pub arguments: Vec<String>,
     pub environment: Env,
     pub working_directory: PathBuf,
-    /// `HODLL`, or an empty string for a purely 64-bit stack.
+    /// File installed as `libwow64fex.dll`, for the 32-bit programs.
     pub translator32: String,
-    /// File installed as `system32\libarm64ecfex.dll`.
+    /// File installed as `libarm64ecfex.dll`, for the 64-bit programs.
     pub translator64: String,
+    pub power: PowerMode,
 }
 
 const LINKER: &str = "/system/bin/linker64";
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
+const EPIC: &str =
+    "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
 
 /// Splits a command line the way Windows programs do: double quotes group,
 /// `\"` is a literal quote.
@@ -106,7 +177,7 @@ pub fn split_arguments(text: &str) -> Vec<String> {
 
 /// A plan always describes the phone, including when it is computed by the
 /// tests of a Windows host.
-fn text(path: &Path) -> String {
+pub(crate) fn text(path: &Path) -> String {
     let path = path.to_string_lossy();
     if cfg!(windows) {
         path.replace('\\', "/")
@@ -149,7 +220,7 @@ pub fn plan(
     libraries.push(wine_lib.clone());
     libraries.push(layout.native_libs.clone());
     let host = [
-        ("HOME", text(&layout.home())),
+        ("HOME", text(&prefix.join(HOME))),
         ("TMPDIR", text(&layout.tmp())),
         ("XDG_RUNTIME_DIR", text(&layout.run())),
         ("XDG_CACHE_HOME", text(&cache)),
@@ -168,20 +239,12 @@ pub fn plan(
         ("XKB_CONFIG_ROOT", text(&wine_root.join("share/X11/xkb"))),
     ];
     env.extend(host.map(|(k, v)| (k.to_owned(), v)));
+    if !settings.language.is_empty() {
+        // Read by Wine only: the C library of Android ignores it.
+        env.insert("LC_ALL".into(), settings.language.clone());
+    }
     if let Some(libs) = &stack.runtime_libs {
         env.insert("FONTCONFIG_PATH".into(), text(&libs.path.join("etc/fonts")));
-        if settings.media_codecs {
-            env.insert(
-                "GST_PLUGIN_SYSTEM_PATH_1_0".into(),
-                text(&libs.path.join("lib/gstreamer-1.0")),
-            );
-            env.insert(
-                "GST_REGISTRY_1_0".into(),
-                text(&layout.files.join("cache/gstreamer-registry.bin")),
-            );
-            // The scanner would be one more process to start through the linker.
-            env.insert("GST_REGISTRY_FORK".into(), "no".into());
-        }
     }
 
     // Wine.
@@ -194,9 +257,13 @@ pub fn plan(
         ("WINEPREFIX", text(prefix)),
         ("WINELOADER", text(&wine_unix.join("wine"))),
         ("WINESERVER", text(&wine_root.join("bin/wineserver"))),
-        ("WINEUSERNAME", "xuser".into()),
         ("WINEDEBUG", verbosity.winedebug().into()),
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
+        // Threads wait for each other without the server: see the patches of Wine.
+        ("WINEFSYNC", "1".into()),
+        // Images smaller than the screen are enlarged by the display, for nothing. Proton
+        // would draw them again, and does not know the size to give them under Wayland.
+        ("WINE_DISABLE_FULLSCREEN_HACK", "1".into()),
     ];
     env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
     let unix_overlays: Vec<PathBuf> = stack
@@ -208,10 +275,19 @@ pub fn plan(
     let mut dll_path = unix_overlays;
     dll_path.push(wine_lib.join("wine"));
     env.insert("WINEDLLPATH".into(), join(&dll_path));
-    env.insert("WINEDLLOVERRIDES".into(), overrides(stack, settings));
+    // Wine starts Windows with its own libraries: see [`crate::Prefix::update`].
+    let modules = match target {
+        Target::Boot => &[][..],
+        _ => &stack.modules,
+    };
+    env.insert(
+        "WINEDLLOVERRIDES".into(),
+        overrides(stack, modules, settings),
+    );
+    // Applied by the trampoline.
     match settings.force_ssbs {
-        Tristate::On => env.insert("WINE_FORCE_SSBS".into(), "1".into()),
-        Tristate::Off => env.insert("WINE_FORCE_SSBS".into(), "0".into()),
+        Tristate::On => env.insert("DIRECTEC_SSBS".into(), "1".into()),
+        Tristate::Off => env.insert("DIRECTEC_SSBS".into(), "0".into()),
         Tristate::Auto => None,
     };
 
@@ -243,9 +319,13 @@ pub fn plan(
     } else {
         "libarm64ecfex.dll"
     };
+    // Only read by the Wine of Hangover: the others load the names given in `prefix`.
     env.insert("HODLL".into(), translator32.into());
 
     environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
+    if settings.shader_delivery {
+        env.insert("DIRECTEC_SHADERS".into(), text(&cache.join("shaders")));
+    }
     environment::audio(settings, &mut env);
     match &stack.gpu_driver {
         Some(driver) => {
@@ -283,6 +363,7 @@ pub fn plan(
         working_directory,
         translator32: translator32.into(),
         translator64: translator64.into(),
+        power: settings.power_mode,
     }
 }
 
@@ -320,6 +401,7 @@ fn target_arguments(
         Target::Steam {
             big_picture,
             app_id,
+            page,
         } => {
             arguments.push(STEAM.into());
             if *big_picture {
@@ -329,7 +411,24 @@ fn target_arguments(
                 arguments.extend(["-applaunch".into(), id.to_string()]);
             }
             arguments.extend(split_arguments(&settings.arguments));
+            arguments.extend(page.map(|page| page.address().to_owned()));
             drive_c.join("Program Files (x86)/Steam")
+        }
+        Target::SteamExit => {
+            arguments.extend([STEAM.into(), "-shutdown".into()]);
+            drive_c.join("Program Files (x86)/Steam")
+        }
+        Target::Epic { game } => {
+            arguments.push(EPIC.into());
+            // Its own prerequisites, as the DirectX of Microsoft, stay out of the prefix.
+            arguments.push("-SkipBuildPatchPrereq".into());
+            arguments.extend(split_arguments(&settings.arguments));
+            arguments.extend(game.as_ref().map(EpicGame::address));
+            drive_c.join("Program Files/Epic Games/Launcher/Portal/Binaries/Win64")
+        }
+        Target::TaskManager => {
+            arguments.push("taskmgr.exe".into());
+            drive_c
         }
         Target::Boot => {
             arguments.extend(["wineboot.exe".into(), "-u".into()]);
@@ -338,7 +437,7 @@ fn target_arguments(
     }
 }
 
-fn overrides(stack: &Stack, settings: &Settings) -> String {
+fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> String {
     let mut entries: Vec<(String, String)> = Vec::new();
     if !settings.use_wined3d {
         for component in [&stack.dxvk, &stack.vkd3d, &stack.d7vk]
@@ -353,6 +452,12 @@ fn overrides(stack: &Stack, settings: &Settings) -> String {
             }
         }
     }
+    // Wine prefers its own libraries to those of its system folders.
+    let names: BTreeSet<&str> = (modules.iter())
+        .flat_map(|package| &package.info.files)
+        .filter_map(|file| file.library().strip_suffix(".dll"))
+        .collect();
+    entries.extend(names.into_iter().map(|name| (name.into(), "n,b".into())));
     // Wine would otherwise offer to download Mono and Gecko in a dialog.
     entries.push(("winemenubuilder.exe".into(), "d".into()));
     entries.push(("mshtml".into(), "d".into()));
@@ -371,6 +476,7 @@ fn overrides(stack: &Stack, settings: &Settings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use directec_auto_profiler::FrameGen;
     use directec_components::{FileMapping, Kind, PackageInfo, Target as FileTarget};
 
     fn component(kind: Kind, id: &str, files: &[&str]) -> Component {
@@ -419,6 +525,8 @@ mod tests {
                 &["libarm64ecfex.dll", "libwow64fex.dll"],
             )),
             wowbox64: Some(component(Kind::Wowbox64, "0.4.5", &["wowbox64.dll"])),
+            modules: Vec::new(),
+            mono: None,
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
             runtime_libs: None,
@@ -499,6 +607,71 @@ mod tests {
     }
 
     #[test]
+    fn waiting_without_the_server_is_the_default() {
+        let mut settings = Settings::default();
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["WINEFSYNC"], "1");
+        settings.env.insert("WINEFSYNC".into(), "0".into());
+        assert_eq!(launch(&settings, &dmc4()).environment["WINEFSYNC"], "0");
+    }
+
+    #[test]
+    fn the_display_enlarges_the_images_of_games() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert_eq!(plan.environment["WINE_DISABLE_FULLSCREEN_HACK"], "1");
+    }
+
+    #[test]
+    fn every_driver_and_library_is_told_where_to_keep_its_shaders() {
+        let plan = launch(&Settings::default(), &dmc4());
+        for variable in [
+            "DXVK_SHADER_CACHE_PATH",
+            "DXVK_STATE_CACHE_PATH",
+            "VKD3D_SHADER_CACHE_PATH",
+            "MESA_SHADER_CACHE_DIR",
+        ] {
+            assert_eq!(plan.environment[variable], "/data/f/cache/abc/gpu");
+        }
+        assert_eq!(
+            plan.environment["DIRECTEC_PIPELINE_CACHE"],
+            "/data/f/cache/abc/gpu/pipelines"
+        );
+        // Without it, the drivers of Mesa compile everything again at each start.
+        assert_eq!(plan.environment["MESA_SHADER_CACHE_DISABLE"], "false");
+        assert_eq!(
+            plan.environment["DIRECTEC_SHADERS"],
+            "/data/f/cache/abc/shaders"
+        );
+    }
+
+    #[test]
+    fn windows_speaks_the_chosen_language() {
+        let mut settings = Settings::default();
+        assert!(!launch(&settings, &dmc4())
+            .environment
+            .contains_key("LC_ALL"));
+        settings.language = "fr-FR".into();
+        assert_eq!(launch(&settings, &dmc4()).environment["LC_ALL"], "fr-FR");
+    }
+
+    #[test]
+    fn ssbs_is_left_to_the_phone_unless_the_player_decides() {
+        for (choice, value) in [
+            (Tristate::Auto, None),
+            (Tristate::On, Some("1")),
+            (Tristate::Off, Some("0")),
+        ] {
+            let settings = Settings {
+                force_ssbs: choice,
+                ..Default::default()
+            };
+            let plan = launch(&settings, &dmc4());
+            let found = plan.environment.get("DIRECTEC_SSBS").map(String::as_str);
+            assert_eq!(found, value);
+        }
+    }
+
+    #[test]
     fn choosing_box64_for_32_bit_keeps_fex_for_64_bit() {
         let settings = Settings {
             translator32: Translator::Box64,
@@ -538,6 +711,61 @@ mod tests {
     }
 
     #[test]
+    fn translated_code_is_kept_with_the_caches_of_the_game() {
+        let plan = launch(&Settings::default(), &dmc4());
+        let folder = &plan.environment["FEX_DISKCACHEPATH"];
+        // FEX adds the names of its files to it as it is.
+        assert!(folder.ends_with("/cpu/fex/"), "{folder}");
+    }
+
+    #[test]
+    fn a_frame_rate_limit_reaches_every_layer() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert!(!plan.environment.contains_key("DIRECTEC_FPS_CAP"));
+        assert!(!plan.environment.contains_key("DXVK_CONFIG"));
+        let settings = Settings {
+            fps_cap: 60,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "60");
+        assert_eq!(plan.environment["VKD3D_FRAME_RATE"], "60");
+        assert_eq!(
+            plan.environment["DXVK_CONFIG"],
+            "dxvk.maxFrameRate=60;dxgi.maxFrameRate=60;d3d9.maxFrameRate=60"
+        );
+    }
+
+    #[test]
+    fn power_and_gpu_turbo_are_only_what_the_player_asked() {
+        let usual = launch(&Settings::default(), &Target::Boot);
+        assert_eq!(usual.power, PowerMode::Balanced);
+        assert!(!usual.environment.contains_key("DIRECTEC_GPU_TURBO"));
+        let settings = Settings {
+            power_mode: PowerMode::Performance,
+            gpu_turbo: true,
+            ..Settings::default()
+        };
+        let fast = launch(&settings, &Target::Boot);
+        assert_eq!(fast.power, PowerMode::Performance);
+        assert_eq!(fast.environment["DIRECTEC_GPU_TURBO"], "1");
+    }
+
+    #[test]
+    fn generated_images_count_in_the_limit() {
+        let settings = Settings {
+            frame_gen: FrameGen::X2,
+            fps_cap: 120,
+            ..Settings::default()
+        };
+        let plan = launch(&settings, &Target::Boot);
+        assert_eq!(plan.environment["DIRECTEC_FRAMEGEN"], "2");
+        assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "120");
+        assert_eq!(plan.environment["VKD3D_FRAME_RATE"], "60");
+        assert!(plan.environment["DXVK_CONFIG"].contains("dxvk.maxFrameRate=60"));
+    }
+
+    #[test]
     fn a_memory_ceiling_reaches_every_layer() {
         let settings = Settings {
             vram_limit_mb: 8192,
@@ -549,6 +777,17 @@ mod tests {
             plan.environment["DXVK_CONFIG"],
             "dxgi.maxDeviceMemory=8192;d3d9.maxAvailableMemory=4096"
         );
+    }
+
+    #[test]
+    fn games_of_epic_are_started_by_its_launcher() {
+        let client = launch(&Settings::default(), &Target::Epic { game: None });
+        assert_eq!(client.arguments[1..], [EPIC, "-SkipBuildPatchPrereq"]);
+        let asked = r#"{"type":"epic","game":{"id":"a1:b2:Otter & Co","folder":"C:\\Otter"}}"#;
+        let game = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
+        let address =
+            "com.epicgames.launcher://apps/a1%3Ab2%3AOtter%20%26%20Co?action=launch&silent=true";
+        assert_eq!(game.arguments[2..], ["-SkipBuildPatchPrereq", address]);
     }
 
     #[test]
@@ -565,9 +804,17 @@ mod tests {
             &Target::Steam {
                 big_picture: true,
                 app_id: Some(329050),
+                page: None,
             },
         );
         assert_eq!(steam.arguments[2..], ["-gamepadui", "-applaunch", "329050"]);
+        let asked = r#"{"type":"steam","big_picture":false,"page":"downloads"}"#;
+        let downloads = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
+        assert_eq!(downloads.arguments[2..], ["steam://open/downloads"]);
+        let manager = launch(&Settings::default(), &Target::TaskManager);
+        assert_eq!(manager.arguments[1..], ["taskmgr.exe"]);
+        let exit = launch(&Settings::default(), &Target::SteamExit);
+        assert_eq!(exit.arguments[1..], [STEAM, "-shutdown"]);
     }
 
     #[test]

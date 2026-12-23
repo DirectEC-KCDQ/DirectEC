@@ -1,0 +1,20 @@
+Align the libraries for the largest pages of phones
+
+Android has pages of 4 or 16 KB. The alignment for the pages of 64 KB of some servers triples
+the size of the many small libraries, on the disk as in memory.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/tools/winegcc/winegcc.c b/tools/winegcc/winegcc.c
+--- a/tools/winegcc/winegcc.c
++++ b/tools/winegcc/winegcc.c
+@@ -2037,7 +2037,7 @@
+     if (output && strendswith( output, ".fake" )) fake_module = true;
+ 
+     if (!section_align)
+-        section_align = (target.cpu == CPU_ARM64 || target.cpu == CPU_ARM64EC) ? "0x10000" : "0x1000";
++        section_align = (target.cpu == CPU_ARM64 || target.cpu == CPU_ARM64EC) ? "0x4000" : "0x1000";
+ 
+     if (!file_align) file_align = section_align;
+ 

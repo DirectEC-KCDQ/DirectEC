@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! Runs a Windows program and shows its windows.
+
+#[cfg(target_os = "android")]
+pub mod display;
+#[cfg(unix)]
+pub mod launch;
+#[cfg(target_os = "android")]
+mod looper;
+#[cfg(unix)]
+mod power;
+#[cfg(unix)]
+pub mod process;
+#[cfg(unix)]
+mod shaders;
+pub mod stats;
+#[cfg(unix)]
+pub mod tasks;

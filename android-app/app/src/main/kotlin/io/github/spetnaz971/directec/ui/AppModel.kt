@@ -1,0 +1,766 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.spetnaz971.directec.core.Achievement
+import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.Component
+import io.github.spetnaz971.directec.core.Core
+import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.EpicStatus
+import io.github.spetnaz971.directec.core.Executable
+import io.github.spetnaz971.directec.core.Hardware
+import io.github.spetnaz971.directec.core.NativeBackend
+import io.github.spetnaz971.directec.core.Probe
+import io.github.spetnaz971.directec.core.Remedy
+import io.github.spetnaz971.directec.core.Resolved
+import io.github.spetnaz971.directec.core.SaveCopy
+import io.github.spetnaz971.directec.core.SessionRequest
+import io.github.spetnaz971.directec.core.ShaderExport
+import io.github.spetnaz971.directec.core.ShaderStatus
+import io.github.spetnaz971.directec.core.SteamStatus
+import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.Usage
+import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.core.messageOf
+import io.github.spetnaz971.directec.core.WindowsModule
+import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.core.trCore
+import io.github.spetnaz971.directec.data.Capture
+import io.github.spetnaz971.directec.data.Catalog
+import io.github.spetnaz971.directec.data.CatalogEntry
+import io.github.spetnaz971.directec.data.Covers
+import io.github.spetnaz971.directec.data.EPIC_PREFIX
+import io.github.spetnaz971.directec.data.EpicGame
+import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Library
+import io.github.spetnaz971.directec.data.News
+import io.github.spetnaz971.directec.data.Preferences
+import io.github.spetnaz971.directec.data.STEAM_PREFIX
+import io.github.spetnaz971.directec.data.Setup
+import io.github.spetnaz971.directec.data.ShaderLibrary
+import io.github.spetnaz971.directec.data.Shelf
+import io.github.spetnaz971.directec.data.SteamSpeed
+import io.github.spetnaz971.directec.data.SteamStore
+import io.github.spetnaz971.directec.data.StoreGame
+import io.github.spetnaz971.directec.data.copyTree
+import io.github.spetnaz971.directec.data.Storage
+import io.github.spetnaz971.directec.data.Update
+import io.github.spetnaz971.directec.data.Updates
+import io.github.spetnaz971.directec.data.clearCaches
+import io.github.spetnaz971.directec.data.decodePicture
+import io.github.spetnaz971.directec.data.describePhone
+import io.github.spetnaz971.directec.data.download
+import io.github.spetnaz971.directec.data.gameId
+import io.github.spetnaz971.directec.data.importCapture
+import io.github.spetnaz971.directec.data.isPlainName
+import io.github.spetnaz971.directec.data.measureStorage
+import io.github.spetnaz971.directec.data.pathOfTree
+import io.github.spetnaz971.directec.data.readPicture
+import io.github.spetnaz971.directec.data.readableName
+import io.github.spetnaz971.directec.data.roomOf
+import io.github.spetnaz971.directec.data.valueOf
+import io.github.spetnaz971.directec.session.SessionLaunch
+import io.github.spetnaz971.directec.session.SessionOutcome
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+enum class Tab(private val french: String) {
+    Games("Jeux"),
+    Stores("Boutiques"),
+    Components("Composants"),
+    News("Actualités"),
+    Options("Paramètres"),
+    ;
+
+    val label: String get() = tr(french)
+}
+
+/** Always the last version, from Valve itself. Never part of DirectEC. */
+private const val STEAM_SETUP = "https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe"
+private const val STEAM_CLIENT = "steam-client"
+
+/** From Epic itself, in the same way. */
+private const val EPIC_SETUP =
+    "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
+private const val EPIC_CLIENT = "epic-client"
+
+/** Without a question. DXVK and VKD3D replace its DirectX, and it would start in the middle of its installation. */
+private const val EPIC_OPTIONS = "/qn SKIP_AUTOLAUNCH=1 SKIP_DIRECTX=1"
+
+sealed interface Screen {
+    data class Main(val tab: Tab) : Screen
+
+    data class GamePage(val id: String) : Screen
+
+    data class Engine(val id: String) : Screen
+
+    data class Modules(val id: String) : Screen
+
+    data class Saves(val id: String) : Screen
+
+    data class Shaders(val id: String) : Screen
+
+    data class Achievements(val id: String) : Screen
+
+    data object AddGame : Screen
+
+    data object Log : Screen
+
+    data object About : Screen
+
+    data object ComponentLicences : Screen
+
+    data object Licences : Screen
+
+    data object Device : Screen
+
+    data object Storage : Screen
+
+    data object Feedback : Screen
+
+    data object Updates : Screen
+
+    data class Legal(val text: LegalText) : Screen
+}
+
+/** Steps of the import of a game. */
+sealed interface Import {
+    data object Picking : Import
+
+    /** `path` is null if the folder can only be copied. */
+    data class Located(val tree: Uri, val name: String, val path: String?) : Import
+
+    data class Copying(val copied: Long, val total: Long) : Import
+
+    data object Searching : Import
+
+    data class Choosing(val folder: File, val isCopied: Boolean, val executables: List<Executable>) : Import
+}
+
+/** Something to tell the player. */
+data class Notice(val title: String, val text: String, val remedy: Remedy? = null, val gameId: String? = null)
+
+/** Everything the screens show, and everything they can do. */
+class AppModel @JvmOverloads constructor(
+    application: Application,
+    backend: Backend = NativeBackend,
+    private val store: SteamStore = SteamStore(),
+    shaderSource: String = ShaderLibrary.SOURCE,
+    decode: (ByteArray) -> Bitmap = ::decodePicture,
+) : AndroidViewModel(application) {
+    private val context get() = getApplication<Application>()
+    private val core = Core(application, backend)
+    val preferences = Preferences(application)
+    val library = Library(File(application.filesDir, "library.json"))
+    val setup = Setup(application, core, Catalog.load(application))
+    val covers = Covers(File(application.filesDir, "covers"), decode)
+    private val shelf = Shelf(application, core, library, covers, store) { preferences.options.value.looksForCovers == true }
+    val news = News(File(application.filesDir, "news.json"))
+    val updates = Updates(application, news)
+    val sounds = Sounds(application) { preferences.options.value }
+    val shaderLibrary = ShaderLibrary(core, File(application.filesDir, "shaders.json"), File(application.cacheDir, "shaders"), shaderSource)
+
+    private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
+    private val mutableHardware = MutableStateFlow<Hardware?>(null)
+    private val mutableNotice = MutableStateFlow<Notice?>(null)
+    private val mutableImport = MutableStateFlow<Import>(Import.Picking)
+    private val mutableSteam = MutableStateFlow<SteamStatus?>(null)
+    private val mutableSteamDownload = MutableStateFlow<Long?>(null)
+    private val mutableEpic = MutableStateFlow<EpicStatus?>(null)
+    private val mutableEpicDownload = MutableStateFlow<Long?>(null)
+    private var importJob: Job? = null
+
+    val screens: StateFlow<List<Screen>> = mutableScreens.asStateFlow()
+    val hardware: StateFlow<Hardware?> = mutableHardware.asStateFlow()
+    val notice: StateFlow<Notice?> = mutableNotice.asStateFlow()
+    val import: StateFlow<Import> = mutableImport.asStateFlow()
+
+    /** Null until it was looked at. */
+    val steam: StateFlow<SteamStatus?> = mutableSteam.asStateFlow()
+
+    /** Bytes of the installer received so far, null when nothing is downloaded. */
+    val steamDownload: StateFlow<Long?> = mutableSteamDownload.asStateFlow()
+
+    /** As [steam] and [steamDownload]. */
+    val epic: StateFlow<EpicStatus?> = mutableEpic.asStateFlow()
+    val epicDownload: StateFlow<Long?> = mutableEpicDownload.asStateFlow()
+
+    /** Games dropped there through USB need no permission. */
+    val dropFolder: File? = application.getExternalFilesDir("Jeux")
+
+    init {
+        setup.offer(news.catalog)
+        attempt {
+            mutableHardware.value = describePhone(context, core)
+            setup.installRuntimeLibraries()
+            refreshSteam().join()
+            refreshEpic().join()
+            shelf.dressAll()
+        }
+    }
+
+    // Navigation
+
+    fun open(screen: Screen) = mutableScreens.update { if (screen is Screen.Main) listOf(screen) else it + screen }
+
+    fun back() = mutableScreens.update { if (it.size > 1) it.dropLast(1) else it }
+
+    fun dismissNotice() {
+        mutableNotice.value = null
+    }
+
+    /** Errors the player can understand are shown; the others are bugs. */
+    private fun attempt(title: String = tr("Un problème est survenu"), work: suspend () -> Unit): Job =
+        viewModelScope.launch {
+            try {
+                work()
+            } catch (error: CoreException) {
+                if (error.failure.code != "cancelled") mutableNotice.value = Notice(title, messageOf(error))
+            } catch (error: IOException) {
+                mutableNotice.value = Notice(title, messageOf(error))
+            }
+        }
+
+    // Components
+
+    fun install(entries: List<CatalogEntry>) {
+        viewModelScope.launch {
+            // One after the other: the first failure is enough to understand.
+            for (entry in entries) if (!setup.install(entry)) return@launch
+            sounds.play(Sound.Done)
+        }
+    }
+
+    fun importComponent(uri: Uri) = attempt { setup.import(uri, nameOf(uri) ?: "composant") }
+
+    fun remove(component: Component) = attempt { setup.remove(component) }
+
+    fun refreshNews(isAsked: Boolean) = attempt {
+        news.refresh(isAsked)
+        setup.offer(news.catalog)
+    }
+
+    private suspend fun nameOf(uri: Uri): String? = withContext(Dispatchers.IO) {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }
+
+    // Import of a game
+
+    fun startImport() {
+        cancelImport()
+        open(Screen.AddGame)
+    }
+
+    fun cancelImport() {
+        importJob?.cancel()
+        mutableImport.value = Import.Picking
+    }
+
+    fun locate(tree: Uri) {
+        importJob = attempt {
+            val document = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                tree, android.provider.DocumentsContract.getTreeDocumentId(tree),
+            )
+            val name = nameOf(document)?.takeIf(::isPlainName) ?: tr("Jeu")
+            mutableImport.value = Import.Located(tree, name, pathOfTree(tree))
+        }
+    }
+
+    val canReadStorage: Boolean get() = Environment.isExternalStorageManager()
+
+    /** Plays the game from where it is. */
+    fun useInPlace(folder: File) {
+        importJob = attempt { search(folder, isCopied = false) }
+    }
+
+    fun copy(located: Import.Located) {
+        importJob = attempt(tr("Copie interrompue")) {
+            val root = dropFolder ?: throw IOException("no storage")
+            var target = File(root, located.name)
+            var number = 2
+            while (target.exists()) target = File(root, "${located.name} (${number++})")
+            mutableImport.value = Import.Copying(0, 0)
+            copyTree(context.contentResolver, located.tree, target) { copied, total ->
+                mutableImport.value = Import.Copying(copied, total)
+            }
+            sounds.play(Sound.Done)
+            search(target, isCopied = true)
+        }
+        importJob?.invokeOnCompletion { if (mutableImport.value is Import.Copying) mutableImport.value = Import.Picking }
+    }
+
+    /** Folders put by the player in [dropFolder]. */
+    suspend fun droppedFolders(): List<File> = withContext(Dispatchers.IO) {
+        val known = library.games.value.map(Game::folder)
+        dropFolder?.listFiles()?.filter { it.isDirectory && it.path !in known }?.sortedBy { it.name }.orEmpty()
+    }
+
+    private suspend fun search(folder: File, isCopied: Boolean) {
+        mutableImport.value = Import.Searching
+        try {
+            val executables = core.executables(folder.path)
+            if (executables.isEmpty()) {
+                mutableNotice.value = Notice(tr("Aucun jeu trouvé"), tr("Ce dossier ne contient aucun fichier .exe."))
+                mutableImport.value = Import.Picking
+            } else {
+                mutableImport.value = Import.Choosing(folder, isCopied, executables)
+            }
+        } catch (error: CoreException) {
+            mutableImport.value = Import.Picking
+            throw error
+        }
+    }
+
+    fun add(choice: Import.Choosing, executable: Executable) = attempt(tr("Jeu non ajouté")) {
+        val inspection = core.inspect(File(choice.folder, executable.path).path)
+        val fingerprint = inspection.game.getValue("fingerprint").jsonPrimitive.content
+        val name = shelf.nameOf(choice.folder.path, executable.path) ?: readableName(executable.path)
+        val game = Game(
+            id = gameId(name, fingerprint),
+            name = name,
+            folder = choice.folder.path,
+            executable = executable.path,
+            fingerprint = fingerprint,
+            inspection = inspection.game,
+            is32Bit = inspection.is32Bit,
+            api = inspection.mainApi,
+            impossibleAntiCheats = inspection.impossibleAntiCheats,
+            isCopied = choice.isCopied,
+        )
+        library.save(game)
+        cancelImport()
+        back()
+        open(Screen.GamePage(game.id))
+        shelf.dress(game)
+    }
+
+    // Windows modules
+
+    private val modules = viewModelScope.async(start = CoroutineStart.LAZY) { core.modules() }
+
+    /** What the player may add to Windows, in the order of the screen. */
+    suspend fun modules(): List<WindowsModule> = modules.await()
+
+    fun useModule(game: Game, module: WindowsModule, isOn: Boolean) = attempt {
+        library.update(game.id) { current ->
+            val chosen = current.player["modules"] as? JsonObject ?: JsonObject(emptyMap())
+            val modules = JsonObject(chosen + (module.id to JsonPrimitive(isOn)))
+            current.copy(player = JsonObject(current.player + ("modules" to modules)))
+        }
+    }
+
+    // One game
+
+    suspend fun resolve(game: Game): Resolved =
+        core.resolve(game.inspection, hardware.first { it != null }!!, game.player)
+
+    /** Null gives the choice back to DirectEC. */
+    fun change(game: Game, values: Map<String, JsonElement?>) = attempt {
+        library.update(game.id) { current ->
+            val kept = current.player.filterKeys { it !in values }
+            current.copy(player = JsonObject(kept + values.mapNotNull { (key, value) -> value?.let { key to it } }))
+        }
+    }
+
+    fun rename(game: Game, name: String) = attempt {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) library.update(game.id) { it.copy(name = clean) }
+    }
+
+    suspend fun usage(game: Game): Usage = core.usage(game.prefix, game.fingerprint)
+
+    fun clearCache(game: Game) = attempt { core.clearCache(game.prefix, game.fingerprint) }
+
+    /** Not for the games of a store, whose environment is shared. */
+    fun remove(game: Game, keepsSaves: Boolean) = attempt(tr("Suppression incomplète")) {
+        check(!game.isFromStore) { "a store removes its own games" }
+        open(Screen.Main(Tab.Games))
+        if (keepsSaves) core.keepSaves(game.prefix, game.folder) else core.forgetSaves(game.prefix)
+        library.remove(game.id)
+        game.cover?.let { covers.remove(it) }
+        core.forget(game.prefix, game.fingerprint)
+        if (game.isCopied) {
+            withContext(Dispatchers.IO) {
+                if (!File(game.folder).deleteRecursively()) throw IOException("cannot delete ${game.folder}")
+            }
+        }
+    }
+
+    /** Calls [start] once everything is ready, or explains what is missing. */
+    fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
+        if (game.isFromSteam) applySteamSpeed()
+        launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
+            library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
+            start(it)
+        }
+    }
+
+    private suspend fun sessionOf(game: Game): SessionRequest {
+        val target = buildJsonObject {
+            when {
+                game.isFromSteam -> {
+                    put("type", "steam")
+                    put("big_picture", false)
+                    put("app_id", game.steamApp)
+                }
+
+                game.epic != null -> {
+                    put("type", "epic")
+                    put("game", json.encodeToJsonElement(EpicGame.serializer(), game.epic))
+                }
+
+                else -> {
+                    put("type", "program")
+                    put("folder", game.folder)
+                    put("executable", game.executable)
+                }
+            }
+        }
+        return request(target, resolve(game).settings, game.prefix, game.fingerprint)
+    }
+
+    private suspend fun request(target: JsonObject, settings: JsonObject, prefix: String, fingerprint: String) =
+        SessionRequest(target, settings, prefix, fingerprint, hardware.first { it != null }!!.gpu, Build.FINGERPRINT)
+
+    private suspend fun launch(launch: SessionLaunch, start: suspend (SessionLaunch) -> Unit) {
+        val phone = hardware.first { it != null }!!
+        val missing = setup.missing(core.components(), phone.gpu).filter { it.isVital }
+        if (missing.isNotEmpty()) {
+            val names = missing.joinToString(", ") { it.name }
+            mutableNotice.value = Notice(tr("Composants manquants"), tr("Installe ou importe d'abord : {0}.", names))
+            open(Screen.Main(Tab.Components))
+            return
+        }
+        start(launch)
+    }
+
+    // Steam
+
+    fun refreshSteam() = attempt { mutableSteam.value = shelf.syncSteam() }
+
+    /** Downloads the installer from Valve, then runs it without a question. */
+    fun installSteam(start: (SessionLaunch) -> Unit) = attempt(tr("Steam non installé")) {
+        val installer = fetchInstaller(STEAM_SETUP, "steam/SteamSetup.exe", mutableSteamDownload)
+        startClient(STEAM_CLIENT, STEAM_PREFIX, tr("Installation de Steam"), installing(installer), installer.path, arguments("/S"), start)
+    }
+
+    private suspend fun fetchInstaller(from: String, name: String, received: MutableStateFlow<Long?>): File {
+        val installer = File(context.cacheDir, name)
+        try {
+            received.value = 0
+            // Yesterday's version may be gone from the servers it would ask.
+            installer.delete()
+            download(from, installer) { received.value = it }
+            sounds.play(Sound.Done)
+        } finally {
+            received.value = null
+        }
+        return installer
+    }
+
+    private fun installing(installer: File) = buildJsonObject {
+        put("type", "installer")
+        put("path", installer.path)
+    }
+
+    private fun arguments(text: String) = mapOf("arguments" to JsonPrimitive(text))
+
+    fun chooseSteamSpeed(speed: SteamSpeed) = preferences.change { it.copy(steamSpeed = speed) }
+
+    /** The settings of Steam may be damaged: it writes new ones, and downloads all the same. */
+    private suspend fun applySteamSpeed() = try {
+        core.setSteamSpeed(preferences.options.value.steamSpeed)
+    } catch (_: CoreException) {
+    }
+
+    suspend fun achievements(game: Game): List<Achievement> =
+        game.steamApp?.takeIf { game.isFromSteam }?.let { core.achievements(it, Texts.language) }?.achievements.orEmpty()
+
+    /** [page] is one of the core, null for the first one. */
+    fun openSteam(isBigPicture: Boolean, page: String? = null, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
+        val program = mutableSteam.value?.program ?: return@attempt
+        val target = buildJsonObject {
+            put("type", "steam")
+            put("big_picture", isBigPicture)
+            put("page", page)
+        }
+        applySteamSpeed()
+        val isExtreme = preferences.options.value.steamSpeed == SteamSpeed.Extreme
+        // Steam unpacks as it downloads, and may be waiting for the processor.
+        val choices = if (isExtreme) mapOf("power_mode" to JsonPrimitive("performance")) else emptyMap()
+        startClient(STEAM_CLIENT, STEAM_PREFIX, "Steam", target, program, choices, start)
+    }
+
+    // Epic Games
+
+    fun refreshEpic() = attempt { mutableEpic.value = shelf.syncEpic() }
+
+    /** Downloads the installer from Epic, then runs it without a question. */
+    fun installEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Epic Games non installé")) {
+        val installer = fetchInstaller(EPIC_SETUP, "epic/EpicInstaller.msi", mutableEpicDownload)
+        startClient(EPIC_CLIENT, EPIC_PREFIX, tr("Installation d'Epic Games"), installing(installer), installer.path, arguments(EPIC_OPTIONS), start)
+    }
+
+    fun openEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
+        val program = mutableEpic.value?.program ?: return@attempt
+        startClient(EPIC_CLIENT, EPIC_PREFIX, "Epic Games", buildJsonObject { put("type", "epic") }, program, emptyMap(), start)
+    }
+
+    private suspend fun startClient(
+        id: String,
+        prefix: String,
+        name: String,
+        target: JsonObject,
+        program: String,
+        choices: Map<String, JsonElement>,
+        start: (SessionLaunch) -> Unit,
+    ) {
+        val settings = core.resolve(core.inspect(program).game, hardware.first { it != null }!!, JsonObject(choices)).settings
+        val request = request(target, settings, prefix, id)
+        launch(SessionLaunch(id, name, request, preferences.options.value)) { start(it) }
+    }
+
+    // Covers
+
+    /** The answer to the question asked once. */
+    fun lookForCovers(isAllowed: Boolean) = attempt {
+        preferences.change { it.copy(looksForCovers = isAllowed) }
+        shelf.dressAll()
+    }
+
+    fun chooseCover(game: Game, picture: Uri) = attempt(tr("Image refusée")) {
+        val bytes = withContext(Dispatchers.IO) {
+            val input = context.contentResolver.openInputStream(picture) ?: throw IOException("unreadable picture")
+            input.use(::readPicture)
+        }
+        shelf.choose(game, bytes)
+    }
+
+    fun chooseCover(game: Game, from: StoreGame) = attempt(tr("Pochette introuvable")) {
+        if (!shelf.choose(game, from)) mutableNotice.value = Notice(tr("Pochette introuvable"), tr("Steam n'a pas d'image pour ce jeu."))
+    }
+
+    /** Forgets the choice of the player. */
+    fun findCover(game: Game) = attempt(tr("Pochette introuvable")) { shelf.dress(game, isAsked = true) }
+
+    suspend fun searchStore(name: String): List<StoreGame>? = try {
+        store.search(name)
+    } catch (_: IOException) {
+        null
+    }
+
+    // Saves
+
+    suspend fun saves(game: Game): List<SaveCopy> = core.saves(game.prefix)
+
+    /** Copies the current saves; tells if there was something new. */
+    fun keepSaves(game: Game, then: (Boolean) -> Unit) = attempt(tr("Copie impossible")) {
+        then(core.keepSaves(game.prefix, game.ownFolder) != null)
+    }
+
+    fun restoreSaves(game: Game, copy: SaveCopy) = attempt(tr("Sauvegardes inchangées")) {
+        core.restoreSaves(game.prefix, game.ownFolder, copy.id)
+        mutableNotice.value = Notice(tr("Sauvegardes remises en place"), tr("L'état précédent a été gardé dans la liste."))
+    }
+
+    fun exportSaves(game: Game, copy: SaveCopy, target: Uri) = attempt(tr("Export impossible")) {
+        withArchive { archive ->
+            core.exportSaves(game.prefix, copy.id, archive.path)
+            withContext(Dispatchers.IO) {
+                val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
+                output.use { archive.inputStream().use { input -> input.copyTo(it) } }
+            }
+        }
+    }
+
+    fun importSaves(game: Game, source: Uri) = attempt(tr("Import impossible")) {
+        withArchive { archive ->
+            withContext(Dispatchers.IO) {
+                val input = context.contentResolver.openInputStream(source) ?: throw IOException("unreadable file")
+                input.use { archive.outputStream().use { output -> it.copyTo(output) } }
+            }
+            core.importSaves(game.prefix, archive.path)
+        }
+    }
+
+    // Shaders
+
+    suspend fun shaders(game: Game): ShaderStatus = core.shaders(sessionOf(game))
+
+    /** The answer to the question asked once. */
+    fun receiveShaders(isAllowed: Boolean) = preferences.change { it.copy(receivesShaders = isAllowed) }
+
+    /** Asks the shared library, silently: a game works as well without it. */
+    fun refreshShaders(game: Game) = viewModelScope.launch {
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        if (preferences.options.value.receivesShaders != true || network.isActiveNetworkMetered) return@launch
+        try {
+            shaderLibrary.fetch(sessionOf(game), isAsked = false)
+        } catch (_: IOException) {
+            // Tomorrow, or when the player asks.
+        } catch (_: CoreException) {
+            // The screen of the shaders explains it when the player asks.
+        }
+    }
+
+    /** Asks now; [then] is given a sentence for the player. */
+    fun downloadShaders(game: Game, then: (String) -> Unit) = attempt(tr("Shaders non reçus")) {
+        val fetched = shaderLibrary.fetch(sessionOf(game), isAsked = true)
+        then(
+            when {
+                !fetched.isKnown -> tr("La bibliothèque n'a encore rien pour ce jeu. Partage les tiens pour la lancer !")
+                fetched.added == 0 -> tr("Tu as déjà tout ce que la bibliothèque propose pour ce téléphone.")
+                else -> tr("{0} en plus. DirectEC les prépare au prochain lancement.", tr(fetched.added, "{0} shader|{0} shaders"))
+            },
+        )
+    }
+
+    fun exportShaders(game: Game, target: Uri, then: (ShaderExport) -> Unit) = attempt(tr("Export impossible")) {
+        withArchive { archive ->
+            val work = File(context.cacheDir, "shader-export")
+            val exported = core.exportShaders(
+                sessionOf(game), game.name, "Android ${Build.VERSION.RELEASE}", work.path, archive.path,
+            )
+            withContext(Dispatchers.IO) {
+                val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
+                output.use { archive.inputStream().use { input -> input.copyTo(it) } }
+            }
+            then(exported)
+        }
+    }
+
+    fun deleteShaders(game: Game) = attempt(tr("Suppression incomplète")) {
+        val session = sessionOf(game)
+        core.deleteShaders(session)
+        shaderLibrary.forget(session)
+    }
+
+    private suspend fun withArchive(work: suspend (File) -> Unit) {
+        val archive = withContext(Dispatchers.IO) { File.createTempFile("saves", ".zip", context.cacheDir) }
+        try {
+            work(archive)
+        } finally {
+            archive.delete()
+        }
+    }
+
+    /** `outcome` is null when the session died without a word. */
+    fun ended(outcome: SessionOutcome?) = attempt {
+        // Even after a crash: the game may have saved before.
+        val played = library.games.value.let { games -> games.find { it.id == outcome?.gameId } ?: games.firstOrNull() }
+        if (outcome?.gameId != STEAM_CLIENT && outcome?.gameId != EPIC_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
+        if (played?.isFromSteam == true || outcome?.gameId == STEAM_CLIENT) refreshSteam()
+        if (played?.epic != null || outcome?.gameId == EPIC_CLIENT) refreshEpic()
+        if (outcome == null) {
+            mutableNotice.value = Notice(
+                tr("Le jeu s'est arrêté brutalement"),
+                tr("Le journal Direct Debug contient peut-être la raison."),
+            )
+            return@attempt
+        }
+        library.update(outcome.gameId) { it.copy(playedSeconds = it.playedSeconds + outcome.seconds) }
+        val worst = outcome.findings.firstOrNull { it.severity == "fatal" }
+        val failure = outcome.failure
+        mutableNotice.value = when {
+            worst != null -> Notice(trCore(worst.title), tr(worst.advice), worst.action, outcome.gameId)
+            failure != null -> Notice(tr("Le jeu n'a pas démarré"), messageOf(failure))
+            else -> null
+        }
+    }
+
+    fun apply(notice: Notice) {
+        dismissNotice()
+        val remedy = notice.remedy ?: return
+        val game = library.games.value.find { it.id == notice.gameId } ?: return
+        val key = remedy.key
+        val value = remedy.value
+        when {
+            remedy.type == "change-setting" && key != null && value != null -> change(game, mapOf(key to valueOf(value)))
+            remedy.type == "change-driver" -> open(Screen.Engine(game.id))
+            remedy.type == "install-redistributable" -> open(Screen.Modules(game.id))
+        }
+    }
+
+    // Settings
+
+    /** What the graphics driver of the system can do. */
+    suspend fun probe(): Probe = core.probe()
+
+    suspend fun room(): Pair<Long, Long> = roomOf(context)
+
+    suspend fun storage(): Storage = measureStorage(context, core, library.games.value)
+
+    fun clearCaches() = attempt(tr("Cache non vidé")) { clearCaches(context, core) }
+
+    fun searchUpdate() = attempt { updates.search() }
+
+    fun update(update: Update) = attempt {
+        if (updates.fetch(update)) {
+            sounds.play(Sound.Done)
+            updates.install(update)
+        }
+    }
+
+    fun importCapture(picture: Uri, then: (Capture) -> Unit) = attempt(tr("Image refusée")) { then(importCapture(context, picture)) }
+
+    /** Writes [text] where the player wants. */
+    fun export(text: String, target: Uri) = attempt(tr("Export impossible")) {
+        withContext(Dispatchers.IO) {
+            val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
+            output.bufferedWriter().use { it.write(text) }
+        }
+    }
+
+    override fun onCleared() = sounds.release()
+
+    // Log
+
+    suspend fun lastLog(): String = withContext(Dispatchers.IO) {
+        val file = File(context.filesDir, "logs/session.log")
+        if (file.exists()) file.readText() else ""
+    }
+
+    fun exportLog(target: Uri) = viewModelScope.launch { export(lastLog(), target) }
+
+    companion object {
+        /** What the button of a [Notice] does, null without a button. */
+        fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
+            "change-setting" -> tr("Appliquer")
+            "change-driver" -> tr("Changer de pilote")
+            "install-redistributable" -> tr("Modules Windows")
+            else -> null
+        }
+    }
+}
+
+/** The value chosen by the player for a key, or by DirectEC. */
+fun Resolved.value(key: String): JsonPrimitive? = settings[key] as? JsonPrimitive

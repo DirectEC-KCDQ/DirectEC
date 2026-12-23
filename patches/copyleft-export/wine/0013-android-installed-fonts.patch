@@ -1,0 +1,52 @@
+Keep the fonts that Wine brings after the second start
+
+Tahoma, Marlett, Symbol, Webdings and Wingdings are found in the folder of Wine first, then
+installed in the Windows directory. Wine took them for removed, and deleted the entries that
+wine.inf had just written: DirectWrite, and every program that draws with Chromium, did not
+know the font of the messages of Windows any more.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/win32u/font.c b/dlls/win32u/font.c
+--- a/dlls/win32u/font.c
++++ b/dlls/win32u/font.c
+@@ -6612,8 +6612,20 @@
+ {
+     struct list entry;
+     WCHAR       value[LF_FULLFACESIZE + 12];
++    WCHAR       file[MAX_PATH];
+ };
+ 
++/* The entry may be the one of wine.inf, for the same font installed in the Windows directory. */
++static void delete_external_font_value( HKEY hkey, const struct external_key *key )
++{
++    char buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data[MAX_PATH * sizeof(WCHAR)])];
++    KEY_VALUE_PARTIAL_INFORMATION *info = (KEY_VALUE_PARTIAL_INFORMATION *)buffer;
++
++    if (query_reg_value( hkey, key->value, info, sizeof(buffer) ) && info->Type == REG_SZ &&
++        wcsicmp( (const WCHAR *)info->Data, key->file )) return;
++    reg_delete_value( hkey, key->value );
++}
++
+ static void update_external_font_keys(void)
+ {
+     struct list external_keys = LIST_INIT(external_keys);
+@@ -6653,14 +6665,15 @@
+         if (tmp && !*tmp) *tmp = ' ';
+         if (!(key = malloc( sizeof(*key) ))) break;
+         lstrcpyW( key->value, value );
++        lstrcpynW( key->file, (WCHAR *)(buffer + info->DataOffset), ARRAY_SIZE(key->file) );
+         list_add_tail( &external_keys, &key->entry );
+         free( path );
+     }
+ 
+     LIST_FOR_EACH_ENTRY_SAFE( key, next, &external_keys, struct external_key, entry )
+     {
+-        reg_delete_value( win9x_key, key->value );
+-        reg_delete_value( winnt_key, key->value );
++        delete_external_font_value( win9x_key, key );
++        delete_external_font_value( winnt_key, key );
+         reg_delete_value( hkey, key->value );
+         list_remove( &key->entry );
+         free( key );

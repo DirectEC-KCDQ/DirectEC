@@ -16,8 +16,13 @@ mod layout;
 mod plan;
 mod prefix;
 mod registry;
+mod select;
+mod shaders;
+mod windows;
 
 pub use layout::Layout;
-pub use plan::{plan, split_arguments, LaunchPlan, Stack, Target};
+pub use plan::{plan, split_arguments, EpicGame, LaunchPlan, Stack, SteamPage, Target};
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};
 pub use registry::{RegistryFile, Value};
+pub use select::{Missing, SYSTEM_DRIVER};
+pub use shaders::process_name;

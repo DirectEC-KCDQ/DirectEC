@@ -1,0 +1,1054 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec
+
+import android.app.Application
+import android.app.usage.StorageStatsManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
+import android.os.storage.StorageManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import io.github.spetnaz971.directec.core.Achievement
+import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.Finding
+import io.github.spetnaz971.directec.core.Smoothness
+import io.github.spetnaz971.directec.data.AchievementNews
+import io.github.spetnaz971.directec.data.Command
+import io.github.spetnaz971.directec.data.Controls
+import io.github.spetnaz971.directec.data.Corner
+import io.github.spetnaz971.directec.data.Finishing
+import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.KeyboardLayout
+import io.github.spetnaz971.directec.data.Measure
+import io.github.spetnaz971.directec.data.Place
+import io.github.spetnaz971.directec.data.Preferences
+import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.Rotation
+import io.github.spetnaz971.directec.data.RumbleTarget
+import io.github.spetnaz971.directec.data.SteamSpeed
+import io.github.spetnaz971.directec.data.SteamStore
+import io.github.spetnaz971.directec.data.StickUse
+import io.github.spetnaz971.directec.data.Theme
+import io.github.spetnaz971.directec.data.liveLimits
+import io.github.spetnaz971.directec.session.Arranging
+import io.github.spetnaz971.directec.session.BUTTON_LEFT
+import io.github.spetnaz971.directec.session.ControlActions
+import io.github.spetnaz971.directec.session.HudState
+import io.github.spetnaz971.directec.session.Pad
+import io.github.spetnaz971.directec.session.Peripheral
+import io.github.spetnaz971.directec.session.SessionActions
+import io.github.spetnaz971.directec.session.SessionLaunch
+import io.github.spetnaz971.directec.session.SessionOverlay
+import io.github.spetnaz971.directec.session.SessionState
+import io.github.spetnaz971.directec.session.ShaderProgress
+import io.github.spetnaz971.directec.session.SidebarState
+import io.github.spetnaz971.directec.session.TouchPadView
+import io.github.spetnaz971.directec.ui.App
+import io.github.spetnaz971.directec.ui.AppModel
+import io.github.spetnaz971.directec.ui.DirectEcTheme
+import io.github.spetnaz971.directec.ui.LegalText
+import io.github.spetnaz971.directec.ui.Screen
+import io.github.spetnaz971.directec.ui.Tab
+import io.github.spetnaz971.directec.ui.Tip
+import io.github.spetnaz971.directec.ui.antiCheatNotice
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+private const val LANDSCAPE = "w896dp-h405dp-land-xxhdpi"
+private const val PORTRAIT = "w405dp-h896dp-port-xxhdpi"
+
+/** Uses the screens like a player, and keeps pictures of them in `build/pictures`. */
+@OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = LANDSCAPE)
+class ScreensTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val dmc = Game(
+        id = "devil-may-cry-4", name = "Devil May Cry 4 Special Edition", folder = "/storage/emulated/0/Jeux/DMC4",
+        executable = "DevilMayCry4SpecialEdition.exe", fingerprint = "0123456789abcdef",
+        inspection = JsonObject(emptyMap()), is32Bit = true, api = "d3d11", lastPlayed = 3, playedSeconds = 5_400,
+    )
+    private val games = listOf(
+        dmc,
+        dmc.copy(id = "hollow", name = "Hollow Knight", is32Bit = false, lastPlayed = 2),
+        dmc.copy(id = "elden", name = "Elden Ring", api = "d3d12", is32Bit = false, lastPlayed = 1),
+        dmc.copy(id = "delta", name = "Delta Force", impossibleAntiCheats = listOf("tencent-ace"), lastPlayed = 0),
+    )
+
+    /** The store is out of reach: tests never leave the computer. */
+    private val offline = SteamStore { throw IOException("offline") }
+
+    private fun show(
+        backend: Backend,
+        theme: Theme,
+        games: List<Game> = emptyList(),
+        showsTips: Boolean = false,
+        store: SteamStore = offline,
+    ): AppModel {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        // Unknown to Robolectric. It must not exist: its size is measured.
+        application.applicationInfo.nativeLibraryDir = "/directec-libraries"
+        val model = AppModel(application, backend, store) {
+            // The decoder of the application is unknown to Robolectric on Windows; it has its own tests.
+            BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")
+        }
+        if (!showsTips) model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
+        runBlocking { games.forEach { model.library.save(it) } }
+        compose.setContent {
+            DirectEcTheme(theme) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App(model) }
+            }
+        }
+        return model
+    }
+
+    private fun picture(name: String) {
+        compose.waitForIdle()
+        compose.onNode(isRoot()).captureRoboImage(File(System.getProperty("directec.pictures"), "$name.png").path)
+    }
+
+    private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 5_000)
+
+    /** Lets the main thread work, which [ComposeTestRule.waitUntil] alone does not. */
+    private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(5_000) {
+        compose.waitForIdle()
+        condition()
+    }
+
+    private fun show(text: String) = compose.onAllNodes(hasText(text))[0].performScrollTo()
+
+    private fun click(text: String) = compose.onAllNodes(hasText(text))[0].performScrollTo().performClick()
+
+    @Test
+    fun `the first launch offers to install what is missing`() {
+        show(FakeCore(), Theme.Night)
+        waitFor("Préparer DirectEC")
+        // Everything a game needs, Wine included, without importing anything.
+        waitFor("Il manque 5 composants")
+        compose.onAllNodes(hasText("À importer toi-même", substring = true)).assertCountEquals(0)
+        waitFor("Bienvenue")
+        picture("first-launch-night")
+    }
+
+    @Test
+    fun `games are shown at night`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        waitFor("Hollow Knight")
+        picture("games-night")
+        model.lookForCovers(false)
+        waitUntil { model.preferences.options.value.looksForCovers == false }
+        compose.onAllNodes(hasText("Des pochettes pour tes jeux ?")).assertCountEquals(0)
+        picture("library-night")
+    }
+
+    @Test
+    fun `games are shown by day`() {
+        show(FakeCore.ready(), Theme.Day, games)
+        waitFor("Hollow Knight")
+        picture("games-day")
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `games are shown in portrait`() {
+        show(FakeCore.ready(), Theme.Day, games)
+        waitFor("Hollow Knight")
+        picture("games-portrait-day")
+    }
+
+    @Test
+    fun `a game is one button away`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        waitFor("Hollow Knight")
+        click(dmc.name)
+        waitFor("Jouer")
+        waitFor("Mémoire abondante")
+        picture("game-night")
+        click("Performances")
+        waitUntil { "power_mode" in model.library.games.value.first { it.id == dmc.id }.player }
+        waitFor("Le jeu passe avant les autres applications.")
+    }
+
+    @Test
+    fun `the player knows what an anti-cheat allows`() {
+        fun found(found: String, enabled: String) =
+            dmc.copy(inspection = FakeCore.parse("""{"anti_cheats":[$found],"enabled_for_linux":[$enabled]}""").jsonObject)
+        assertNull(antiCheatNotice(dmc))
+        assertNull(antiCheatNotice(found("\"denuvo\"", "")))
+        assertTrue("choisis par le studio" in antiCheatNotice(found("\"battl-eye\"", ""))!!)
+        assertTrue("installe un pilote" in antiCheatNotice(games.last())!!)
+        val game = found("\"easy-anti-cheat\"", "\"easy-anti-cheat\"")
+        val model = show(FakeCore.ready(), Theme.Night, listOf(game))
+        model.open(Screen.GamePage(game.id))
+        waitFor("Le studio autorise Easy Anti-Cheat")
+        picture("game-anti-cheat-night")
+    }
+
+    @Test
+    fun `the engine of a game can be changed and given back`() {
+        val model = show(FakeCore.ready(), Theme.Day, games)
+        model.open(Screen.Engine(dmc.id))
+        // First of all, and before the game starts.
+        waitFor("Direct Shader Delivery")
+        picture("engine-day")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Direct Shader Delivery"))
+        click("Direct Shader Delivery")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["shader_delivery"].toString() == "false" }
+        waitFor("Auto")
+        click("Auto")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
+        list.performScrollToNode(hasText("Échelle de rendu"))
+        click("75 %")
+        waitFor("Auto")
+        val player = { model.library.games.value.first { it.id == dmc.id }.player }
+        waitUntil { player()["render_scale"].toString() == "75" }
+        click("Auto")
+        waitUntil { player().isEmpty() }
+    }
+
+    @Test
+    fun `a game asks for the Windows modules it cannot start without`() {
+        val report = FakeCore.parse("""{"needed_modules":["vcrun2010"],"redistributables":["vcrun2010","d3dx9_43"]}""")
+        val game = dmc.copy(inspection = report.jsonObject)
+        val backend = FakeCore.ready()
+        val model = show(backend, Theme.Night, listOf(game))
+        model.open(Screen.GamePage(game.id))
+        waitFor("ce jeu ne démarre pas sans")
+        // Only the half of a 32-bit game.
+        waitFor("Installer · 9,0 Mo")
+        picture("game-module-night")
+        model.open(Screen.Modules(game.id))
+        waitFor("Indispensable à ce jeu")
+        waitFor("Installer · 100 Mo")
+        picture("modules-night")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Déjà inclus"))
+        picture("modules-included-night")
+    }
+
+    @Test
+    fun `an installed Windows module is one switch away`() {
+        val backend = FakeCore(
+            (FakeCore.ready().parts + FakeCore.component("directx-june-2010", "windows-modules")).toMutableList(),
+        )
+        val model = show(backend, Theme.Day, games)
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shader Delivery")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Modules Windows"))
+        picture("engine-modules-day")
+        click("Choisir")
+        waitFor("DirectX 9 (D3DX9)")
+        picture("modules-day")
+        val chosen = { model.library.games.value.first { it.id == dmc.id }.player["modules"].toString() }
+        click("DirectX 9 (D3DX9)")
+        waitUntil { chosen() == """{"d3dx9":true}""" }
+        click("XACT 2 et 3")
+        waitUntil { chosen() == """{"d3dx9":true,"xact":true}""" }
+        waitUntil { compose.onAllNodes(hasText("DirectX 9 (D3DX9)") and isOn()).fetchSemanticsNodes().isNotEmpty() }
+        click("DirectX 9 (D3DX9)")
+        waitUntil { chosen() == """{"d3dx9":false,"xact":true}""" }
+    }
+
+    @Test
+    fun `a dropped folder becomes a game`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        val folder = File(model.dropFolder, "DMC4").apply { mkdirs() }
+        click("Ajouter un jeu")
+        waitFor("Utiliser")
+        picture("add-night")
+        click("Utiliser")
+        waitFor("Quel est le programme du jeu ?")
+        picture("choose-night")
+        click("Choisir")
+        waitFor("Jouer")
+        val game = model.library.games.value.single()
+        assertEquals("Devil May Cry 4 Special Edition", game.name)
+        assertEquals(folder.path, game.folder)
+    }
+
+    @Test
+    fun `components are listed`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.Main(Tab.Components))
+        waitFor("Windows (Proton)")
+        picture("components-night")
+    }
+
+    @Test
+    fun `news offer the updates`() {
+        val files = ApplicationProvider.getApplicationContext<Application>().filesDir
+        val feed = File("../../api/example.json").readText()
+        // Recent enough not to ask for it.
+        File(files, "news.json").writeText("""{"feed":$feed,"checkedAt":${System.currentTimeMillis()}}""")
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.Main(Tab.News))
+        waitFor("Nouvelle version de DirectEC")
+        waitFor("turnip-28.tar.zst")
+        picture("news-night")
+    }
+
+    /** Something that is clearly a picture, in the shape of a box or of a banner. */
+    private fun drawn(name: String, width: Int, height: Int): File {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val sky = LinearGradient(0f, 0f, 0f, height.toFloat(), 0xFF1B2A6B.toInt(), 0xFFE86A33.toInt(), Shader.TileMode.CLAMP)
+        val canvas = Canvas(bitmap)
+        canvas.drawPaint(Paint().apply { shader = sky })
+        canvas.drawCircle(width / 2f, height / 2f, minOf(width, height) / 4f, Paint().apply { color = 0xFFFFE9C9.toInt() })
+        val file = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, name)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file
+    }
+
+    @Test
+    fun `covers are found next to the games`() {
+        val core = FakeCore.ready().apply { picture = drawn("cover.png", 600, 900) }
+        val model = show(core, Theme.Night, games)
+        waitUntil { model.library.games.value.all { it.cover != null } }
+        waitFor("Hollow Knight")
+        // Nothing left to look for: no question.
+        compose.onAllNodes(hasText("Chercher automatiquement")).assertCountEquals(0)
+        picture("covers-night")
+        // The colours of the game are all around its page.
+        model.open(Screen.GamePage(dmc.id))
+        waitFor("Mémoire abondante")
+        picture("game-cover-night")
+    }
+
+    @Test
+    fun `the store is asked only after the player agreed`() {
+        val asked = CopyOnWriteArrayList<String>()
+        val banner = drawn("banner.png", 920, 430).readBytes()
+        val store = SteamStore { url ->
+            asked += url
+            when {
+                "storesearch" in url -> """{"items":[{"type":"app","name":"Hollow Knight","id":367520}]}""".toByteArray()
+                "GetItems" in url -> (
+                    """{"response":{"store_items":[{"assets":{"asset_url_format":""" +
+                        """"steam/apps/367520/${'$'}{FILENAME}?t=1","header":"header.jpg"}}]}}"""
+                    ).toByteArray()
+                else -> banner
+            }
+        }
+        val model = show(FakeCore.ready(), Theme.Day, games, store = store)
+        waitFor("Des pochettes pour tes jeux ?")
+        assertEquals(emptyList<String>(), asked)
+        picture("cover-question-day")
+        click("Chercher automatiquement")
+        waitUntil { model.library.games.value.all { it.isCoverSearched } }
+        // Only the game of that very name: a wrong cover is worse than none.
+        assertEquals(listOf("hollow"), model.library.games.value.filter { it.cover != null }.map { it.id })
+        assertTrue(asked.any { it.endsWith("steam/apps/367520/header.jpg?t=1") })
+        assertEquals("nothing is asked twice", asked.distinct(), asked.toList())
+        waitFor("Hollow Knight")
+        picture("covers-day")
+    }
+
+    @Test
+    fun `a cover can be changed`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        model.open(Screen.GamePage(dmc.id))
+        compose.onNodeWithContentDescription("Changer la pochette").performScrollTo().performClick()
+        waitFor("Image du téléphone")
+        val chosen = drawn("mine.png", 400, 600)
+        model.chooseCover(dmc, Uri.fromFile(chosen))
+        val game = { model.library.games.value.first { it.id == dmc.id } }
+        waitUntil { game().isCoverChosen }
+        press("Détection automatique")
+        waitUntil { !game().isCoverChosen }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `Steam is offered, then shows its games`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Stores))
+        waitFor("Installer Steam")
+        picture("steam-install-night")
+        val box = drawn("dmc.png", 600, 900)
+        core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[
+            {"app":{"id":329050,"name":"Devil May Cry 4 Special Edition","folder":"/steam/dmc4","is_installed":true,
+                "bytes":27000000000,"cloud":"synchronized","achievements":{"unlocked":2,"total":4}},"picture":${JsonPrimitive(box.path)}},
+            {"app":{"id":367520,"name":"Hollow Knight","folder":"/steam/hk","is_installed":true,"bytes":7500000000,
+                "cloud":"conflict"}},
+            {"app":{"id":1245620,"name":"Elden Ring","folder":"/steam/er","is_installed":false,
+                "bytes_to_download":50000000000,"bytes_downloaded":20000000000}}]}"""
+        model.refreshSteam()
+        waitFor("2/4 succès")
+        scrollTo("Hollow Knight")
+        waitFor("Conflit")
+        scrollTo("Elden Ring")
+        waitFor("à finir dans Steam")
+        waitUntil { model.library.games.value.size == 2 }
+        runBlocking { model.covers.read(box) }
+        picture("steam-night")
+        val games = model.library.games.value
+        assertEquals(setOf("steam"), games.map { it.prefix }.toSet())
+        scrollTo("Vitesse de téléchargement")
+        click("Extrême")
+        waitFor("il chauffe")
+        assertEquals(SteamSpeed.Extreme, model.preferences.options.value.steamSpeed)
+        val launches = mutableListOf<SessionLaunch>()
+        model.openSteam(false, "downloads") { launches += it }
+        waitUntil { launches.isNotEmpty() }
+        // Before Steam starts, which would write its own settings again.
+        assertEquals("extreme", core.steamSpeed)
+        assertEquals("downloads", launches.single().request.target["page"]?.jsonPrimitive?.content)
+
+        core.achievements = """{"changed":5,"achievements":[
+            {"id":"A","name":"Chasseur de démons","description":"Terminer la mission 1.","is_hidden":false,"is_unlocked":true,"unlocked_at":1735277857},
+            {"id":"B","name":"Smokin' Sexy Style","description":"Obtenir le rang SSS.","is_hidden":true,"is_unlocked":true,"unlocked_at":1735030791},
+            {"id":"C","name":"Le secret de la fin","description":"Ce qui arrive à la fin.","is_hidden":true},
+            {"id":"D","name":"Fils de Sparda","description":"Terminer le jeu en mode Fils de Sparda."}]}"""
+        val dmcOfSteam = model.library.games.value.first { it.steamApp == 329050 }
+        model.open(Screen.GamePage(dmcOfSteam.id))
+        waitFor("2 sur 4")
+        click("Voir tous les succès")
+        waitFor("Succès caché")
+        // Its subject stays a secret.
+        compose.onAllNodes(hasText("Le secret de la fin")).assertCountEquals(0)
+        picture("achievements-night")
+        click("À obtenir")
+        waitUntil { compose.onAllNodes(hasText("Chasseur de démons")).fetchSemanticsNodes().isEmpty() }
+        waitFor("Fils de Sparda")
+        model.open(Screen.Main(Tab.Stores))
+        // Removed in Steam, removed here.
+        core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[]}"""
+        model.refreshSteam()
+        waitUntil { model.library.games.value.isEmpty() }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `Epic Games is offered, then shows its games`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Stores))
+        click("Epic Games")
+        waitFor("Installer Epic Games")
+        picture("epic-install-night")
+        core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[
+            {"id":"a:b:Kestrel","name":"Alan Wake 2","folder":"/epic/aw2","windows_folder":"C:\\Program Files\\Epic Games\\aw2",
+                "executable":"AlanWake2.exe","is_installed":true,"bytes":92000000000},
+            {"id":"c:d:Otter","name":"Hades","folder":"/epic/hades","windows_folder":"C:\\Hades",
+                "executable":"x64/Hades.exe","is_installed":false}]}"""
+        model.refreshEpic()
+        waitFor("Alan Wake 2")
+        waitFor("À finir d'installer dans Epic Games")
+        // Only what can be played joins the games.
+        waitUntil { model.library.games.value.size == 1 }
+        val game = model.library.games.value.single()
+        assertEquals("epic", game.prefix)
+        assertNull(game.ownFolder)
+        waitFor("Ouvrir")
+        picture("epic-night")
+        val launches = mutableListOf<SessionLaunch>()
+        model.play(game) { launches += it }
+        waitUntil { launches.isNotEmpty() }
+        val target = launches.single().request.target
+        assertEquals("epic", target["type"]?.jsonPrimitive?.content)
+        assertEquals("a:b:Kestrel", target.getValue("game").jsonObject["id"]?.jsonPrimitive?.content)
+        assertEquals("C:\\Program Files\\Epic Games\\aw2", target.getValue("game").jsonObject["folder"]?.jsonPrimitive?.content)
+        // Its launcher removes it.
+        model.open(Screen.GamePage(game.id))
+        waitFor("Direct Debug")
+        compose.onAllNodes(hasText("Retirer")).assertCountEquals(0)
+        core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[]}"""
+        model.refreshEpic()
+        waitUntil { model.library.games.value.isEmpty() }
+    }
+
+    @Test
+    fun `an achievement is announced over the game, once`() {
+        val one = Achievement("A", "Chasseur de démons", isUnlocked = true, unlockedAt = 2_000)
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                SessionOverlay(dmc.name, SessionState.Active("running"), null, false, null, SessionActions({}, {}, {}, {}, {}, {}, {}), achievement = one)
+            }
+        }
+        waitFor("Succès débloqué")
+        waitFor("Chasseur de démons")
+        picture("achievement-night")
+        val news = AchievementNews(since = 1_500)
+        val before = Achievement("B", "Avant", isUnlocked = true, unlockedAt = 1_000)
+        val later = Achievement("C", "Ensuite", isUnlocked = true, unlockedAt = 3_000)
+        val locked = Achievement("D", "Plus tard")
+        assertEquals(listOf("A", "C"), news.of(listOf(later, one, before, locked)).map { it.id })
+        assertEquals(emptyList<Achievement>(), news.of(listOf(later, one, before, locked)))
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `saves can go back in time`() {
+        val core = FakeCore.ready().apply {
+            save(1_000, "session")
+            save(3_000, "session")
+        }
+        val model = show(core, Theme.Day, games)
+        model.open(Screen.Saves(dmc.id))
+        waitFor("Après une partie")
+        picture("saves-day")
+        compose.onAllNodes(hasText("Revenir à cet état"))[1].performScrollTo().performClick()
+        waitFor("Ta partie la plus récente")
+        press("Revenir")
+        waitFor("Sauvegardes remises en place")
+        assertTrue("saves/restore" in core.calls)
+        press("Compris")
+        waitFor("Avant un retour en arrière")
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `shaders are shown, received and deleted`() {
+        val core = FakeCore.ready().apply { shaders = Triple(1_240, 0, 900) }
+        val model = show(core, Theme.Night, games)
+        model.open(Screen.GamePage(dmc.id))
+        waitFor("900 prêts sur 1\u202f240 shaders")
+        // The library is only asked after a yes.
+        assertTrue("shaders/offer" !in core.calls)
+        click("Non merci")
+        waitUntil { model.preferences.options.value.receivesShaders == false }
+        click("Gérer les shaders")
+        waitFor("Tes parties : 1\u202f240")
+        waitFor("Préparer avant de jouer")
+        picture("shaders-night")
+        click("Préparer avant de jouer")
+        waitUntil { "shader_delivery" in model.library.games.value.first { it.id == dmc.id }.player }
+        click("Envoyer à la bibliothèque")
+        waitFor("Il faut un compte GitHub")
+        press("Annuler")
+        val target = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "mine.zip")
+        var exported = 0
+        model.exportShaders(dmc, Uri.fromFile(target)) { exported = it.pipelines }
+        waitUntil { exported == 1_240 }
+        assertEquals("shaders", target.readText())
+        click("Supprimer les shaders")
+        waitFor("Les saccades reviendront")
+        press("Supprimer")
+        waitFor("Aucun shader connu")
+    }
+
+    @Test
+    fun `the start of a game can skip the shaders`() {
+        var skipped = 0
+        val actions = SessionActions({}, {}, {}, {}, { skipped++ }, {}, {})
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), null, false, null, actions)
+            }
+        }
+        waitFor("320 / 900")
+        picture("session-shaders")
+        press("Passer")
+        assertEquals(1, skipped)
+    }
+
+    @Test
+    fun `each step of the start has its emoji`() {
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
+        var phase by mutableStateOf("preparing")
+        var isLaunching by mutableStateOf(true)
+        var game by mutableStateOf(Color.Black)
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                Box(Modifier.fillMaxSize().background(game)) {
+                    SessionOverlay(dmc.name, SessionState.Active(phase), null, isLaunching, null, actions)
+                }
+            }
+        }
+        waitFor("Préparation des composants")
+        picture("session-preparing")
+        phase = "booting"
+        waitFor("Premier démarrage de Windows")
+        picture("session-booting")
+        phase = "running"
+        waitFor("Lancement imminent")
+        picture("session-launching")
+        game = Color.White
+        picture("session-launching-white")
+        // The game drew something: nothing is left over it.
+        isLaunching = false
+        waitUntil { compose.onAllNodes(hasText("Lancement imminent", substring = true)).fetchSemanticsNodes().isEmpty() }
+    }
+
+    private val readings = Readings(cpu = 43, gpu = 88, ram = 61, battery = 38.4, heat = 64, watts = 8.42)
+
+    @Test
+    fun `the figures can be read over any game`() {
+        var hud by mutableStateOf(Hud(isShown = true, measures = Measure.entries.toSet()))
+        var game by mutableStateOf(Color.White)
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            DirectEcTheme(Theme.Day) {
+                Box(Modifier.fillMaxSize().background(game)) {
+                    val state = HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)
+                    SessionOverlay(dmc.name, SessionState.Active("running"), state, false, null, actions)
+                }
+            }
+        }
+        waitFor("8,4 W")
+        picture("hud-full")
+        hud = hud.copy(transparency = 100)
+        picture("hud-transparent-white")
+        game = Color.Black
+        hud = Hud(isShown = true, measures = setOf(Measure.Frames, Measure.Gpu), corner = Corner.TopEnd)
+        waitFor("88 %")
+        picture("hud-small")
+    }
+
+    @Test
+    fun `the side bar changes the game being played`() {
+        val done = mutableListOf<String>()
+        var hud by mutableStateOf(Hud())
+        val actions = SessionActions(
+            { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
+        )
+        val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
+        fun sidebar() = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
+            showsTouchPad = true, limits = liveLimits(144, 0), limit = 72, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
+        )
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, sidebar(), actions) }
+        }
+        waitFor("Reprendre")
+        click("Performances")
+        picture("sidebar-night")
+        show("Protection contre la surchauffe")
+        click("48")
+        waitFor("Mémoire presque pleine")
+        click("Réglages")
+        click("Afficher sur le jeu")
+        // Values in a row only scroll sideways by themselves.
+        show("Choisir les mesures")
+        click("Complet")
+        waitUntil { hud == Hud(isShown = true, measures = Measure.entries.toSet()) }
+        click("Choisir les mesures")
+        // Refused by the phone, which is said instead of a wrong figure.
+        waitFor("la chauffe : 64 %")
+        click("RAM")
+        show("Direct Shader Delivery")
+        click("Bas droite")
+        picture("sidebar-hud-night")
+        waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
+        show("Reprendre")
+        click("Commandes")
+        // Folded until it is asked for.
+        compose.onAllNodes(hasText("Alt + Entrée")).assertCountEquals(0)
+        click("Clavier")
+        click("Alt + Entrée")
+        click("Quitter")
+        waitFor("sera perdu")
+        picture("sidebar-closing-night")
+        click("Rester")
+        click("Fermer")
+        assertEquals(listOf("limit 48", "keys 2", "resume", "close"), done)
+    }
+
+    @Test
+    fun `the side bar changes what is added to the images`() {
+        val settings = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2"), "sharpness" to JsonPrimitive(60)))
+        var finishing by mutableStateOf(Finishing.of(settings))
+        assertEquals(Finishing(images = 2, sharpness = 60), finishing)
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, finishImages = { finishing = it })
+        compose.setContent {
+            val state = SidebarState(
+                dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
+                limits = liveLimits(144, 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(), finishing = finishing,
+            )
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, true, state, actions) }
+        }
+        waitFor("Reprendre")
+        click("Performances")
+        click("Opti'FrameGen et agrandissement")
+        // Values in a row only scroll sideways by themselves.
+        show("Agrandissement net")
+        click("× 3")
+        waitUntil { finishing.images == 3 }
+        click("Agrandissement net")
+        waitFor("Netteté")
+        compose.onNode(hasText("Valable pour cette partie", substring = true)).performScrollTo()
+        click("Forte")
+        click("Légère")
+        waitUntil { finishing == Finishing(images = 3, isEnlarged = true, sharpness = 30) }
+        picture("sidebar-images-night")
+        show("Agrandissement net")
+        click("Désactivé")
+        waitUntil { finishing.images == 1 }
+    }
+
+    @Test
+    fun `the side bar changes the way to play`() {
+        val done = mutableListOf<String>()
+        var controls by mutableStateOf(Controls())
+        var awaited by mutableStateOf<Int?>(null)
+        var peripherals by mutableStateOf(emptyList<Peripheral>())
+        val actions = SessionActions(
+            {}, {}, {}, {}, {}, {}, {},
+            ControlActions({ controls = it }, { done += "arrange $it" }, { awaited = it }, { done += "test $it" }),
+        )
+        fun sidebar() = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = false, hud = Hud(), readings = readings,
+            showsTouchPad = controls.showsPad != false, limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true,
+            findings = emptyList(), controls = controls, peripherals = peripherals, hasGyroscope = true, awaited = awaited,
+        )
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, false, sidebar(), actions) }
+        }
+        click("Visée gyroscopique")
+        click("Viser en bougeant le téléphone")
+        waitFor("Sensibilité verticale : 100 %")
+        waitUntil { controls.aimsByGyro }
+        picture("sidebar-touch-night")
+        click("Changer la disposition")
+        click("Changer les commandes")
+        click("RT")
+        waitFor("« RT » envoie :")
+        click("Le placer sur l'écran")
+        click("Souris")
+        click("Clic gauche")
+        waitFor("RT → Clic gauche")
+        click("A")
+        click("Clavier")
+        show("Entrée")
+        picture("sidebar-command-night")
+        click("Espace")
+        waitFor("A → Espace")
+        waitUntil { controls.touch.size == 2 }
+        // Its row only scrolls sideways.
+        show("Le stick droit envoie")
+        click("Touches ZQSD")
+        picture("sidebar-commands-night")
+        val space = Command(Command.Kind.Key, 57)
+        assertEquals(mapOf("RT" to Command(Command.Kind.Mouse, BUTTON_LEFT), "A" to space), controls.touch)
+        waitUntil { controls.sticks == mapOf("left-stick" to StickUse.Letters) }
+        // Its own command again leaves no trace.
+        click("A → Espace")
+        click("Manette")
+        click("A")
+        waitUntil { controls.touch.keys == setOf("RT") }
+        click("Remettre les commandes d'origine")
+        waitUntil { controls.touch.isEmpty() && controls.sticks.isEmpty() }
+        click("Afficher les boutons")
+        waitUntil { controls.showsPad == false }
+        show("Reprendre")
+        click("Périphériques")
+        waitFor("Aucun. Branche ou associe")
+        peripherals = listOf(
+            Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1, battery = 80, vibrates = true),
+            Peripheral(5, "Logitech G305", Peripheral.Kind.Mouse),
+        )
+        waitFor("Manette, joueur 1  ·  batterie 80 %")
+        click("Vibrations")
+        click("Visée gyroscopique")
+        compose.onAllNodes(hasText("Manette"))[0].performScrollTo().performClick()
+        picture("sidebar-controls-night")
+        show("Changer un bouton")
+        click("A/B et X/Y inversés")
+        waitUntil { controls.buttons == Pad.lettersSwapped }
+        click("Changer un bouton")
+        click("LB ← LB")
+        waitFor("qui fera « LB »")
+        assertEquals(Pad.LEFT_SHOULDER, awaited)
+        click("Annuler")
+        click("Tester la manette 1")
+        click("Tester le téléphone")
+        click("Les deux")
+        waitUntil { controls.rumble == RumbleTarget.Both }
+        click("Aucune")
+        waitUntil { compose.onAllNodes(hasText("Tester le téléphone")).fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("arrange null", "arrange RT", "test 4", "test null"), done)
+    }
+
+    @Test
+    fun `the programs of the game are shown and managed`() {
+        val tasks = FakeTasks()
+        var resumed = 0
+        val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, {}, tasks = tasks)
+        val sidebar = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
+            limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+        )
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), null, false, sidebar, actions) }
+        }
+        click("Performances")
+        // Nothing is read while nobody looks.
+        assertEquals(0, tasks.reads)
+        click("Gestionnaire de processus")
+        waitFor("programmes")
+        compose.onAllNodes(hasText("services.exe")).assertCountEquals(0)
+        click("Afficher ceux de Windows")
+        waitFor("services.exe")
+        click("DevilMayCry4SpecialEdition.exe")
+        waitFor("compressés ou déplacés")
+        // Its row only scrolls sideways.
+        show("Voir les threads")
+        picture("tasks-night")
+        click("Haute")
+        waitUntil { tasks.done == listOf("priority 4242 High") }
+        click("Voir les threads")
+        waitFor("TID 4243")
+        click("dxvk-submit")
+        waitFor("code créé en mémoire + 1f40")
+        show("Relire")
+        picture("tasks-stack-night")
+        click("Masquer les threads")
+        click("Arrêter")
+        waitFor("sera perdu")
+        click("Annuler")
+        assertEquals(1, tasks.done.size)
+        click("Arrêter")
+        click("Arrêter")
+        waitUntil { compose.onAllNodes(hasText("DevilMayCry4SpecialEdition.exe")).fetchSemanticsNodes().isEmpty() }
+        // The one everything depends on can only be looked at.
+        click("wineserver")
+        waitFor("Voir les threads")
+        compose.onAllNodes(hasText("Arrêter")).assertCountEquals(0)
+        tasks.isRefusing = true
+        click("Gestionnaire des tâches de Windows")
+        waitFor("Windows n'a pas pu l'ouvrir")
+        assertEquals(0, resumed)
+        tasks.isRefusing = false
+        click("Gestionnaire des tâches de Windows")
+        waitUntil { resumed == 1 }
+        assertEquals(listOf("priority 4242 High", "end 4242", "windows"), tasks.done)
+    }
+
+    @Test
+    fun `the buttons of the screen can be moved`() {
+        var game by mutableStateOf(Color.White)
+        var hasChosen by mutableStateOf(false)
+        val done = mutableListOf<String>()
+        var places by mutableStateOf(emptyMap<String, Place>())
+        val touch = mapOf(
+            "A" to Command(Command.Kind.Key, 57), "RT" to Command(Command.Kind.Mouse, BUTTON_LEFT),
+            "B" to Command(Command.Kind.Key, 14), "X" to Command(Command.Kind.Key, 18),
+        )
+        val chosen = mapOf("A" to Place(-0.05f, -0.1f, 1.5f), "arrows" to Place(0.06f, -0.12f))
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                Box(Modifier.fillMaxSize().background(game)) {
+                    key(places) {
+                        val settings = Controls(places = places, touch = touch)
+                        AndroidView({ TouchPadView(it, settings, KeyboardLayout.French, { _, _ -> }, { _, _ -> }) }, Modifier.fillMaxSize())
+                    }
+                    val arranging = Arranging(hasChosen, { done += if (it > 1) "bigger" else "smaller" }, { done += "reset" }, { done += "end" }, hasChosen, { done += "split" })
+                    SessionOverlay(dmc.name, SessionState.Active("running"), null, false, null, actions, arranging)
+                }
+            }
+        }
+        waitFor("Touche un bouton")
+        picture("pad-white")
+        places = chosen
+        game = Color.Black
+        hasChosen = true
+        waitFor("change sa taille")
+        picture("pad-black")
+        press("Agrandir")
+        press("Regrouper")
+        press("Tout remettre")
+        press("Terminer")
+        assertEquals(listOf("bigger", "split", "reset", "end"), done)
+    }
+
+    @Test
+    fun `saves are copied after a game, even a crashed one`() {
+        val core = FakeCore.ready().apply { hasNewSaves = true }
+        val model = show(core, Theme.Day, games)
+        model.ended(null)
+        waitUntil { core.saves.size == 1 }
+    }
+
+    @Test
+    fun `tips guide the first launch`() {
+        val model = show(FakeCore.ready(), Theme.Night, showsTips = true)
+        waitFor("Découvrir DirectEC  1/4")
+        whole("tip-navigation-night")
+        press("Compris")
+        waitFor("Lancer un jeu  1/3")
+        whole("tip-add-night")
+        press("Compris")
+        waitUntil { model.preferences.seenTips.value == setOf("Navigate", "AddGame") }
+        click("Ajouter un jeu")
+        waitFor("Lancer un jeu  2/3")
+        press("Tout passer")
+        waitUntil { model.preferences.seenTips.value.size == Tip.entries.size }
+        compose.onAllNodes(hasText("Compris")).assertCountEquals(0)
+    }
+
+    /** For what never scrolls. */
+    private fun press(text: String) = compose.onAllNodes(hasText(text))[0].performClick()
+
+    /** With the windows over the screen. */
+    private fun whole(name: String) {
+        compose.waitForIdle()
+        captureScreenRoboImage(File(System.getProperty("directec.pictures"), "$name.png").path)
+    }
+
+    @Test
+    fun `the licences tell what is inside and what is not free`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.ComponentLicences)
+        waitFor("Dans l'application")
+        picture("licences-night")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Modules Windows"))
+        compose.onNode(hasText("appartiennent à Microsoft", substring = true)).assertIsDisplayed()
+        list.performScrollToNode(hasText("Lire leurs licences"))
+        click("Lire leurs licences")
+        waitFor("■ adler2")
+        picture("licences-text-night")
+        val text = compose.onNode(hasScrollToNodeAction())
+        for (name in listOf("androidx.compose", "libgnutls", "Fossilize")) text.performScrollToNode(hasText(name, substring = true))
+    }
+
+    private fun scrollTo(text: String) = compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+
+    @Test
+    fun `the settings are listed`() {
+        val model = show(FakeCore.ready(), Theme.Day)
+        model.open(Screen.Main(Tab.Options))
+        waitFor("Mode de rotation")
+        click("Console")
+        waitFor("comme sur une console")
+        picture("settings-day")
+        scrollTo("Animation d'ouverture")
+        click("Animation d'ouverture")
+        for (sound in listOf("Sons des touches", "Touches de la manette", "Téléchargement terminé")) {
+            scrollTo(sound)
+            click(sound)
+        }
+        waitUntil { !model.preferences.options.value.playsDownloadSound }
+        picture("settings-sounds-day")
+        val kept = Preferences(ApplicationProvider.getApplicationContext()).options.value
+        assertEquals(Rotation.Console, kept.rotation)
+        assertFalse(kept.playsOpening || kept.playsSounds || kept.playsPadSounds || kept.playsDownloadSound)
+        for (link in listOf("Stockage", "Aide", "À propos")) scrollTo(link)
+        picture("settings-links-day")
+    }
+
+    @Test
+    fun `about leads to the phone, the updates and the texts`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.About)
+        compose.onNodeWithContentDescription("Logo de DirectEC").assertIsDisplayed()
+        picture("about-night")
+        scrollTo("Infos de l'appareil")
+        click("Infos de l'appareil")
+        waitFor("Adreno (TM) 840")
+        picture("device-night")
+        scrollTo("Compatibilité DirectX")
+        scrollTo("DirectX 12.2")
+        waitFor("sparseResidencyAliased, shaderResourceResidency")
+        picture("device-directx-night")
+        for ((text, words) in listOf(LegalText.Terms to "7. Marques", LegalText.Privacy to "Autorisations d'Android")) {
+            model.open(Screen.Legal(text))
+            waitFor("Version du")
+            scrollTo(words)
+        }
+        picture("privacy-night")
+        model.open(Screen.Updates)
+        waitFor("Vérifier maintenant")
+        picture("updates-night")
+    }
+
+    @Test
+    fun `the room is told, and can be made`() {
+        val core = FakeCore.ready()
+        val folder = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "Hollow").apply { mkdirs() }
+        File(folder.parentFile, "leftover.zip").writeBytes(ByteArray(10))
+        shadowOf(ApplicationProvider.getApplicationContext<Application>().getSystemService(StorageStatsManager::class.java))
+            .setStorageDeviceFreeAndTotalBytes(StorageManager.UUID_DEFAULT, 612_000_000_000, 1_024_000_000_000)
+        val model = show(core, Theme.Night, listOf(games[1].copy(folder = folder.path, isCopied = true)))
+        model.open(Screen.Storage)
+        waitFor("libres sur 1,0 To")
+        waitFor("DirectEC et ses jeux")
+        // The room is known before what DirectEC takes.
+        waitUntil { compose.onAllNodes(hasText("Mesure en cours…")).fetchSemanticsNodes().isEmpty() }
+        picture("storage-night")
+        scrollTo("Vider le cache")
+        click("Vider le cache")
+        waitFor("Les shaders appris")
+        compose.onAllNodes(hasText("Vider le cache"))[1].performClick()
+        waitUntil { core.caches == 0L && !File(folder.parentFile, "leftover.zip").exists() }
+        scrollTo("dxvk-3.2.1")
+        picture("storage-components-night")
+        compose.onNodeWithContentDescription("Supprimer dxvk-3.2.1").performClick()
+        waitFor("Supprimer dxvk-3.2.1 ?")
+        compose.onNode(hasText("Supprimer")).performClick()
+        waitUntil { "components/remove" in core.calls }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `a problem can be told`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.Feedback)
+        waitFor("Commentaires")
+        compose.onNode(hasText("Continuer sur GitHub")).assertIsNotEnabled()
+        compose.onNode(hasText("Description du problème")).performTextInput("L'image devient noire après la vidéo.")
+        compose.onNode(hasText("Continuer sur GitHub")).assertIsEnabled()
+        picture("feedback-portrait-night")
+        click("Revoir les info-bulles")
+        waitUntil { model.preferences.seenTips.value.isEmpty() && model.screens.value.last() == Screen.Main(Tab.Games) }
+    }
+}

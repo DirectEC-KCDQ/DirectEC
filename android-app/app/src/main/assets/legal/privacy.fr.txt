@@ -1,0 +1,34 @@
+Version du 23 décembre 2026.
+
+# En bref
+DirectEC ne demande aucun compte, n'affiche aucune publicité, et ne contient aucun outil de mesure d'audience ni de rapport de plantage automatique. Son auteur ne reçoit rien, sauf ce que tu lui envoies toi-même.
+
+# Ce qui reste sur ton téléphone
+Ta bibliothèque, tes réglages, tes sauvegardes, les shaders appris par tes jeux et le journal Direct Debug sont gardés dans l'espace privé de DirectEC. Ils disparaissent avec l'application. Les jetons, les mots de passe et les numéros de compte Steam sont masqués avant l'écriture du journal.
+
+# Quand DirectEC se connecte
+Chaque serveur contacté voit ton adresse IP, comme n'importe quel site, et applique sa propre politique.
+•  GitHub : actualités quand tu ouvres leur page, mises à jour quand tu les demandes, composants que tu installes, et shaders des autres joueurs si tu as accepté de les recevoir.
+•  Valve : le nom des jeux sans pochette, si tu as accepté les pochettes en ligne ou quand tu cherches une pochette. L'installeur de Steam, si tu l'installes.
+•  Microsoft : les modules Windows que tu ajoutes à un jeu.
+
+# Ce que font les jeux
+Un jeu, ou le client Steam, se connecte comme il le ferait sur un PC. DirectEC ne lit pas ces échanges et ne garde pas tes identifiants. Reporte-toi à la politique de l'éditeur.
+
+# Ce que tu envoies toi-même
+•  Un commentaire : il est public sur GitHub, avec le nom de ton compte GitHub, le texte, les coordonnées que tu as écrites et, si tu les joins, les infos de l'appareil et les captures. Tu vois tout avant l'envoi.
+•  Des shaders : le fichier exporté contient le nom du jeu, le modèle de la puce graphique, la version de son pilote et celle d'Android. Il ne part que si tu le publies.
+•  Un journal ou des sauvegardes exportés vont seulement où tu les ranges.
+
+# Autorisations d'Android
+•  Internet et état du réseau : téléchargements et jeux en ligne.
+•  Accès aux fichiers : seulement si tu choisis de jouer depuis un dossier sans le copier.
+•  Installation d'applications : seulement pour mettre DirectEC à jour, avec ta confirmation.
+•  Vibrations et service au premier plan : manettes, et partie en cours.
+DirectEC ne demande ni ta position, ni tes contacts, ni ton micro, ni ta caméra, ni l'état du téléphone.
+
+# Tes droits
+Comme l'auteur ne détient aucune donnée sur toi, supprimer l'application efface tout ce qu'elle a gardé. Pour retirer un commentaire publié, supprime-le ou demande-le sur GitHub.
+
+# Contact
+« Paramètres », puis « Aide », ou la page des problèmes de DirectEC sur GitHub.

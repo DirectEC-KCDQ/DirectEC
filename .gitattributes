@@ -3,3 +3,5 @@
 *.spv binary
 *.webp binary
 *.bat text eol=crlf
+*.mp4 binary
+*.ttf binary

@@ -31,6 +31,10 @@ follow the same route.
 
 - The trampoline refuses non-`ET_DYN` programs with `ENOEXEC` before the exec.
 - `/proc/self/exe` is answered with the real program.
+- The filter of Android sends `SIGSYS` for the system calls it does not know, such as
+  `futex_waitv`, which `wineserver` tries when it starts. The trampoline turns them into
+  `ENOSYS`. (`SECCOMP_ALLOWLIST_COMMON.TXT` and `SECCOMP_ALLOWLIST_APP.TXT` of bionic do
+  not list it.)
 - Scripts and variadic `execl*` functions are not handled: nothing in the stack
   uses them. New native components must be checked for them.
 - Not yet run on a device.

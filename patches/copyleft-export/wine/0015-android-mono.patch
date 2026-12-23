@@ -1,0 +1,21 @@
+Declare Mono to Windows from an ARM64 process
+
+Mono is made for x86 and x86-64, as are the programs that need it. The process that installs it
+in an environment is an ARM64 one here, and looked for a library that nobody makes.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/mscoree/metahost.c b/dlls/mscoree/metahost.c
+--- a/dlls/mscoree/metahost.c
++++ b/dlls/mscoree/metahost.c
+@@ -714,7 +714,8 @@ static const WCHAR libmono2_arch_dll[] = L"\\bin\\libmono-2.0-x86.dll";
+ #elif defined(__x86_64__)
+ static const WCHAR libmono2_arch_dll[] = L"\\bin\\libmono-2.0-x86_64.dll";
+ #elif defined(__aarch64__)
+-static const WCHAR libmono2_arch_dll[] = L"\\bin\\libmono-2.0-arm64.dll";
++/* .NET programs run as x86 or x86-64, for which Mono is made. This one only installs it. */
++static const WCHAR libmono2_arch_dll[] = L"\\bin\\libmono-2.0-x86_64.dll";
+ #else
+ static const WCHAR libmono2_arch_dll[] = L"\\bin\\libmono-2.0.dll";
+ #endif

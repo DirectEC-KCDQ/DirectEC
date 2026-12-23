@@ -3,8 +3,7 @@
 //! Translation of settings into the variables each component documents.
 
 use directec_auto_profiler::{
-    AudioBackend, BcnMode, BcnType, FrameGen, ResourceType, Settings, TranslationPreset, Tristate,
-    Upscaler,
+    AudioBackend, BcnMode, FrameGen, ResourceType, Settings, TranslationPreset, Tristate, Upscaler,
 };
 use std::collections::BTreeMap;
 
@@ -59,10 +58,9 @@ pub(crate) fn fex(preset: TranslationPreset, cache: &str, env: &mut Env) {
     } else {
         "1"
     };
-    put(
-        env,
-        &[("FEX_DISKCACHE", disk_cache), ("FEX_DISKCACHEPATH", cache)],
-    );
+    put(env, &[("FEX_DISKCACHE", disk_cache)]);
+    // FEX puts the names of its files right after this.
+    env.insert("FEX_DISKCACHEPATH".into(), format!("{cache}/"));
 }
 
 /// Box64, documented in `docs/USAGE.md`.
@@ -119,21 +117,26 @@ pub(crate) fn box64(preset: TranslationPreset, cache: &str, env: &mut Env) {
 }
 
 pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
+    let level = if settings.direct_debug {
+        "info"
+    } else {
+        "error"
+    };
     put(
         env,
         &[
             ("DXVK_LOG_PATH", "none"),
-            (
-                "DXVK_LOG_LEVEL",
-                if settings.direct_debug {
-                    "info"
-                } else {
-                    "error"
-                },
-            ),
+            ("DXVK_LOG_LEVEL", level),
+            ("D7VK_LOG_PATH", "none"),
+            ("D7VK_LOG_LEVEL", level),
             ("DXVK_SHADER_CACHE_PATH", cache),
             ("DXVK_SHADER_CACHE", "1"),
+            // The same, before DXVK 2.7.
+            ("DXVK_STATE_CACHE_PATH", cache),
             ("VKD3D_SHADER_CACHE_PATH", cache),
+            // The drivers of Mesa keep nothing on Android unless told to.
+            ("MESA_SHADER_CACHE_DISABLE", "false"),
+            ("MESA_SHADER_CACHE_DIR", cache),
             (
                 "VKD3D_DEBUG",
                 if settings.direct_debug {
@@ -145,7 +148,34 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
             ("VKD3D_SHADER_DEBUG", "none"),
         ],
     );
+    // The drivers of phones keep nothing at all: our Vulkan loader does it.
+    env.insert(
+        "DIRECTEC_PIPELINE_CACHE".into(),
+        format!("{cache}/pipelines"),
+    );
+    let images = match settings.frame_gen {
+        FrameGen::Off => 1,
+        FrameGen::X2 => 2,
+        FrameGen::X3 => 3,
+        FrameGen::X4 => 4,
+    };
+    if images > 1 {
+        env.insert("DIRECTEC_FRAMEGEN".into(), images.to_string());
+    }
     let mut dxvk = Vec::new();
+    if settings.fps_cap > 0 {
+        // Each library delays the game itself, which is the most responsive. The
+        // loader then gives whole refresh periods to the frames, and also limits
+        // the games that use none of them.
+        env.insert("DIRECTEC_FPS_CAP".into(), settings.fps_cap.to_string());
+        // Generated images count: the game only draws its share.
+        let rate = settings.fps_cap.div_ceil(images);
+        env.insert("VKD3D_FRAME_RATE".into(), rate.to_string());
+        // The first name since DXVK 3, the others before.
+        for option in ["dxvk", "dxgi", "d3d9"] {
+            dxvk.push(format!("{option}.maxFrameRate={rate}"));
+        }
+    }
     if settings.vram_limit_mb > 0 {
         // The loader clamps the Vulkan heaps, which covers D3D12 and OpenGL.
         // DXVK also wants its own figure for the adapter description.
@@ -165,6 +195,9 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     if settings.async_cache {
         // Read by GPLAsync builds, ignored by vanilla DXVK.
         put(env, &[("DXVK_ASYNC", "1")]);
+    }
+    if settings.gpu_turbo {
+        put(env, &[("DIRECTEC_GPU_TURBO", "1")]);
     }
     if settings.hdr {
         put(env, &[("DXVK_HDR", "1"), ("DIRECTEC_HDR", "1")]);
@@ -186,28 +219,8 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         BcnMode::Partial => "partial",
         BcnMode::None => "none",
     };
-    let decoder = match settings.bcn_type {
-        BcnType::Auto => "auto",
-        BcnType::Software => "software",
-        BcnType::Compute => "compute",
-    };
-    put(
-        env,
-        &[("DIRECTEC_BCN", bcn), ("DIRECTEC_BCN_TYPE", decoder)],
-    );
-    if settings.bcn_cache {
-        env.insert("DIRECTEC_BCN_CACHE".into(), format!("{cache}/bcn"));
-    }
+    put(env, &[("DIRECTEC_BCN", bcn)]);
 
-    let generated = match settings.frame_gen {
-        FrameGen::Off => None,
-        FrameGen::X2 => Some("2"),
-        FrameGen::X3 => Some("3"),
-        FrameGen::X4 => Some("4"),
-    };
-    if let Some(factor) = generated {
-        put(env, &[("DIRECTEC_FRAMEGEN", factor)]);
-    }
     if settings.upscaler == Upscaler::Spatial {
         put(env, &[("DIRECTEC_UPSCALER", "spatial")]);
         env.insert("DIRECTEC_SHARPNESS".into(), settings.sharpness.to_string());

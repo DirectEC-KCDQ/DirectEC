@@ -3,12 +3,29 @@
 [workspace]
 resolver = "2"
 members = [
+    "android-bridge",
+    "audio-oboe-bridge",
     "auto-profiler",
+    "bcn",
+    "buffer-protocol",
     "components",
     "direct-debug",
+    "epic",
     "frame-pacer",
+    "gamepad-hub",
+    "hardware-buffer",
+    "icd-loader",
+    "optiframegen",
     "runtime",
+    "saves",
+    "sdl-shim",
+    "session",
+    "shader-delivery",
+    "shader-engine",
+    "steam",
+    "surface-presenter",
     "trampoline",
+    "wayland-compositor",
 ]
 
 [workspace.package]

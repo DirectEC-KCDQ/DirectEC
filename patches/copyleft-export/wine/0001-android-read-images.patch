@@ -1,0 +1,24 @@
+Read the images of programs instead of mapping them on Android
+
+SELinux denies execmod: a page of a file cannot be executed once it was modified.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 1cf3efc..f17b709 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -2974,6 +2974,12 @@ static NTSTATUS map_pe_header( void *ptr, size_t size, size_t map_size, int fd,
+ 
+     map_size &= ~host_page_mask;
+ 
++#ifdef __ANDROID__
++    /* SELinux does not let applications execute the pages of a file once they were
++     * modified, as relocations do. Images are read into memory instead. */
++    *removable = TRUE;
++#endif
++
+     if (!*removable && map_size)
+     {
+         if (mmap( ptr, map_size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE, fd, 0 ) != MAP_FAILED)

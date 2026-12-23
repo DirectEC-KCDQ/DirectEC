@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+package io.github.spetnaz971.directec.ui
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.phoneLocales
+import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Rotation
+import io.github.spetnaz971.directec.session.PlayGame
+import io.github.spetnaz971.directec.session.SessionLaunch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val model: AppModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // At once, then each time the player changes it.
+        lifecycleScope.launch {
+            model.preferences.options.map { it.language }.distinctUntilChanged().collect { Texts.speak(assets, it, phoneLocales()) }
+        }
+        // Before anything is drawn: the screen would turn during the opening.
+        turn(model.preferences.options.value.rotation)
+        // Not when the screen was only turned, nor for those who switched the animations of Android off.
+        val opens = savedInstanceState == null && ValueAnimator.areAnimatorsEnabled() && model.preferences.options.value.playsOpening
+        setContent {
+            val options by model.preferences.options.collectAsStateWithLifecycle()
+            var isOpening by remember { mutableStateOf(opens) }
+            // Android remembers it for the next start: the wall of the animation, or the colours of the application.
+            LaunchedEffect(options.playsOpening) {
+                splashScreen.setSplashScreenTheme(if (options.playsOpening) R.style.DirectEC else R.style.DirectEC_Plain)
+            }
+            LaunchedEffect(options.rotation) { turn(options.rotation) }
+            DirectEcTheme(options.theme) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    App(model, isCovered = isOpening)
+                    if (isOpening) Opening({ isOpening = false })
+                }
+            }
+        }
+    }
+
+    private fun turn(rotation: Rotation) {
+        requestedOrientation = when (rotation) {
+            Rotation.System -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            Rotation.Vertical -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            Rotation.Console -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    // Public in Android, wrongly reported in the class of AndroidX.
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        model.sounds.soundOf(event)?.let {
+            model.sounds.play(it)
+            // Felt as much as heard.
+            if (it == Sound.Press && model.preferences.options.value.playsPadSounds) {
+                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}
+
+private val Tab.icon: Int get() = when (this) {
+    Tab.Games -> R.drawable.ic_games
+    Tab.Stores -> R.drawable.ic_store
+    Tab.Components -> R.drawable.ic_components
+    Tab.News -> R.drawable.ic_news
+    Tab.Options -> R.drawable.ic_options
+}
+
+@Composable
+fun App(model: AppModel, isCovered: Boolean = false) {
+    val screens by model.screens.collectAsStateWithLifecycle()
+    val notice by model.notice.collectAsStateWithLifecycle()
+    val session = rememberLauncherForActivityResult(PlayGame()) { model.ended(it) }
+    val play = { game: Game -> model.play(game, session::launch).let {} }
+    val anchors = remember { TipAnchors() }
+    val screen = screens.last()
+
+    BackHandler(screens.size > 1) {
+        if (screen == Screen.AddGame) model.cancelImport()
+        model.back()
+    }
+    LaunchedEffect(notice) { if (notice != null) model.sounds.play(Sound.Alert) }
+    val states = rememberSaveableStateHolder()
+    Ambient(model, screen)
+    CompositionLocalProvider(LocalTipAnchors provides anchors) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
+            states.SaveableStateProvider(screen.toString()) {
+                if (screen is Screen.Main) {
+                    Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }) {
+                        Content(model, screen, isWide, play, session::launch)
+                    }
+                } else {
+                    Content(model, screen, isWide, play, session::launch)
+                }
+            }
+        }
+        // One thing at a time.
+        if (notice == null && !isCovered) TipHost(model, anchors)
+    }
+    if (!isCovered) notice?.let { NoticeDialog(it, model) }
+}
+
+@Composable
+private fun Content(
+    model: AppModel,
+    screen: Screen,
+    isWide: Boolean,
+    play: (Game) -> Unit,
+    start: (SessionLaunch) -> Unit,
+) {
+    when (screen) {
+        is Screen.Main -> when (screen.tab) {
+            Tab.Games -> GamesScreen(model)
+            Tab.Stores -> StoresScreen(model, start)
+            Tab.Components -> ComponentsScreen(model)
+            Tab.News -> NewsScreen(model)
+            Tab.Options -> OptionsScreen(model)
+        }
+        is Screen.GamePage -> GameScreen(model, screen.id, isWide, play)
+        is Screen.Engine -> EngineScreen(model, screen.id)
+        is Screen.Modules -> ModulesScreen(model, screen.id)
+        is Screen.Saves -> SavesScreen(model, screen.id)
+        is Screen.Shaders -> ShadersScreen(model, screen.id)
+        is Screen.Achievements -> AchievementsScreen(model, screen.id)
+        Screen.AddGame -> AddGameScreen(model)
+        Screen.Log -> LogScreen(model)
+        Screen.About -> AboutScreen(model)
+        Screen.ComponentLicences -> ComponentLicencesScreen(model)
+        Screen.Licences -> LicencesScreen(model)
+        Screen.Device -> DeviceScreen(model)
+        Screen.Storage -> StorageScreen(model)
+        Screen.Feedback -> FeedbackScreen(model)
+        Screen.Updates -> UpdatesScreen(model)
+        is Screen.Legal -> LegalScreen(model, screen.text)
+    }
+}
+
+/** At the thumb in portrait, on the side in landscape. */
+@Composable
+private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
+    if (isWide) {
+        Row(Modifier.fillMaxSize()) {
+            NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp).tip(Tip.Navigate), containerColor = Color.Transparent) {
+                Column(Modifier.fillMaxHeight(), Arrangement.Center) {
+                    for (tab in Tab.entries) {
+                        NavigationRailItem(
+                            selected = tab == current,
+                            onClick = { onSelect(tab) },
+                            icon = { Icon(painterResource(tab.icon), null) },
+                            label = { Text(tab.label) },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
+            }
+            content()
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f)) { content() }
+            NavigationBar(Modifier.tip(Tip.Navigate), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                for (tab in Tab.entries) {
+                    NavigationBarItem(
+                        selected = tab == current,
+                        onClick = { onSelect(tab) },
+                        icon = { Icon(painterResource(tab.icon), null) },
+                        // A fifth of the screen: smaller rather than on two lines.
+                        label = { Text(tab.label, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 12.sp, 0.5.sp)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoticeDialog(notice: Notice, model: AppModel) {
+    val action = AppModel.actionOf(notice.remedy)
+    AlertDialog(
+        onDismissRequest = model::dismissNotice,
+        title = { Text(notice.title) },
+        text = { Text(notice.text) },
+        confirmButton = {
+            if (action == null) {
+                ActionButton(tr("Compris"), model::dismissNotice, isMain = true)
+            } else {
+                ActionButton(action, { model.apply(notice) }, isMain = true)
+            }
+        },
+        dismissButton = {
+            if (action != null) ActionButton(tr("Plus tard"), model::dismissNotice)
+        },
+    )
+}

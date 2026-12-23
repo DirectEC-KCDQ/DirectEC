@@ -92,3 +92,6 @@ out/
 
 # Local knowledge graph
 graphify-out/
+
+# Python
+__pycache__/

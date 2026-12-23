@@ -72,28 +72,28 @@ struct Section {
     raw_size: u32,
 }
 
-struct Reader<F> {
+pub(crate) struct Reader<F> {
     file: F,
     sections: Vec<Section>,
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
 impl<F: Read + Seek> Reader<F> {
-    fn read_at(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, PeError> {
+    pub(crate) fn read_at(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, PeError> {
         let mut bytes = vec![0u8; len];
         self.file.seek(SeekFrom::Start(offset))?;
         self.file.read_exact(&mut bytes)?;
         Ok(bytes)
     }
 
-    fn file_offset(&self, rva: u32) -> Option<u64> {
+    pub(crate) fn file_offset(&self, rva: u32) -> Option<u64> {
         self.sections.iter().find_map(|s| {
             let delta = rva.checked_sub(s.virtual_address)?;
             let mapped = s.virtual_size.max(s.raw_size).min(s.raw_size);
@@ -135,12 +135,24 @@ impl<F: Read + Seek> Reader<F> {
     }
 }
 
-impl PeInfo {
-    pub fn read(path: &Path) -> Result<Self, PeError> {
-        Self::parse(File::open(path)?)
+/// The fixed part of an executable.
+pub(crate) struct Headers<F> {
+    pub(crate) reader: Reader<F>,
+    arch: Arch,
+    timestamp: u32,
+    characteristics: u16,
+    optional: Vec<u8>,
+    /// Where the table of directories starts in `optional`.
+    directories: usize,
+}
+
+impl<F: Read + Seek> Headers<F> {
+    /// Address of a directory, 0 if there is none.
+    pub(crate) fn directory(&self, index: usize) -> u32 {
+        u32_at(&self.optional, self.directories + index * 8).unwrap_or(0)
     }
 
-    pub fn parse(file: impl Read + Seek) -> Result<Self, PeError> {
+    pub(crate) fn parse(file: F) -> Result<Self, PeError> {
         let mut reader = Reader {
             file,
             sections: Vec::new(),
@@ -172,11 +184,6 @@ impl PeInfo {
             Some(0x20B) => 112,
             _ => return Err(PeError::NotPe),
         };
-        let entry_point = u32_at(&optional, 16).ok_or(PeError::NotPe)?;
-        let size_of_image = u32_at(&optional, 56).ok_or(PeError::NotPe)?;
-        let subsystem = u16_at(&optional, 68).ok_or(PeError::NotPe)?;
-        let directory = |index: usize| u32_at(&optional, directories + index * 8).unwrap_or(0);
-
         let table = reader.read_at(pe_offset + 24 + optional_size as u64, section_count * 40)?;
         reader.sections = table
             .chunks_exact(40)
@@ -188,8 +195,30 @@ impl PeInfo {
                 raw_offset: u32_at(s, 20).unwrap_or(0),
             })
             .collect();
+        Ok(Self {
+            reader,
+            arch,
+            timestamp,
+            characteristics,
+            optional,
+            directories,
+        })
+    }
+}
 
-        let steam_drm = reader.sections.iter().any(|s| {
+impl PeInfo {
+    pub fn read(path: &Path) -> Result<Self, PeError> {
+        Self::parse(File::open(path)?)
+    }
+
+    pub fn parse(file: impl Read + Seek) -> Result<Self, PeError> {
+        let mut headers = Headers::parse(file)?;
+        let optional = &headers.optional;
+        let entry_point = u32_at(optional, 16).ok_or(PeError::NotPe)?;
+        let size_of_image = u32_at(optional, 56).ok_or(PeError::NotPe)?;
+        let subsystem = u16_at(optional, 68).ok_or(PeError::NotPe)?;
+
+        let steam_drm = headers.reader.sections.iter().any(|s| {
             s.name.starts_with(b".bind")
                 && entry_point
                     .checked_sub(s.virtual_address)
@@ -197,16 +226,20 @@ impl PeInfo {
         });
 
         let mut imports = Vec::new();
-        reader.descriptors(directory(1), 20, 12, &mut imports);
-        reader.descriptors(directory(13), 32, 4, &mut imports);
+        for (index, stride, name_at) in [(1, 20, 12), (13, 32, 4)] {
+            let table = headers.directory(index);
+            headers
+                .reader
+                .descriptors(table, stride, name_at, &mut imports);
+        }
 
         Ok(Self {
-            arch,
+            arch: headers.arch,
             console: subsystem == 3,
-            dll: characteristics & 0x2000 != 0,
-            dotnet: directory(14) != 0,
-            large_address_aware: characteristics & 0x0020 != 0,
-            timestamp,
+            dll: headers.characteristics & 0x2000 != 0,
+            dotnet: headers.directory(14) != 0,
+            large_address_aware: headers.characteristics & 0x0020 != 0,
+            timestamp: headers.timestamp,
             size_of_image,
             imports,
             steam_drm,

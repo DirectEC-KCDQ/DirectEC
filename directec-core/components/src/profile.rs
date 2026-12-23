@@ -15,6 +15,8 @@ pub enum Target {
     Syswow64,
     /// Unix side of a Wine module, found through `WINEDLLPATH`.
     WineUnix,
+    /// `C:\windows\winsxs`, where the versions of a library live side by side.
+    WinSxs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +24,7 @@ pub struct FileMapping {
     /// Path inside the component directory.
     pub source: String,
     pub target: Target,
-    /// File name at the destination.
+    /// File name at the destination, below a folder of its own for [`Target::WinSxs`].
     pub name: String,
 }
 
@@ -31,6 +33,10 @@ pub struct WineLayout {
     pub bin: String,
     pub lib: String,
     pub prefix_pack: Option<String>,
+    /// Links to its files may stand for the files of Windows: it replaces a link by a
+    /// copy before a program changes the file.
+    #[serde(default)]
+    pub shares_files: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +48,7 @@ pub struct PackageInfo {
     pub files: Vec<FileMapping>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wine: Option<WineLayout>,
-    /// Entry library of a GPU driver.
+    /// Entry library of a GPU driver, or of Mono.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,6 +81,8 @@ struct WcpWine {
     bin_path: String,
     lib_path: String,
     prefix_pack: Option<String>,
+    #[serde(default)]
+    shares_files: bool,
 }
 
 #[derive(Deserialize)]
@@ -147,6 +155,7 @@ impl PackageInfo {
                     bin: relative(&w.bin_path)?,
                     lib: relative(&w.lib_path)?,
                     prefix_pack: w.prefix_pack.as_deref().map(relative).transpose()?,
+                    shares_files: w.shares_files,
                 })
             })
             .transpose()?;
@@ -218,6 +227,13 @@ mod tests {
         let wine = info.wine.unwrap();
         assert_eq!((wine.bin.as_str(), wine.lib.as_str()), ("bin", "lib"));
         assert_eq!(wine.prefix_pack.as_deref(), Some("prefixPack.txz"));
+        // Only the packages that say so protect their files.
+        assert!(!wine.shares_files);
+        let info = PackageInfo::from_wcp_profile(
+            r#"{"type":"Proton","versionName":"11",
+                "wine":{"binPath":"bin","libPath":"lib","sharesFiles":true}}"#,
+        );
+        assert!(info.unwrap().wine.unwrap().shares_files);
     }
 
     #[test]

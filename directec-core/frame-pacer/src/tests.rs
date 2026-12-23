@@ -27,7 +27,10 @@ fn simulate(pacer: &mut Pacer, frames: usize, mut cost: impl FnMut(usize) -> Nan
         // Back-pressure: the producer sleeps until a slot is free.
         while pacer.must_throttle() {
             let plan = in_flight.remove(0);
-            now = now.max(plan.present_at);
+            if plan.present_at > now {
+                now = plan.present_at;
+                pacer.on_resume(now);
+            }
             pacer.on_presented(plan.frame_id, plan.present_at);
             shown.push(plan.present_at);
         }
@@ -135,6 +138,60 @@ fn the_rate_recovers_after_a_heavy_scene() {
     assert_eq!(pacer.divisor(), 1);
 }
 
+/// Such a game never draws faster than it is shown: its rate alone tells nothing.
+#[test]
+fn the_rate_recovers_even_if_the_game_waits_for_the_screen() {
+    let mut pacer = Pacer::new(PacerConfig::default());
+    let shown = simulate(&mut pacer, 400, |frame| {
+        if frame < 60 {
+            90_000_000
+        } else {
+            5_000_000
+        }
+    });
+    let gaps = intervals(&shown);
+    assert!(gaps[..60].iter().any(|&gap| gap > 5 * HZ60));
+    assert_eq!(pacer.divisor(), 1);
+    let time = shown.last().unwrap() - shown[60];
+    assert!(time < 12_000_000_000, "after {time} ns");
+}
+
+/// The time of the graphics processor looks like a wait: such a game seems to have time.
+#[test]
+fn a_rate_the_game_cannot_keep_is_tried_less_and_less() {
+    let mut pacer = Pacer::new(PacerConfig::default());
+    let mut now: Nanos = 1_000_000_000;
+    pacer.on_vsync(now);
+    let mut shown = Vec::new();
+    for _ in 0..6_000 {
+        now += 2_000_000;
+        let plan = pacer.plan(now);
+        now = plan.present_at.max(now + 22_000_000);
+        pacer.on_resume(now);
+        pacer.on_presented(plan.frame_id, now);
+        shown.push(now);
+    }
+    // Two refresh periods for each image, but for the attempts.
+    let steady = |gaps: &[Nanos]| {
+        let count = gaps
+            .iter()
+            .filter(|gap| (*gap - 2 * HZ60).abs() < 1_000_000);
+        count.count() * 100 / gaps.len()
+    };
+    let gaps = intervals(&shown);
+    assert!(steady(&gaps) >= 95, "{} %", steady(&gaps));
+    let end = &gaps[gaps.len() - 1_500..];
+    assert!(steady(end) >= 98, "{} % at the end", steady(end));
+}
+
+#[test]
+fn a_new_start_forgets_that_the_game_was_slow() {
+    let mut pacer = Pacer::new(PacerConfig::default());
+    simulate(&mut pacer, 60, |_| 90_000_000);
+    pacer.restart();
+    assert_eq!(pacer.divisor(), 1);
+}
+
 #[test]
 fn a_long_stall_restarts_the_timeline_instead_of_catching_up() {
     let mut pacer = Pacer::new(PacerConfig {
@@ -167,6 +224,33 @@ fn two_frames_never_target_the_same_vsync() {
         if i % 4 == 3 {
             pacer.on_presented(plan.frame_id, plan.present_at);
         }
+    }
+}
+
+#[test]
+fn a_game_without_any_brake_keeps_to_the_ceiling() {
+    let mut pacer = Pacer::new(PacerConfig {
+        refresh_period: HZ120,
+        ..Default::default()
+    });
+    pacer.on_vsync(1_000_000_000);
+    pacer.plan(1_001_000_000);
+    assert_eq!(pacer.resume_at(), None);
+    pacer.reconfigure(PacerConfig {
+        target_fps: Some(60.0),
+        ..*pacer.config()
+    });
+    // Nothing tells the game that its frames were shown.
+    let mut now = 1_002_000_000;
+    let mut shown = Vec::new();
+    for _ in 0..100 {
+        shown.push(pacer.plan(now).present_at);
+        let resumes = pacer.resume_at().unwrap();
+        assert!(resumes - now <= 3 * HZ60);
+        now = now.max(resumes) + 100_000;
+    }
+    for interval in intervals(&shown) {
+        assert!((interval - 2 * HZ120).abs() < 1_000, "interval {interval}");
     }
 }
 
@@ -221,23 +305,99 @@ fn divisors_tolerate_fractional_refresh_rates() {
     assert_eq!(divisor_for(f64::NAN, 60.0), 1);
 }
 
-#[test]
-fn rates_offered_to_the_player_are_exact_divisions() {
-    assert_eq!(
-        sustainable_rates(120.0, 20.0),
-        vec![120, 60, 40, 30, 24, 20]
-    );
-    assert_eq!(sustainable_rates(60.0, 20.0), vec![60, 30, 20]);
-    assert_eq!(sustainable_rates(144.0, 30.0), vec![144, 72, 48, 36]);
+/// Runs a game whose images are completed with generated ones. Returns when each one is
+/// visible, with the moment of the game it shows, in frames.
+fn simulate_filled(
+    pacer: &mut Pacer,
+    factor: u32,
+    mut cost: impl FnMut(usize) -> Nanos,
+) -> Vec<(Nanos, f64)> {
+    let mut now: Nanos = 1_000_000_000;
+    pacer.on_vsync(now);
+    let mut shown = Vec::new();
+    let mut in_flight: Vec<PresentPlan> = Vec::new();
+    for frame in 0..600 {
+        // Two frames of the game at most, whatever is generated.
+        while in_flight.len() >= 2 {
+            let plan = in_flight.remove(0);
+            if plan.present_at > now {
+                now = plan.present_at;
+                pacer.on_resume(now);
+            }
+            pacer.on_presented(plan.frame_id, plan.present_at);
+        }
+        now += cost(frame);
+        let images = pacer.plan_filled(now, factor);
+        for image in &images {
+            assert!(image.plan.present_at > now, "displayed before it is ready");
+            assert!(image.time > 0.0 && image.time <= 1.0);
+            shown.push((
+                image.plan.present_at,
+                frame as f64 - 1.0 + f64::from(image.time),
+            ));
+        }
+        in_flight.push(images.last().unwrap().plan);
+    }
+    shown
+}
+
+fn at_120_hz() -> Pacer {
+    Pacer::new(PacerConfig {
+        refresh_period: HZ120,
+        ..Default::default()
+    })
 }
 
 #[test]
-fn the_coolest_compatible_panel_mode_is_selected() {
-    let modes = [60.0, 90.0, 120.0, 144.0];
-    assert_eq!(best_display_mode(&modes, 30.0), Some(60.0));
-    assert_eq!(best_display_mode(&modes, 40.0), Some(120.0));
-    assert_eq!(best_display_mode(&modes, 45.0), Some(90.0));
-    assert_eq!(best_display_mode(&modes, 72.0), Some(144.0));
-    assert_eq!(best_display_mode(&modes, 77.0), Some(144.0));
-    assert_eq!(best_display_mode(&[], 60.0), None);
+fn generated_images_double_a_game_at_half_the_rate() {
+    // About 60 images per second, on a screen that displays 120.
+    let shown = simulate_filled(&mut at_120_hz(), 2, |_| 14_000_000);
+    for pair in shown[100..].windows(2) {
+        assert!((pair[1].0 - pair[0].0 - HZ120).abs() < 1_000, "{pair:?}");
+        assert!((pair[1].1 - pair[0].1 - 0.5).abs() < 1e-3, "{pair:?}");
+    }
+}
+
+/// 40 images per second leave three refreshes for each: two images cannot last the same
+/// time, but what they show goes on at the speed of the clock.
+#[test]
+fn motion_stays_steady_when_images_do_not_last_the_same_time() {
+    for factor in [2, 3, 4] {
+        let shown = simulate_filled(&mut at_120_hz(), factor, |_| 23_000_000);
+        for pair in shown[100..].windows(2) {
+            let time = (pair[1].0 - pair[0].0) as f64 / (3 * HZ120) as f64;
+            let motion = pair[1].1 - pair[0].1;
+            assert!((time - motion).abs() < 1e-3, "{factor}: {pair:?}");
+        }
+        let per_frame = shown.len() as f64 / 600.0;
+        let most = f64::from(factor.min(3));
+        assert!(per_frame > most - 0.1 && per_frame <= most, "{per_frame}");
+    }
+}
+
+#[test]
+fn a_game_as_fast_as_the_screen_needs_no_generated_image() {
+    let shown = simulate_filled(&mut at_120_hz(), 2, |_| 4_000_000);
+    assert_eq!(shown.len(), 600);
+}
+
+#[test]
+fn a_late_frame_still_gets_its_images() {
+    let mut noise = Noise(0x9E37_79B9_7F4A_7C15);
+    let shown = simulate_filled(&mut at_120_hz(), 2, |_| {
+        14_000_000 + (noise.next() * 4e6) as Nanos
+    });
+    assert!(shown.windows(2).all(|pair| pair[1].0 > pair[0].0));
+    assert!(shown.windows(2).all(|pair| pair[1].1 > pair[0].1));
+    // The pacer needs a dozen frames to see that the game is not as fast as the screen.
+    assert!(shown.len() >= 1_200 - 12, "{}", shown.len());
+}
+
+#[test]
+fn nothing_is_generated_across_a_stall() {
+    let mut pacer = at_120_hz();
+    simulate_filled(&mut pacer, 2, |_| 14_000_000);
+    let later = 1_000_000_000_000;
+    assert_eq!(pacer.plan_filled(later, 2).len(), 1);
+    assert_eq!(pacer.plan_filled(later + 14_000_000, 2).len(), 2);
 }

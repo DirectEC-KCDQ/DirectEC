@@ -46,6 +46,10 @@ extern "C" {
 static INITIALISE: extern "C" fn() = initialise;
 
 extern "C" fn initialise() {
+    crate::refused::install();
+    if let Some(value) = std::env::var_os("DIRECTEC_SSBS") {
+        crate::speculation::allow(value == "1");
+    }
     // Resolved now because `dlsym` takes the linker lock, which may be held by
     // another thread when a forked child calls `posix_spawn`.
     next(&NEXT_REALPATH, c"realpath");

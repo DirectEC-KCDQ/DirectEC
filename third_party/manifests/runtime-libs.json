@@ -1,0 +1,174 @@
+{
+  "schema": 1,
+  "version": "runtime-libs-1",
+  "roots": [
+    "libffi.so",
+    "libandroid-support.so",
+    "libfreetype.so",
+    "libfontconfig.so",
+    "libc++_shared.so",
+    "libxml2.so.16",
+    "libgnutls.so",
+    "libgmp.so",
+    "libgcrypt.so"
+  ],
+  "files": {
+    "etc/fonts/fonts.conf": "fonts.conf"
+  },
+  "packages": [
+    {
+      "package": "brotli",
+      "version": "1.2.1",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/b/brotli/brotli_1.2.1_aarch64.deb",
+      "sha256": "4fba29438b2b44f8470d52173b4548e938542dc2fc632f8699be5a284cbb9485"
+    },
+    {
+      "package": "fontconfig",
+      "version": "2.18.4",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/fontconfig/fontconfig_2.18.4_aarch64.deb",
+      "sha256": "c0e36ace6e698259bb362925f377e0c3d728079ee124d7c3655de6900da43b10"
+    },
+    {
+      "package": "freetype",
+      "version": "2.15.0",
+      "license": "FTL",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/f/freetype/freetype_2.15.0_aarch64.deb",
+      "sha256": "fe217807b22aa40029874eb1d9e01b89a01b5f1e4f0556c4de9c8e83c4db4256"
+    },
+    {
+      "package": "libandroid-support",
+      "version": "29-1",
+      "license": "Apache-2.0 AND MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_aarch64.deb",
+      "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517"
+    },
+    {
+      "package": "libbz2",
+      "version": "1.0.8-8",
+      "license": "bzip2-1.0.6",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libb/libbz2/libbz2_1.0.8-8_aarch64.deb",
+      "sha256": "4335d7f060650b0aabef545d1334c2f9f280223d5962e13c24a00ec934b794ba"
+    },
+    {
+      "package": "libc++",
+      "version": "30",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_aarch64.deb",
+      "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
+    },
+    {
+      "package": "libexpat",
+      "version": "2.11.0",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libexpat/libexpat_2.11.0_aarch64.deb",
+      "sha256": "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1"
+    },
+    {
+      "package": "libffi",
+      "version": "3.8.3",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libf/libffi/libffi_3.8.3_aarch64.deb",
+      "sha256": "b02d4d1ce52c70c621f2c550d4b79b465b5ab4b89a0f29719657ccef946de73b"
+    },
+    {
+      "package": "libgcrypt",
+      "version": "1.12.5",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgcrypt/libgcrypt_1.12.5_aarch64.deb",
+      "sha256": "19dee7e1f3ca311bdda80a5c2ef01feaeb2b081046a1f840df976200f56bba23"
+    },
+    {
+      "package": "libgmp",
+      "version": "6.3.0-2",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgmp/libgmp_6.3.0-2_aarch64.deb",
+      "sha256": "5a3c1325638946ca212ddcb89bffb2c4459b4c90757d6e69f820e176534037fa"
+    },
+    {
+      "package": "libgnutls",
+      "version": "3.8.14",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgnutls/libgnutls_3.8.14_aarch64.deb",
+      "sha256": "bbbf782408c4e006fab1267e75ad1f1380ecffba1075c830362566b2a6dd77f5"
+    },
+    {
+      "package": "libgpg-error",
+      "version": "1.61",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libg/libgpg-error/libgpg-error_1.61_aarch64.deb",
+      "sha256": "452afa22fe36e4d79679e91eae6e22855dd1f855e2a7e1840736279b26611d8f"
+    },
+    {
+      "package": "libiconv",
+      "version": "1.19.1",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libiconv/libiconv_1.19.1_aarch64.deb",
+      "sha256": "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1"
+    },
+    {
+      "package": "libidn2",
+      "version": "2.3.8-1",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libidn2/libidn2_2.3.8-1_aarch64.deb",
+      "sha256": "a450a1ba25759ebf78738484a3efee316c51a1fe7bafb0b01a68e2c058a91020"
+    },
+    {
+      "package": "libnettle",
+      "version": "4.0+really3.10.2",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libn/libnettle/libnettle_4.0+really3.10.2_aarch64.deb",
+      "sha256": "f2d2a84083e66beab642e88496eb16976ccdb12d1278466e687f01431db8a5fb"
+    },
+    {
+      "package": "libpng",
+      "version": "1.6.59",
+      "license": "libpng-2.0",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libp/libpng/libpng_1.6.59_aarch64.deb",
+      "sha256": "32d61f0b1a60cf7283aa3a80e288737493df2c6b84c8c749606b77c94a10f2b2"
+    },
+    {
+      "package": "libtasn1",
+      "version": "4.21.0",
+      "license": "LGPL-2.1-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libt/libtasn1/libtasn1_4.21.0_aarch64.deb",
+      "sha256": "1d02de3a7e5ef4ff7d893597091176b8ddf135f1ddfacff951f76c18711a7342"
+    },
+    {
+      "package": "libunistring",
+      "version": "1.5",
+      "license": "LGPL-3.0-or-later OR GPL-2.0-or-later",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libu/libunistring/libunistring_1.5_aarch64.deb",
+      "sha256": "8853ca1421d6472046a0683d53084b26db1caa50a3aa2bf6422a1276c7dba69b"
+    },
+    {
+      "package": "libxml2",
+      "version": "2.15.4-1",
+      "license": "MIT",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/libx/libxml2/libxml2_2.15.4-1_aarch64.deb",
+      "sha256": "d315861bbcf716cfb088f53cddab9fb6a96430cc66769f79774cc69c2f53bcff"
+    },
+    {
+      "package": "p11-kit",
+      "version": "0.26.6",
+      "license": "BSD-3-Clause",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/p/p11-kit/p11-kit_0.26.6_aarch64.deb",
+      "sha256": "e6a305edbfcf6a907bd1f09bedbcbbb06ca7784116300bd297a769c971595424"
+    },
+    {
+      "package": "zlib",
+      "version": "1.4",
+      "license": "Zlib",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_aarch64.deb",
+      "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e"
+    },
+    {
+      "package": "zstd",
+      "version": "1.6.0",
+      "license": "BSD-3-Clause",
+      "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zstd/zstd_1.6.0_aarch64.deb",
+      "sha256": "c487af7d68664585cc5187330acc7a7a054614cb742fcbb1d8a62e214bb3368a"
+    }
+  ]
+}

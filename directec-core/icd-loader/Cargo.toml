@@ -1,0 +1,41 @@
+[package]
+name = "directec-icd-loader"
+description = "Vulkan loader opening Android drivers and presenting through the compositor"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.89"
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+name = "directec_vulkan"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["debug", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+directec-bcn = { path = "../bcn" }
+directec-buffer-protocol = { path = "../buffer-protocol", features = ["client"] }
+directec-frame-pacer = { path = "../frame-pacer" }
+directec-optiframegen = { path = "../optiframegen" }
+directec-shader-engine = { path = "../shader-engine" }
+libc.workspace = true
+rustix = { version = "1", features = ["event", "net", "pipe", "time"] }
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-client = "0.31"
+
+[target.'cfg(target_os = "android")'.dependencies]
+directec-hardware-buffer = { path = "../hardware-buffer" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+ash = { version = "0.38", default-features = false, features = ["debug", "loaded", "std"] }
+naga = { version = "31", default-features = false, features = ["wgsl-in", "spv-out"] }
+directec-compositor = { path = "../wayland-compositor" }
+wayland-protocols = { version = "0.32", features = ["client"] }
+
+[lints]
+workspace = true

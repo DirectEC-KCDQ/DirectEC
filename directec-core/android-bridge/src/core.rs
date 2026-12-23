@@ -1,0 +1,1026 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+//! Requests of the application, except those of a running session.
+
+use crate::shaders;
+use directec_auto_profiler::{
+    find_cover, find_executables, icon, inspect, product_name, GameReport, Hardware, PeError,
+    ProfileDb, ProfileError, Settings,
+};
+use directec_components::{Error as ComponentError, InstallRequest, Kind, Progress, Store};
+use directec_epic::Epic;
+use directec_runtime::{plan, LaunchPlan, Layout, Missing, Prefix, Stack, Target};
+use directec_saves::{Error as SaveError, Place, Reason, Vault};
+#[cfg(target_os = "android")]
+use directec_session::tasks;
+use directec_shader_delivery::Error as ShaderError;
+use directec_steam::{app_of, Speed, Steam};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// `code` is translated by the application, `detail` is for the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Failure {
+    pub code: &'static str,
+    pub detail: String,
+}
+
+impl Failure {
+    pub fn new(code: &'static str, detail: impl ToString) -> Self {
+        Self {
+            code,
+            detail: detail.to_string(),
+        }
+    }
+}
+
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        let code = match error.kind() {
+            io::ErrorKind::NotFound => "not-found",
+            io::ErrorKind::PermissionDenied => "permission-denied",
+            io::ErrorKind::StorageFull => "storage-full",
+            _ => "io",
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<ComponentError> for Failure {
+    fn from(error: ComponentError) -> Self {
+        let code = match error {
+            ComponentError::Io(error) => return error.into(),
+            ComponentError::UnknownFormat => "unknown-format",
+            ComponentError::UnsafePath(_) => "unsafe-archive",
+            ComponentError::TooLarge(_) => "archive-too-large",
+            ComponentError::HashMismatch { .. } => "hash-mismatch",
+            ComponentError::NoWayland => "wine-without-wayland",
+            ComponentError::BadMetadata(_) | ComponentError::MissingFile(_) => "bad-package",
+            ComponentError::UnsupportedKind(_) => "unsupported-component",
+            ComponentError::NotInstalled(_) => "not-installed",
+            ComponentError::Cancelled => "cancelled",
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<SaveError> for Failure {
+    fn from(error: SaveError) -> Self {
+        let code = match error {
+            SaveError::Io(error) => return error.into(),
+            SaveError::Unknown(_) => "not-found",
+            SaveError::Damaged(_) => "damaged-save",
+            SaveError::BadArchive(_) => "bad-save-archive",
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<ShaderError> for Failure {
+    fn from(error: ShaderError) -> Self {
+        let code = match error {
+            ShaderError::Io(error) => return error.into(),
+            ShaderError::NothingToShare => "nothing-to-share",
+            ShaderError::BadSignature => "bad-signature",
+            _ => "bad-shaders",
+        };
+        Self::new(code, error)
+    }
+}
+
+impl From<ProfileError> for Failure {
+    fn from(error: ProfileError) -> Self {
+        Self::new("bad-profile", error)
+    }
+}
+
+impl From<PeError> for Failure {
+    fn from(error: PeError) -> Self {
+        match error {
+            PeError::Io(error) => error.into(),
+            error => Self::new("not-a-program", error),
+        }
+    }
+}
+
+impl From<Missing> for Failure {
+    fn from(missing: Missing) -> Self {
+        Self::new("missing-component", missing)
+    }
+}
+
+/// A launch, as asked by the application.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SessionRequest {
+    pub target: Target,
+    pub settings: Settings,
+    /// Name of the Windows environment: one per game, or shared.
+    pub prefix: String,
+    /// Name of the caches.
+    pub fingerprint: String,
+    /// Name of the graphics processor.
+    pub gpu: String,
+    /// Fingerprint of the system.
+    #[serde(default)]
+    pub build: String,
+}
+
+/// What Windows needs to know about the phone.
+#[derive(Debug, Deserialize)]
+pub struct Phone {
+    /// XKB name of the layout of its keyboard.
+    pub keyboard: String,
+    /// Name of its language, as `fr-FR`.
+    pub language: String,
+    /// Servers of names of its network.
+    pub dns: Vec<String>,
+}
+
+impl Phone {
+    /// The choices of the player come first.
+    pub fn complete(&self, settings: &mut Settings) {
+        if settings.language.is_empty() {
+            settings.language.clone_from(&self.language);
+        }
+        if !self.dns.is_empty() {
+            let servers = settings.env.entry("DIRECTEC_DNS".into());
+            servers.or_insert_with(|| self.dns.join(","));
+        }
+    }
+}
+
+/// An installation followed from another thread.
+#[derive(Default)]
+struct Job {
+    stage: Mutex<&'static str>,
+    bytes: AtomicU64,
+    is_cancelled: AtomicBool,
+}
+
+pub struct Core {
+    layout: Layout,
+    store: Store,
+    profiles: ProfileDb,
+    jobs: Mutex<HashMap<String, Arc<Job>>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read<T: DeserializeOwned>(request: &str) -> Result<T, Failure> {
+    serde_json::from_str(request).map_err(|error| Failure::new("bad-request", error))
+}
+
+pub(crate) fn answer(value: impl Serialize) -> Result<Value, Failure> {
+    serde_json::to_value(value).map_err(|error| Failure::new("internal", error))
+}
+
+/// Names become folders: nothing may lead outside of the one of DirectEC.
+pub(crate) fn check_name(name: &str) -> Result<&str, Failure> {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    if name.is_empty() || name.len() > 64 || !name.chars().all(is_plain) {
+        return Err(Failure::new(
+            "bad-request",
+            format!("invalid name: {name:?}"),
+        ));
+    }
+    Ok(name)
+}
+
+fn remove_folder(path: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Size of the files of a folder. Links are not followed.
+fn folder_size(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => folder_size(&entry.path()),
+            Ok(kind) if kind.is_file() => entry.metadata().map_or(0, |metadata| metadata.len()),
+            _ => 0,
+        })
+        .sum()
+}
+
+impl Core {
+    /// `files` is `Context.getFilesDir()`, `native_libs` is
+    /// `ApplicationInfo.nativeLibraryDir`.
+    pub fn new(files: &str, native_libs: &str) -> Result<Self, Failure> {
+        let layout = Layout::new(files, native_libs);
+        Ok(Self {
+            store: Store::open(layout.components())?,
+            profiles: ProfileDb::builtin()?,
+            jobs: Mutex::default(),
+            layout,
+        })
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Answers `{"ok": …}` or `{"error": {"code": …, "detail": …}}`. May last as
+    /// long as an installation.
+    pub fn call(&self, method: &str, request: &str) -> String {
+        match self.dispatch(method, request) {
+            Ok(value) => json!({ "ok": value }),
+            Err(failure) => json!({ "error": failure }),
+        }
+        .to_string()
+    }
+
+    fn dispatch(&self, method: &str, request: &str) -> Result<Value, Failure> {
+        #[derive(Deserialize)]
+        struct ComponentId {
+            kind: Kind,
+            id: String,
+        }
+        #[derive(Deserialize)]
+        struct JobName {
+            job: String,
+        }
+        #[derive(Deserialize)]
+        struct Location {
+            path: PathBuf,
+        }
+        #[derive(Deserialize)]
+        struct Question {
+            game: GameReport,
+            hardware: Hardware,
+            #[serde(default)]
+            player: Map<String, Value>,
+        }
+        #[derive(Deserialize)]
+        struct Data {
+            prefix: String,
+            fingerprint: String,
+        }
+
+        #[derive(Deserialize)]
+        struct SteamSpeed {
+            speed: Speed,
+        }
+
+        #[derive(Deserialize)]
+        struct Artwork {
+            folder: PathBuf,
+            executable: String,
+            /// Where the icon is written.
+            icon: PathBuf,
+        }
+
+        match method {
+            "components/list" => answer(self.store.list()?),
+            "components/install" => self.install(read(request)?),
+            "modules/list" => answer(directec_components::modules()),
+            "components/remove" => {
+                let ComponentId { kind, id } = read(request)?;
+                answer(self.store.remove(kind, &id)?)
+            }
+            "jobs/progress" => {
+                let JobName { job } = read(request)?;
+                let job = lock(&self.jobs).get(&job).cloned();
+                Ok(job.map_or(Value::Null, |job| {
+                    json!({
+                        "stage": *lock(&job.stage),
+                        "bytes": job.bytes.load(Ordering::Relaxed),
+                    })
+                }))
+            }
+            "jobs/cancel" => {
+                let JobName { job } = read(request)?;
+                if let Some(job) = lock(&self.jobs).get(&job) {
+                    job.is_cancelled.store(true, Ordering::Relaxed);
+                }
+                Ok(Value::Null)
+            }
+            "games/find" => {
+                let Location { path } = read(request)?;
+                answer(find_executables(&path)?)
+            }
+            "games/inspect" => {
+                let Location { path } = read(request)?;
+                let report = inspect(&path)?;
+                let blocked: Vec<_> = report
+                    .anti_cheats
+                    .iter()
+                    .filter(|anti_cheat| anti_cheat.needs_kernel_driver())
+                    .collect();
+                Ok(json!({
+                    "is_32bit": report.is_32bit(),
+                    "main_api": report.main_api(),
+                    "impossible_anti_cheats": blocked,
+                    "game": report,
+                }))
+            }
+            "games/resolve" => {
+                let question: Question = read(request)?;
+                answer(self.profiles.resolve(
+                    &question.game,
+                    &question.hardware,
+                    &question.player,
+                )?)
+            }
+            "games/artwork" => {
+                let game: Artwork = read(request)?;
+                self.artwork(&game.folder, &game.executable, &game.icon)
+            }
+            "steam/status" => Ok(self.steam_status()),
+            "epic/status" => Ok(self.epic_status()),
+            "steam/speed" => {
+                let choice: SteamSpeed = read(request)?;
+                if let Some(steam) = Steam::open(self.steam_folder()) {
+                    steam.set_download_speed(choice.speed)?;
+                }
+                Ok(Value::Null)
+            }
+            "steam/achievements" => {
+                let question: SteamGame = read(request)?;
+                Ok(self.steam_achievements(&question))
+            }
+            #[cfg(target_os = "android")]
+            "tasks/list" => answer(tasks::list()),
+            #[cfg(target_os = "android")]
+            "tasks/threads" => answer(tasks::threads(read::<TaskChoice>(request)?.id)?),
+            #[cfg(target_os = "android")]
+            "tasks/stack" => {
+                let TaskThread { id, thread } = read(request)?;
+                answer(tasks::stack(id, thread)?)
+            }
+            #[cfg(target_os = "android")]
+            "tasks/end" => answer(tasks::end(read::<TaskChoice>(request)?.id)?),
+            #[cfg(target_os = "android")]
+            "tasks/priority" => {
+                let TaskPriority { id, priority } = read(request)?;
+                answer(tasks::set_priority(id, priority)?)
+            }
+            "saves/list" => answer(self.vault(&read::<Saves>(request)?.prefix)?.list()),
+            "saves/keep" => {
+                let saves: Saves = read(request)?;
+                let vault = self.vault(&saves.prefix)?;
+                answer(vault.keep(&self.place(&saves)?, Reason::Session)?)
+            }
+            "saves/restore" => {
+                let saves: Saves = read(request)?;
+                let vault = self.vault(&saves.prefix)?;
+                answer(vault.restore(&self.place(&saves)?, saves.id)?)
+            }
+            "saves/export" => {
+                let saves: Saves = read(request)?;
+                let file = std::fs::File::create(&saves.archive)?;
+                answer(self.vault(&saves.prefix)?.export(saves.id, file)?)
+            }
+            "saves/import" => {
+                let saves: Saves = read(request)?;
+                let file = std::fs::File::open(&saves.archive)?;
+                answer(self.vault(&saves.prefix)?.import(file)?)
+            }
+            "saves/forget" => {
+                let saves: Saves = read(request)?;
+                answer(remove_folder(&self.saves(&saves.prefix)?)?)
+            }
+            "games/usage" => {
+                let data: Data = read(request)?;
+                let prefix = self.layout.prefixes().join(check_name(&data.prefix)?);
+                let cache = self.layout.cache(check_name(&data.fingerprint)?);
+                Ok(json!({
+                    "prefix": folder_size(&prefix),
+                    "cache": folder_size(&cache),
+                }))
+            }
+            "games/clear-cache" => {
+                let data: Data = read(request)?;
+                let cache = self.layout.cache(check_name(&data.fingerprint)?);
+                answer(remove_folder(&cache)?)
+            }
+            "games/forget" => {
+                let data: Data = read(request)?;
+                let prefix = self.layout.prefixes().join(check_name(&data.prefix)?);
+                let cache = self.layout.cache(check_name(&data.fingerprint)?);
+                remove_folder(&prefix)?;
+                answer(remove_folder(&cache)?)
+            }
+            "storage/usage" => {
+                let environments =
+                    folder_size(&self.layout.prefixes()) + folder_size(&self.layout.models());
+                Ok(json!({
+                    "components": folder_size(&self.layout.components()),
+                    "environments": environments,
+                    "saves": folder_size(&self.all_saves()),
+                    "caches": folder_size(&self.layout.caches()),
+                }))
+            }
+            "storage/clear-caches" => answer(remove_folder(&self.layout.caches())?),
+            "shaders/status" => shaders::status(self, &read(request)?),
+            "shaders/offer" => shaders::offer(self, &read(request)?),
+            "shaders/receive" => shaders::receive(self, &read(request)?),
+            "shaders/export" => shaders::export(self, &read(request)?),
+            "shaders/delete" => shaders::delete(self, &read(request)?),
+            "session/preview" => answer(self.preview(&read(request)?)?),
+            #[cfg(target_os = "android")]
+            "hardware/probe" => answer(crate::hardware::probe()),
+            _ => Err(Failure::new("unknown-method", method)),
+        }
+    }
+
+    fn install(&self, request: Install) -> Result<Value, Failure> {
+        let job = Arc::new(Job::default());
+        lock(&self.jobs).insert(request.job.clone(), job.clone());
+        let result = self.store.install(
+            &InstallRequest {
+                archive: &request.archive,
+                expected_sha256: request.sha256.as_deref(),
+                label: request.label.as_deref(),
+                kind_hint: request.kind,
+            },
+            &mut |progress| {
+                *lock(&job.stage) = match progress {
+                    Progress::Verifying => "verifying",
+                    Progress::Unpacking { bytes } => {
+                        job.bytes.store(bytes, Ordering::Relaxed);
+                        "unpacking"
+                    }
+                    Progress::Finishing => "finishing",
+                };
+                !job.is_cancelled.load(Ordering::Relaxed)
+            },
+        );
+        lock(&self.jobs).remove(&request.job);
+        answer(result?)
+    }
+
+    /// What the files of a game say about it. The application asks for the
+    /// picture elsewhere if there is none.
+    fn artwork(&self, folder: &Path, executable: &str, to: &Path) -> Result<Value, Failure> {
+        let program = folder.join(executable);
+        let app = app_of(folder);
+        let steam = Steam::open(self.steam_folder());
+        let picture =
+            find_cover(folder, executable).or_else(|| steam.as_ref()?.cover(app?, STEAM_LANGUAGE));
+        let has_icon = match icon(&program) {
+            Some(png) => std::fs::write(to, png).map(|()| true)?,
+            None => false,
+        };
+        Ok(json!({
+            "name": product_name(&program),
+            "steam_app": app,
+            "picture": picture,
+            "has_icon": has_icon,
+        }))
+    }
+
+    fn steam_folder(&self) -> PathBuf {
+        let prefix = self.layout.prefixes().join(STEAM_PREFIX);
+        prefix.join("drive_c/Program Files (x86)/Steam")
+    }
+
+    /// The Steam client and its games, without the least information about its
+    /// account.
+    fn steam_status(&self) -> Value {
+        let Some(steam) = Steam::open(self.steam_folder()) else {
+            return json!({ "is_installed": false, "apps": [] });
+        };
+        let prefix = Prefix::new(self.layout.prefixes().join(STEAM_PREFIX));
+        let apps = steam.apps(&|path| prefix.locate(path));
+        let apps: Vec<Value> = apps
+            .iter()
+            .map(|app| json!({ "app": app, "picture": steam.cover(app.id, STEAM_LANGUAGE) }))
+            .collect();
+        json!({ "is_installed": true, "program": steam.program(), "apps": apps })
+    }
+
+    /// The Epic Games launcher and its games, without its account.
+    fn epic_status(&self) -> Value {
+        let prefix = self.layout.prefixes().join(EPIC_PREFIX);
+        let Some(epic) = Epic::open(prefix.join("drive_c")) else {
+            return json!({ "is_installed": false, "apps": [] });
+        };
+        let prefix = Prefix::new(prefix);
+        let apps = epic.apps(&|path| prefix.locate(path));
+        json!({ "is_installed": true, "program": epic.program(), "apps": apps })
+    }
+
+    /// Null if nothing was written since `after`: a session asks often.
+    fn steam_achievements(&self, question: &SteamGame) -> Value {
+        let Some(steam) = Steam::open(self.steam_folder()) else {
+            return Value::Null;
+        };
+        let changed = steam.last_achievement_change(question.app).unwrap_or(0);
+        if question.after.is_some_and(|after| changed <= after) {
+            return Value::Null;
+        }
+        let languages: Vec<&str> = question.languages.iter().map(String::as_str).collect();
+        let achievements = steam.achievements(question.app, &languages);
+        json!({ "changed": changed, "achievements": achievements })
+    }
+
+    fn saves(&self, prefix: &str) -> Result<PathBuf, Failure> {
+        Ok(self.all_saves().join(check_name(prefix)?))
+    }
+
+    fn all_saves(&self) -> PathBuf {
+        self.layout.files.join("saves")
+    }
+
+    pub fn vault(&self, prefix: &str) -> Result<Vault, Failure> {
+        Ok(Vault::new(self.saves(prefix)?))
+    }
+
+    fn place(&self, saves: &Saves) -> Result<Place, Failure> {
+        Ok(Place {
+            prefix: self.layout.prefixes().join(check_name(&saves.prefix)?),
+            game: saves.folder.clone(),
+        })
+    }
+
+    pub fn stack(&self, request: &SessionRequest) -> Result<Stack, Failure> {
+        let hardware = Hardware {
+            gpu: request.gpu.clone(),
+            ..Hardware::default()
+        };
+        let installed = self.store.list()?;
+        Ok(Stack::select(
+            &installed,
+            &request.settings,
+            hardware.gpu_family(),
+        )?)
+    }
+
+    /// Folder of the Windows environment of a request.
+    pub fn prefix(&self, request: &SessionRequest) -> Result<PathBuf, Failure> {
+        check_name(&request.fingerprint)?;
+        Ok(self.layout.prefixes().join(check_name(&request.prefix)?))
+    }
+
+    /// What would be run, for the curious.
+    fn preview(&self, request: &SessionRequest) -> Result<LaunchPlan, Failure> {
+        Ok(plan(
+            &self.layout,
+            &self.stack(request)?,
+            &request.settings,
+            &self.prefix(request)?,
+            &request.fingerprint,
+            &request.target,
+        ))
+    }
+}
+
+/// Size of the monitor shown to Windows. It is stretched to the panel by the
+/// display hardware, at no cost.
+pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
+    let scale = i64::from(settings.render_scale.clamp(33, 200));
+    let length = |chosen: u32, panel: i32| {
+        let full = match i64::from(chosen) {
+            0 => i64::from(panel),
+            chosen => chosen,
+        };
+        // Video modes have even sizes.
+        let scaled = (full * scale / 100) & !1;
+        i32::try_from(scaled.clamp(320, 7680)).unwrap_or(1920)
+    };
+    (
+        length(settings.width, panel.0),
+        length(settings.height, panel.1),
+    )
+}
+
+#[derive(Deserialize)]
+struct SteamGame {
+    app: u32,
+    /// As Steam names them, the best first.
+    languages: Vec<String>,
+    /// Only what was written later is of interest, in milliseconds since 1970.
+    #[serde(default)]
+    after: Option<u64>,
+}
+
+/// A program of the session, by its number in Android.
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct TaskChoice {
+    id: i32,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct TaskThread {
+    id: i32,
+    thread: i32,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct TaskPriority {
+    id: i32,
+    priority: tasks::Priority,
+}
+
+/// The Windows environment that holds the Steam client and its games.
+const STEAM_PREFIX: &str = "steam";
+/// The one of the Epic Games launcher.
+const EPIC_PREFIX: &str = "epic";
+/// As Steam names it in its files.
+const STEAM_LANGUAGE: &str = "french";
+
+/// Each request uses a part of it.
+#[derive(Deserialize)]
+struct Saves {
+    prefix: String,
+    /// Where the game is installed.
+    folder: Option<PathBuf>,
+    #[serde(default)]
+    id: u64,
+    #[serde(default)]
+    archive: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct Install {
+    /// Chosen by the application to follow the progress.
+    job: String,
+    archive: PathBuf,
+    /// Mandatory for downloads.
+    sha256: Option<String>,
+    label: Option<String>,
+    kind: Option<Kind>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    struct Fixture {
+        core: Core,
+        directory: tempfile::TempDir,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let directory = tempfile::tempdir().unwrap();
+            let files = directory.path().join("files");
+            let core = Core::new(files.to_str().unwrap(), "/lib").unwrap();
+            Self { core, directory }
+        }
+
+        fn call(&self, method: &str, request: Value) -> Result<Value, String> {
+            let text = self.core.call(method, &request.to_string());
+            let mut answer: Value = serde_json::from_str(&text).unwrap();
+            match answer.get_mut("ok") {
+                Some(value) => Ok(value.take()),
+                None => Err(answer["error"]["code"].as_str().unwrap().to_owned()),
+            }
+        }
+
+        fn archive(&self, name: &str, files: &[(&str, &str)]) -> PathBuf {
+            let path = self.directory.path().join(name);
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for (name, content) in files {
+                let options = zip::write::SimpleFileOptions::default();
+                zip.start_file(*name, options).unwrap();
+                zip.write_all(content.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        }
+    }
+
+    #[test]
+    fn windows_follows_the_phone_unless_the_player_decided() {
+        let phone: Phone = serde_json::from_str(
+            r#"{"keyboard":"fr","language":"fr-FR","dns":["192.168.1.1","2001:db8::1"]}"#,
+        )
+        .unwrap();
+        let mut settings = Settings::default();
+        phone.complete(&mut settings);
+        assert_eq!(settings.language, "fr-FR");
+        assert_eq!(settings.env["DIRECTEC_DNS"], "192.168.1.1,2001:db8::1");
+
+        settings.language = "ja-JP".into();
+        settings.env.insert("DIRECTEC_DNS".into(), "9.9.9.9".into());
+        phone.complete(&mut settings);
+        assert_eq!(settings.language, "ja-JP");
+        assert_eq!(settings.env["DIRECTEC_DNS"], "9.9.9.9");
+    }
+
+    const DXVK: &str = r#"{"type":"DXVK","versionName":"3.2.1","files":[
+        {"source":"system32/d3d9.dll","target":"${system32}/d3d9.dll"}]}"#;
+    const WINE: &str = r#"{"type":"Proton","versionName":"11","files":[],
+        "wine":{"binPath":"bin","libPath":"lib"}}"#;
+
+    fn session(executable: &str) -> Value {
+        json!({
+            "target": { "type": "program", "folder": "/games/dmc4", "executable": executable },
+            "settings": { "fps_cap": 60 },
+            "prefix": "dmc4",
+            "fingerprint": "0123abcd",
+            "gpu": "Adreno (TM) 840",
+        })
+    }
+
+    #[test]
+    fn every_module_comes_from_the_catalogue() {
+        let modules = Fixture::new().call("modules/list", json!({})).unwrap();
+        let catalog = include_str!("../../../third_party/manifests/catalog.json");
+        let catalog: Value = serde_json::from_str(catalog).unwrap();
+        let entries = catalog["components"].as_array().unwrap();
+        let modules = modules.as_array().unwrap();
+        assert!(!modules.is_empty());
+        for package in modules
+            .iter()
+            .flat_map(|m| m["packages"].as_array().unwrap())
+        {
+            let entry = entries.iter().find(|entry| &entry["id"] == package);
+            let entry = entry.unwrap_or_else(|| panic!("{package} is not in the catalogue"));
+            assert_eq!(entry["kind"], "windows-modules");
+        }
+    }
+
+    #[test]
+    fn components_come_and_go() {
+        let f = Fixture::new();
+        assert_eq!(f.call("components/list", json!({})).unwrap(), json!([]));
+        let archive = f.archive(
+            "dxvk.wcp",
+            &[("profile.json", DXVK), ("system32/d3d9.dll", "MZ")],
+        );
+        let mut request = json!({ "job": "1", "archive": archive, "sha256": "00" });
+        assert_eq!(
+            f.call("components/install", request.clone()).unwrap_err(),
+            "hash-mismatch"
+        );
+        request["sha256"] = Value::Null;
+        let installed = f.call("components/install", request).unwrap();
+        assert_eq!(installed["kind"], "dxvk");
+        assert_eq!(installed["imported"], true);
+        // The job is over.
+        let progress = f.call("jobs/progress", json!({ "job": "1" }));
+        assert_eq!(progress.unwrap(), Value::Null);
+
+        let id = json!({ "kind": "dxvk", "id": installed["id"] });
+        f.call("components/remove", id.clone()).unwrap();
+        assert_eq!(
+            f.call("components/remove", id).unwrap_err(),
+            "not-installed"
+        );
+    }
+
+    #[test]
+    fn a_launch_can_be_previewed() {
+        let f = Fixture::new();
+        assert_eq!(
+            f.call("session/preview", session("a.exe")).unwrap_err(),
+            "missing-component"
+        );
+        let archive = f.archive(
+            "wine.wcp",
+            &[
+                ("profile.json", WINE),
+                ("bin/wineserver", ""),
+                ("lib/wine/aarch64-unix/winewayland.so", ""),
+            ],
+        );
+        f.call(
+            "components/install",
+            json!({ "job": "1", "archive": archive }),
+        )
+        .unwrap();
+        let plan = f.call("session/preview", session("a.exe")).unwrap();
+        assert_eq!(plan["arguments"][1], "G:\\a.exe");
+        assert_eq!(plan["working_directory"], "/games/dmc4");
+    }
+
+    #[test]
+    fn names_cannot_leave_the_folder_of_directec() {
+        let f = Fixture::new();
+        let outside = f.directory.path().join("photos");
+        std::fs::create_dir(&outside).unwrap();
+        for name in ["../../photos", "", ".", "..", "a/b", "a\\b", "é"] {
+            let request = json!({ "prefix": name, "fingerprint": "ok" });
+            assert_eq!(
+                f.call("games/forget", request).unwrap_err(),
+                "bad-request",
+                "{name:?}"
+            );
+        }
+        assert!(outside.exists());
+    }
+
+    #[test]
+    fn caches_are_cleared_without_touching_the_rest() {
+        let f = Fixture::new();
+        let files = f.directory.path().join("files");
+        let usage = || f.call("storage/usage", json!({})).unwrap();
+        let empty = json!({ "components": 0, "environments": 0, "saves": 0, "caches": 0 });
+        assert_eq!(usage(), empty);
+        for (file, size) in [
+            ("components/dxvk/a/d3d11.dll", 1),
+            ("prefixes/dmc4/drive_c/save.dat", 10),
+            ("windows/proton-11/system.reg", 100),
+            ("saves/dmc4/1/a.sav", 1_000),
+            ("cache/0123/gpu/a.bin", 10_000),
+            ("cache/4567/dxvk/b.bin", 10_000),
+        ] {
+            let path = files.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, vec![0; size]).unwrap();
+        }
+        let mut expected =
+            json!({ "components": 1, "environments": 110, "saves": 1_000, "caches": 20_000 });
+        assert_eq!(usage(), expected);
+        f.call("storage/clear-caches", json!({})).unwrap();
+        expected["caches"] = json!(0);
+        assert_eq!(usage(), expected);
+        // Twice does no harm.
+        f.call("storage/clear-caches", json!({})).unwrap();
+    }
+
+    #[test]
+    fn a_forgotten_game_leaves_nothing() {
+        let f = Fixture::new();
+        let files = f.directory.path().join("files");
+        for file in ["prefixes/dmc4/drive_c/save.dat", "cache/0123/gpu/a.bin"] {
+            let path = files.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, [0; 100]).unwrap();
+        }
+        let game = json!({ "prefix": "dmc4", "fingerprint": "0123" });
+        let usage = f.call("games/usage", game.clone()).unwrap();
+        assert_eq!(usage, json!({ "prefix": 100, "cache": 100 }));
+        f.call("games/clear-cache", game.clone()).unwrap();
+        let usage = f.call("games/usage", game.clone()).unwrap();
+        assert_eq!(usage, json!({ "prefix": 100, "cache": 0 }));
+        f.call("games/forget", game.clone()).unwrap();
+        // Twice does no harm.
+        f.call("games/forget", game).unwrap();
+        assert!(!files.join("prefixes/dmc4").exists());
+    }
+
+    fn write(path: PathBuf, content: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn saves_survive_the_removal_of_their_game() {
+        let f = Fixture::new();
+        let folder = f.directory.path().join("game");
+        let profile = f
+            .directory
+            .path()
+            .join("files/prefixes/dmc4/drive_c/users/steamuser/Saved Games/a.sav");
+        write(profile.clone(), "mission 9");
+        write(folder.join("save/1.sav"), "slot");
+        let game = json!({ "prefix": "dmc4", "fingerprint": "0123", "folder": folder });
+        let kept = f.call("saves/keep", game.clone()).unwrap();
+        assert_eq!(kept["files"], 2);
+        assert_eq!(f.call("saves/keep", game.clone()).unwrap(), Value::Null);
+        f.call("games/forget", game.clone()).unwrap();
+        assert!(!profile.exists());
+
+        let mut request = game.clone();
+        request["id"] = f.call("saves/list", game.clone()).unwrap()[0]["id"].take();
+        let archive = f.directory.path().join("saves.zip");
+        request["archive"] = json!(archive);
+        f.call("saves/export", request.clone()).unwrap();
+        // Windows made the environment again.
+        std::fs::create_dir_all(f.directory.path().join("files/prefixes/dmc4")).unwrap();
+        f.call("saves/restore", request.clone()).unwrap();
+        assert_eq!(std::fs::read_to_string(&profile).unwrap(), "mission 9");
+
+        f.call("saves/forget", game.clone()).unwrap();
+        assert_eq!(f.call("saves/list", game).unwrap(), json!([]));
+        assert_eq!(
+            f.call("saves/restore", request.clone()).unwrap_err(),
+            "not-found"
+        );
+        assert_eq!(f.call("saves/import", request.clone()).unwrap()["files"], 2);
+        write(archive, "hello");
+        assert_eq!(
+            f.call("saves/import", request).unwrap_err(),
+            "bad-save-archive"
+        );
+    }
+
+    #[test]
+    fn a_game_of_epic_is_found() {
+        let f = Fixture::new();
+        let status = f.call("epic/status", json!({})).unwrap();
+        assert_eq!(status, json!({ "is_installed": false, "apps": [] }));
+        let drive = f.directory.path().join("files/prefixes/epic/drive_c");
+        let games = drive.join("Program Files/Epic Games");
+        write(
+            games.join("Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe"),
+            "",
+        );
+        write(games.join("Otter/Otter.exe"), "");
+        let manifest = r#"{"AppName":"Otter","DisplayName":"Otter","LaunchExecutable":"Otter.exe",
+            "InstallLocation":"C:\\Program Files\\Epic Games\\otter","bIsIncompleteInstall":false,
+            "CatalogNamespace":"a","CatalogItemId":"b","AppCategories":["games"],"InstallSize":7}"#;
+        write(
+            drive.join("ProgramData/Epic/EpicGamesLauncher/Data/Manifests/1.item"),
+            manifest,
+        );
+        let status = f.call("epic/status", json!({})).unwrap();
+        assert_eq!(status["apps"][0]["id"], "a:b:Otter");
+        assert_eq!(status["apps"][0]["bytes"], 7);
+        let folder = PathBuf::from(status["apps"][0]["folder"].as_str().unwrap());
+        assert!(folder.join("Otter.exe").is_file());
+    }
+
+    #[test]
+    fn a_game_of_steam_is_found_with_its_picture() {
+        let f = Fixture::new();
+        let status = f.call("steam/status", json!({})).unwrap();
+        assert_eq!(status, json!({ "is_installed": false, "apps": [] }));
+        let drive = f.directory.path().join("files/prefixes/steam/drive_c");
+        let steam = drive.join("Program Files (x86)/Steam");
+        write(steam.join("steam.exe"), "");
+        let manifest = r#""AppState" { "appid" "329050" "name" "Devil May Cry 4 Special Edition"
+            "StateFlags" "4" "installdir" "DMC4SE" "LastOwner" "76561198000000001" }"#;
+        write(steam.join("steamapps/appmanifest_329050.acf"), manifest);
+        let picture = steam.join("appcache/librarycache/329050/library_600x900.jpg");
+        write(picture.clone(), "picture");
+        let status = f.call("steam/status", json!({})).unwrap();
+        assert_eq!(status["is_installed"], true);
+        assert!(status["program"].as_str().unwrap().ends_with("steam.exe"));
+        assert_eq!(status["apps"][0]["app"]["id"], 329_050);
+        assert_eq!(status["apps"][0]["app"]["cloud"], "unknown");
+        // Compared as paths: the development host has two separators.
+        let path = |value: &Value| PathBuf::from(value.as_str().unwrap());
+        assert_eq!(path(&status["apps"][0]["picture"]), picture);
+        assert!(!status.to_string().contains("76561198"));
+
+        let config = r#""InstallConfigStore" { "Software" { "Valve" { "Steam" { } } } }"#;
+        write(steam.join("config/config.vdf"), config);
+        f.call("steam/speed", json!({ "speed": "slow" })).unwrap();
+        let config = std::fs::read_to_string(steam.join("config/config.vdf")).unwrap();
+        assert!(config.contains("DownloadThrottleKbps"));
+        let question = json!({ "app": 329_050, "languages": ["french"] });
+        let answer = f.call("steam/achievements", question).unwrap();
+        assert_eq!(answer, json!({ "changed": 0, "achievements": [] }));
+        let again = json!({ "app": 329_050, "languages": [], "after": 0 });
+        assert_eq!(f.call("steam/achievements", again).unwrap(), Value::Null);
+
+        let folder = steam.join("steamapps/common/DMC4SE");
+        write(folder.join("game.exe"), "not really");
+        let game = json!({ "folder": folder, "executable": "game.exe", "icon": "unused" });
+        let artwork = f.call("games/artwork", game.clone()).unwrap();
+        assert_eq!(path(&artwork["picture"]), picture);
+        assert_eq!(artwork["steam_app"], 329_050);
+        assert_eq!(artwork["name"], Value::Null);
+        assert_eq!(artwork["has_icon"], false);
+        // The player's own picture comes first.
+        write(folder.join("cover.png"), "mine");
+        let artwork = f.call("games/artwork", game).unwrap();
+        assert_eq!(path(&artwork["picture"]), folder.join("cover.png"));
+    }
+
+    #[test]
+    fn the_monitor_follows_the_panel_unless_told_otherwise() {
+        let panel = (2688, 1216);
+        let mut settings = Settings::default();
+        assert_eq!(monitor_size(&settings, panel), panel);
+        settings.render_scale = 67;
+        assert_eq!(monitor_size(&settings, panel), (1800, 814));
+        settings.render_scale = 100;
+        (settings.width, settings.height) = (1280, 720);
+        assert_eq!(monitor_size(&settings, panel), (1280, 720));
+        assert_eq!(monitor_size(&Settings::default(), (0, 0)), (320, 320));
+    }
+
+    #[test]
+    fn mistakes_have_a_code() {
+        let f = Fixture::new();
+        let empty = json!({});
+        assert_eq!(
+            f.call("nonsense", empty.clone()).unwrap_err(),
+            "unknown-method"
+        );
+        assert_eq!(f.call("games/find", empty).unwrap_err(), "bad-request");
+        let absent = json!({ "path": f.directory.path().join("absent") });
+        assert_eq!(
+            f.call("games/find", absent.clone()).unwrap_err(),
+            "not-found"
+        );
+        assert_eq!(f.call("games/inspect", absent).unwrap_err(), "not-found");
+        let text = f.directory.path().join("text.exe");
+        std::fs::write(&text, "hello").unwrap();
+        let text = json!({ "path": text });
+        assert_eq!(f.call("games/inspect", text).unwrap_err(), "not-a-program");
+    }
+}

@@ -8,15 +8,29 @@ license. Copies of full license texts must be placed in `licenses/`.
 
 | Component | Upstream URL | Commit / Version | License | Integration Boundary | License File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Box64 / WowBox64 | *(TBD)* | *(TBD)* | MIT | Separate PE DLL (`wowbox64.dll` / `box64ec.dll`) | `licenses/MIT-Box64.txt` |
-| FEX-Emu | *(TBD)* | *(TBD)* | MIT | Separate PE DLL (`libarm64ecfex.dll` / `libwow64fex.dll`) | `licenses/MIT-FEX.txt` |
-| Mesa Turnip / PanVK / RADV Xclipse | *(TBD)* | *(TBD)* | MIT *(check variants in SBOM)* | Dynamically loaded `.so` via clean-room ICD loader | `licenses/MIT-Mesa.txt` |
-| DXVK 3.x | *(TBD)* | *(TBD)* | Zlib / libpng | Separate PE DLL | `licenses/Zlib-DXVK.txt` |
-| D7VK | *(TBD)* | *(TBD)* | Zlib / libpng | Separate PE DLL | `licenses/Zlib-D7VK.txt` |
-| SDL3 | *(TBD)* | 3.4.22 | Zlib | Dynamically loaded host `.so` | `licenses/Zlib-SDL3.txt` |
-| dxil-spirv | *(TBD)* | *(TBD)* | **[À VÉRIFIER dans le LICENSE du commit exact]** | Separate library / PE DLL | `licenses/dxil-spirv.txt` |
-| Oboe | *(TBD)* | *(TBD)* | **[À AUDITER avant gel — Apache 2.0 amont habituel]** | Dynamically loaded / verified in SBOM | `licenses/Oboe.txt` |
-| Fossilize | *(TBD)* | *(TBD)* | **[À AUDITER avant gel — MIT amont habituel]** | Separate tool / library verified in SBOM | `licenses/Fossilize.txt` |
+| Box64 0.4.2 (WowBox64) | https://github.com/ptitSeb/box64 | `7eeb5016493dab4e143d53da50dd47bfb44a9509` | MIT | Separate PE DLL (`wowbox64.dll`) | `licenses/MIT-Box64.txt` |
+| FEX-Emu 2612 | https://github.com/FEX-Emu/FEX | `76adaa0f69d5534cd4d6978983d3a165ae39242c` | MIT | Separate PE DLL (`libarm64ecfex.dll` / `libwow64fex.dll`), built by `tools/build_fex.sh` with `patches/fex` | `licenses/MIT-FEX.txt` |
+| Mesa 26.0.0 (Turnip) | https://gitlab.freedesktop.org/mesa/mesa | `c10cba7efaa003e11c5c832bb2347e55c619ae7a` | MIT; every notice of its sources in `mesa-26.0.0-notices.txt` | Separate `.so`, loaded by the Vulkan loader of DirectEC | `licenses/MIT-Mesa.txt` |
+| DXVK 3.2.1, 3.1.1, 2.7.1, 2.4.1 | https://github.com/doitsujin/dxvk | `83247ae03db742faee609d31619a86dcdbfe0a3e` (3.2.1); the others in `third_party/manifests/catalog.json` | Zlib | Separate PE DLL | `licenses/Zlib-DXVK.txt` |
+| D7VK 2.5 | https://github.com/WinterSnowfall/d7vk | `a17f6b7389ddaf5000a6a919c9040916ec7071ed` | Zlib | Separate PE DLL | `licenses/Zlib-D7VK.txt` |
+| dxil-spirv | https://github.com/HansKristian-Work/dxil-spirv | `7ce4a2d2aae92fd4a078c10a59178bafa0668af0` | MIT | Part of the DLLs of VKD3D-Proton 3.2 | `licenses/MIT-dxil-spirv.txt` |
+| Fossilize | https://github.com/ValveSoftware/Fossilize | `556da9ff7d7616704dda515756219ab1dab693ec` | MIT | Submodule `third_party/fossilize`, unmodified, compiled into `libdirectec_vulkan.so` and `libdirectec_replay.so` | `licenses/MIT-Fossilize.txt` |
+| miniz | https://github.com/richgel999/miniz | copy held by Fossilize | MIT | Compiled with Fossilize | `licenses/MIT-miniz.txt` |
+| RapidJSON | https://github.com/miloyip/rapidjson | `8f4c021fa2f1e001d2376095928fc0532adf2ae6` | MIT *(its `bin/jsonchecker` is not used)* | Headers compiled with Fossilize | `licenses/MIT-RapidJSON.txt` |
+| volk | https://github.com/zeux/volk | `8a2387afabdf1336f132e0a8bf38701df9838130` | MIT | Compiled with Fossilize | `licenses/MIT-volk.txt` |
+| SPIRV-Headers | https://github.com/KhronosGroup/SPIRV-Headers | `496543121ce6419f23d6fa5d7194ba66c36212d2` | MIT | Headers compiled with Fossilize | `licenses/MIT-SPIRV-Headers.txt` |
+| ed25519-dalek | https://github.com/dalek-cryptography/curve25519-dalek | see `directec-core/Cargo.lock` | BSD-3-Clause | Linked into `libdirectec.so` | `licenses/BSD-ed25519-dalek.txt` |
+| lzxd | https://github.com/Lonami/lzxd | see `directec-core/Cargo.lock` | MIT OR Apache-2.0 | Linked into `libdirectec.so` | `licenses/MIT-lzxd.txt` |
+| Outfit (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Outfit.txt` |
+| Montserrat (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, for Russian: Latin and Cyrillic letters only, kept with `fontTools.subset` | `licenses/OFL-Montserrat.txt` |
+| Noto Animated Emoji (thermometer, hourglass, rocket, books, gear) | https://googlefonts.github.io/noto-emoji-animation/ | GIF files compared with fonts.gstatic.com on 2026-12-22 | CC BY 4.0, Google | Pictures of the application, made smaller and converted to WebP | `licenses/CC-BY-4.0.txt` |
+| Animated processor and pointing hand | *supplied by the owner of the project* | *(TBD)* | *(TBD: to be confirmed before a public release)* | `emoji_setup.webp`, `emoji_blocked.webp` | |
+
+The exact sources and every notice of the components hosted by DirectEC are
+published beside them, in the release `components`: `<name>-notices.txt`.
+
+SDL3, Oboe and PRoot are not distributed: DirectEC has its own code for
+controllers (`sdl-shim`) and sound (AAudio), and needs no PRoot.
 
 ## 2. Copyleft Components (Strict Dynamic Linking or Process Isolation)
 
@@ -26,9 +40,10 @@ via the public mirror repository or accompanying source archive.
 
 | Component | Upstream URL | Commit / Version | License | Isolation Rule | Patches Export Path |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Wine / Hangover | *(TBD)* | 11+ | LGPL v2.1+ *(Wine)*; **[Hangover patches à auditer]** | Dynamic linking / separate PE & Unix libs; replaceable | `patches/copyleft-export/wine-hangover/` |
-| VKD3D-Proton | *(TBD)* | 3.2 | LGPL v2.1 | Separate PE DLL; replaceable | `patches/copyleft-export/vkd3d-proton/` |
-| PRoot *(optional fallback)* | *(TBD)* | *(TBD)* | **[À AUDITER — GPL v2+ amont habituel]** | Separate executable process ONLY (mere aggregation) | `patches/copyleft-export/proot/` |
+| Wine of Proton 11 | https://github.com/ValveSoftware/wine | `957ac7cfa4f533fe995b3cccdddf9646b25f16f0` | LGPL v2.1+ | Separate programs and libraries; replaceable. Built by `tools/build_wine.sh`. Holds GStreamer 1.28.10 and FFmpeg 7.1 (LGPL v2.1+) and the libraries they need, listed in `third_party/manifests/sources.json` | `patches/copyleft-export/wine/` |
+| VKD3D-Proton 3.2, 3.1, 2.14.1 | https://github.com/HansKristian-Work/vkd3d-proton | `16ff748bd71a8662ac993fdf66f79370357608c4` (3.2); the others in `third_party/manifests/catalog.json` | LGPL v2.1+ (`licenses/LGPL-VKD3D-Proton.txt`) | Separate PE DLL; replaceable | none: unmodified |
+| Wine Mono 10.4.1 | https://github.com/wine-mono/wine-mono | `9265ad1416e250ba394fbc2903275a30e725b29e` | MIT, LGPL v2.1, MS-PL and Zlib; SharpZipLib: GPL with an exception | Separate PE DLLs, unmodified and replaceable. Not hosted by DirectEC: the phone downloads the file of WineHQ, which publishes the complete source code beside it (`wine-mono-10.4.1-src.tar.xz`) | none: no modification |
+| Libraries of Termux in the application: libgcrypt, GMP, GnuTLS, libgpg-error, libiconv, libidn2, Nettle, libtasn1, libunistring | https://github.com/termux/termux-packages | versions and sources in `third_party/manifests/sources.json` | LGPL v2.1+ or v3+ | Separate shared libraries in `runtime-libs.zip`; replaceable | none: built by Termux. Source code: `runtime-libs-1-source.tar.gz` |
 
 ## 3. High-Risk / Mixed Components (Mandatory Pre-Release Audit)
 
@@ -36,6 +51,7 @@ via the public mirror repository or accompanying source archive.
 | :--- | :--- |
 | Proton 11 - ARM64 fork | Multi-license assembly. Audit exact fork commit line by line before importing any component; export all LGPL/GPL modifications to `patches/copyleft-export/proton/`. |
 | Steam Client / Big Picture | **PROPRIETARY (Valve).** DO NOT commit into this repository or bundle inside the APK. Download strictly client-side from official Valve endpoints. |
+| Microsoft DirectX (June 2010) and Visual C++ redistributables | **PROPRIETARY (Microsoft).** DO NOT commit into this repository, host, or bundle inside the APK. Downloaded by the phone from the servers of Microsoft, at the request of the player. |
 | ACE / EAC & EOS syscall emulation patches | **[AUDIT JURIDIQUE & LICENCE OBLIGATOIRE.]** Verify exact upstream license of every patch (no GPL code linked into proprietary core) and assess publisher ToS / TPM risks before inclusion. |
 
 ## 4. Modification Notice (Zlib / LGPL / GPL Compliance)

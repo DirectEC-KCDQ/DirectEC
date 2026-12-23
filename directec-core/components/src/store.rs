@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use crate::archive::{extract, sha256_file, Limits};
-use crate::{Error, Kind, PackageInfo, Result};
+use crate::{authors, modules, Error, Kind, PackageInfo, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const RECEIPT: &str = "directec.json";
 const STAGING: &str = ".staging";
+/// Name given to a driver that comes without a package.
+const BARE_DRIVER: &str = "vulkan.so";
 
 /// An installed component, as described by its receipt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +110,7 @@ impl Store {
     ) -> Result<Component> {
         let mut unpacked = 0;
         let mut reported = 0;
-        extract(request.archive, staging, self.limits, &mut |bytes| {
+        let mut on_bytes = |bytes| {
             unpacked = bytes;
             // One callback per 4 MiB is plenty for a progress bar.
             if bytes - reported >= 4 << 20 {
@@ -116,12 +119,33 @@ impl Store {
             } else {
                 true
             }
-        })?;
+        };
+        let info = match magic(request.archive)? {
+            [0x7F, b'E', b'L', b'F'] => {
+                unpacked = fs::copy(request.archive, staging.join(BARE_DRIVER))?;
+                Some(bare_driver(&staging.join(BARE_DRIVER), sha256)?)
+            }
+            [b'M', b'Z', ..] => {
+                let info = modules::unpack(request.archive, staging, self.limits, &mut on_bytes)?;
+                // Most of what was read is not kept.
+                unpacked = info.files.iter().try_fold(0, |sum, file| {
+                    fs::metadata(staging.join(&file.source)).map(|m| sum + m.len())
+                })?;
+                Some(info)
+            }
+            _ => {
+                extract(request.archive, staging, self.limits, &mut on_bytes)?;
+                None
+            }
+        };
         if !progress(Progress::Finishing) {
             return Err(Error::Cancelled);
         }
 
-        let mut info = read_metadata(staging, request.kind_hint)?;
+        let mut info = match info {
+            Some(info) => info,
+            None => read_metadata(staging, request.kind_hint)?,
+        };
         if let Some(label) = request.label {
             info.version = label.to_owned();
         }
@@ -191,6 +215,36 @@ fn read_receipt(directory: &Path) -> Option<Component> {
     Some(component)
 }
 
+/// The first bytes of a file, which tell what it is.
+fn magic(path: &Path) -> Result<[u8; 4]> {
+    let mut magic = Vec::new();
+    fs::File::open(path)?.take(4).read_to_end(&mut magic)?;
+    magic.resize(4, 0);
+    Ok([magic[0], magic[1], magic[2], magic[3]])
+}
+
+/// The only libraries that mean something alone are the Vulkan drivers, which
+/// Android finds by their symbol `HMI`.
+fn bare_driver(library: &Path, sha256: &str) -> Result<PackageInfo> {
+    const HEADER: [u8; 6] = *b"\x7fELF\x02\x01";
+    const AARCH64: [u8; 2] = 183u16.to_le_bytes();
+    let bytes = fs::read(library)?;
+    let is_arm64 = bytes.starts_with(&HEADER) && bytes.get(18..20) == Some(&AARCH64[..]);
+    let has = |name: &[u8]| bytes.windows(name.len()).any(|part| part == name);
+    if !is_arm64 || !has(b"\0HMI\0") || !has(b"vulkan") {
+        return Err(Error::UnsupportedKind("shared library".into()));
+    }
+    Ok(PackageInfo {
+        kind: Kind::GpuDriver,
+        version: format!("driver-{}", &sha256[..8]),
+        description: String::new(),
+        files: Vec::new(),
+        wine: None,
+        library: Some(BARE_DRIVER.into()),
+        min_api: None,
+    })
+}
+
 fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
     let read = |name: &str| -> Result<Option<String>> {
         match fs::read(directory.join(name)) {
@@ -216,9 +270,9 @@ fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
             library: None,
             min_api: None,
         }),
-        _ => Err(Error::BadMetadata(
-            "neither profile.json nor meta.json at the archive root".into(),
-        )),
+        _ => authors::read(directory)?.ok_or_else(|| {
+            Error::BadMetadata("neither metadata nor a layout known to DirectEC".into())
+        }),
     }
 }
 
@@ -239,6 +293,13 @@ fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
     for relative in required {
         if !directory.join(relative).exists() {
             return Err(Error::MissingFile(PathBuf::from(relative)));
+        }
+    }
+    if let Some(wine) = &info.wine {
+        // Without it, games would start and never show anything.
+        let driver = Path::new(&wine.lib).join("wine/aarch64-unix/winewayland.so");
+        if !directory.join(driver).exists() {
+            return Err(Error::NoWayland);
         }
     }
     Ok(())
@@ -267,6 +328,7 @@ fn slugify(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Target;
     use std::io::Write;
 
     fn package(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -313,6 +375,82 @@ mod tests {
             store.remove(Kind::Dxvk, &installed.id),
             Err(Error::NotInstalled(_))
         ));
+    }
+
+    #[test]
+    fn archives_of_the_authors_need_no_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let install = |name: &str, files: &[(&str, &str)]| {
+            let archive = package(dir.path(), name, files);
+            store.install(&request(&archive), &mut |_| true)
+        };
+
+        let both = [
+            ("dxvk-9.9/x64/d3d11.dll", "64"),
+            ("dxvk-9.9/x32/d3d11.dll", "32"),
+            ("dxvk-9.9/x32/readme.txt", ""),
+        ];
+        let dxvk = install("dxvk.zip", &both).unwrap();
+        assert_eq!((dxvk.info.kind, dxvk.id.as_str()), (Kind::Dxvk, "dxvk-9.9"));
+        let found: Vec<_> = dxvk
+            .info
+            .files
+            .iter()
+            .map(|f| (f.target, &*f.name))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Target::System32, "d3d11.dll"),
+                (Target::Syswow64, "d3d11.dll")
+            ]
+        );
+        let library = dxvk.path.join(&dxvk.info.files[1].source);
+        assert_eq!(fs::read_to_string(library).unwrap(), "32");
+
+        let vkd3d = [
+            ("vkd3d-proton-9/x86/d3d12.dll", ""),
+            ("vkd3d-proton-9/setup.sh", ""),
+        ];
+        assert_eq!(install("v.zip", &vkd3d).unwrap().info.kind, Kind::Vkd3d);
+        let d7vk = [("d7vk-v9/x32/ddraw.dll", "")];
+        assert_eq!(install("d7.zip", &d7vk).unwrap().info.kind, Kind::D7vk);
+        let mono = [
+            ("wine-mono-9/bin/libmono-2.0-x86_64.dll", ""),
+            ("wine-mono-9/support/winemono-support.msi", ""),
+        ];
+        let mono = install("mono.zip", &mono).unwrap();
+        assert_eq!((mono.info.kind, &*mono.id), (Kind::Mono, "wine-mono-9"));
+
+        for unknown in [
+            [("a/x64/other.dll", ""), ("a/x64/more.dll", "")],
+            [("a/x64/d3d11.dll", ""), ("b/x64/d3d11.dll", "")],
+        ] {
+            let result = install("unknown.zip", &unknown);
+            assert!(matches!(result, Err(Error::BadMetadata(_))), "{result:?}");
+        }
+    }
+
+    #[test]
+    fn a_wine_must_be_able_to_draw() {
+        const PROFILE: &str = r#"{"type":"Wine","versionName":"11",
+            "wine":{"binPath":"bin","libPath":"lib"}}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let install = |driver: &str| {
+            let files = [
+                ("profile.json", PROFILE),
+                ("bin/wineserver", ""),
+                (driver, ""),
+            ];
+            let archive = package(dir.path(), "wine.zip", &files);
+            store.install(&request(&archive), &mut |_| true)
+        };
+        let result = install("lib/wine/aarch64-unix/winex11.so");
+        assert!(matches!(result, Err(Error::NoWayland)), "{result:?}");
+        let wine = install("lib/wine/aarch64-unix/winewayland.so").unwrap();
+        assert_eq!(wine.info.kind, Kind::Wine);
     }
 
     #[test]
@@ -378,5 +516,34 @@ mod tests {
             "mesa-turnip-v27.0.0-a8xx"
         );
         assert_eq!(slugify("***"), "component");
+    }
+
+    #[test]
+    fn a_driver_may_come_as_a_single_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let elf = |machine: u8, content: &[u8]| {
+            let mut bytes = vec![0u8; 64];
+            bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+            bytes[18] = machine;
+            bytes.extend_from_slice(content);
+            let path = dir.path().join("library.so");
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        let driver = elf(183, b"\0HMI\0hw.vulkan");
+        let mut wanted = request(&driver);
+        wanted.label = Some("Turnip 27");
+        let component = store.install(&wanted, &mut |_| true).unwrap();
+        assert_eq!(component.info.kind, Kind::GpuDriver);
+        assert_eq!(component.info.version, "Turnip 27");
+        let library = component.info.library.as_deref().unwrap();
+        assert!(component.path.join(library).exists());
+
+        for path in [elf(62, b"\0HMI\0vulkan"), elf(183, b"\0other\0")] {
+            let result = store.install(&request(&path), &mut |_| true);
+            assert!(matches!(result, Err(Error::UnsupportedKind(_))));
+        }
+        assert_eq!(store.list().unwrap().len(), 1);
     }
 }
