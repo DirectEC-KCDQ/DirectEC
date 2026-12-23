@@ -24,7 +24,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | Outfit (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Outfit.txt` |
 | Montserrat (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, for Russian: Latin and Cyrillic letters only, kept with `fontTools.subset` | `licenses/OFL-Montserrat.txt` |
 | Noto Animated Emoji (thermometer, hourglass, rocket, books, gear) | https://googlefonts.github.io/noto-emoji-animation/ | GIF files compared with fonts.gstatic.com on 2026-12-22 | CC BY 4.0, Google | Pictures of the application, made smaller and converted to WebP | `licenses/CC-BY-4.0.txt` |
-| Animated processor and pointing hand | *supplied by the owner of the project* | *(TBD)* | *(TBD: to be confirmed before a public release)* | `emoji_setup.webp`, `emoji_blocked.webp` | |
+| Fluent Emoji (index pointing up) | https://github.com/microsoft/fluentui-emoji | `1ffb34c752ecf5d402f04cfb4b392c77f57c54bc`, `assets/Index pointing up/Default/3D` | MIT, Microsoft | `emoji_blocked.webp`: made smaller, and animated by DirectEC | `licenses/MIT-Fluent-Emoji.txt` |
 
 The exact sources and every notice of the components hosted by DirectEC are
 published beside them, in the release `components`: `<name>-notices.txt`.
