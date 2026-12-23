@@ -54,6 +54,8 @@ pub struct Image<'a> {
 pub struct Frame<H> {
     pub surface: SurfaceId,
     pub image: Arc<H>,
+    /// Colours of BT.2020 and ST 2084, instead of sRGB.
+    pub is_hdr10: bool,
     /// Sync file signalled when the image is complete.
     pub acquire: Option<OwnedFd>,
     /// Earliest display time in nanoseconds, on `CLOCK_MONOTONIC`.
@@ -413,7 +415,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, ZwpRelativePointerManagerV1, ()>(1, ());
         handle.create_global::<Compositor<P>, WpCursorShapeManagerV1, ()>(2, ());
         handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
-        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(3, ());
+        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(4, ());
         Ok(Self {
             display,
             socket,

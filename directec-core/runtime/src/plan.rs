@@ -471,6 +471,9 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
     // Wine would otherwise offer to download Mono and Gecko in a dialog.
     entries.push(("winemenubuilder.exe".into(), "d".into()));
     entries.push(("mshtml".into(), "d".into()));
+    if !settings.media_codecs {
+        entries.push(("winegstreamer".into(), "d".into()));
+    }
     for (module, order) in &settings.dll_overrides {
         let module = module.trim_end_matches(".dll").to_ascii_lowercase();
         entries.retain(|(m, _)| *m != module);
@@ -486,7 +489,7 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use directec_auto_profiler::FrameGen;
+    use directec_auto_profiler::{AudioBackend, FrameGen};
     use directec_components::{FileMapping, Kind, PackageInfo, Target as FileTarget};
 
     fn component(kind: Kind, id: &str, files: &[&str]) -> Component {
@@ -791,6 +794,34 @@ mod tests {
         // The environment that new games start from does not depend on one game.
         let boot = launch(&settings, &Target::Boot);
         assert!(!boot.environment.contains_key("DIRECTEC_PAGEFILE"));
+    }
+
+    #[test]
+    fn videos_and_the_way_the_sound_goes_out_can_be_changed() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert!(!plan.environment["WINEDLLOVERRIDES"].contains("winegstreamer"));
+        assert_eq!(plan.environment["DIRECTEC_AUDIO"], "aaudio");
+        let settings = Settings {
+            media_codecs: false,
+            audio: AudioBackend::OpenSl,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert!(plan.environment["WINEDLLOVERRIDES"].contains("winegstreamer=d"));
+        assert_eq!(plan.environment["DIRECTEC_AUDIO"], "opensl");
+    }
+
+    #[test]
+    fn hdr10_is_only_there_when_the_player_asks_for_it() {
+        let plan = launch(&Settings::default(), &dmc4());
+        assert!(!plan.environment.contains_key("DIRECTEC_HDR"));
+        let settings = Settings {
+            hdr: true,
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["DIRECTEC_HDR"], "1");
+        assert_eq!(plan.environment["DXVK_HDR"], "1");
     }
 
     #[test]

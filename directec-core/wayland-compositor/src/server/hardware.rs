@@ -20,6 +20,7 @@ pub(super) struct HardwareBuffer<H> {
     /// `None` only until the protocol error disconnects the client.
     image: Option<Arc<H>>,
     size: (i32, i32),
+    is_hdr10: bool,
 }
 
 /// Gives back an image replaced before it was ever displayed.
@@ -48,6 +49,7 @@ impl<H: Send + Sync + 'static> SurfaceState<H> {
             frame: Frame {
                 surface,
                 image,
+                is_hdr10: data.is_hdr10,
                 acquire,
                 target_time,
                 commit: self.commits,
@@ -190,9 +192,16 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
         _: &DisplayHandle,
         init: &mut DataInit<'_, Self>,
     ) {
-        use directec_buffer_manager_v1::Error;
+        use directec_buffer_manager_v1::{Error, Request};
+        let is_hdr10 = matches!(request, Request::CreateHdr10Buffer { .. });
         match request {
-            directec_buffer_manager_v1::Request::CreateBuffer {
+            Request::CreateBuffer {
+                id,
+                socket,
+                width,
+                height,
+            }
+            | Request::CreateHdr10Buffer {
                 id,
                 socket,
                 width,
@@ -204,12 +213,17 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
                     .flatten()
                     .map(Arc::new);
                 let is_valid = image.is_some();
-                init.init(id, HardwareBuffer { image, size });
+                let buffer = HardwareBuffer {
+                    image,
+                    size,
+                    is_hdr10,
+                };
+                init.init(id, buffer);
                 if !is_valid {
                     resource.post_error(Error::InvalidBuffer, "no usable image was received");
                 }
             }
-            directec_buffer_manager_v1::Request::GetSurfaceSync { id, surface } => {
+            Request::GetSurfaceSync { id, surface } => {
                 let surface = surface.data::<SurfaceId>().copied().unwrap_or_default();
                 let sync = init.init(id, surface);
                 let (rate, finishing) = (state.frame_rate, state.finishing);

@@ -9,6 +9,7 @@
 use crate::images::Presented;
 use crate::platform::{block_signals, Buffer};
 use crate::swapchain::Shared;
+use ash::vk;
 use directec_buffer_protocol::client::{
     directec_buffer_manager_v1::DirectecBufferManagerV1,
     directec_surface_sync_v1::{self, DirectecSurfaceSyncV1},
@@ -154,7 +155,7 @@ impl Link {
             registry_queue_init::<Events>(&connection).map_err(|error| error.to_string())?;
         let handle = queue.handle();
         let manager: DirectecBufferManagerV1 = globals
-            .bind(&handle, 1..=3, ())
+            .bind(&handle, 1..=4, ())
             .map_err(|error| format!("not running under DirectEC: {error}"))?;
         let _output: wl_output::WlOutput = globals
             .bind(&handle, 1..=1, ())
@@ -211,6 +212,7 @@ impl Link {
     pub fn create_buffer(
         &self,
         buffer: &Buffer,
+        colours: vk::ColorSpaceKHR,
         (width, height): (i32, i32),
         image: ImageRef,
     ) -> io::Result<wl_buffer::WlBuffer> {
@@ -221,9 +223,12 @@ impl Link {
             None,
         )?;
         buffer.send(ours.as_fd())?;
-        Ok(self
-            .manager
-            .create_buffer(theirs.as_fd(), width, height, &self.queue, image))
+        let (manager, queue, socket) = (&self.manager, &self.queue, theirs.as_fd());
+        Ok(if colours == vk::ColorSpaceKHR::HDR10_ST2084_EXT {
+            manager.create_hdr10_buffer(socket, width, height, queue, image)
+        } else {
+            manager.create_buffer(socket, width, height, queue, image)
+        })
     }
 
     pub fn present(&self, frame: Submission<'_>) -> Result<(), WaylandError> {

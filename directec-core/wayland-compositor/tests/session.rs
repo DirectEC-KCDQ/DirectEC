@@ -288,7 +288,7 @@ impl Session {
             shell: globals.bind(&handle, 1..=3, ()).unwrap(),
             viewporter: globals.bind(&handle, 1..=1, ()).unwrap(),
             seat: globals.bind(&handle, 5..=5, ()).unwrap(),
-            buffers: globals.bind(&handle, 1..=3, ()).unwrap(),
+            buffers: globals.bind(&handle, 4..=4, ()).unwrap(),
             server,
             connection,
             globals,
@@ -375,6 +375,14 @@ impl Session {
         let handle = self.queue.handle();
         self.buffers
             .create_buffer(theirs.as_fd(), 1920, 1080, &handle, ())
+    }
+
+    fn hdr10_image(&self, image: u8) -> wl_buffer::WlBuffer {
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        ours.write_all(&[image]).unwrap();
+        let handle = self.queue.handle();
+        self.buffers
+            .create_hdr10_buffer(theirs.as_fd(), 1920, 1080, &handle, ())
     }
 
     fn show(&self, surface: &wl_surface::WlSurface, width: i32, height: i32, colour: [u8; 4]) {
@@ -765,6 +773,26 @@ fn a_game_whose_window_is_hidden_is_not_left_waiting() {
     assert_eq!((*frame.image, frame.commit), (2, 2));
     assert!(!session.server.wants_vsync());
     drop(sync);
+}
+
+#[test]
+fn each_image_says_what_its_colours_mean() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let images = [
+        session.hardware_image(1),
+        session.hdr10_image(2),
+        session.hardware_image(3),
+    ];
+    let mut shown = Vec::new();
+    for image in &images {
+        surface.attach(Some(image), 0, 0);
+        surface.commit();
+        session.pump();
+        let frame = session.recorder().frames.pop().unwrap();
+        shown.push((*frame.image, frame.is_hdr10));
+    }
+    assert_eq!(shown, [(1, false), (2, true), (3, false)]);
 }
 
 #[test]

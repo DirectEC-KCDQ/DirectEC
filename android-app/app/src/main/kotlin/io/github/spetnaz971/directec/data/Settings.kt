@@ -157,8 +157,13 @@ val engineSettings get() = listOf(
             choice(
                 "ubwc",
                 tr("Compression UBWC (Adreno)"),
-                tr("Économise la mémoire et la batterie. À désactiver si l'image est corrompue."),
+                tr("Économise la mémoire et la batterie. À désactiver si l'image est corrompue. Agit sur le pilote Turnip, pas sur celui du téléphone."),
                 "auto" to tr("Automatique"), "off" to tr("Désactivée"),
+            ),
+            Setting.Toggle(
+                "hdr",
+                "HDR10",
+                tr("Couleurs et lumières plus intenses, pour les jeux qui le proposent dans leurs options et les écrans HDR. Compte au prochain lancement du jeu. À désactiver si l'image paraît délavée ou trop sombre."),
             ),
             choice(
                 "bcn_mode",
@@ -230,8 +235,8 @@ val engineSettings get() = listOf(
             choice(
                 "audio",
                 tr("Sortie audio"),
-                tr("Le pont AAudio a la plus faible latence. DirectAudio est le pilote fourni avec Proton."),
-                "auto" to tr("Automatique"), "alsa-bridge" to "AAudio", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
+                tr("Le pont AAudio a la plus faible latence. OpenSL ES est à essayer si le son craque malgré un grand tampon. DirectAudio est le pilote fourni avec Proton."),
+                "auto" to tr("Automatique"), "alsa-bridge" to "AAudio", "open-sl" to "OpenSL ES", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
             ),
             choice(
                 "audio_buffer_ms",
@@ -263,6 +268,7 @@ val engineSettings get() = listOf(
                 "es-ES" to tr("Espagnol"), "it-IT" to tr("Italien"), "pt-BR" to tr("Portugais"), "ja-JP" to tr("Japonais"),
                 "ko-KR" to tr("Coréen"), "zh-CN" to tr("Chinois"), "ru-RU" to tr("Russe"),
             ),
+            Setting.Toggle("media_codecs", tr("Vidéos des jeux"), tr("Lit les vidéos d'introduction et les cinématiques. À désactiver si un jeu se bloque dessus : la plupart les sautent alors.")),
             Setting.Text("arguments", tr("Arguments du jeu"), tr("Par exemple : -windowed -nointro")),
             Setting.Variables("env", tr("Variables d'environnement"), tr("Une par ligne : NOM=valeur")),
             Setting.Variables("dll_overrides", tr("Bibliothèques remplacées"), tr("Une par ligne : d3d9=n,b")),

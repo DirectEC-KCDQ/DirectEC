@@ -23,6 +23,8 @@ pub struct Instance {
     pub raw: ash::Instance,
     driver: &'static Driver,
     program: Option<Program>,
+    /// The player wants HDR10, and the program knows that there are several colour spaces.
+    has_hdr10: bool,
 }
 
 pub struct Device {
@@ -458,6 +460,8 @@ unsafe extern "system" fn create_instance(
             raw,
             driver,
             program,
+            has_hdr10: requested.contains(&extensions::COLOUR_SPACES)
+                && std::env::var_os("DIRECTEC_HDR").is_some_and(|value| value == "1"),
         };
         INSTANCES.insert(handle, Arc::new(instance));
     }
@@ -783,7 +787,7 @@ fn formats(physical: vk::PhysicalDevice) -> Vec<vk::SurfaceFormatKHR> {
     let Some(instance) = PHYSICAL_DEVICES.get(physical) else {
         return Vec::new();
     };
-    surface::formats(|format| {
+    let is_importable = |format| {
         // SAFETY: the physical device belongs to this instance.
         unsafe {
             shared_image_usage(
@@ -795,7 +799,8 @@ fn formats(physical: vk::PhysicalDevice) -> Vec<vk::SurfaceFormatKHR> {
             )
         }
         .is_some()
-    })
+    };
+    surface::formats(is_importable, instance.has_hdr10)
 }
 
 unsafe extern "system" fn get_surface_formats(

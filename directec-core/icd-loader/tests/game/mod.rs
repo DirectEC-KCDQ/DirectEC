@@ -976,10 +976,20 @@ impl Game {
     }
 
     pub fn swapchain(&self, mode: vk::PresentModeKHR, old: vk::SwapchainKHR) -> vk::SwapchainKHR {
+        self.coloured_swapchain(mode, old, vk::ColorSpaceKHR::SRGB_NONLINEAR)
+    }
+
+    pub fn coloured_swapchain(
+        &self,
+        mode: vk::PresentModeKHR,
+        old: vk::SwapchainKHR,
+        colours: vk::ColorSpaceKHR,
+    ) -> vk::SwapchainKHR {
         let info = vk::SwapchainCreateInfoKHR::default()
             .surface(self.surface)
             .min_image_count(3)
             .image_format(vk::Format::R8G8B8A8_UNORM)
+            .image_color_space(colours)
             .image_extent(vk::Extent2D {
                 width: 640,
                 height: 360,

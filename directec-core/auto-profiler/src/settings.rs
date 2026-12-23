@@ -140,7 +140,10 @@ pub struct Settings {
     /// Reported video memory in MiB, 0 for the driver's own figure.
     pub vram_limit_mb: u32,
     pub bcn_mode: BcnMode,
+    /// Without effect: images are always shared as an `AHardwareBuffer`, the only way Android
+    /// shows them without a copy. Kept for the profiles that name it.
     pub resource_type: ResourceType,
+    /// HDR10, for the games that offer it. Counts from the next start of the game.
     pub hdr: bool,
 
     pub frame_gen: FrameGen,
@@ -153,7 +156,7 @@ pub struct Settings {
     pub audio: AudioBackend,
     /// Output buffer in milliseconds, 0 lets the bridge adapt.
     pub audio_buffer_ms: u32,
-    /// Media Foundation and DirectShow decoders.
+    /// Media Foundation and DirectShow decoders. Without them, most games skip their videos.
     pub media_codecs: bool,
 
     /// Largest size of the page file of each program in MiB, 0 to disable.

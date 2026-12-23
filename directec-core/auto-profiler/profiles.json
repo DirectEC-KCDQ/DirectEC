@@ -19,7 +19,7 @@
     },
     {
       "when": { "gpu": ["adreno6xx", "adreno7xx", "adreno8xx"] },
-      "set": { "bcn_mode": "none", "resource_type": "ahb" },
+      "set": { "bcn_mode": "none" },
       "reason": "Adreno : textures BC matérielles et affichage sans copie"
     },
     {

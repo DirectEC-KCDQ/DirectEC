@@ -7,14 +7,18 @@ use std::ffi::CStr;
 
 pub type Extension = (&'static CStr, u32);
 
+/// Colours other than sRGB may only be named to programs that ask for it.
+pub const COLOUR_SPACES: &CStr = c"VK_EXT_swapchain_colorspace";
+
 /// Added to those of the instance.
-pub const INSTANCE: [Extension; 6] = [
+pub const INSTANCE: [Extension; 7] = [
     (c"VK_KHR_surface", 25),
     (c"VK_KHR_wayland_surface", 6),
     (c"VK_EXT_headless_surface", 1),
     (c"VK_KHR_get_surface_capabilities2", 1),
     (c"VK_EXT_surface_maintenance1", 1),
     (c"VK_KHR_surface_maintenance1", 1),
+    (COLOUR_SPACES, 5),
 ];
 
 /// Added to those of the device.

@@ -5,7 +5,7 @@
     Copyright (c) 2026 Spetnaz971. All rights reserved.
   </copyright>
 
-  <interface name="directec_buffer_manager_v1" version="3">
+  <interface name="directec_buffer_manager_v1" version="4">
     <description summary="images living in graphics memory">
       Private to DirectEC: spoken between its Vulkan loader and its compositor.
     </description>
@@ -29,9 +29,19 @@
       <arg name="id" type="new_id" interface="directec_surface_sync_v1"/>
       <arg name="surface" type="object" interface="wl_surface"/>
     </request>
+    <request name="create_hdr10_buffer" since="4">
+      <description summary="share an AHardwareBuffer in HDR10">
+        As create_buffer, for an image whose colours are those of BT.2020 with the
+        transfer function of SMPTE ST 2084.
+      </description>
+      <arg name="id" type="new_id" interface="wl_buffer"/>
+      <arg name="socket" type="fd"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
   </interface>
 
-  <interface name="directec_surface_sync_v1" version="3">
+  <interface name="directec_surface_sync_v1" version="4">
     <description summary="fences and timing of a surface">
       Requests are double-buffered: they apply to the next wl_surface.commit.
     </description>

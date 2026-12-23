@@ -27,6 +27,9 @@ const FORMATS: [vk::Format; 5] = [
     vk::Format::A2B10G10R10_UNORM_PACK32,
 ];
 
+/// The only one with enough shades for HDR10 that every display reads.
+const HDR10: vk::Format = vk::Format::A2B10G10R10_UNORM_PACK32;
+
 pub struct Surface {
     /// The `wl_display` and the `wl_surface`. Programs without a desktop, as the services
     /// of Windows, have none: Wine asks for a surface that nobody sees.
@@ -103,14 +106,42 @@ pub fn capabilities() -> vk::SurfaceCapabilitiesKHR {
     }
 }
 
-/// Formats both Android and the driver can share, according to `is_importable`.
-pub fn formats(is_importable: impl Fn(vk::Format) -> bool) -> Vec<vk::SurfaceFormatKHR> {
+/// Formats both Android and the driver can share, according to `is_importable`. Those of
+/// HDR10 come last: programs that do not look at the colours take the first ones.
+pub fn formats(
+    is_importable: impl Fn(vk::Format) -> bool,
+    has_hdr10: bool,
+) -> Vec<vk::SurfaceFormatKHR> {
+    let hdr10 = has_hdr10.then_some((HDR10, vk::ColorSpaceKHR::HDR10_ST2084_EXT));
     FORMATS
         .into_iter()
-        .filter(|&format| Buffer::is_supported(format) && is_importable(format))
-        .map(|format| vk::SurfaceFormatKHR {
+        .map(|format| (format, vk::ColorSpaceKHR::SRGB_NONLINEAR))
+        .chain(hdr10)
+        .filter(|&(format, _)| Buffer::is_supported(format) && is_importable(format))
+        .map(|(format, color_space)| vk::SurfaceFormatKHR {
             format,
-            color_space: vk::ColorSpaceKHR::SRGB_NONLINEAR,
+            color_space,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hdr10_is_only_offered_to_those_who_want_it() {
+        let colours = |has_hdr10, is_importable: fn(vk::Format) -> bool| {
+            let formats = formats(is_importable, has_hdr10);
+            let count = formats.len();
+            let hdr10: Vec<_> = (formats.into_iter().enumerate())
+                .filter(|(_, f)| f.color_space != vk::ColorSpaceKHR::SRGB_NONLINEAR)
+                .map(|(index, f)| (count - index, f.format))
+                .collect();
+            hdr10
+        };
+        assert_eq!(colours(false, |_| true), []);
+        assert_eq!(colours(true, |_| true), [(1, HDR10)]);
+        assert_eq!(colours(true, |format| format != HDR10), []);
+    }
 }

@@ -302,6 +302,7 @@ impl Presenter for SurfacePresenter {
                 continue;
             };
             transaction.set_buffer(&shown.control, &frame.image, frame.acquire, true);
+            transaction.set_colours(&shown.control, frame.is_hdr10);
             if let Some(time) = frame.target_time {
                 transaction.set_target_time(time);
             }
@@ -321,6 +322,7 @@ impl Presenter for SurfacePresenter {
             let control = shown.control.clone();
             if let Some(buffer) = self.pool.get(upload.slot) {
                 transaction.set_buffer(&control, buffer, None, upload.is_opaque);
+                transaction.set_colours(&control, false);
             }
             replaced.push((layer.surface, held, control));
         }
