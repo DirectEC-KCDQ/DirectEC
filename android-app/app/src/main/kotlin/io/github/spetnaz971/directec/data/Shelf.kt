@@ -35,11 +35,16 @@ class Shelf(
 
     /** For the games that could have a better one than now. */
     suspend fun dressAll() {
-        for (game in library.games.value) {
-            val isPoor = game.cover == null || game.isCoverIcon
-            if (isPoor && (game.cover == null || (mayAskSteam() && !game.isCoverSearched))) dress(game)
+        for ((id) in library.games.value) {
+            mutex.withLock {
+                // As it is now: another call may just have found its cover.
+                library.games.value.find { it.id == id }?.takeIf(::couldBeBetter)?.let { find(it) }
+            }
         }
     }
+
+    private fun couldBeBetter(game: Game): Boolean =
+        game.cover == null || (game.isCoverIcon && mayAskSteam() && !game.isCoverSearched)
 
     /**
      * The picture next to the game, else the one of the Steam client, else the one of the
@@ -47,12 +52,16 @@ class Shelf(
      * wants it instead of the picture they chose.
      */
     suspend fun dress(game: Game, isAsked: Boolean = false) = mutex.withLock {
-        if (game.isCoverChosen && !isAsked) return@withLock
+        if (!game.isCoverChosen || isAsked) find(game, isAsked)
+    }
+
+    /** The store is asked once for each game, unless the player [insists]. */
+    private suspend fun find(game: Game, insists: Boolean = false) {
         val artwork = core.artwork(game.folder, game.executable, icon.path)
         val app = game.steamApp ?: artwork.steamApp
-        var isSearched = false
+        var isSearched = game.isCoverSearched
         val picture = artwork.picture?.let { tryStore(game) { read(File(it)) } }
-            ?: if (mayAskSteam()) {
+            ?: if (mayAskSteam() && (insists || !isSearched)) {
                 try {
                     val known = app ?: store.find(game.name)?.id
                     val bytes = known?.let { store.cover(it) }

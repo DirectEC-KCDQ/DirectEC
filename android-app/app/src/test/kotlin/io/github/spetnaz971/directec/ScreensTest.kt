@@ -78,6 +78,7 @@ import io.github.spetnaz971.directec.ui.Tip
 import io.github.spetnaz971.directec.ui.antiCheatNotice
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -358,10 +359,10 @@ class ScreensTest {
 
     @Test
     fun `the store is asked only after the player agreed`() {
-        val asked = mutableListOf<String>()
+        val asked = CopyOnWriteArrayList<String>()
         val banner = drawn("banner.png", 920, 430).readBytes()
         val store = SteamStore { url ->
-            synchronized(asked) { asked += url }
+            asked += url
             when {
                 "storesearch" in url -> """{"items":[{"type":"app","name":"Hollow Knight","id":367520}]}""".toByteArray()
                 "GetItems" in url -> (
@@ -380,6 +381,7 @@ class ScreensTest {
         // Only the game of that very name: a wrong cover is worse than none.
         assertEquals(listOf("hollow"), model.library.games.value.filter { it.cover != null }.map { it.id })
         assertTrue(asked.any { it.endsWith("steam/apps/367520/header.jpg?t=1") })
+        assertEquals("nothing is asked twice", asked.distinct(), asked.toList())
         waitFor("Hollow Knight")
         picture("covers-day")
     }
