@@ -77,11 +77,11 @@ fun ShadersPanel(model: AppModel, game: Game) {
         model.refreshShaders(game).join()
         refresh++
     }
-    Panel(Modifier.fillMaxWidth(), "Direct Shader Delivery") {
+    Panel(Modifier.fillMaxWidth(), "Direct Shaders Delivery") {
         status?.let { Text(describe(it.total)) }
         if (options.receivesShaders == null) {
-            Text(tr("Recevoir les shaders partagés par les autres joueurs ? Réduit les saccades dès la première partie."))
-            Help(tr("Demandés à GitHub en Wi-Fi, une fois par jour et par jeu, sans compte."))
+            Text(tr("Télécharger les shaders adaptés depuis la bibliothèque DSD ? Réduit les saccades dès la première partie."))
+            Help(tr("Depuis GitHub, en Wi-Fi et sans compte."))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(tr("Les recevoir"), { model.receiveShaders(true) })
                 ActionButton(tr("Non merci"), { model.receiveShaders(false) })
@@ -147,8 +147,9 @@ private fun State(summary: ShaderSummary) {
     Text(describe(summary), style = MaterialTheme.typography.titleMedium)
     if (known == 0) return
     LinearProgressIndicator({ summary.compiled / known.toFloat() }, Modifier.fillMaxWidth())
+    summary.last.percent?.let { Text(tr("Dernière partie : {0} % des shaders déjà prêts.", it)) }
     val refused = if (summary.refused > 0) tr("  ·  {0} refusés par le pilote", grouped(summary.refused)) else ""
-    Help(tr("Tes parties : {0}  ·  Autres joueurs : {1}{2}  ·  {3}", grouped(summary.recorded), grouped(summary.shared), refused, readableSize(summary.bytes)))
+    Help(tr("Tes parties : {0}  ·  Bibliothèque DSD : {1}{2}  ·  {3}", grouped(summary.recorded), grouped(summary.shared), refused, readableSize(summary.bytes)))
 }
 
 @Composable
@@ -158,7 +159,7 @@ private fun Receiving(model: AppModel, game: Game, profile: ShaderProfile?, onCh
     var isAsking by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<String?>(null) }
     Panel(Modifier.fillMaxWidth(), tr("Recevoir")) {
-        Text(tr("Shaders partagés par d'autres joueurs, signés par DirectEC et compilés par ton pilote."))
+        Text(tr("Shaders de la bibliothèque DSD, signés par DirectEC et compilés par ton pilote."))
         profile?.let {
             Help(tr("Téléphone : {0}. Seuls les shaders d'une même génération de puce ou d'un même pilote sont téléchargés.", describe(it)))
         }

@@ -130,7 +130,7 @@ internal enum class Part(private val french: String) {
     Debug("Direct Debug"),
     Tasks("Gestionnaire de processus"),
     Hud("HUD"),
-    Shaders("Direct Shader Delivery"),
+    Shaders("Direct Shaders Delivery"),
     ;
 
     val label: String get() = tr(french)

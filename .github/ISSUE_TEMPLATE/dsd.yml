@@ -1,5 +1,5 @@
 name: Envoyer des shaders
-description: Direct Shader Delivery, pour épargner des saccades aux autres joueurs
+description: Direct Shaders Delivery, pour épargner des saccades aux autres joueurs
 title: "[DSD] "
 body:
   - type: markdown

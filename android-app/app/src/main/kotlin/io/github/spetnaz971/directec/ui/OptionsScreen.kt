@@ -110,15 +110,14 @@ fun OptionsScreen(model: AppModel) {
                     tr("Le nom des jeux sans pochette est envoyé à la boutique Steam, sans compte."),
                 )
                 SwitchRow(
-                    tr("Shaders des autres joueurs"), options.receivesShaders == true, { model.receiveShaders(it) },
-                    tr("Demandés à GitHub en Wi-Fi, une fois par jour et par jeu, sans compte."),
+                    "Direct Shaders Delivery", options.receivesShaders == true, { model.receiveShaders(it) },
+                    tr("Télécharge les shaders adaptés depuis la bibliothèque DSD."),
                 )
             }
         }
         item {
             Panel(Modifier.fillMaxWidth()) {
                 LinkRow(tr("Stockage"), tr("Espace utilisé, composants et cache"), { model.open(Screen.Storage) })
-                LinkRow(tr("Actualités"), tr("Nouveautés de DirectEC et de ses composants"), { model.open(Screen.News) })
                 LinkRow(tr("Aide"), tr("Signaler un problème, journal, info-bulles"), { model.open(Screen.Feedback) })
                 LinkRow(tr("À propos"), tr("Appareil, mises à jour, contrat, confidentialité, licences"), { model.open(Screen.About) })
             }

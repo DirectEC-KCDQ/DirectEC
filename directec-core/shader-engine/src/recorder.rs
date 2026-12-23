@@ -28,7 +28,8 @@ pub(crate) fn pointers(texts: &[CString]) -> Vec<*const c_char> {
 
 impl Recorder {
     /// Writes to `<path>.<number>.foz` what neither `<path>.foz` nor the `known` archives
-    /// hold. The new thread has the signal mask and the priority of the caller.
+    /// hold, and to `<used>.<number>.foz` the names of all the pipelines, even those already
+    /// known. The new thread has the signal mask and the priority of the caller.
     ///
     /// # Safety
     /// `application` must be null or point to a `VkApplicationInfo`, `features` must be
@@ -36,18 +37,21 @@ impl Recorder {
     /// `pEnabledFeatures`.
     pub unsafe fn new(
         path: &Path,
+        used: &Path,
         known: &[PathBuf],
         application: *const c_void,
         features: *const c_void,
         enabled_features: *const c_void,
     ) -> Option<Self> {
         let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+        let used = CString::new(used.as_os_str().as_bytes()).ok()?;
         let known = c_paths(known);
         let known = pointers(&known);
         // SAFETY: the texts live during the call, the rest is up to the caller.
         let recorder = unsafe {
             native::directec_recorder_new(
                 path.as_ptr(),
+                used.as_ptr(),
                 known.as_ptr(),
                 known.len(),
                 application,

@@ -16,6 +16,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -64,6 +65,7 @@ fun ComponentsScreen(model: AppModel) {
     val states by model.setup.states.collectAsStateWithLifecycle()
     val hardware by model.hardware.collectAsStateWithLifecycle()
     val missing = missingComponents(model)
+    LaunchedEffect(Unit) { model.refreshCatalog() }
     // Packages have no media type of their own.
     val picker = rememberLauncherForActivityResult(OpenDocument()) { it?.let(model::importComponent) }
     var removed by remember { mutableStateOf<Component?>(null) }

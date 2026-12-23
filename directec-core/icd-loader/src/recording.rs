@@ -192,6 +192,7 @@ impl Recording {
                 unsafe {
                     Recorder::new(
                         &folder.join("recorded"),
+                        &folder.join("used"),
                         &shared,
                         program as *const c_void,
                         features as *const c_void,

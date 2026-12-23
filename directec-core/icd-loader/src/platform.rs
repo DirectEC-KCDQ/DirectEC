@@ -11,10 +11,10 @@ mod imp {
     use super::{io, vk, BorrowedFd};
     use directec_hardware_buffer as ahb;
 
+    /// Without those that have blue first: see `DISPLAYABLE` in `directec_hardware_buffer`.
     fn format(format: vk::Format) -> Option<u32> {
         Some(match format {
             vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => ahb::FORMAT_R8G8B8A8,
-            vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB => ahb::FORMAT_B8G8R8A8,
             vk::Format::A2B10G10R10_UNORM_PACK32 => ahb::FORMAT_R10G10B10A2,
             vk::Format::R16G16B16A16_SFLOAT => ahb::FORMAT_R16G16B16A16_FLOAT,
             _ => return None,
@@ -56,12 +56,12 @@ mod imp {
     pub struct Buffer(u8);
 
     impl Buffer {
-        pub fn is_supported(format: vk::Format) -> bool {
-            format != vk::Format::B8G8R8A8_UNORM && format != vk::Format::B8G8R8A8_SRGB
+        pub fn is_supported(_: vk::Format) -> bool {
+            true
         }
 
-        pub fn allocate(_: (i32, i32), format: vk::Format, _: u64) -> Option<Self> {
-            Self::is_supported(format).then(|| Self(NEXT.fetch_add(1, Ordering::Relaxed)))
+        pub fn allocate(_: (i32, i32), _: vk::Format, _: u64) -> Option<Self> {
+            Some(Self(NEXT.fetch_add(1, Ordering::Relaxed)))
         }
 
         pub fn send(&self, socket: BorrowedFd<'_>) -> io::Result<()> {

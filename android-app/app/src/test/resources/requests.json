@@ -1,0 +1,333 @@
+{
+ "components/install": {
+  "job": "1",
+  "archive": "/tmp/a.wcp",
+  "sha256": "00",
+  "label": "dxvk-3.2.1"
+ },
+ "components/list": {},
+ "components/remove": {
+  "kind": "dxvk",
+  "id": "dxvk-3.2.1"
+ },
+ "doctor/conclude": {
+  "id": 1,
+  "has_worked": true,
+  "gpu": "Adreno (TM) 840",
+  "system": "nubia/NX809J"
+ },
+ "doctor/consult": {
+  "session": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  },
+  "folder": "/games/dmc4",
+  "executable": "a.exe",
+  "is_32bit": true,
+  "offered": {
+   "dxvk": [
+    "dxvk-2.7.1-arm64ec"
+   ]
+  },
+  "symptom": "crash"
+ },
+ "doctor/restore": {
+  "id": 1,
+  "player": {}
+ },
+ "doctor/treat": {
+  "session": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  },
+  "folder": "/games/dmc4",
+  "executable": "a.exe",
+  "is_32bit": true,
+  "offered": {
+   "dxvk": [
+    "dxvk-2.7.1-arm64ec"
+   ]
+  },
+  "symptom": "crash",
+  "cause": "crash",
+  "treatment": "set-aside",
+  "player": {},
+  "now": 1
+ },
+ "epic/status": {},
+ "games/artwork": {
+  "folder": "/games/dmc4",
+  "executable": "a.exe",
+  "icon": "/tmp/icon.png"
+ },
+ "games/clear-cache": {
+  "prefix": "dmc4",
+  "fingerprint": "0123abcd"
+ },
+ "games/find": {
+  "path": "/games/dmc4"
+ },
+ "games/forget": {
+  "prefix": "dmc4",
+  "fingerprint": "0123abcd"
+ },
+ "games/inspect": {
+  "path": "/games/dmc4/a.exe"
+ },
+ "games/resolve": {
+  "game": {
+   "executable": "a.exe",
+   "fingerprint": "0123abcd",
+   "pe": {
+    "arch": "x86",
+    "console": false,
+    "dll": false,
+    "dotnet": false,
+    "large_address_aware": true,
+    "timestamp": 0,
+    "size_of_image": 4096,
+    "imports": [
+     "d3d9.dll"
+    ],
+    "steam_drm": false
+   },
+   "apis": [
+    "d3d9"
+   ],
+   "engine": "unknown",
+   "anti_cheats": [],
+   "uses_steam": false,
+   "uses_wmv": false,
+   "redistributables": []
+  },
+  "hardware": {
+   "soc": "SM8850",
+   "gpu": "Adreno (TM) 840",
+   "ram_mb": 24000,
+   "android_api": 36,
+   "page_size": 4096,
+   "refresh_hz": 144.0,
+   "display_width": 2688,
+   "display_height": 1216,
+   "hdr": true,
+   "bc_textures": true,
+   "cpu_features": [
+    "asimd"
+   ]
+  },
+  "player": {}
+ },
+ "games/usage": {
+  "prefix": "dmc4",
+  "fingerprint": "0123abcd"
+ },
+ "hardware/probe": {},
+ "jobs/cancel": {
+  "job": "1"
+ },
+ "jobs/progress": {
+  "job": "1"
+ },
+ "modules/list": {},
+ "saves/export": {
+  "prefix": "dmc4",
+  "id": 1,
+  "archive": "/tmp/a.zip"
+ },
+ "saves/forget": {
+  "prefix": "dmc4"
+ },
+ "saves/import": {
+  "prefix": "dmc4",
+  "archive": "/tmp/a.zip"
+ },
+ "saves/keep": {
+  "prefix": "dmc4",
+  "folder": "/games/dmc4"
+ },
+ "saves/list": {
+  "prefix": "dmc4"
+ },
+ "saves/restore": {
+  "prefix": "dmc4",
+  "folder": "/games/dmc4",
+  "id": 1
+ },
+ "session/components": {
+  "target": {
+   "type": "program",
+   "folder": "/games/dmc4",
+   "executable": "a.exe"
+  },
+  "settings": {
+   "translation_preset": "stable"
+  },
+  "prefix": "dmc4",
+  "fingerprint": "0123abcd",
+  "gpu": "Adreno (TM) 840",
+  "build": "nubia/NX809J"
+ },
+ "session/start": {
+  "request": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  },
+  "phone": {
+   "keyboard": "fr",
+   "language": "fr-FR",
+   "dns": [
+    "192.0.2.1"
+   ]
+  }
+ },
+ "shaders/delete": {
+  "session": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  }
+ },
+ "shaders/export": {
+  "session": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  },
+  "name": "Devil May Cry 4",
+  "system": "Android 16",
+  "folder": "/tmp/work",
+  "archive": "/tmp/a.zip"
+ },
+ "shaders/keys": {
+  "text": ""
+ },
+ "shaders/offer": {
+  "session": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  },
+  "stack": "dxvk-3.2.1",
+  "manifest": ""
+ },
+ "shaders/receive": {
+  "session": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  },
+  "stack": "dxvk-3.2.1",
+  "manifest": "",
+  "folder": "/tmp"
+ },
+ "shaders/status": {
+  "session": {
+   "target": {
+    "type": "program",
+    "folder": "/games/dmc4",
+    "executable": "a.exe"
+   },
+   "settings": {
+    "translation_preset": "stable"
+   },
+   "prefix": "dmc4",
+   "fingerprint": "0123abcd",
+   "gpu": "Adreno (TM) 840",
+   "build": "nubia/NX809J"
+  }
+ },
+ "steam/achievements": {
+  "app": 45700,
+  "languages": [
+   "french"
+  ],
+  "after": 1
+ },
+ "steam/speed": {
+  "speed": "slow"
+ },
+ "steam/status": {},
+ "storage/clear-caches": {},
+ "storage/usage": {},
+ "tasks/end": {
+  "id": 1
+ },
+ "tasks/list": {},
+ "tasks/priority": {
+  "id": 1,
+  "priority": "low"
+ },
+ "tasks/stack": {
+  "id": 1,
+  "thread": 2
+ },
+ "tasks/threads": {
+  "id": 1
+ }
+}

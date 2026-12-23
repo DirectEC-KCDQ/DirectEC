@@ -6,6 +6,8 @@
 //!
 //! - `shaders/<stack>/device.txt`: written by the Vulkan loader, as the archives below;
 //! - `shaders/<stack>/recorded.<n>.foz`: what a session added, merged into `recorded.foz`;
+//! - `shaders/<stack>/used.<n>.foz`: the names of what a session used, even if known, turned
+//!   into `score.json` before the next one;
 //! - `shaders/<stack>/shared/<n>-<hash>.foz`: what the shared library offers;
 //! - `gpu/prepared/<stack>.json`: what this driver already compiled, next to the result
 //!   so that both are deleted together.
@@ -28,6 +30,9 @@ const LARGEST: u64 = 384 << 20;
 /// Recipes of an older version of DXVK are kept this long after their last use: the player
 /// may come back to it.
 const FORGOTTEN: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// Of the last session, in the folder of a stack.
+const SCORE: &str = "score.json";
 
 /// One process writes at a time, the one that has the [`Editor`]. Reading needs nothing:
 /// files are replaced whole, and each recipe has its checksum.
@@ -76,12 +81,24 @@ pub struct Summary {
     pub compiled: usize,
     pub refused: usize,
     pub bytes: u64,
+    pub last: Score,
 }
 
-fn numbered(path: &Path) -> Option<u32> {
+/// How well the last session was prepared.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Score {
+    /// Pipelines the game created.
+    pub used: usize,
+    /// Those that were compiled before it started.
+    pub ready: usize,
+}
+
+/// The number of `<kind>.<number>.foz`.
+fn numbered(path: &Path, kind: &str) -> Option<u32> {
     let name = path.file_name()?.to_str()?;
-    let number = name.strip_prefix("recorded.")?.strip_suffix(".foz")?;
-    number.parse().ok()
+    let number = name.strip_prefix(kind)?.strip_prefix('.')?;
+    number.strip_suffix(".foz")?.parse().ok()
 }
 
 fn files(folder: &Path) -> Result<Vec<PathBuf>> {
@@ -227,8 +244,9 @@ impl Stack {
     pub fn merge(&self, _: &Editor) -> Result<()> {
         let mut sessions: Vec<_> = files(&self.folder)?
             .into_iter()
-            .filter_map(|path| Some((numbered(&path)?, path)))
+            .filter_map(|path| Some((numbered(&path, "recorded")?, path)))
             .collect();
+        self.keep_score()?;
         if sessions.is_empty() {
             return Ok(());
         }
@@ -256,6 +274,51 @@ impl Stack {
         writer.finish()?;
         for (_, path) in sessions {
             fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+
+    /// Of the last session. To be asked before anything else is compiled: what is ready now
+    /// was not all ready then.
+    pub fn score(&self) -> Result<Score> {
+        let read = || serde_json::from_slice(&fs::read(self.folder.join(SCORE)).ok()?).ok();
+        let used = self.used()?;
+        if used.is_empty() {
+            return Ok(read().unwrap_or_default());
+        }
+        // Whatever the present driver: the one of that session compiled these.
+        let state = fs::read(&self.state).ok();
+        let state: State = state
+            .and_then(|content| serde_json::from_slice(&content).ok())
+            .unwrap_or_default();
+        Ok(Score {
+            used: used.len(),
+            ready: used.intersection(&state.compiled).count(),
+        })
+    }
+
+    fn used(&self) -> Result<BTreeSet<Key>> {
+        let paths = files(&self.folder)?;
+        let used = paths.iter().filter(|path| numbered(path, "used").is_some());
+        // One may be empty, if the game was killed at the wrong time.
+        let archives = used.filter_map(|path| Archive::open(path).ok());
+        Ok(archives
+            .flat_map(|archive| archive.entries().to_vec())
+            .map(|entry| entry.key)
+            .filter(|key| key.kind.is_pipeline())
+            .collect())
+    }
+
+    fn keep_score(&self) -> Result<()> {
+        let score = self.score()?;
+        if score.used > 0 {
+            let content = serde_json::to_vec(&score).map_err(io::Error::from)?;
+            replace(&self.folder.join(SCORE), &content)?;
+        }
+        for path in files(&self.folder)? {
+            if numbered(&path, "used").is_some() {
+                fs::remove_file(path)?;
+            }
         }
         Ok(())
     }
@@ -324,6 +387,7 @@ impl Stack {
                 .filter(|key| state.refused.contains(key) || state.blocked.contains(key))
                 .count(),
             bytes,
+            last: self.score()?,
         })
     }
 
@@ -438,6 +502,35 @@ mod tests {
         library.delete(&editor).unwrap();
         assert!(library.stacks().unwrap().is_empty());
         assert!(library.stack("../x").is_none());
+    }
+
+    #[test]
+    fn a_session_tells_how_well_it_was_prepared() {
+        let pipeline = |number: u32| key(&format!("7.{number:016x}"));
+        let folder = tempfile::tempdir().unwrap();
+        let stack = stack(folder.path());
+        assert_eq!(stack.score().unwrap(), Score::default());
+        archive(stack.folder.join("used.1.foz"), [1, 2, 3]);
+        archive(stack.folder.join("used.2.foz"), [3, 4]);
+        fs::write(stack.folder.join("used.3.foz"), "").unwrap();
+        let mut state = State {
+            driver: "turnip".into(),
+            compiled: [pipeline(1), pipeline(2), pipeline(3), pipeline(9)].into(),
+            ..State::default()
+        };
+        stack.save(&state).unwrap();
+        let score = Score { used: 4, ready: 3 };
+        // The driver was changed since: the session does not change.
+        assert_eq!(stack.summary("another").unwrap().last, score);
+        let editor = Library::new(folder.path()).editor().unwrap();
+        stack.merge(&editor).unwrap();
+        // The missing one is compiled for the next session, not for the last one.
+        state.compiled.insert(pipeline(4));
+        stack.save(&state).unwrap();
+        assert_eq!(stack.score().unwrap(), score);
+        stack.merge(&editor).unwrap();
+        assert_eq!(stack.score().unwrap(), score);
+        assert!(stack.used().unwrap().is_empty());
     }
 
     #[test]

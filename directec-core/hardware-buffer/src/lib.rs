@@ -28,10 +28,17 @@ struct Description {
 }
 
 pub const FORMAT_R8G8B8A8: u32 = 1;
-/// Known to Android, although missing from the NDK header.
-pub const FORMAT_B8G8R8A8: u32 = 5;
 pub const FORMAT_R16G16B16A16_FLOAT: u32 = 0x16;
 pub const FORMAT_R10G10B10A2: u32 = 0x2b;
+
+/// SurfaceFlinger mixes the images that the display cannot show alone, and stops Android
+/// itself when it cannot read one. This was seen with blue first (5), which can be
+/// allocated and shown until something covers it.
+const DISPLAYABLE: [u32; 3] = [
+    FORMAT_R8G8B8A8,
+    FORMAT_R16G16B16A16_FLOAT,
+    FORMAT_R10G10B10A2,
+];
 
 pub const USAGE_CPU_READ_OFTEN: u64 = 3;
 pub const USAGE_CPU_WRITE_OFTEN: u64 = 3 << 4;
@@ -155,6 +162,7 @@ impl HardwareBuffer {
         let actual = self.describe();
         description(size, actual.format, actual.usage)
             .is_some_and(|wanted| (wanted.width, wanted.height) == (actual.width, actual.height))
+            && DISPLAYABLE.contains(&actual.format)
             && actual.layers == 1
             && actual.usage & USAGE_GPU_SAMPLED_IMAGE != 0
     }
@@ -164,7 +172,7 @@ impl HardwareBuffer {
     /// [`USAGE_CPU_WRITE_OFTEN`]. Nothing may be reading the image.
     pub fn write(&self, write: impl FnOnce(&mut [u8], usize)) -> io::Result<()> {
         let format = self.describe().format;
-        if !matches!(format, FORMAT_R8G8B8A8 | FORMAT_B8G8R8A8) {
+        if format != FORMAT_R8G8B8A8 {
             return Err(io::ErrorKind::Unsupported.into());
         }
         self.lock(USAGE_CPU_WRITE_OFTEN, |address, length, stride| {

@@ -17,5 +17,10 @@ libc.workspace = true
 [build-dependencies]
 cc = { version = "1", features = ["parallel"] }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+ash = { version = "0.38", default-features = false, features = ["std"] }
+directec-shader-delivery = { path = "../shader-delivery" }
+tempfile = "3"
+
 [lints]
 workspace = true

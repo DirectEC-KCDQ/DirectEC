@@ -1,4 +1,4 @@
-# Direct Shader Delivery
+# Direct Shaders Delivery
 
 Prepares the shaders of a game before it starts, and lets players share them. The reasons
 are in [ADR 5](adr/0005-shaders-are-shared-as-recipes.md).
@@ -16,6 +16,8 @@ Files, in the cache of each game:
 - `shaders/<translator>-<version>/recorded.foz`: what this player met.
 - `shaders/<translator>-<version>/shared/*.foz`: what the library gave.
 - `shaders/<translator>-<version>/device.txt`: the chip and the driver.
+- `shaders/<translator>-<version>/used.<n>.foz`: the names of the pipelines of a session, then
+  `score.json`: how many of them were compiled before it started.
 - `shaders/<translator>-<version>/revision`: of the last manifest that was taken.
 - `gpu/prepared/<translator>-<version>.json`: what the current driver compiled or refused.
 

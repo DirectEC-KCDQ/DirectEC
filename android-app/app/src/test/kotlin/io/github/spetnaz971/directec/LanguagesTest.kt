@@ -178,7 +178,7 @@ class LanguagesTest {
         val screens = Tab.entries.map { Screen.Main(it) } + listOf(
             Screen.GamePage(game.id), Screen.Engine(game.id), Screen.Modules(game.id), Screen.Saves(game.id), Screen.Shaders(game.id),
             Screen.AddGame, Screen.Log, Screen.About, Screen.ComponentLicences, Screen.Device, Screen.Storage, Screen.Feedback,
-            Screen.Updates, Screen.News, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy),
+            Screen.Updates, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy),
         )
         val found = translated.flatMap { language ->
             compose.runOnUiThread { speak(language) }

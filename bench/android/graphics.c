@@ -31,8 +31,6 @@
 // Images
 
 enum {
-    // Known to Android, although missing from the header.
-    FORMAT_B8G8R8A8 = 5,
     LARGEST_PAGE = 16384,
     // The driver draws in blocks of this side, and keeps room for whole tiles.
     BLOCK = 4,
@@ -52,7 +50,6 @@ static uint32_t pixel_size(uint32_t format)
     switch (format) {
     case AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM:
     case AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM:
-    case FORMAT_B8G8R8A8:
         return 4;
     case AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT:
         return 8;

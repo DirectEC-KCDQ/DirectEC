@@ -108,7 +108,7 @@ val engineSettings get() = listOf(
         listOf(
             Setting.Toggle(
                 "shader_delivery",
-                "Direct Shader Delivery",
+                "Direct Shaders Delivery",
                 tr("Prépare les shaders avant la partie pour réduire les saccades."),
             ),
         ),

@@ -8,7 +8,7 @@ Tu biblioteca, tus ajustes, tus partidas guardadas, los shaders aprendidos por t
 
 # Cuándo se conecta DirectEC
 Cada servidor contactado ve tu dirección IP, como cualquier sitio web, y aplica su propia política.
-•  GitHub: novedades cuando abres su página, actualizaciones cuando las pides, componentes que instalas y shaders de otros jugadores si has aceptado recibirlos.
+•  GitHub: catálogo cuando abres la página de componentes, actualizaciones cuando las pides, componentes que instalas y shaders de la biblioteca DSD si has aceptado recibirlos.
 •  Valve: el nombre de los juegos sin carátula, si has aceptado las carátulas en línea o cuando buscas una. El instalador de Steam, si lo instalas.
 •  Microsoft: los módulos de Windows que añades a un juego.
 

@@ -20,7 +20,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
 /** Described in docs/API.md. */
-private const val FEED = "https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC-API/main/v1/feed.json"
+const val FEED = "https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC-API/main/v1/feed.json"
 private const val TIMEOUT_MS = 15_000
 private const val LARGEST_ANSWER = 4 shl 20
 
