@@ -32,11 +32,12 @@ bash tools/fetch_sources.sh
 cd directec-core
 step "format"
 cargo fmt --all --check
+stricter="${DIRECTEC_LINTS:+$(printf -- " -D %s" $DIRECTEC_LINTS)}"
 step "lints, host"
-cargo clippy --locked --quiet --all-features --all-targets -- -D warnings ${DIRECTEC_LINTS:-}
+cargo clippy --locked --quiet --all-features --all-targets -- -D warnings $stricter
 step "lints, Android"
 cargo clippy --locked --quiet --all-features --target aarch64-linux-android -- \
-    -D warnings ${DIRECTEC_LINTS:-}
+    -D warnings $stricter
 step "tests"
 cargo test --locked --quiet --all-features
 cd ..

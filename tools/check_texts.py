@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MAIN = ROOT / "android-app/app/src/main"
 KOTLIN = MAIN / "kotlin"
 LANGUAGES = {"es": 2, "pt": 2, "ru": 3}
-"""Languages, and how many forms a counted noun takes in each."""
 
 FRENCH = re.compile(r"[à-ÿÀ-ÖØ-Ý«»…œŒ]|\b(le|la|les|un|une|des|du|de|sur|et|pour|ce|jeu|jeux|sans|avec)\b")
 KEPT_FILES = {"Feedback.kt", "Texts.kt"}

@@ -45,7 +45,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `cores64` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account, even while this repository is private. Its example is checked by VERIFY and read by the tests of the application |
-| Wine | tested on the bench | Proton 11 with sixteen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
+| Wine | tested on the bench | Proton 11 with seventeen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
 | FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, up to its title screen |
 
