@@ -20,7 +20,7 @@ from runtime_libs import debian_files, download
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = """Le code source complet des bibliothèques sous licence LGPL se trouve dans la publication
-« components » de DirectEC sur GitHub : runtime-libs-1-source.tar.gz."""
+« components » de DirectEC-API sur GitHub : runtime-libs-1-source.tar.gz."""
 NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 # Code of others in the sources of DirectEC. The fonts and pictures have a text of their own.
 INCLUDED = (

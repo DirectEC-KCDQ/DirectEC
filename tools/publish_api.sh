@@ -8,12 +8,18 @@ set -euo pipefail
 mkdir -p "$1"
 work=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
+case "$work/" in "$PWD"/*)
+    echo "error: the work folder must be outside of the repository" >&2
+    exit 1 ;;
+esac
 python=$(command -v python3 || command -v python)
 repository=DirectEC-KCDQ/DirectEC-API
 
-# What is published can be found in the history.
-if [ -n "$(git status --porcelain -- api third_party/manifests tools)" ]; then
-    echo "error: commit the sources of the API first" >&2
+# Only what was reviewed is published.
+sources=(api patches third_party/manifests tools)
+git fetch -q origin main
+if [ -n "$(git status --porcelain -- "${sources[@]}")" ] || ! git diff --quiet FETCH_HEAD -- "${sources[@]}"; then
+    echo "error: the sources of the API are not those of the branch main" >&2
     exit 1
 fi
 

@@ -12,8 +12,9 @@ account.
 
 They are in a small repository of their own,
 [DirectEC-API](https://github.com/DirectEC-KCDQ/DirectEC-API), which stays public when this
-one is private. Without an answer, the application keeps the catalogue it was built with,
-and downloads each component from its `origin`.
+one is private. Without an answer, the application keeps the catalogue it was built with.
+When our copy of a component is out of reach, it comes from its `origin`, if it has one:
+the Proton and the FEX that DirectEC builds have none.
 
 ## Limits
 

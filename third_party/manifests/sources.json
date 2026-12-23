@@ -267,6 +267,24 @@
           "sha256": "fe89007a8a414ae4790b816b86859e877d3ab135db3c37f06541ff7e85ac344b"
         }
       ]
+    },
+    "fex-2612-directec1": {
+      "files": [
+        "patches/fex",
+        "third_party/manifests/fex.json",
+        "tools/build_fex.sh",
+        ".github/workflows/fex.yml"
+      ],
+      "packages": [
+        {
+          "package": "FEX",
+          "version": "2612",
+          "license": "MIT",
+          "url": "https://codeload.github.com/FEX-Emu/FEX/tar.gz/76adaa0f69d5534cd4d6978983d3a165ae39242c",
+          "sha256": "fa48c8f6e7ec9fac685c541c25d7f68b89962b0a4ccfc2bc48ba7f150e2d23c8",
+          "file": "FEX-76adaa0f69d5534cd4d6978983d3a165ae39242c.tar.gz"
+        }
+      ]
     }
   }
 }
