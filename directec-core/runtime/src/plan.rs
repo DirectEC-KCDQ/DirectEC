@@ -28,6 +28,7 @@ pub struct Stack {
     pub modules: Vec<Component>,
     pub mono: Option<Component>,
     pub upscaler: Option<Component>,
+    pub opengl: Option<Component>,
 }
 
 impl Stack {
@@ -56,6 +57,7 @@ impl Stack {
             &self.runtime_libs,
             &self.mono,
             &self.upscaler,
+            &self.opengl,
         ];
         std::iter::once(&self.wine)
             .chain(others.into_iter().flatten())
@@ -221,6 +223,9 @@ pub fn plan(
     let mut libraries = vec![layout.shims()];
     if let Some(libs) = &stack.runtime_libs {
         libraries.push(libs.path.join("lib"));
+    }
+    if let Some(opengl) = &stack.opengl {
+        libraries.push(opengl.path.join("lib"));
     }
     libraries.push(wine_lib.clone());
     libraries.push(layout.native_libs.clone());
@@ -541,6 +546,7 @@ mod tests {
             modules: Vec::new(),
             mono: None,
             upscaler: None,
+            opengl: None,
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
             gpu: GpuFamily::Adreno8xx,
@@ -578,6 +584,26 @@ mod tests {
         );
         assert_eq!(plan.environment["HODLL"], "libwow64fex.dll");
         assert!(plan.environment["DIRECTEC_ICD"].ends_with("turnip/libvulkan_freedreno.so"));
+    }
+
+    #[test]
+    fn wine_finds_the_opengl_of_directec() {
+        let mut stack = stack();
+        let layout = Layout::new("/data/f", "/data/lib");
+        let libraries = |stack: &Stack| {
+            let settings = Settings::default();
+            let plan = plan(&layout, stack, &settings, Path::new("/p"), "abc", &dmc4());
+            assert_eq!(plan.environment["MESA_LOADER_DRIVER_OVERRIDE"], "zink");
+            plan.environment["LD_LIBRARY_PATH"].clone()
+        };
+        assert!(!libraries(&stack).contains("opengl"));
+        stack.opengl = Some(component(Kind::Opengl, "zink", &[]));
+        assert!(libraries(&stack).contains("/data/c/opengl/zink/lib"));
+        assert_eq!(stack.used(&Settings::default()).last().unwrap().id, "3.2");
+        assert!(stack
+            .used(&Settings::default())
+            .iter()
+            .any(|c| c.id == "zink"));
     }
 
     #[test]

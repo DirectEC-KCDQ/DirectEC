@@ -257,6 +257,8 @@ fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
     }
 }
 
+const EGL: &str = "lib/libEGL.so.1";
+
 fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
     let wine = info.wine.iter().flat_map(|w| {
         [Some(&w.bin), Some(&w.lib), w.prefix_pack.as_ref()]
@@ -273,6 +275,10 @@ fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
         if !directory.join(relative).exists() {
             return Err(Error::MissingFile(PathBuf::from(relative)));
         }
+    }
+    let egl = Path::new(EGL);
+    if info.kind == Kind::Opengl && !directory.join(egl).exists() {
+        return Err(Error::MissingFile(egl.into()));
     }
     if let Some(wine) = &info.wine {
         let driver = Path::new(&wine.lib).join("wine/aarch64-unix/winewayland.so");
@@ -407,6 +413,21 @@ mod tests {
             let result = install("unknown.zip", &unknown);
             assert!(matches!(result, Err(Error::BadMetadata(_))), "{result:?}");
         }
+    }
+
+    #[test]
+    fn opengl_comes_with_the_egl_of_wine() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let profile = r#"{"type":"OpenGL","versionName":"zink-1","versionCode":0,"files":[]}"#;
+        let install = |name: &str, library: &str| {
+            let files = [("profile.json", profile), (library, "")];
+            store.install(&request(&package(dir.path(), name, &files)), &mut |_| true)
+        };
+        let opengl = install("a.zip", "lib/libEGL.so.1").unwrap();
+        assert_eq!((opengl.info.kind, &*opengl.id), (Kind::Opengl, "zink-1"));
+        let result = install("b.zip", "lib/libEGL.so");
+        assert!(matches!(result, Err(Error::MissingFile(_))), "{result:?}");
     }
 
     #[test]

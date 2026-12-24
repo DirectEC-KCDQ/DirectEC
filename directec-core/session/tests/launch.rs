@@ -150,6 +150,7 @@ fn launch(root: &Path) -> Launch {
             modules: Vec::new(),
             mono: None,
             upscaler: None,
+            opengl: None,
         },
         settings: Settings::default(),
         prefix: root.join("prefixes/game"),

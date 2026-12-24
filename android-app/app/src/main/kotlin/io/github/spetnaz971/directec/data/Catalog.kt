@@ -50,7 +50,7 @@ private val neededKinds = listOf("wine", "fex", "dxvk", "vkd3d")
 data class Need(val kind: String, val entry: CatalogEntry?) {
     val name: String get() = entry?.let { tr(it.name) } ?: componentKinds.getValue(kind)
 
-    val isVital: Boolean get() = kind != "mono" && kind != "gpu-driver"
+    val isVital: Boolean get() = kind !in setOf("mono", "opengl", "gpu-driver")
 }
 
 fun Catalog.needs(installedKinds: Set<String>, gpu: String): List<Need> {
@@ -73,6 +73,7 @@ val componentKinds get() = linkedMapOf(
     "dxvk" to tr("Direct3D 8 à 11 (DXVK)"),
     "vkd3d" to tr("Direct3D 12 (VKD3D-Proton)"),
     "d7vk" to tr("Direct3D 1 à 7 (D7VK)"),
+    "opengl" to "OpenGL (Zink)",
     "gpu-driver" to tr("Pilote graphique"),
     "windows-modules" to tr("Modules Windows (Microsoft)"),
     "mono" to tr("Programmes .NET (Mono)"),

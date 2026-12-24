@@ -555,6 +555,7 @@ mod tests {
             modules: Vec::new(),
             mono: None,
             upscaler: None,
+            opengl: None,
         };
         Fixture {
             layout: Layout::new(root, root.join("lib")),
