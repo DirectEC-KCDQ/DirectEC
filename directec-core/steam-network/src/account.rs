@@ -23,7 +23,7 @@ pub struct Session {
 }
 
 impl Session {
-    fn id(&self) -> Option<u64> {
+    pub fn id(&self) -> Option<u64> {
         #[derive(Deserialize)]
         struct Claims {
             sub: String,

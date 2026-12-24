@@ -14,6 +14,7 @@ members = [
     "direct-debug",
     "direct-doctor",
     "epic",
+    "epic-network",
     "flux",
     "frame-pacer",
     "gamepad-hub",

@@ -10,16 +10,14 @@ mod library;
 mod manifest;
 mod messages;
 mod official;
-mod servers;
 mod socket;
-mod web;
 
 pub use account::{Guard, GuardKind, Session, SignIn, Step};
 pub use client::Client;
 pub use content::{Choice, Depots, Installation};
+pub use directec_content::Web;
 pub use library::{Game, GameDepot, Library};
 pub use official::Official;
-pub use web::Web;
 
 use directec_content as pieces;
 

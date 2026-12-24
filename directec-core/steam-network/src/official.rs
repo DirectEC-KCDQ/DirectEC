@@ -83,7 +83,7 @@ impl Official {
     }
 
     pub fn download(&self, web: &Web, steam: &Path, progress: &Progress) -> Result<()> {
-        let open = |name: &str, from| web.open(&format!("{SERVER}/{name}"), from);
+        let open = |name: &str, from| Ok(web.open(&format!("{SERVER}/{name}"), from)?);
         let folder = steam.join("package");
         self.fetch(&open, &folder, progress, Duration::from_secs(2))?;
         self.put_program(steam)

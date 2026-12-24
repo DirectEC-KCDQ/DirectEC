@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::{Error, Result, Web};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -112,6 +114,35 @@ impl Ranking {
             Some(_) => {}
             None => server.speed = Some(0.0),
         }
+    }
+}
+
+pub struct Servers {
+    pub list: Vec<String>,
+    pub ranking: Ranking,
+    pub web: Web,
+}
+
+impl Servers {
+    pub fn new(list: Vec<String>, web: Web) -> Self {
+        let ranking = Ranking::new(list.len());
+        Self { list, ranking, web }
+    }
+
+    pub fn get(&self, path: &str, attempt: u32, received: &AtomicU64) -> Result<Vec<u8>> {
+        let at = self.ranking.choose(attempt);
+        let address = &self.list[at];
+        let start = Instant::now();
+        let failure = match self.web.follow(&format!("{address}{path}"), received) {
+            Ok((200, body)) => {
+                self.ranking.answered(at, Some(body.len()), start);
+                return Ok(body);
+            }
+            Ok((status, _)) => format!("{address} answers {status}"),
+            Err(error) => format!("{address}: {error}"),
+        };
+        self.ranking.answered(at, None, start);
+        Err(Error::Network(failure))
     }
 }
 

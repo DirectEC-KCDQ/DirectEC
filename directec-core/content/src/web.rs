@@ -10,6 +10,13 @@ use std::time::Duration;
 const LARGEST: u64 = 512 << 20;
 const AT_ONCE: u64 = 64 << 10;
 
+#[derive(Debug, Clone, Copy)]
+pub enum Ask<'a> {
+    Get,
+    Form(&'a [(&'a str, &'a str)]),
+    Delete,
+}
+
 #[derive(Clone)]
 pub struct Web {
     agent: Arc<Mutex<ureq::Agent>>,
@@ -27,6 +34,12 @@ fn agent(connections: usize) -> ureq::Agent {
         .user_agent("DirectEC")
         .build()
         .into()
+}
+
+fn with<B>(request: ureq::RequestBuilder<B>, headers: &[(&str, &str)]) -> ureq::RequestBuilder<B> {
+    (headers.iter()).fold(request, |request, (name, value)| {
+        request.header(*name, *value)
+    })
 }
 
 impl Web {
@@ -58,6 +71,19 @@ impl Web {
             .map_err(|error| Error::Network(error.to_string()))?;
         let status = answer.status().as_u16();
         Ok((status, Box::new(answer.into_body().into_reader())))
+    }
+
+    pub fn ask(&self, address: &str, headers: &[(&str, &str)], ask: Ask) -> Result<(u16, Vec<u8>)> {
+        let agent = self.agent();
+        let answer = match ask {
+            Ask::Get => with(agent.get(address), headers).call(),
+            Ask::Form(form) => with(agent.post(address), headers).send_form(form.iter().copied()),
+            Ask::Delete => with(agent.delete(address), headers).call(),
+        };
+        let mut answer = answer.map_err(|error| Error::Network(error.to_string()))?;
+        let body = answer.body_mut().with_config().limit(LARGEST);
+        let body = (body.read_to_vec()).map_err(|error| Error::Network(error.to_string()))?;
+        Ok((answer.status().as_u16(), body))
     }
 
     pub fn get(&self, address: &str) -> Result<(u16, Vec<u8>)> {
@@ -104,6 +130,17 @@ mod tests {
             }
         });
         address
+    }
+
+    #[test]
+    fn a_refusal_says_why() {
+        let address = server(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 3\r\n\r\nwhy");
+        let refused = (400, b"why".to_vec());
+        for ask in [Ask::Get, Ask::Form(&[("code", "a&b")]), Ask::Delete] {
+            let answer = Web::new(1).ask(&address, &[("X", "1")], ask).unwrap();
+            assert_eq!(answer, refused);
+        }
+        assert_eq!(Web::new(1).get(&address).unwrap(), (400, Vec::new()));
     }
 
     #[test]

@@ -459,6 +459,7 @@ dependencies = [
  "libc",
  "sha1",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]
@@ -496,6 +497,18 @@ version = "2.0.1"
 dependencies = [
  "serde",
  "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "directec-epic-network"
+version = "2.0.1"
+dependencies = [
+ "directec-content",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha1",
  "tempfile",
 ]
 
@@ -674,7 +687,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "tungstenite",
- "ureq",
  "zip",
 ]
 
