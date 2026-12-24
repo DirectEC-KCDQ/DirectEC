@@ -17,6 +17,14 @@ const SIGN_INS: [&str; 5] = [
     "ConnectCache",
 ];
 pub(crate) const ACCOUNTS: &str = "config/loginusers.vdf";
+const NUMBERS: &str = "config/config.vdf";
+const KNOWN: [&str; 5] = [
+    "InstallConfigStore",
+    "Software",
+    "Valve",
+    "Steam",
+    "Accounts",
+];
 
 pub struct Account<'a> {
     pub name: &'a str,
@@ -44,8 +52,29 @@ pub fn hand_over(
         fs::create_dir_all(local)?;
         replace(&path, &changed(&text, &place, Some(&digits))?)?;
     }
+    number(&root.join(NUMBERS), account)?;
     remember(&root.join(ACCOUNTS), account, now)?;
     Ok(is_missing)
+}
+
+fn number(path: &Path, account: &Account) -> io::Result<()> {
+    let id = account.id.to_string();
+    let mut place = KNOWN.to_vec();
+    place.push(account.name);
+    let text = with_tables(path, &place)?;
+    let known = vdf::Table::parse(&text);
+    if known.at(&place).and_then(|t| t.text("SteamID")) == Some(&id) {
+        return Ok(());
+    }
+    place.push("SteamID");
+    save(path, &changed(&text, &place, Some(&id))?)
+}
+
+fn save(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    replace(path, text)
 }
 
 pub fn forget(local: &Path, account: &str) -> io::Result<()> {
@@ -97,10 +126,7 @@ fn remember(path: &Path, account: &Account, now: u64) -> io::Result<()> {
     if text == before {
         return Ok(());
     }
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    replace(path, &text)
+    save(path, &text)
 }
 
 pub(crate) fn read(path: &Path) -> io::Result<String> {
@@ -166,6 +192,43 @@ mod tests {
         let left = left.at(&SIGN_INS).unwrap();
         assert!(left.text(&name_of("me")).is_none());
         assert!(left.text(&name_of("other")).is_some());
+    }
+
+    #[test]
+    fn the_client_knows_the_number_of_the_account() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(NUMBERS);
+        let number_of = |name: &str| {
+            let known = vdf::Table::parse(&fs::read_to_string(&path).unwrap());
+            let accounts = known.at(&KNOWN).unwrap();
+            accounts
+                .at(&[name])
+                .unwrap()
+                .text("SteamID")
+                .map(str::to_owned)
+        };
+        let give = |name: &str| {
+            hand_over(folder.path(), folder.path(), &account(name), &[0; 16], 5).unwrap();
+        };
+        give("me");
+        assert_eq!(number_of("me"), Some(account("me").id.to_string()));
+
+        let text = fs::read_to_string(&path).unwrap();
+        let text = with_text_in(&text, "CellIDServerOverride", "14");
+        fs::write(&path, &text).unwrap();
+        give("me");
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        give("other");
+        assert_eq!(number_of("me"), Some(account("me").id.to_string()));
+        assert_eq!(number_of("other"), Some(account("other").id.to_string()));
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("CellIDServerOverride"));
+    }
+
+    fn with_text_in(text: &str, name: &str, value: &str) -> String {
+        let place = [&KNOWN[..4], &[name]].concat();
+        vdf::with_text(text, &place, Some(value)).unwrap()
     }
 
     #[test]
