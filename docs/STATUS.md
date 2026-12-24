@@ -659,3 +659,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-24: « Automatique » preferred another build of DXVK to the one of DirectEC, because `arm64ec` was read as a version
   number. What DirectEC built now comes first. Consequence: DXVK of DirectEC had not run on the phone in that mode until now, nor
   FEX of DirectEC in its last build. Both have to be proven there before they are published.
+- 2026-12-24, 20:00: a game started from Big Picture, by the player, on the Redmagic 11 Pro: the benchmark of Black Myth: Wukong,
+  Direct3D 12, every quality on « Faible », « Super résolution » 100, no generated images, 2688x1216. Averages 25 then 26 images
+  per second, 5th percentile 22 then 24, lowest 4 then 21, no damaged texture seen. The graphics processor is at 99 % during the
+  whole test: it is the limit. The goal, 60 all along, is far. A game started from there has the settings of the client of Steam, not
+  those of the game in DirectEC.
+- 2026-12-24: during that test, a controller nobody touched took up to 0.8 of a processor: its sticks tremble by 0.05 %, hundreds
+  of times a second, and each time wakes Windows, the client of Steam and the game. Movements under 0.2 % are no longer sent,
+  except at the middle and at the ends. Unit tests; the gain is not measured on the phone yet.

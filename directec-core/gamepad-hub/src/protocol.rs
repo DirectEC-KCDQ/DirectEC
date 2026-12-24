@@ -46,6 +46,22 @@ pub struct Pad {
     pub name: String,
 }
 
+const TREMBLE: u16 = 64;
+
+impl Pad {
+    pub fn only_trembles(&self, sent: &Pad) -> bool {
+        let is_still = |(&now, &before): (&i16, &i16)| {
+            let is_mark = now == 0 || now == i16::MAX || now <= -i16::MAX;
+            now == before || (!is_mark && now.abs_diff(before) <= TREMBLE)
+        };
+        self.axes.iter().zip(&sent.axes).all(is_still)
+            && self.buttons == sent.buttons
+            && (self.vendor, self.product, self.version)
+                == (sent.vendor, sent.product, sent.version)
+            && self.name == sent.name
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
     pub slot: u8,
@@ -165,6 +181,39 @@ mod tests {
             milliseconds: 100_000,
         };
         assert_eq!(Rumble::decode(&rumble.encode()), Some(rumble));
+    }
+
+    #[test]
+    fn a_stick_at_rest_is_quiet_and_a_move_is_not_lost() {
+        let pad = |x: i16| Pad {
+            axes: [x, 2752, -672, -208, 0, 0],
+            ..Pad::default()
+        };
+        assert!(pad(2032).only_trembles(&pad(2016)));
+        assert!(pad(2016).only_trembles(&pad(2016)));
+        assert!(!pad(2090).only_trembles(&pad(2016)));
+        let mut sent = pad(2016);
+        let moves = (2016..4016).filter(|&x| {
+            let is_told = !pad(x).only_trembles(&sent);
+            if is_told {
+                sent = pad(x);
+            }
+            is_told
+        });
+        assert_eq!(moves.count(), 30);
+        for (now, before) in [
+            (0, 40),
+            (i16::MAX, 32_730),
+            (i16::MIN, -32_760),
+            (-32_767, -32_740),
+        ] {
+            assert!(!pad(now).only_trembles(&pad(before)), "{now}");
+        }
+        let pressed = Pad {
+            buttons: 1,
+            ..pad(2016)
+        };
+        assert!(!pressed.only_trembles(&pad(2016)));
     }
 
     #[test]
