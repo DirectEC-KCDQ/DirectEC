@@ -559,6 +559,28 @@ fn steam_knows_the_choices_of_the_player_before_it_starts() {
     assert!(!text.contains("\"WantsOfflineMode\"\t\t\"1\""), "{text}");
 }
 
+#[test]
+fn leaving_big_picture_leads_back_to_directec() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = steam(root.path(), None);
+    if let Target::Steam { big_picture, .. } = &mut launch.target {
+        *big_picture = true;
+    }
+    let host = FakeHost::new(
+        BOOT_WITH_STEAM,
+        "/bin/mkdir -p logs; echo 'name:SP BPM_uid0' >> logs/webhelper.txt; \
+         echo 'name:SP Desktop_uid0' >> logs/webhelper.txt; exec /bin/sleep 60",
+    );
+    host.windows.set(u32::MAX);
+    host.steam.set(u32::MAX);
+    host.game.set(3);
+    launch.run(&host).unwrap();
+    let exit = format!("{STEAM} -shutdown");
+    let first = format!("{STEAM} -no-cef-sandbox -gamepadui");
+    assert_eq!(after_running(&host), [&first, "Closing", &exit, "stop"]);
+    assert_eq!(host.game.get(), 0);
+}
+
 const AGENT: &str = "C:\\Program Files (x86)\\Steam\\directec\\steam.exe";
 
 fn signed_in(root: &Path) -> Launch {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+#[cfg(unix)]
+mod big_picture;
 #[cfg(any(target_os = "android", test))]
 mod copies;
 #[cfg(target_os = "android")]

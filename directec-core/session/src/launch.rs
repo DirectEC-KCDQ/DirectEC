@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::big_picture::BigPicture;
 use crate::process::{Exit, Program};
 use crate::steam::{Played, Player};
 use directec_auto_profiler::Settings;
@@ -226,16 +227,28 @@ impl Launch {
             }
         }
         host.enter(Phase::Running);
+        let mut console = matches!(
+            self.target,
+            Target::Steam {
+                big_picture: true,
+                ..
+            }
+        )
+        .then(|| BigPicture::new(&self.steam_folder()));
         let program = host.start(&plan).map_err(LaunchError::Start)?;
         if let Target::Steam { app_id, .. } = self.target {
             let games = app_id.map(|_| STEAM_GAMES);
-            let exit = follow_client(&program, host, STEAM, games);
+            let is_left = || {
+                let is_left = console.as_mut().is_some_and(BigPicture::is_left);
+                is_left && !host.is_running(STEAM_GAMES)
+            };
+            let exit = follow_client(&program, host, STEAM, games, is_left);
             self.close_steam(host);
             return Ok(exit);
         }
         if let Target::Epic { game } = &self.target {
             let folder = game.as_ref().map(|game| marker(&game.folder));
-            let exit = follow_client(&program, host, EPIC, folder.as_deref());
+            let exit = follow_client(&program, host, EPIC, folder.as_deref(), || false);
             close_epic(host);
             return Ok(exit);
         }
@@ -342,10 +355,11 @@ fn follow_client(
     host: &impl Host,
     client: &str,
     games: Option<&str>,
+    mut is_left: impl FnMut() -> bool,
 ) -> Option<Exit> {
     let mut has_played = false;
     let mut last_seen = Instant::now();
-    while !host.is_cancelled() && last_seen.elapsed() < host.patience() {
+    while !host.is_cancelled() && last_seen.elapsed() < host.patience() && !is_left() {
         std::thread::sleep(TICK);
         let is_playing = games.is_some_and(|games| host.is_running(games));
         has_played |= is_playing;
