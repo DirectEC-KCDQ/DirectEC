@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 const LATE: u32 = 3;
+const NOT_LATE: Duration = Duration::from_millis(250);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Default)]
@@ -109,7 +110,7 @@ impl Pieces {
                 since,
             });
         }
-        let late = LATE * self.time.checked_div(self.placed)?;
+        let late = (LATE * self.time.checked_div(self.placed)?).max(NOT_LATE);
         let piece = (self.running.iter_mut())
             .find(|piece| !piece.is_again && piece.since.elapsed() > late)
             .filter(|_| asks_again)?;
