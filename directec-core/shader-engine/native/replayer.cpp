@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <pthread.h>
 #include <vector>
@@ -151,9 +152,15 @@ public:
                                           VkPipeline *pipeline) override {
         if (!device_.get_feature_filter().graphics_pipeline_is_supported(info))
             return refuse();
+        VkGraphicsPipelineLibraryFlagsEXT parts = 0;
+        if (!is_coherent(info, parts))
+            return refuse();
         force_compilation(info);
-        return finish(vkCreateGraphicsPipelines(device_.get_device(), VK_NULL_HANDLE, 1, info, nullptr, pipeline),
-                      *pipeline);
+        if (!finish(vkCreateGraphicsPipelines(device_.get_device(), VK_NULL_HANDLE, 1, info, nullptr, pipeline),
+                    *pipeline))
+            return false;
+        parts_[*pipeline] = parts;
+        return true;
     }
 
     bool enqueue_create_compute_pipeline(Hash, const VkComputePipelineCreateInfo *info,
@@ -177,6 +184,27 @@ public:
     }
 
 private:
+    bool is_coherent(const VkGraphicsPipelineCreateInfo *info, VkGraphicsPipelineLibraryFlagsEXT &parts) const {
+        auto *own = find_pnext<VkGraphicsPipelineLibraryCreateInfoEXT>(
+            VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, info->pNext);
+        auto *made_of = find_pnext<VkPipelineLibraryCreateInfoKHR>(
+            VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, info->pNext);
+        parts = own ? own->flags : 0;
+        if (!made_of || !made_of->libraryCount)
+            return true;
+        for (uint32_t i = 0; i < made_of->libraryCount; i++) {
+            auto library = parts_.find(made_of->pLibraries[i]);
+            if (library == parts_.end() || (library->second & parts))
+                return false;
+            parts |= library->second;
+        }
+        auto *newer = find_pnext<VkPipelineCreateFlags2CreateInfoKHR>(
+            VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO_KHR, info->pNext);
+        VkPipelineCreateFlags2KHR flags = newer ? newer->flags : info->flags;
+        return (flags & VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR) ||
+               (parts & VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT);
+    }
+
     bool prepare(ResourceTag tag, Hash hash, uint32_t depth) {
         if (depth > DEEPEST || !prepared_[tag].insert(hash).second)
             return depth <= DEEPEST;
@@ -276,6 +304,7 @@ private:
         for (VkSampler sampler : samplers_)
             vkDestroySampler(device, sampler, nullptr);
         pipelines_.clear();
+        parts_.clear();
         modules_.clear();
         passes_.clear();
         layouts_.clear();
@@ -294,6 +323,7 @@ private:
     bool is_unsupported_ = false;
     std::unordered_set<Hash> prepared_[RESOURCE_COUNT];
     std::vector<VkPipeline> pipelines_;
+    std::unordered_map<VkPipeline, VkGraphicsPipelineLibraryFlagsEXT> parts_;
     std::vector<VkShaderModule> modules_;
     std::vector<VkRenderPass> passes_;
     std::vector<VkPipelineLayout> layouts_;

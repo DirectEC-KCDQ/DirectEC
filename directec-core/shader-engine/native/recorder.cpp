@@ -10,7 +10,24 @@
 
 using namespace Fossilize;
 
+namespace {
+struct Forgetful : DatabaseInterface {
+    Forgetful() : DatabaseInterface(DatabaseMode::OverWrite) {}
+    bool prepare() override { return true; }
+    bool read_entry(ResourceTag, Hash, size_t *, void *, PayloadReadFlags) override { return false; }
+    bool write_entry(ResourceTag, Hash, const void *, size_t, PayloadWriteFlags) override { return true; }
+    bool has_entry(ResourceTag, Hash) override { return false; }
+    bool get_hash_list_for_resource_tag(ResourceTag, size_t *count, Hash *) override {
+        *count = 0;
+        return true;
+    }
+    void flush() override {}
+    const char *get_db_path_for_hash(ResourceTag, Hash) override { return nullptr; }
+};
+}
+
 struct DirectecRecorder {
+    Forgetful names;
     std::unique_ptr<DatabaseInterface> database;
     std::unique_ptr<DatabaseInterface> used;
     std::unique_ptr<StateRecorder> state;
@@ -49,6 +66,8 @@ DirectecRecorder *directec_recorder_new(const char *path, const char *used, cons
     if (features && !state.record_physical_device_features(features))
         return nullptr;
     state.set_pipeline_use_database_interface(recorder->used.get());
+    state.set_module_identifier_database_interface(&recorder->names);
+    state.set_on_use_database_interface(&recorder->names);
     state.init_recording_thread(recorder->database.get());
     return recorder.release();
 }
@@ -98,6 +117,43 @@ static VkPipelineBindPoint bind_point(DirectecPipelines kind) {
     }
 }
 
+template <typename Info> static bool is_made_of_binaries(const Info &info) {
+    for (auto *next = static_cast<const VkBaseInStructure *>(info.pNext); next; next = next->pNext)
+        if (next->sType == VK_STRUCTURE_TYPE_PIPELINE_BINARY_INFO_KHR)
+            return as<VkPipelineBinaryInfoKHR>(next).binaryCount != 0;
+    return false;
+}
+
+static bool forget(StateRecorder &state, DirectecPipelines kind, VkPipeline pipeline) {
+    const auto nowhere = handle<VkPipelineLayout>(UINT64_MAX);
+    switch (kind) {
+    case DIRECTEC_GRAPHICS: {
+        VkGraphicsPipelineCreateInfo info = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        info.layout = nowhere;
+        return state.record_graphics_pipeline(pipeline, info, nullptr, 0);
+    }
+    case DIRECTEC_COMPUTE: {
+        VkShaderModuleCreateInfo code = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        VkComputePipelineCreateInfo info = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, &code};
+        info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        info.stage.pName = "main";
+        info.layout = nowhere;
+        return state.record_compute_pipeline(pipeline, info, nullptr, 0);
+    }
+    case DIRECTEC_RAY_TRACING: {
+        VkRayTracingPipelineCreateInfoKHR info = {VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR};
+        info.layout = nowhere;
+        return state.record_raytracing_pipeline(pipeline, info, nullptr, 0);
+    }
+    }
+    return false;
+}
+
+template <typename Info> static const Info &nth(const void *infos, uint32_t index) {
+    return static_cast<const Info *>(infos)[index];
+}
+
 bool directec_record_pipelines(DirectecRecorder *recorder, DirectecPipelines kind, uint32_t count,
                                const void *infos, const uint64_t *handles, void *device,
                                void *identify) {
@@ -108,26 +164,30 @@ bool directec_record_pipelines(DirectecRecorder *recorder, DirectecPipelines kin
     auto identifier = reinterpret_cast<PFN_vkGetShaderModuleCreateInfoIdentifierEXT>(identify);
     bool is_complete = true;
     for (uint32_t i = 0; i < count; i++) {
-        bool is_recorded = false;
+        bool is_recorded = false, has_binaries = false;
         switch (kind) {
         case DIRECTEC_GRAPHICS:
-            is_recorded = state.record_graphics_pipeline(
-                pipelines[i], static_cast<const VkGraphicsPipelineCreateInfo *>(infos)[i], pipelines, count, 0,
-                owner, identifier);
+            has_binaries = is_made_of_binaries(nth<VkGraphicsPipelineCreateInfo>(infos, i));
+            is_recorded = !has_binaries && state.record_graphics_pipeline(pipelines[i], nth<VkGraphicsPipelineCreateInfo>(infos, i),
+                                                                    pipelines, count, 0, owner, identifier);
             break;
         case DIRECTEC_COMPUTE:
-            is_recorded = state.record_compute_pipeline(
-                pipelines[i], static_cast<const VkComputePipelineCreateInfo *>(infos)[i], pipelines, count, 0,
-                owner, identifier);
+            has_binaries = is_made_of_binaries(nth<VkComputePipelineCreateInfo>(infos, i));
+            is_recorded = !has_binaries && state.record_compute_pipeline(pipelines[i], nth<VkComputePipelineCreateInfo>(infos, i),
+                                                                    pipelines, count, 0, owner, identifier);
             break;
         case DIRECTEC_RAY_TRACING:
-            is_recorded = state.record_raytracing_pipeline(
-                pipelines[i], static_cast<const VkRayTracingPipelineCreateInfoKHR *>(infos)[i], pipelines, count, 0,
-                owner, identifier);
+            has_binaries = is_made_of_binaries(nth<VkRayTracingPipelineCreateInfoKHR>(infos, i));
+            is_recorded = !has_binaries && state.record_raytracing_pipeline(pipelines[i], nth<VkRayTracingPipelineCreateInfoKHR>(infos, i),
+                                                                    pipelines, count, 0, owner, identifier);
             break;
         }
-        if (is_recorded && pipelines[i] != VK_NULL_HANDLE)
-            is_recorded = state.record_pipeline_use(pipelines[i], bind_point(kind));
+        if (pipelines[i] != VK_NULL_HANDLE) {
+            if (is_recorded)
+                is_recorded = state.record_pipeline_use(pipelines[i], bind_point(kind));
+            else
+                forget(state, kind, pipelines[i]);
+        }
         is_complete &= is_recorded;
     }
     return is_complete;
