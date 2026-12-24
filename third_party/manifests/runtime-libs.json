@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "runtime-libs-1",
+  "version": "RuntimeLibs_1.0-DEC",
   "roots": [
     "libffi.so",
     "libandroid-support.so",

@@ -106,7 +106,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         )
         "components/install" -> {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
-            component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
+            component(label ?: "runtimelibs_1.0-dec", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
         }
         "session/components" -> {
             val settings = body.getValue("settings").jsonObject
@@ -296,7 +296,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
         fun ready() = FakeCore(
             mutableListOf(
-                component("runtime-libs-1", "runtime-libs"),
+                component("runtimelibs_1.0-dec", "runtime-libs"),
                 component("proton-11.0-3-arm64ec", "wine"),
                 component("fex-2612", "fex"),
                 component("dxvk-3.2.1", "dxvk"),

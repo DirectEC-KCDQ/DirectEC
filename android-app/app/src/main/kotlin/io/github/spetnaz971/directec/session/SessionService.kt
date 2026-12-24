@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.session
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -74,6 +75,13 @@ class SessionService : Service() {
         private const val NOTIFICATION = 1
         private const val ACTION_CLOSE = "close"
         private const val EXTRA_NAME = "name"
+
+        fun isRunning(context: Context): Boolean {
+            val manager = context.getSystemService(ActivityManager::class.java)
+            @Suppress("DEPRECATION")
+            val services = manager.getRunningServices(Int.MAX_VALUE)
+            return services.any { it.service.className == SessionService::class.java.name }
+        }
 
         fun start(context: Context, name: String) {
             context.startForegroundService(Intent(context, SessionService::class.java).putExtra(EXTRA_NAME, name))

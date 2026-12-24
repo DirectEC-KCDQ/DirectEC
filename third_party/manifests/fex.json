@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "fex-2612-directec3",
+  "version": "FEX_2612-DEC",
   "source": {
     "url": "https://github.com/FEX-Emu/FEX.git",
     "commit": "76adaa0f69d5534cd4d6978983d3a165ae39242c",

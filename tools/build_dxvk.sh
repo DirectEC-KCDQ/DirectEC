@@ -70,7 +70,7 @@ import json, sys
 names = ("d3d10core.dll", "d3d11.dll", "d3d8.dll", "d3d9.dll", "dxgi.dll")
 print(json.dumps({
     "type": "DXVK",
-    "versionName": sys.argv[1].removeprefix("dxvk-"),
+    "versionName": sys.argv[1],
     "versionCode": 0,
     "description": f"DXVK, changed and built by DirectEC from {sys.argv[2]}",
     "files": [{"source": f"{folder}/{name}", "target": f"${{{folder}}}/{name}"} for folder in ("system32", "syswow64") for name in names],

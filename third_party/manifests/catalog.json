@@ -1,38 +1,52 @@
 {
   "schema": 1,
-  "revision": 18,
+  "revision": 19,
   "components": [
     {
-      "id": "proton-11.0-3-directec8",
+      "id": "proton_11.0.3-dec",
       "kind": "wine",
-      "name": "Proton 11.0-3 DirectEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/proton-11.0-3-directec8.wcp",
-      "sha256": "6ffcf339d10081480e8c33d9f551eb0f8554fea40393012face3aaea26b15b37",
-      "bytes": 90808612,
+      "name": "Proton_11.0.3-DEC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/Proton_11.0.3-DEC.wcp",
+      "sha256": "abba5203174567a0f9fa538d8043b28fb3a6d69f2e1a54a2edcad2459488cb9e",
+      "bytes": 90791915,
       "license": "LGPL-2.1-or-later",
       "homepage": "https://github.com/ValveSoftware/wine",
       "source": {
-        "name": "proton-11.0-3-directec8",
+        "name": "Proton_11.0.3-DEC",
         "repository": "https://github.com/ValveSoftware/wine",
         "commit": "957ac7cfa4f533fe995b3cccdddf9646b25f16f0"
       },
-      "required": true
+      "required": true,
+      "replaces": [
+        "proton-11.0-3-directec2",
+        "proton-11.0-3-directec3",
+        "proton-11.0-3-directec4",
+        "proton-11.0-3-directec5",
+        "proton-11.0-3-directec6",
+        "proton-11.0-3-directec7",
+        "proton-11.0-3-directec8"
+      ]
     },
     {
-      "id": "fex-2612-directec3",
+      "id": "fex_2612-dec",
       "kind": "fex",
-      "name": "FEX 2612 DirectEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/fex-2612-directec3.wcp",
-      "sha256": "3f0ab19384d54bdb14a48fc696baa3ac69d998865a34763b85a462b6c3f9ab2b",
-      "bytes": 1890065,
+      "name": "FEX_2612-DEC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/FEX_2612-DEC.wcp",
+      "sha256": "0cea03315c8d94e4c97bd4a350f6bf9e320f7fa8834f8adc1b69bc772623da88",
+      "bytes": 1889434,
       "license": "MIT",
       "homepage": "https://github.com/FEX-Emu/FEX",
       "source": {
-        "name": "fex-2612",
+        "name": "FEX_2612-DEC",
         "repository": "https://github.com/FEX-Emu/FEX",
         "commit": "76adaa0f69d5534cd4d6978983d3a165ae39242c"
       },
-      "required": true
+      "required": true,
+      "replaces": [
+        "fex-2612-directec1",
+        "fex-2612-directec2",
+        "fex-2612-directec3"
+      ]
     },
     {
       "id": "fex-2612",
@@ -86,12 +100,12 @@
       "required": false
     },
     {
-      "id": "dxvk-3.2.1-directec2",
+      "id": "dxvk_3.2.1-dec",
       "kind": "dxvk",
-      "name": "DXVK 3.2.1 DirectEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/dxvk-3.2.1-directec2.wcp",
-      "sha256": "8cebee621a71d0dd775824dec148fb7011b9245d620883644afcc36f8728a137",
-      "bytes": 10202454,
+      "name": "DXVK_3.2.1-DEC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/DXVK_3.2.1-DEC.wcp",
+      "sha256": "b874c21349b5dc3b5a4eb7315d6becc6cada839016ab2e91af1709cf5608510a",
+      "bytes": 10191074,
       "license": "Zlib",
       "homepage": "https://github.com/doitsujin/dxvk",
       "source": {
@@ -99,7 +113,11 @@
         "repository": "https://github.com/doitsujin/dxvk",
         "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e"
       },
-      "required": true
+      "required": true,
+      "replaces": [
+        "dxvk-3.2.1-directec1",
+        "dxvk-3.2.1-directec2"
+      ]
     },
     {
       "id": "dxvk-3.2.1-arm64ec",
@@ -1026,13 +1044,13 @@
       "id": "xgameruntime-x64",
       "kind": "windows-modules",
       "name": "Xbox Game Runtime",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/xgameruntime-10002.7874-directec1.zip",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/XGameRuntime_10002.7874-DEC.zip",
       "sha256": "4c72bc9299072289e612f86581e86e9afd1dd73fddbc7b5b10313cec144d79d0",
       "bytes": 187658,
       "license": "LGPL-2.1-or-later",
       "homepage": "https://github.com/xodus-gaming/xgameruntime",
       "source": {
-        "name": "xgameruntime-10002.7874",
+        "name": "XGameRuntime_10002.7874-DEC",
         "repository": "https://github.com/xodus-gaming/xgameruntime",
         "commit": "be461f11f0602a8659e33efe7e2e098a1dda4d42"
       },

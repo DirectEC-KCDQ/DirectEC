@@ -22,8 +22,13 @@ data class CatalogEntry(
     val gpu: String? = null,
     val note: String? = null,
     val origin: String? = null,
+    val replaces: List<String> = emptyList(),
 ) {
     val urls: List<String> get() = listOfNotNull(url, origin)
+
+    val label: String get() = name.takeIf { it.equals(id, ignoreCase = true) } ?: id
+
+    fun replaces(component: Component): Boolean = component.kind == kind && component.id in replaces
 
     fun suits(gpuName: String): Boolean = gpu == null || gpu.split('|').any { gpuName.contains(it, ignoreCase = true) }
 
@@ -61,8 +66,14 @@ fun Catalog.needs(installedKinds: Set<String>, gpu: String): List<Need> {
 fun Catalog.renewals(installed: List<Component>, gpu: String): List<CatalogEntry> {
     val kinds = installed.filterNot { it.imported }.map { it.kind }
     return components.filter { entry ->
-        entry.required && entry.suits(gpu) && entry.kind in kinds && installed.none { it.id == entry.id }
+        val isWanted = entry.kind in kinds || installed.any(entry::replaces)
+        entry.required && entry.suits(gpu) && isWanted && installed.none { it.id == entry.id }
     }
+}
+
+fun Catalog.replaced(installed: List<Component>): List<Pair<Component, Component>> = installed.mapNotNull { old ->
+    val new = components.firstOrNull { it.replaces(old) } ?: return@mapNotNull null
+    installed.firstOrNull { it.kind == new.kind && it.id == new.id }?.let { old to it }
 }
 
 val componentKinds get() = linkedMapOf(

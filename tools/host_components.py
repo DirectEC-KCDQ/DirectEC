@@ -35,7 +35,7 @@ appartient à ses auteurs et garde sa licence.
   DirectEC : ses correctifs et ses outils sont dans son archive `*-source.tar.gz`.
 - Les fichiers `*-notices.txt` reprennent les licences des auteurs.
 - Les fichiers `*-source.tar.gz` sont le code source complet des composants sous LGPL ;
-  `runtime-libs-1` est celui des bibliothèques contenues dans l'application.
+  `RuntimeLibs_1.0-DEC` est celui des bibliothèques contenues dans l'application.
 """
 
 

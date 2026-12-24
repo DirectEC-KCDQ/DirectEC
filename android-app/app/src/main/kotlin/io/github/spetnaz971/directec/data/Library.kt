@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.data
 
+import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.EpicInstall
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.tr
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class Game(
@@ -74,6 +76,15 @@ class Library(private val file: File) {
 
     suspend fun update(id: String, transform: (Game) -> Game) = change { games ->
         games.map { if (it.id == id) transform(it) else it }
+    }
+
+    suspend fun replace(old: Component, new: Component) {
+        val setting = old.kind.replace('-', '_')
+        val isUsed = { game: Game -> (game.player[setting] as? JsonPrimitive)?.content == old.id }
+        if (games.value.none(isUsed)) return
+        change { games ->
+            games.map { if (isUsed(it)) it.copy(player = JsonObject(it.player + (setting to JsonPrimitive(new.id)))) else it }
+        }
     }
 
     private suspend fun change(transform: (List<Game>) -> List<Game>) = mutex.withLock {

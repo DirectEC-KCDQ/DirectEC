@@ -652,3 +652,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   start brings the others. The states where that is allowed are tested; not seen on a phone.
 - 2026-12-24: what that program is asked, with the authorisation of the player, stayed on the disk if the phone turned off before
   it was read. DirectEC now removes it when it opens. Tested.
+- 2026-12-24: what DirectEC builds has a new name: the project, its exact version, then `DEC`, as in `Proton_11.0.3-DEC`,
+  `FEX_2612-DEC` and `DXVK_3.2.1-DEC`. A correction of the same version becomes `DEC2`. The files are those of `directec8`,
+  `directec3` and `directec2`, compared one by one; only the description of the package changes. The catalogue tells which older
+  ones a component takes the place of: the games set to them go on with the new one, and the older ones leave the phone.
+- 2026-12-24: « Automatique » preferred another build of DXVK to the one of DirectEC, because `arm64ec` was read as a version
+  number. What DirectEC built now comes first. Consequence: DXVK of DirectEC had not run on the phone in that mode until now, nor
+  FEX of DirectEC in its last build. Both have to be proven there before they are published.

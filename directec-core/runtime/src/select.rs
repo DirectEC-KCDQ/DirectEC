@@ -46,10 +46,17 @@ fn suits(driver: &Component, gpu: GpuFamily) -> bool {
     names.iter().any(|name| library.contains(name))
 }
 
+fn is_ours(id: &str) -> bool {
+    id.rsplit_once("-dec")
+        .is_some_and(|(_, revision)| revision.chars().all(|c| c.is_ascii_digit()))
+}
+
 fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Component> {
     components.max_by(|a, b| {
         let order = b.imported.cmp(&a.imported);
-        order.then_with(|| compare_versions(&a.id, &b.id))
+        order
+            .then_with(|| is_ours(&a.id).cmp(&is_ours(&b.id)))
+            .then_with(|| compare_versions(&a.id, &b.id))
     })
 }
 
@@ -253,6 +260,24 @@ mod tests {
     }
 
     #[test]
+    fn what_directec_built_comes_first() {
+        let installed = [
+            component(Kind::Wine, "proton-11.0-3-directec8", false),
+            component(Kind::Wine, "proton_11.0.3-dec", false),
+            component(Kind::Dxvk, "dxvk_3.2.1-dec2", false),
+            component(Kind::Dxvk, "dxvk_3.2.1-dec", false),
+            component(Kind::Dxvk, "dxvk-3.3-arm64ec", false),
+            component(Kind::Fex, "fex_2612-dec", true),
+            component(Kind::Fex, "fex-2611", false),
+        ];
+        let stack = select(&installed, &Settings::default()).unwrap();
+        assert_eq!(stack.wine.id, "proton_11.0.3-dec");
+        assert_eq!(stack.dxvk.unwrap().id, "dxvk_3.2.1-dec2");
+        assert_eq!(stack.fex.unwrap().id, "fex-2611");
+        assert!(!is_ours("proton-11.0-3-directec8") && !is_ours("my-decoder"));
+    }
+
+    #[test]
     fn native_versions_are_preferred_to_the_others_of_the_catalogue() {
         let catalogue = include_str!("../../../third_party/manifests/catalog.json");
         let ids = |kind: &str| -> Vec<Component> {
@@ -266,9 +291,9 @@ mod tests {
         let mut installed = vec![component(Kind::Wine, "11", false)];
         installed.extend(["dxvk", "vkd3d", "fex"].into_iter().flat_map(ids));
         let stack = select(&installed, &Settings::default()).unwrap();
-        assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-arm64ec");
+        assert_eq!(stack.dxvk.unwrap().id, "dxvk_3.2.1-dec");
         assert_eq!(stack.vkd3d.unwrap().id, "vkd3d-proton-3.2-arm64ec");
-        assert_eq!(stack.fex.unwrap().id, "fex-2612-directec3");
+        assert_eq!(stack.fex.unwrap().id, "fex_2612-dec");
     }
 
     #[test]

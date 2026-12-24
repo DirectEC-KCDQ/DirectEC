@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "proton-11.0-3-directec8",
+  "version": "Proton_11.0.3-DEC",
   "source": {
     "url": "https://github.com/ValveSoftware/wine.git",
     "commit": "957ac7cfa4f533fe995b3cccdddf9646b25f16f0",

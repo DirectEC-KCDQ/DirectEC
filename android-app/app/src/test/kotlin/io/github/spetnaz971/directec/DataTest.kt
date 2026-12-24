@@ -29,10 +29,11 @@ import io.github.spetnaz971.directec.data.isPlainName
 import io.github.spetnaz971.directec.data.jsonOf
 import io.github.spetnaz971.directec.data.linesOf
 import io.github.spetnaz971.directec.data.needs
-import io.github.spetnaz971.directec.data.renewals
 import io.github.spetnaz971.directec.data.pathOfDocument
 import io.github.spetnaz971.directec.data.presetChange
 import io.github.spetnaz971.directec.data.readableName
+import io.github.spetnaz971.directec.data.renewals
+import io.github.spetnaz971.directec.data.replaced
 import io.github.spetnaz971.directec.data.translatorOf
 import io.github.spetnaz971.directec.data.valueOf
 import io.github.spetnaz971.directec.data.variablesOf
@@ -118,6 +119,33 @@ class CatalogTest {
         assertEquals(emptyList<String>(), renewals(listOf(old, old.copy(id = "dxvk-2"))))
         assertEquals(emptyList<String>(), renewals(listOf(old.copy(imported = true))))
         assertEquals(emptyList<String>(), renewals(emptyList()))
+    }
+
+    @Test
+    fun `an older component of DirectEC leaves once the new one is there`() = runBlocking {
+        val entry = CatalogEntry(
+            "dxvk_2-dec", "dxvk", "DXVK_2-DEC", "https://example.com/d.wcp", "0".repeat(64), 1, "Zlib", "", true,
+            replaces = listOf("dxvk-directec1"),
+        )
+        assertEquals("DXVK_2-DEC", entry.label)
+        assertEquals("dxvk-3", entry.copy(id = "dxvk-3", name = "DXVK 3").label)
+        val catalog = Catalog(1, 1, listOf(entry))
+        val old = Component("dxvk-directec1", "dxvk", "1", imported = true)
+        val new = Component("dxvk_2-dec", "dxvk", "DXVK_2-DEC")
+        val other = Component("dxvk-directec1", "fex", "1")
+        assertEquals(listOf(entry), catalog.renewals(listOf(old), "Adreno (TM) 840"))
+        assertEquals(emptyList<Any>(), catalog.replaced(listOf(old, other)))
+        assertEquals(listOf(old to new), catalog.replaced(listOf(old, other, new)))
+
+        val library = Library(File.createTempFile("games", ".json").apply { delete(); deleteOnExit() })
+        val game = Game("a", "A", "/a", "a.exe", "1", JsonObject(emptyMap()), is32Bit = false)
+        val set = { id: String -> JsonObject(mapOf("dxvk" to JsonPrimitive(id), "fex" to JsonPrimitive("dxvk-directec1"))) }
+        library.save(game.copy(player = set(old.id)))
+        library.save(game.copy(id = "b", player = set("dxvk-3")))
+        library.save(game.copy(id = "c"))
+        library.replace(old, new)
+        val players = library.games.value.associate { it.id to it.player }
+        assertEquals(mapOf("a" to set(new.id), "b" to set("dxvk-3"), "c" to JsonObject(emptyMap())), players)
     }
 
     @Test

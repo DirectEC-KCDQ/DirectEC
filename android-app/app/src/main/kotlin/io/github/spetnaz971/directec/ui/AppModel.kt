@@ -94,6 +94,7 @@ import io.github.spetnaz971.directec.data.valueOf
 import io.github.spetnaz971.directec.data.volumesOf
 import io.github.spetnaz971.directec.session.SessionLaunch
 import io.github.spetnaz971.directec.session.SessionOutcome
+import io.github.spetnaz971.directec.session.SessionService
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
@@ -267,6 +268,7 @@ class AppModel @JvmOverloads constructor(
         attempt {
             mutableHardware.value = describePhone(context, core)
             setup.installRuntimeLibraries()
+            leaveReplaced()
             refreshSteam().join()
             refreshEpic().join()
             shelf.dressAll()
@@ -316,7 +318,16 @@ class AppModel @JvmOverloads constructor(
     fun install(entries: List<CatalogEntry>) {
         viewModelScope.launch {
             for (entry in entries) if (!setup.install(entry)) return@launch
+            leaveReplaced()
             sounds.play(Sound.Done)
+        }
+    }
+
+    private suspend fun leaveReplaced() {
+        for ((old, new) in setup.replaced()) {
+            if (SessionService.isRunning(context)) return
+            library.replace(old, new)
+            setup.remove(old)
         }
     }
 
@@ -921,6 +932,7 @@ class AppModel @JvmOverloads constructor(
         if (!mayDownload) return@launch
         try {
             for (entry in setup.renewals(phone.gpu)) setup.install(entry)
+            leaveReplaced()
         } catch (_: CoreException) {
         }
     }
