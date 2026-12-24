@@ -7,7 +7,7 @@ use crate::steam::{Played, Player};
 use directec_auto_profiler::Settings;
 use directec_runtime::{
     plan, take_back, trim_shaders, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack,
-    Target,
+    Target, TranslationCache,
 };
 use directec_steam::choices;
 use directec_steam_agent::end::End;
@@ -270,6 +270,13 @@ impl Launch {
     }
 
     fn translate(&self, plan: &LaunchPlan, host: &impl Host) {
+        if let Some(Err(error)) = plan
+            .translation_cache
+            .as_ref()
+            .map(TranslationCache::prepare)
+        {
+            host.note(&format!("translated code not sorted: {error}"));
+        }
         let Some(cache) = &plan.code_cache else {
             return;
         };

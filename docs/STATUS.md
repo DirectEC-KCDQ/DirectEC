@@ -708,3 +708,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-24: the package of the free `xgameruntime.dll` is in the catalogue again, under its proper name. No game was tried with it.
 - 2026-12-24: the cover chosen by the player could be replaced by the one DirectEC was looking for at the same moment. It now stays, and
   the other picture is not left behind. A test failed without the correction.
+- 2026-12-25: 2.7.1 is merged, its packages are published, and it is installed on the phone of the owner. The former builds of our
+  components are no longer hosted. Downloaded without an account, the 21 packages looked at have the hashes of the catalogue.
+- 2026-12-25: 64-bit games compute the old floating-point instructions with every digit, whatever the preset. The protections of the
+  recent games of PlayStation need it (FEX issues 4556 and 5988: Stellar Blade, Until Dawn, Spider-Man 2…), and compilers use nothing of
+  it in 64 bits. A variable chosen by the player still wins. No such game was tried with DirectEC.
+- 2026-12-25: FEX keeps up to 1 GB of translated code for each choice of its options, and removed none: a game had 5.65 GB. Each choice
+  now has its folder; the one in use stays, the others share 1 GB, the oldest go first. The former folder is taken over, limited in the
+  same way. Tested on a computer, not on a phone.

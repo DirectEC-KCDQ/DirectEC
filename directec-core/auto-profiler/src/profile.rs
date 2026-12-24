@@ -384,6 +384,16 @@ mod tests {
     }
 
     #[test]
+    fn a_64_bit_game_computes_with_every_digit() {
+        let db = ProfileDb::builtin().unwrap();
+        for (arch, is_exact) in [(Arch::X64, true), (Arch::X86, false)] {
+            let game = game(arch, &[GraphicsApi::D3d11], Engine::Unknown);
+            let resolved = db.resolve(&game, &redmagic(), &Map::new()).unwrap();
+            assert_eq!(resolved.settings.exact_x87, is_exact);
+        }
+    }
+
+    #[test]
     fn nothing_is_hidden_from_an_anti_cheat() {
         let db = ProfileDb::builtin().unwrap();
         let variables = r#"{"FEX_HIDEHYPERVISORBIT":"1","FEX_MAXINST":"500"}"#;

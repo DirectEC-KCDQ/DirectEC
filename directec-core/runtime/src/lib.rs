@@ -14,6 +14,7 @@ mod prefix;
 mod registry;
 mod select;
 mod shaders;
+mod translation_cache;
 mod windows;
 
 pub use caches::trim_shaders;
@@ -30,3 +31,4 @@ pub use prefix::{Prefix, PrefixError, PrefixUpdate};
 pub use registry::{RegistryFile, Value};
 pub use select::{Missing, SYSTEM_DRIVER};
 pub use shaders::process_name;
+pub use translation_cache::TranslationCache;

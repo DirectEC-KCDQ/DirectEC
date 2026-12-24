@@ -156,6 +156,7 @@ pub struct Settings {
     pub dll_overrides: BTreeMap<String, String>,
     pub arguments: String,
     pub engine_arguments: String,
+    pub exact_x87: bool,
     pub env: BTreeMap<String, String>,
     pub language: String,
 
@@ -243,6 +244,7 @@ impl Default for Settings {
             dll_overrides: BTreeMap::new(),
             arguments: String::new(),
             engine_arguments: String::new(),
+            exact_x87: false,
             env: BTreeMap::new(),
             language: String::new(),
             steam_safe_mode: false,

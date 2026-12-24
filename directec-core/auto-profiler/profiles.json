@@ -13,6 +13,11 @@
       "reason": "Jeu 64 bits : FEX ARM64EC, seules les instructions du jeu sont traduites"
     },
     {
+      "when": { "arch": "x64" },
+      "set": { "exact_x87": true },
+      "reason": "Jeu 64 bits : calculs x87 exacts, dont dépendent des jeux récents"
+    },
+    {
       "when": { "bc_textures": true },
       "set": { "bcn_mode": "none" },
       "reason": "Le GPU lit les textures BC nativement, aucune conversion nécessaire"

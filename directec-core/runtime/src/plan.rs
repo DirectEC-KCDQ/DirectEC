@@ -5,6 +5,7 @@ use crate::code_cache::CodeCache;
 use crate::environment::{self, Env};
 use crate::layout::Layout;
 use crate::prefix::HOME;
+use crate::translation_cache::TranslationCache;
 use directec_auto_profiler::{
     GpuFamily, PowerMode, Settings, TranslationPreset, Translator, Tristate,
 };
@@ -142,6 +143,8 @@ pub struct LaunchPlan {
     pub power: PowerMode,
     #[serde(skip)]
     pub code_cache: Option<CodeCache>,
+    #[serde(skip)]
+    pub translation_cache: Option<TranslationCache>,
     #[serde(skip)]
     pub client_options: Option<ClientOptions>,
 }
@@ -314,6 +317,9 @@ pub fn plan(
             &text(&translated.join("fex")),
             &mut env,
         );
+        if settings.exact_x87 {
+            env.insert("FEX_X87REDUCEDPRECISION".into(), "0".into());
+        }
     }
     let translator32 = if box32 {
         "wowbox64.dll"
@@ -389,6 +395,8 @@ pub fn plan(
 
     let fex = stack.fex.as_ref().filter(|_| !(box32 && box64));
     let code_cache = CodeCache::choose(fex, &translated.join("code"), &mut env);
+    let version = fex.map(|fex| fex.id.as_str());
+    let translation_cache = TranslationCache::choose(version, &translated.join("fex"), &mut env);
     if *target == Target::CodeCompiler {
         CodeCache::quieten(&mut env);
     }
@@ -410,6 +418,7 @@ pub fn plan(
         translator64: translator64.into(),
         power: settings.power_mode,
         code_cache,
+        translation_cache,
         client_options,
     }
 }
@@ -830,6 +839,22 @@ mod tests {
     }
 
     #[test]
+    fn a_64_bit_game_keeps_every_digit_unless_the_player_says_otherwise() {
+        let precision = |settings: &Settings| {
+            launch(settings, &dmc4()).environment["FEX_X87REDUCEDPRECISION"].clone()
+        };
+        let mut settings = Settings {
+            translation_preset: TranslationPreset::Extreme,
+            ..Default::default()
+        };
+        assert_eq!(precision(&settings), "1");
+        settings.exact_x87 = true;
+        assert_eq!(precision(&settings), "0");
+        settings.env = [("FEX_X87REDUCEDPRECISION".to_owned(), "1".to_owned())].into();
+        assert_eq!(precision(&settings), "1");
+    }
+
+    #[test]
     fn the_client_of_a_store_does_not_take_the_options_of_the_game() {
         let steam = Target::Steam {
             big_picture: false,
@@ -875,8 +900,10 @@ mod tests {
     #[test]
     fn translated_code_is_kept_with_the_caches_of_the_game() {
         let plan = launch(&Settings::default(), &dmc4());
-        let folder = &plan.environment["FEX_DISKCACHEPATH"];
-        assert!(folder.ends_with("/cpu/fex/"), "{folder}");
+        let folder = plan.environment["FEX_DISKCACHEPATH"].replace('\\', "/");
+        assert!(folder.contains("/cpu/fex/options-"), "{folder}");
+        assert!(folder.ends_with('/'), "{folder}");
+        assert!(plan.translation_cache.is_some());
     }
 
     #[test]

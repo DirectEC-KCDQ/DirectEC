@@ -173,6 +173,7 @@ class CatalogTest {
         assertEquals("WN-Turnip 1.19 P Axxx", readableVersion("gpu-driver", "WN-Turnip-1.19-p_Axxx"))
         assertEquals("Turnip driver for A8xx", readableVersion("gpu-driver", "Turnip driver for A8xx"))
         assertEquals("my-libraries", readableVersion("windows-modules", "my-libraries"))
+        for (nothing in listOf("", "-", "_-_")) assertEquals("DXVK", readableVersion("dxvk", nothing))
         val known = catalog.components.first { it.kind == "gpu-driver" }
         assertEquals(known.name, catalog.titleOf(Component(known.id, known.kind, known.id)))
         for (entry in catalog.components.filter { it.replaces.isNotEmpty() }) assertEquals(entry.name, entry.label)
