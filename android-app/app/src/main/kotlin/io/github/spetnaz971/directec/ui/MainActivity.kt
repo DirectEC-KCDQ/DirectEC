@@ -261,6 +261,7 @@ private fun Content(
         Screen.Personalize -> PersonalizeScreen(model)
         Screen.Updates -> UpdatesScreen(model)
         Screen.SteamSignIn -> SteamSignInScreen(model, isWide)
+        Screen.EpicSignIn -> EpicSignInScreen(model)
         Screen.Downloads -> DownloadsScreen(model, start)
         is Screen.Legal -> LegalScreen(model, screen.text)
     }

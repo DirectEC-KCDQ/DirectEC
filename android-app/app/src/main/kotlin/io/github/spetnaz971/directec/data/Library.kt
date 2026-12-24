@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.data
 
+import io.github.spetnaz971.directec.core.EpicInstall
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.tr
 import java.io.File
@@ -38,10 +39,13 @@ data class Game(
     val steamApp: Int? = null,
     val isFromSteam: Boolean = false,
     val epic: EpicGame? = null,
+    val ownEpic: EpicInstall? = null,
 ) {
     val hasAntiCheat: Boolean get() = !(inspection["anti_cheats"] as? JsonArray).isNullOrEmpty()
 
-    val isFromStore: Boolean get() = isFromSteam || epic != null
+    val isFromStore: Boolean get() = isFromSteam || isFromEpic
+
+    val isFromEpic: Boolean get() = epic != null || ownEpic != null
 
     val prefix: String get() = when {
         isFromSteam -> STEAM_PREFIX
@@ -49,7 +53,7 @@ data class Game(
         else -> id
     }
 
-    val ownFolder: String? get() = folder.takeUnless { isFromStore }
+    val ownFolder: String? get() = folder.takeUnless { isFromSteam || epic != null }
 }
 
 @Serializable

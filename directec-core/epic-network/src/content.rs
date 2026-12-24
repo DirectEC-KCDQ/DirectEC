@@ -19,6 +19,11 @@ use std::sync::Arc;
 
 const RECORDS: &str = "directec";
 
+pub(crate) fn is_plain(name: &str) -> bool {
+    !name.trim_matches([' ', '.']).is_empty()
+        && !name.contains(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c))
+}
+
 #[derive(Debug, Clone)]
 pub struct Key {
     folder: Arc<str>,
@@ -267,7 +272,7 @@ impl Build {
         let installed = Installed {
             game: self.game.clone(),
             version: self.version.clone(),
-            executable: self.executable.clone(),
+            executable: real_name(&place.folder, &self.executable)?,
             arguments: self.arguments.clone(),
             folder: place.folder.clone(),
             bytes: self.plan.size(),
@@ -275,6 +280,17 @@ impl Build {
         place.write(&installed)?;
         Ok(installed)
     }
+}
+
+fn real_name(folder: &Path, name: &str) -> Result<String> {
+    let mut real = PathBuf::new();
+    for part in name.split('/').filter(|part| !part.is_empty()) {
+        let entries = fs::read_dir(folder.join(&real))?;
+        let mut names = entries.flatten().map(|entry| entry.file_name());
+        let found = names.find(|entry| entry.eq_ignore_ascii_case(part));
+        real.push(found.ok_or_else(|| Error::Unexpected(format!("no program {name}")))?);
+    }
+    Ok(real.to_string_lossy().replace('\\', "/"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,10 +327,6 @@ pub struct Place {
 
 impl Place {
     pub fn new(root: &Path, app: &str, folder: &str) -> Result<Self> {
-        let is_plain = |name: &str| {
-            !name.trim_matches([' ', '.']).is_empty()
-                && !name.contains(|c: char| c.is_control() || "\\/:*?\"<>|".contains(c))
-        };
         if !is_plain(app) || !is_plain(folder) || folder.eq_ignore_ascii_case(RECORDS) {
             return Err(Error::Unexpected(
                 "the folder of the game has no name".into(),
@@ -353,5 +365,230 @@ impl Place {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::account::tests::{game, session};
+    use crate::manifest::{made, File, Part as FilePart};
+    use crate::service::fake::{refusal, Store};
+    use crate::Extension;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    const PACE: Pace = Pace {
+        connections: 2,
+        limit: None,
+    };
+
+    #[derive(Default, Clone)]
+    struct Made {
+        manifest: Vec<u8>,
+        chunks: HashMap<String, Vec<u8>>,
+    }
+
+    fn made(version: &str, files: &[(&str, &[u8])]) -> Made {
+        let mut chunks = HashMap::new();
+        let (mut list, mut described) = (Vec::new(), Vec::new());
+        for (at, (name, content)) in files.iter().enumerate() {
+            let number = version.len() as u32 * 100 + at as u32;
+            let (chunk, bytes) = made::chunk(number, content);
+            chunks.insert(hex(&number.to_be_bytes()), bytes);
+            described.push(File {
+                name: (*name).into(),
+                sha1: Some(Sha1::digest(content).into()),
+                parts: vec![FilePart {
+                    chunk: chunk.guid,
+                    from: 0,
+                    size: content.len() as u32,
+                }],
+            });
+            list.push(chunk);
+        }
+        Made {
+            manifest: made::manifest(version, &list, &described),
+            chunks,
+        }
+    }
+
+    fn store(games: Arc<Mutex<HashMap<&'static str, Made>>>) -> Store {
+        let own = Arc::new(OnceLock::<String>::new());
+        let address = own.clone();
+        let store = Store::open(move |asked| {
+            let games = games.lock().unwrap();
+            let path = asked.line.trim_start_matches("GET ");
+            if let Some((_, app)) = path.split_once("/app/") {
+                let Some(made) = games.get(app.trim_end_matches("/label/Live")) else {
+                    return (404, refusal("launcher.not_found"));
+                };
+                assert_eq!(asked.authorization, "bearer access-1");
+                let sum = hex(&Sha1::digest(&made.manifest));
+                let app = app.trim_end_matches("/label/Live");
+                let uri = format!("{}/Builds/{app}/live.manifest", own.get().unwrap());
+                let answer = format!(
+                    r#"{{"elements":[{{"appName":"{app}","hash":"{sum}","manifests":[
+                        {{"uri":"http://127.0.0.1:9/Builds/{app}/live.manifest"}},
+                        {{"uri":"{uri}","queryParams":[{{"name":"f_token","value":"a=b/c"}}]}}]}}]}}"#
+                );
+                return (200, answer.into());
+            }
+            assert_eq!(asked.authorization, "");
+            let app = path.split('/').nth(2).unwrap();
+            let made = &games[app];
+            if path.ends_with("live.manifest?f_token=a%3Db%2Fc") {
+                return (200, made.manifest.clone());
+            }
+            let found = made.chunks.iter().find(|(name, _)| {
+                let name = name.to_uppercase();
+                path.split('/')
+                    .next_back()
+                    .is_some_and(|end| end.contains(&*name))
+            });
+            found.map_or((404, Vec::new()), |(_, bytes)| (200, bytes.clone()))
+        });
+        address.set(store.address.clone()).unwrap();
+        store
+    }
+
+    fn shelf(games: &[(&'static str, Made)]) -> Arc<Mutex<HashMap<&'static str, Made>>> {
+        Arc::new(Mutex::new(games.iter().cloned().collect()))
+    }
+
+    #[test]
+    fn a_game_is_installed_completed_updated_then_removed() {
+        let fish = made(
+            "1.0",
+            &[("bin/otter.exe", b"program"), ("Data/a.pak", b"first")],
+        );
+        let addon = made(
+            "extra",
+            &[("data/A.pak", b"better"), ("Data/b.pak", b"more")],
+        );
+        let games = shelf(&[("Fish", fish), ("Addon", addon)]);
+        let store = store(games.clone());
+        let mut game = game();
+        let extension = |app: &str| Extension {
+            app: app.into(),
+            namespace: "n1".into(),
+            item: "i2".into(),
+        };
+        game.extensions = vec![extension("Addon"), extension("Key")];
+
+        let root = tempfile::tempdir().unwrap();
+        let epic = store.epic();
+        let build = epic.build(&session(), &game, 2).unwrap();
+        assert_eq!(build.size(), 7 + 6 + 4);
+        assert!(Installed::all(root.path()).is_empty());
+        let progress = Progress::default();
+        let installed = build.install(root.path(), PACE, false, &progress).unwrap();
+        assert_eq!(installed.folder, root.path().join("Fish"));
+        assert_eq!(
+            (
+                &*installed.executable,
+                &*installed.arguments,
+                installed.bytes
+            ),
+            ("bin/otter.exe", "-windowed", 17)
+        );
+        let read = |name: &str| fs::read(installed.folder.join(name)).unwrap();
+        assert_eq!(read("bin/otter.exe"), b"program");
+        assert_eq!(read("data/A.pak"), b"better");
+        assert_eq!(read("data/b.pak"), b"more");
+        assert_eq!(fs::read_dir(&installed.folder).unwrap().count(), 2);
+        assert_eq!(
+            Installed::all(root.path()),
+            std::slice::from_ref(&installed)
+        );
+
+        let new = made("1.1.0", &[("Bin/Otter.exe", b"newer")]);
+        games.lock().unwrap().insert("Fish", new);
+        game.extensions.clear();
+        let build = epic.build(&session(), &game, 2).unwrap();
+        let updated = build.install(root.path(), PACE, false, &progress).unwrap();
+        assert_eq!(updated.version, "1.1.0");
+        assert_eq!(read("bin/otter.exe"), b"newer");
+        assert_eq!(Installed::all(root.path()), [updated]);
+
+        let place = Place::new(root.path(), "Fish", "Fish").unwrap();
+        place.remove().unwrap();
+        place.remove().unwrap();
+        assert!(Installed::all(root.path()).is_empty() && !place.folder.exists());
+    }
+
+    #[test]
+    fn what_epic_sends_stays_in_the_folder_of_the_game() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["../out.txt", "Bin/../../out.txt", "/out.txt", "C:/out.txt"] {
+            let bad = made("1.0", &[("Bin/Otter.exe", b"program"), (name, b"out")]);
+            let store = store(shelf(&[("Fish", bad)]));
+            let progress = Progress::default();
+            let error = match store.epic().build(&session(), &game(), 2) {
+                Ok(build) => build
+                    .install(&root.path().join("games"), PACE, false, &progress)
+                    .unwrap_err(),
+                Err(error) => error,
+            };
+            assert_eq!(error.name(), "damaged-download", "{name}");
+            assert!(!root.path().join("out.txt").exists());
+        }
+        for (app, folder) in [("..", "a"), ("a/b", "a"), ("a", ".."), ("a", "directec")] {
+            assert!(
+                Place::new(root.path(), app, folder).is_err(),
+                "{app} {folder}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_description_that_was_changed_is_refused() {
+        let mut fish = made("1.0", &[("Bin/Otter.exe", b"program")]);
+        let good = fish.manifest.clone();
+        let games = shelf(&[("Fish", fish.clone())]);
+        let store = store(games.clone());
+        assert!(store.epic().build(&session(), &game(), 2).is_ok());
+
+        let (_, other) = made::chunk(300, b"PROGRAM");
+        fish.chunks
+            .values_mut()
+            .for_each(|bytes| *bytes = other.clone());
+        fish.manifest = good;
+        games.lock().unwrap().insert("Fish", fish);
+        let build = store.epic().build(&session(), &game(), 2).unwrap();
+        let key = &build.plan.pieces[0].key;
+        let is_there = |server: &String| **server == store.address;
+        let at = build.servers.list.iter().position(is_there).unwrap();
+        let good = Servers::new(vec![build.servers.list[at].clone()], Web::new(1));
+        let error = good.fetch(key, 0, &AtomicU64::new(0)).unwrap_err();
+        assert!(matches!(error, pieces::Error::Damaged(_)), "{error}");
+    }
+
+    #[test]
+    fn a_game_of_another_launcher_is_not_downloaded() {
+        let store = store(shelf(&[]));
+        let mut game = game();
+        let epic = store.epic();
+        assert_eq!(
+            epic.build(&session(), &game, 2).err().unwrap().name(),
+            "epic-refused"
+        );
+        game.other_launcher = Some("Origin".into());
+        assert!(epic.build(&session(), &game, 2).is_err());
+        assert_eq!(store.asked().len(), 1);
+    }
+
+    #[test]
+    fn two_games_never_share_a_folder() {
+        let games = shelf(&[("Fish", made("1.0", &[("Bin/Otter.exe", b"program")]))]);
+        let store = store(games);
+        let root = tempfile::tempdir().unwrap();
+        let build = store.epic().build(&session(), &game(), 2).unwrap();
+        build
+            .install(root.path(), PACE, false, &Progress::default())
+            .unwrap();
+        let other = Place::new(root.path(), "Bird", "Fish").unwrap();
+        assert_eq!(other.folder, root.path().join("Fish Bird"));
+        let same = Place::new(root.path(), "Fish", "Fish").unwrap();
+        assert_eq!(same.folder, root.path().join("Fish"));
     }
 }

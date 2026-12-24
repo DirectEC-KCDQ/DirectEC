@@ -32,6 +32,7 @@ struct FakeHost {
     is_impatient: bool,
     keeps: Option<Keep>,
     thinks: Cell<u32>,
+    words: Result<&'static str, &'static str>,
 }
 
 fn count_down(left: &Cell<u32>) -> bool {
@@ -53,6 +54,7 @@ impl FakeHost {
             is_impatient: false,
             keeps: None,
             thinks: Cell::new(3),
+            words: Ok(""),
         }
     }
 
@@ -108,6 +110,12 @@ impl Host for FakeHost {
 
     fn is_impatient(&self) -> bool {
         self.is_impatient
+    }
+
+    fn last_words(&self) -> Result<Vec<String>, LaunchError> {
+        let words = self.words.map(|text| text.split_whitespace());
+        let words = words.map(|words| words.map(str::to_owned).collect());
+        words.map_err(|code| LaunchError::Store(code, "no".into()))
     }
 
     fn kept_saves(&self) -> Option<Keep> {
@@ -424,6 +432,31 @@ fn a_failed_start_of_windows_is_reported_and_tried_again() {
         assert!(!log.contains(&"Running".to_owned()));
         assert_eq!(log.last().unwrap(), "stop");
     }
+}
+
+#[test]
+fn a_store_speaks_to_the_game_at_the_last_moment() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = launch(root.path());
+    let mut host = FakeHost::new("exit 0", "exit 0");
+    launch.run(&host).unwrap();
+    let plain = host.log();
+    let start = plain.iter().position(|line| line == "Running").unwrap() + 1;
+
+    host.words = Ok("-code=1 -locale=fr");
+    launch.run(&host).unwrap();
+    let log = host.log();
+    let told = format!("{} -code=1 -locale=fr", plain[start]);
+    assert_eq!(
+        log.iter().filter(|line| line.contains("-code=1")).count(),
+        1
+    );
+    assert!(log.contains(&told), "{log:?}");
+
+    host.words = Err("sign-in-expired");
+    let error = launch.run(&host).unwrap_err();
+    assert!(matches!(error, LaunchError::Store("sign-in-expired", _)));
+    assert!(!host.log().contains(&"Running".to_owned()));
 }
 
 #[test]

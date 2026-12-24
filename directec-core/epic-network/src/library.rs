@@ -30,9 +30,12 @@ pub struct Game {
     pub folder: String,
     pub cover: Option<String>,
     pub banner: Option<String>,
+    #[serde(default)]
     pub is_offline: bool,
+    #[serde(default)]
     pub wants_proof: bool,
     pub other_launcher: Option<String>,
+    #[serde(default)]
     pub extensions: Vec<Extension>,
 }
 

@@ -109,6 +109,7 @@ import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
+import io.github.spetnaz971.directec.data.epicRoots
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Theme
@@ -1354,7 +1355,8 @@ class ScreensTest {
         val model = show(core, Theme.Night)
         model.open(Screen.Main(Tab.Stores))
         click("Epic Games")
-        waitFor("Installer Epic Games")
+        waitFor("Lanceur officiel")
+        waitFor("Ton compte Epic Games")
         picture("epic-install-night")
         core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[
             {"id":"a:b:Kestrel","name":"Alan Wake 2","folder":"/epic/aw2","windows_folder":"C:\\Program Files\\Epic Games\\aw2",
@@ -1369,7 +1371,7 @@ class ScreensTest {
         assertEquals("epic", game.prefix)
         assertNull(game.ownFolder)
         waitFor("Ouvrir")
-        picture("epic-night")
+        picture("epic-launcher-night")
         val launches = mutableListOf<SessionLaunch>()
         model.play(game) { launches += it }
         waitUntil { launches.isNotEmpty() }
@@ -1383,6 +1385,73 @@ class ScreensTest {
         core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[]}"""
         model.refreshEpic()
         waitUntil { model.library.games.value.isEmpty() }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the games of Epic are installed and started without its launcher`() {
+        val core = FakeCore.ready()
+        fun product(app: String, name: String, version: String = "2", other: String = "null") =
+            """{"app":"$app","namespace":"n","item":"i","name":"$name","version":"$version","folder":"$app","is_offline":true,"other_launcher":$other}"""
+        core.epicGames = listOf(
+            product("Kestrel", "Alan Wake 2"), product("Min", "Hades"), product("Tern", "Celeste"),
+            product("Fangtooth", "Star Wars Jedi: Survivor", other = "\"The EA App\""),
+        ).joinToString(",", "[", "]")
+        val model = show(core, Theme.Night)
+        val root = runBlocking { epicRoots(ApplicationProvider.getApplicationContext<Application>()).first() }.replace('\\', '/')
+        fun installed(app: String, name: String, version: String) =
+            """{"game":${product(app, name, version)},"version":"$version","executable":"bin/$app.exe","arguments":"-window","folder":"$root/$app","bytes":7500000000}"""
+        model.open(Screen.Main(Tab.Stores))
+        click("Epic Games")
+        waitFor("Se connecter")
+        waitFor("sans quitter DirectEC")
+        model.signInToEpic("0123abcd")
+        waitFor("Otter")
+        waitFor("Alan Wake 2")
+        core.epicInstalled = "[${installed("Min", "Hades", "1")},${installed("Tern", "Celeste", "2")}]"
+        model.refreshEpic()
+        waitUntil { model.library.games.value.size == 2 }
+        val end = CountDownLatch(1)
+        core.progress = """{"stage":"downloading","bytes":9000000000,"total":27000000000,"received":9000000000,"written":12000000000,"size":40000000000}"""
+        core.download = {
+            end.await(20, TimeUnit.SECONDS)
+            null
+        }
+        scrollTo("Alan Wake 2")
+        click("Installer")
+        waitFor("9,0 Go sur 27")
+        scrollTo("Mise à jour disponible")
+        picture("epic-night")
+        scrollTo("Star Wars Jedi: Survivor")
+        waitFor("lanceur de son éditeur")
+        picture("epic-library-night")
+        core.epicInstalled = "[${installed("Kestrel", "Alan Wake 2", "2")},${installed("Min", "Hades", "1")},${installed("Tern", "Celeste", "2")}]"
+        end.countDown()
+        waitUntil { model.library.games.value.size == 3 && model.downloads.list.value.isEmpty() }
+
+        val game = model.library.games.value.first { it.name == "Alan Wake 2" }
+        assertTrue(game.isFromStore)
+        assertEquals("epic-Kestrel" to "$root/Kestrel", game.prefix to game.ownFolder)
+        val launches = mutableListOf<SessionLaunch>()
+        model.play(game) { launches += it }
+        waitUntil { launches.isNotEmpty() }
+        val request = launches.single().request
+        assertEquals("program", request.target["type"]?.jsonPrimitive?.content)
+        assertEquals("bin/Kestrel.exe", request.target["executable"]?.jsonPrimitive?.content)
+        assertEquals("Kestrel" to "-window", request.epic?.game?.app to request.epic?.arguments)
+
+        scrollTo("Hades")
+        compose.onNodeWithContentDescription("Gérer Hades").performScrollTo().performClick()
+        waitFor("Mettre à jour")
+        whole("epic-manage-night")
+        core.epicInstalled = "[${installed("Kestrel", "Alan Wake 2", "2")},${installed("Tern", "Celeste", "2")}]"
+        press("Désinstaller")
+        waitUntil { "epic/remove" in core.calls && model.library.games.value.size == 2 }
+        assertTrue("saves/keep" in core.calls)
+        scrollTo("Se déconnecter")
+        click("Se déconnecter")
+        waitFor("sans quitter DirectEC")
+        assertEquals(2, model.library.games.value.size)
     }
 
     @Test

@@ -157,7 +157,7 @@ private fun GameCard(covers: Covers, game: Game, isFirst: Boolean, onClick: () -
                 val isBlocked = antiCheatNotice(game) != null
                 val facts = listOfNotNull(
                     "Steam".takeIf { game.isFromSteam },
-                    "Epic Games".takeIf { game.epic != null },
+                    "Epic Games".takeIf { game.isFromEpic },
                     if (isBlocked) tr("Anti-triche") else apiName(game.api),
                 )
                 if (facts.isNotEmpty()) {

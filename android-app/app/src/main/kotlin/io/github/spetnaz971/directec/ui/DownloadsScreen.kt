@@ -57,7 +57,7 @@ fun DownloadsScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
         if (downloads.isEmpty() && others.isEmpty()) {
             item(key = "nothing") {
                 Panel(Modifier.fillMaxWidth(), tr("Aucun téléchargement")) {
-                    Text(tr("Installe un jeu depuis ta bibliothèque Steam : sa progression s'affiche ici."))
+                    Text(tr("Installe un jeu depuis « Boutiques » : sa progression s'affiche ici."))
                 }
             }
         }
@@ -77,8 +77,14 @@ fun DownloadsScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
 
 @Composable
 private fun DownloadPanel(model: AppModel, download: Download) {
-    val game = (download.order as? Order.SteamFiles)?.game
-    val picture by produceState<String?>(null, game?.cover) { value = game?.let { model.coverOf(it)?.path } }
+    val order = download.order
+    val picture by produceState<String?>(null, order.key) {
+        value = when (order) {
+            Order.SteamClient -> null
+            is Order.SteamFiles -> model.coverOf(order.game)
+            is Order.EpicFiles -> model.coverOf(order.game)
+        }?.path
+    }
     val state = download.state
     val isChecking = state is DownloadState.Running && state.isChecking
     Transfer(model, download.order.name, picture, describe(download, isCounted = true), gaugesOf(download.advance, isChecking)) {

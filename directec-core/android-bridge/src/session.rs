@@ -2,10 +2,12 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
+use crate::epic::Player;
 use directec_compositor::server::{Monitor, PointerState};
 use directec_cores::pico::Wishes;
 use directec_direct_debug::{redact, Capture, Severity, PHASE, RUNNING};
 use directec_direct_doctor::{End, Journal, Playing};
+use directec_epic_network::Epic;
 use directec_flux::{tell, watch::Watch};
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
@@ -14,12 +16,12 @@ use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
 use directec_session::process::{is_guest, is_running, processes, stop_all, Exit, Program};
-use directec_session::steam::Player;
+use directec_session::steam;
 use directec_steam_agent::saves::{Differing, Keep};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -56,6 +58,7 @@ struct Saves {
 
 struct AndroidHost {
     saves: Saves,
+    epic: Option<(Player, PathBuf)>,
     display: Arc<Display>,
     capture: Arc<Capture>,
     is_cancelled: Arc<AtomicBool>,
@@ -109,6 +112,15 @@ impl Host for AndroidHost {
         self.capture.push(line.as_bytes());
     }
 
+    fn last_words(&self) -> Result<Vec<String>, LaunchError> {
+        let Some((player, folder)) = &self.epic else {
+            return Ok(Vec::new());
+        };
+        self.enter(Phase::Greeting);
+        let words = player.words(&Epic::new(1), folder);
+        words.map_err(|error| LaunchError::Store(error.name(), error.to_string()))
+    }
+
     fn kept_saves(&self) -> Option<Keep> {
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         kept.take()
@@ -125,6 +137,7 @@ impl Host for AndroidHost {
             Phase::Translating => "translating",
             Phase::Shaders => "shaders",
             Phase::Connecting => "connecting",
+            Phase::Greeting => "greeting",
             Phase::Offline => "offline",
             Phase::Saves(_) => "saves",
             Phase::Running => RUNNING,
@@ -146,6 +159,7 @@ impl From<LaunchError> for Failure {
             LaunchError::Start(error) => Self::new("start-failed", error),
             error @ LaunchError::Boot(_) => Self::new("windows-failed", error),
             LaunchError::Steam(end) => crate::steam::refused(end),
+            LaunchError::Store(code, reason) => Self::new(code, reason),
         }
     }
 }
@@ -220,12 +234,17 @@ impl Session {
         let dlss = core.replace_dlss(&mut request, &mut stack)?;
         let refusal = dlss.as_ref().err().copied();
         let player = request.player.take().and_then(|player| {
-            Some(Player {
+            Some(steam::Player {
                 id: player.id()?,
                 account: player.account,
                 token: player.token,
             })
         });
+        let folder = match &request.target {
+            Target::Program { folder, .. } => folder.clone(),
+            _ => PathBuf::new(),
+        };
+        let epic = request.epic.take().map(|player| (player, folder));
         let launch = Launch {
             stack,
             dlss: dlss.ok().flatten(),
@@ -292,6 +311,7 @@ impl Session {
         let kept = Arc::new(Mutex::new(None));
         let host = AndroidHost {
             saves,
+            epic,
             display: display.clone(),
             capture: capture.clone(),
             is_cancelled: is_cancelled.clone(),

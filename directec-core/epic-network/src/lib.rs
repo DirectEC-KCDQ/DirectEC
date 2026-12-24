@@ -9,7 +9,7 @@ mod library;
 mod manifest;
 mod service;
 
-pub use account::{Session, SIGN_IN};
+pub use account::Session;
 pub use content::{Build, Installed, Place};
 pub use library::{Extension, Game};
 pub use service::{Epic, Hosts};

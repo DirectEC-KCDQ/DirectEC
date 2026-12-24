@@ -86,3 +86,93 @@ pub(crate) fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
         Error::Unexpected(format!("{:?} at {line}:{column}", error.classify()))
     })
 }
+
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Clone, Default)]
+    pub struct Asked {
+        pub line: String,
+        pub authorization: String,
+        pub body: String,
+    }
+
+    pub struct Store {
+        pub address: String,
+        asked: Arc<Mutex<Vec<Asked>>>,
+    }
+
+    fn heard(stream: &TcpStream) -> Option<Asked> {
+        let mut reader = BufReader::new(stream);
+        let mut asked = Asked::default();
+        let mut line = String::new();
+        reader.read_line(&mut line).ok()?;
+        asked.line = line.trim_end().strip_suffix(" HTTP/1.1")?.to_owned();
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).ok()?;
+            let Some((name, value)) = line.trim_end().split_once(": ") else {
+                break;
+            };
+            match &*name.to_lowercase() {
+                "authorization" => asked.authorization = value.to_owned(),
+                "content-length" => length = value.parse().ok()?,
+                _ => {}
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).ok()?;
+        asked.body = String::from_utf8(body).ok()?;
+        Some(asked)
+    }
+
+    impl Store {
+        pub fn open(answer: impl Fn(&Asked) -> (u16, Vec<u8>) + Send + Sync + 'static) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = format!("http://{}", listener.local_addr().unwrap());
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let all = asked.clone();
+            let answer = Arc::new(answer);
+            std::thread::spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let (all, answer) = (all.clone(), answer.clone());
+                    std::thread::spawn(move || {
+                        let Some(asked) = heard(&stream) else { return };
+                        let (status, body) = answer(&asked);
+                        all.lock().unwrap().push(asked);
+                        let head = format!(
+                            "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(&[head.as_bytes(), &body].concat());
+                    });
+                }
+            });
+            Self { address, asked }
+        }
+
+        pub fn epic(&self) -> Epic {
+            let host = || self.address.clone();
+            let hosts = Hosts {
+                account: host(),
+                launcher: host(),
+                catalog: host(),
+                commerce: host(),
+            };
+            Epic::at(hosts, 2)
+        }
+
+        pub fn asked(&self) -> Vec<Asked> {
+            self.asked.lock().unwrap().clone()
+        }
+    }
+
+    pub fn refusal(code: &str) -> Vec<u8> {
+        format!(r#"{{"errorCode":"errors.com.epicgames.{code}","errorMessage":"No."}}"#).into()
+    }
+}

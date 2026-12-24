@@ -353,14 +353,14 @@ dependencies = [
 
 [[package]]
 name = "directec-audio-bridge"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "directec-auto-profiler"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "ed25519-dalek",
  "serde",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "directec-bcn"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "ash",
  "naga",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "directec-bridge"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "ash",
  "directec-auto-profiler",
@@ -391,6 +391,7 @@ dependencies = [
  "directec-direct-debug",
  "directec-direct-doctor",
  "directec-epic",
+ "directec-epic-network",
  "directec-flux",
  "directec-gamepad-hub",
  "directec-hardware-buffer",
@@ -414,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "directec-buffer-protocol"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "bitflags",
  "wayland-backend",
@@ -425,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "directec-components"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "flate2",
  "lzma-rust2 0.15.8",
@@ -442,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "directec-compositor"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-buffer-protocol",
  "rustix",
@@ -455,7 +456,7 @@ dependencies = [
 
 [[package]]
 name = "directec-content"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "libc",
  "sha1",
@@ -465,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "directec-cores"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-flux",
  "libc",
@@ -474,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "directec-direct-debug"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-flux",
  "serde",
@@ -483,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "directec-direct-doctor"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-auto-profiler",
  "directec-direct-debug",
@@ -494,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "directec-epic"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -503,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "directec-epic-network"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-content",
  "flate2",
@@ -515,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "directec-flux"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -524,22 +525,22 @@ dependencies = [
 
 [[package]]
 name = "directec-frame-pacer"
-version = "2.0.1"
+version = "2.4.0"
 
 [[package]]
 name = "directec-gamepad-hub"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "directec-hardware-buffer"
-version = "2.0.1"
+version = "2.4.0"
 
 [[package]]
 name = "directec-icd-loader"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "ash",
  "directec-bcn",
@@ -562,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "directec-optiframegen"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "ash",
  "naga",
@@ -570,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "directec-presenter"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-compositor",
  "directec-hardware-buffer",
@@ -579,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "directec-runtime"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-auto-profiler",
  "directec-components",
@@ -593,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "directec-saves"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -604,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "directec-sdl-shim"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-gamepad-hub",
  "rustix",
@@ -613,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "directec-session"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-auto-profiler",
  "directec-components",
@@ -634,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "directec-shader-delivery"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "ed25519-dalek",
  "flate2",
@@ -647,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "directec-shader-engine"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "ash",
  "cc",
@@ -658,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "directec-steam"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "cbc",
  "crc32fast",
@@ -670,11 +671,11 @@ dependencies = [
 
 [[package]]
 name = "directec-steam-agent"
-version = "2.0.1"
+version = "2.4.0"
 
 [[package]]
 name = "directec-steam-network"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "aes",
  "cbc",
@@ -698,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "directec-trampoline"
-version = "2.0.1"
+version = "2.4.0"
 dependencies = [
  "directec-cores",
  "libc",

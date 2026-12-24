@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.data
 
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.EpicProduct
 import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.messageOf
@@ -54,9 +55,22 @@ sealed interface Order {
         override val key get() = steamKey(game.id)
         override val name get() = game.name
     }
+
+    @Serializable
+    @SerialName("epic-game")
+    data class EpicFiles(
+        val game: EpicProduct,
+        val root: String,
+        val isRepair: Boolean = false,
+    ) : Order {
+        override val key get() = epicKey(game.app)
+        override val name get() = game.name
+    }
 }
 
 fun steamKey(app: Int) = "steam-$app"
+
+fun epicKey(app: String) = "epic-${app.replace(Regex("[^A-Za-z0-9]"), "-")}"
 
 sealed interface DownloadState {
     data object Waiting : DownloadState

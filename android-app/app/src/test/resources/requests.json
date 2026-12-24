@@ -80,6 +80,83 @@
   "player": {},
   "now": 1
  },
+ "epic/games": {
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  },
+  "language": ""
+ },
+ "epic/install": {
+  "job": "1",
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  },
+  "game": {
+   "app": "Kestrel",
+   "namespace": "n1",
+   "item": "i1",
+   "name": "Alan Wake 2",
+   "version": "1.2",
+   "folder": "AlanWake2",
+   "cover": "https://cdn1.epicgames.com/a.jpg",
+   "is_offline": true,
+   "extensions": [
+    {
+     "app": "Night",
+     "item": "i2",
+     "version": "1",
+     "namespace": "n1",
+     "name": "Night Springs"
+    }
+   ]
+  },
+  "root": "/none/epic",
+  "speed": "slow",
+  "is_repair": true
+ },
+ "epic/installed": {
+  "roots": [
+   "/none/epic"
+  ]
+ },
+ "epic/remove": {
+  "root": "/none/epic",
+  "app": "Kestrel",
+  "folder": "AlanWake2"
+ },
+ "epic/renew": {
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  }
+ },
+ "epic/sign-in": {
+  "code": "0123abcd"
+ },
+ "epic/sign-out": {
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  }
+ },
  "epic/status": {},
  "games/artwork": {
   "folder": "/games/dmc4",
@@ -206,7 +283,39 @@
    "prefix": "dmc4",
    "fingerprint": "0123abcd",
    "gpu": "Adreno (TM) 840",
-   "build": "nubia/NX809J"
+   "build": "nubia/NX809J",
+   "epic": {
+    "game": {
+     "app": "Kestrel",
+     "namespace": "n1",
+     "item": "i1",
+     "name": "Alan Wake 2",
+     "version": "1.2",
+     "folder": "AlanWake2",
+     "cover": "https://cdn1.epicgames.com/a.jpg",
+     "is_offline": true,
+     "extensions": [
+      {
+       "app": "Night",
+       "item": "i2",
+       "version": "1",
+       "namespace": "n1",
+       "name": "Night Springs"
+      }
+     ]
+    },
+    "arguments": "-window",
+    "language": "fr",
+    "session": {
+     "account": "Otter",
+     "id": "a1",
+     "access": "access",
+     "refresh": "refresh",
+     "ends": 99999999999,
+     "refresh_ends": 99999999999
+    },
+    "is_offline": true
+   }
   },
   "phone": {
    "keyboard": "fr",

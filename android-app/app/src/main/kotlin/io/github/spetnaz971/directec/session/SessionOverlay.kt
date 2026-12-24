@@ -125,6 +125,7 @@ internal fun messageOf(state: SessionState): String? = when {
     state.phase == "translating" -> tr("Traduction du code du jeu…\nPour une partie plus fluide.")
     state.phase == "shaders" -> tr("Préparation des shaders…\nPour une partie plus fluide.")
     state.phase == "connecting" -> tr("Connexion à Steam…")
+    state.phase == "greeting" -> tr("Connexion à Epic Games…")
     state.phase == "offline" -> tr("Démarrage hors ligne…")
     state.phase == "saves" -> tr("Deux parties différentes. Laquelle garder ?")
     else -> null

@@ -15,12 +15,19 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+fun epicSession(refresh: String) =
+    """{"account":"Otter","id":"a1","access":"a-very-secret-access","refresh":"$refresh","ends":1,"refresh_ends":2}"""
+
 class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
 
     var picture: File? = null
     var steam = """{"is_installed":false,"apps":[]}"""
     var epic = """{"is_installed":false,"apps":[]}"""
+    var epicGames = "[]"
+    var epicInstalled = "[]"
+
+    var renewal: String? = null
     var achievements = "null"
 
     var steamSpeed: String? = null
@@ -61,17 +68,22 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
     override fun call(method: String, request: String): String {
         val body = json.parseToJsonElement(request).jsonObject
-        if (method == "steam/install" || method == "steam/client") {
+        if (method == "steam/install" || method == "steam/client" || method == "epic/install") {
             val refusal = synchronized(this) {
                 calls += method
                 refusals[method]
             }
             return when (val code = refusal ?: download(body)) {
-                null -> """{"ok":null}"""
+                null -> if (method != "epic/install") """{"ok":null}""" else """{"ok":${epicInstall(body.getValue("game"), body.getValue("root").jsonPrimitive.content)}}"""
                 else -> """{"error":{"code":"$code","detail":""}}"""
             }
         }
         return call(method, body)
+    }
+
+    private fun epicInstall(game: JsonElement, root: String): String {
+        val folder = "$root/${game.jsonObject["folder"]?.jsonPrimitive?.content}"
+        return """{"game":$game,"version":"2","executable":"Game.exe","arguments":"-window","folder":${JsonPrimitive(folder)},"bytes":7500000000}"""
     }
 
     @Synchronized
@@ -152,6 +164,11 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         )
         "steam/status" -> parse(steam)
         "epic/status" -> parse(epic)
+        "epic/sign-in" -> parse("""{"session":${epicSession("refresh-one")}}""")
+        "epic/renew" -> parse("""{"session":$renewal}""").also { renewal = null }
+        "epic/games" -> parse(epicGames)
+        "epic/installed" -> parse(epicInstalled)
+        "epic/sign-out", "epic/remove" -> JsonNull
         "steam/sign-in" -> {
             val isPassword = body.getValue("way").jsonPrimitive.content == "password"
             parse(if (isPassword) """{"address":null,"code":null,"guards":$GUARDS,"interval":1}""" else """{"address":"$ADDRESS","code":$CODE,"guards":[],"interval":1}""")

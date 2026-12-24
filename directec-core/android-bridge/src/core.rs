@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::{doctor, shaders, steam};
+use crate::{doctor, epic, shaders, steam};
 use directec_auto_profiler::{
     find_background, find_cover, find_executables, icon, inspect, product_name, GameReport,
     Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
@@ -11,8 +11,8 @@ use directec_components::{
 };
 use directec_epic::Epic;
 use directec_runtime::{
-    plan, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement, Stack, Target,
-    Tuning,
+    plan, steam_request, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement,
+    Stack, Target, Tuning,
 };
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
 #[cfg(target_os = "android")]
@@ -27,6 +27,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Failure {
@@ -130,6 +131,8 @@ pub struct SessionRequest {
     pub build: String,
     #[serde(default)]
     pub player: Option<directec_steam_network::Session>,
+    #[serde(default)]
+    pub epic: Option<epic::Player>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -218,6 +221,20 @@ pub(crate) fn check_name(name: &str) -> Result<&str, Failure> {
     Ok(name)
 }
 
+const REQUEST_READ: Duration = Duration::from_secs(300);
+
+fn forget_requests(layout: &Layout, age: Duration) {
+    let prefixes = std::fs::read_dir(layout.prefixes());
+    for prefix in prefixes.into_iter().flatten().flatten() {
+        let request = steam_request(&prefix.path());
+        let written = std::fs::metadata(&request).and_then(|about| about.modified());
+        let Ok(written) = written else { continue };
+        if written.elapsed().map_or(true, |elapsed| elapsed >= age) {
+            let _ = std::fs::remove_file(request);
+        }
+    }
+}
+
 fn remove_folder(path: &Path) -> io::Result<()> {
     match std::fs::remove_dir_all(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -242,6 +259,7 @@ fn folder_size(path: &Path) -> u64 {
 impl Core {
     pub fn new(files: &str, native_libs: &str) -> Result<Self, Failure> {
         let layout = Layout::new(files, native_libs);
+        forget_requests(&layout, REQUEST_READ);
         Ok(Self {
             store: Store::open(layout.components())?,
             profiles: ProfileDb::builtin()?,
@@ -483,6 +501,7 @@ impl Core {
             #[cfg(target_os = "android")]
             "hardware/probe" => answer(crate::hardware::probe()),
             _ => steam::dispatch(self, method, request)
+                .or_else(|| epic::dispatch(self, method, request))
                 .unwrap_or_else(|| Err(Failure::new("unknown-method", method))),
         }
     }
@@ -761,6 +780,19 @@ mod tests {
     }
 
     #[test]
+    fn a_request_nobody_read_does_not_stay() {
+        let fixture = Fixture::new();
+        let layout = fixture.core.layout();
+        let request = steam_request(&layout.prefixes().join("steam"));
+        std::fs::create_dir_all(request.parent().unwrap()).unwrap();
+        std::fs::write(&request, "token").unwrap();
+        forget_requests(layout, REQUEST_READ);
+        assert!(request.exists());
+        forget_requests(layout, Duration::ZERO);
+        assert!(!request.exists());
+    }
+
+    #[test]
     fn the_doctor_works_from_the_last_session() {
         use directec_direct_doctor::{End, Journal, Playing};
         let fixture = Fixture::new();
@@ -1013,6 +1045,7 @@ mod tests {
                 }
                 "tasks/list" | "hardware/probe" => Ok(()),
                 _ if steam::is_online(&method) => steam::understand(&method, &text),
+                _ if epic::is_online(&method) => epic::understand(&method, &text),
                 _ => f.core.dispatch(&method, &text).map(drop),
             };
             if let Err(failure) = result {

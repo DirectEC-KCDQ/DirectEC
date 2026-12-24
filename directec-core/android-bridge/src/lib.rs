@@ -5,6 +5,7 @@ mod core;
 #[cfg(any(target_os = "android", test))]
 mod direct3d;
 mod doctor;
+mod epic;
 #[cfg(any(target_os = "android", test))]
 mod graphics;
 #[cfg(target_os = "android")]
@@ -17,3 +18,4 @@ mod shaders;
 mod steam;
 
 pub use crate::core::{monitor_size, Core, Failure, Phone, SessionRequest};
+pub use crate::epic::Player;

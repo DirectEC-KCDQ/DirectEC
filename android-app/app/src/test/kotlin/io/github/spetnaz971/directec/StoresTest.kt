@@ -6,6 +6,8 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.EpicProduct
+import io.github.spetnaz971.directec.core.EpicStart
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.SessionRequest
@@ -17,10 +19,14 @@ import io.github.spetnaz971.directec.data.Advance
 import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.DownloadState
 import io.github.spetnaz971.directec.data.Downloads
+import io.github.spetnaz971.directec.data.EPIC_SIGN_IN
+import io.github.spetnaz971.directec.data.EpicAccount
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamAccount
 import io.github.spetnaz971.directec.data.Vault
+import io.github.spetnaz971.directec.data.epicCodeOf
+import io.github.spetnaz971.directec.data.isEndOfEpicSignIn
 import io.github.spetnaz971.directec.session.complete
 import java.io.File
 import javax.crypto.KeyGenerator
@@ -39,6 +45,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -213,6 +220,78 @@ class StoresTest {
         assertEquals("sign-in-expired", refusal { account.refresh(Language.French) })
         assertEquals(SignIn.Out, account.state.value)
         assertNull(vault().read("steam"))
+    }
+
+    private fun epicAccount() = EpicAccount(core, vault(), File(folder.root, "epic.json"))
+
+    @Test
+    fun `the page of Epic ends on a code`() {
+        assertTrue(isEndOfEpicSignIn("https://www.epicgames.com/id/api/redirect?clientId=1&responseType=code"))
+        for (other in listOf(
+            EPIC_SIGN_IN, "http://www.epicgames.com/id/api/redirect", "https://www.epicgames.com.example.org/id/api/redirect",
+            "https://example.org/id/api/redirect", "https://www.epicgames.com/id/login", "not an address",
+        )) assertFalse(other, isEndOfEpicSignIn(other))
+        fun given(text: String) = JsonPrimitive(text).toString()
+        assertEquals("0123abcd", epicCodeOf(given("""{"redirectUrl":"https://localhost/","authorizationCode":"0123abcd","sid":null}""")))
+        for (text in listOf("""{"authorizationCode":null}""", """{"authorizationCode":""}""", "{}", "[]", "Sorry")) assertNull(text, epicCodeOf(given(text)))
+        assertNull(epicCodeOf("null"))
+    }
+
+    @Test
+    fun `the player signs in to Epic once, and each authorisation is used once`() = within {
+        val first = epicAccount()
+        first.open()
+        assertEquals(SignIn.Out, first.state.value)
+        assertEquals("sign-in-expired", refusal { first.ready() })
+        first.signIn("0123abcd")
+        assertEquals(SignIn.In("Otter"), first.state.value)
+        backend.epicGames = """[{"app":"Kestrel","namespace":"n","item":"i","name":"Alan Wake 2","version":"1","folder":"AlanWake2"}]"""
+        first.refresh(Language.French)
+        assertEquals(listOf("Alan Wake 2"), first.games.value.map { it.name })
+
+        val second = epicAccount()
+        second.open()
+        assertEquals(SignIn.In("Otter") to 1, second.state.value to second.games.value.size)
+        backend.renewal = epicSession("refresh-two")
+        assertEquals("refresh-two", second.ready().refresh)
+        assertEquals("refresh-two", second.ready().refresh)
+        assertEquals("refresh-two", first.ready().refresh)
+        folder.root.walk().filter { it.isFile }.forEach { assertFalse(it.name, "refresh-" in it.readText()) }
+        assertFalse("refresh-" in "${second.ready()}")
+
+        second.leave()
+        assertTrue("epic/sign-out" in backend.calls)
+        assertEquals(SignIn.Out, second.state.value)
+        assertEquals(emptyList<File>(), folder.root.walk().filter { it.isFile }.toList())
+    }
+
+    @Test
+    fun `an account Epic no longer knows signs in again, a phone without network does not`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        val alone = EpicProduct("Fish", "n", "i", "Fish", "1", "Fish", isOffline = true)
+        backend.refusals["epic/renew"] = "offline"
+        account.prepare(alone)
+        assertEquals("offline", refusal { account.prepare(alone.copy(isOffline = false)) })
+        assertEquals(SignIn.In("Otter"), account.state.value)
+        backend.refusals["epic/renew"] = "sign-in-expired"
+        assertEquals("sign-in-expired", refusal { account.prepare(alone) })
+        assertEquals(SignIn.Out, account.state.value)
+        account.prepare(alone)
+        assertEquals("sign-in-expired", refusal { account.prepare(alone.copy(isOffline = false)) })
+    }
+
+    @Test
+    fun `a game of Epic is started with who plays`() = within {
+        val vault = vault()
+        val epic = EpicStart(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish"), "-window", "fr")
+        val request = SessionRequest(JsonObject(emptyMap()), JsonObject(emptyMap()), "epic-Fish", "id", "Adreno (TM) 840", epic = epic)
+        suspend fun sent(hasNetwork: Boolean) = json.parseToJsonElement(complete(request, vault, hasNetwork)).jsonObject.getValue("epic").jsonObject
+        assertEquals(JsonNull to JsonPrimitive(true), sent(false).let { it["session"] to it["is_offline"] })
+        vault.write("epic", epicSession("refresh-one"))
+        assertEquals("refresh-one", sent(true).getValue("session").jsonObject["refresh"]?.jsonPrimitive?.content)
+        assertEquals(JsonPrimitive(false), sent(true)["is_offline"])
+        assertFalse("secret" in json.encodeToString(request))
     }
 
     private suspend fun waitForCalls(method: String, count: Int) {

@@ -30,6 +30,7 @@ pub enum Phase {
     Translating,
     Shaders,
     Connecting,
+    Greeting,
     Offline,
     Saves(Differing),
     Running,
@@ -42,6 +43,7 @@ pub enum LaunchError {
     Start(io::Error),
     Boot(Option<Exit>),
     Steam(End),
+    Store(&'static str, String),
 }
 
 impl std::fmt::Display for LaunchError {
@@ -52,6 +54,7 @@ impl std::fmt::Display for LaunchError {
             Self::Boot(Some(exit)) => write!(f, "Windows did not start: {exit:?}"),
             Self::Boot(None) => f.write_str("Windows did not start in time"),
             Self::Steam(end) => write!(f, "refused by Steam: {end:?}"),
+            Self::Store(_, reason) => write!(f, "refused by the store: {reason}"),
         }
     }
 }
@@ -93,6 +96,9 @@ pub trait Host {
     fn compiled(&self, _done: usize, _total: usize) {}
     fn is_impatient(&self) -> bool {
         false
+    }
+    fn last_words(&self) -> Result<Vec<String>, LaunchError> {
+        Ok(Vec::new())
     }
     fn kept_saves(&self) -> Option<Keep> {
         None
@@ -156,7 +162,7 @@ impl Launch {
         let model = self.layout.model(&self.stack.wine.id);
         let was_missing = prefix.create(&self.stack.wine, &model)?;
         prefix.map_drives(self.folder())?;
-        let plan = self.plan(&self.target);
+        let mut plan = self.plan(&self.target);
         let update = prefix.update(&self.stack, &self.settings, &plan)?;
         for directory in ["cpu", "gpu"] {
             let cache = self.layout.cache(&self.fingerprint).join(directory);
@@ -209,6 +215,12 @@ impl Launch {
             if let Played::Done(exit) = self.play_without_windows(host)? {
                 return Ok(exit);
             }
+            if host.is_cancelled() {
+                return Ok(None);
+            }
+        }
+        if matches!(self.target, Target::Program { .. }) {
+            plan.arguments.extend(host.last_words()?);
             if host.is_cancelled() {
                 return Ok(None);
             }

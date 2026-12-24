@@ -42,6 +42,8 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "too-many-tries" -> tr("Trop d'essais. Attends quelques minutes, puis réessaie.")
     "sign-in-expired" -> tr("Connexion expirée. Connecte-toi de nouveau.")
     "signed-in-elsewhere" -> tr("Ce compte est utilisé sur un autre appareil. Réessaie plus tard.")
+    "epic-refused" -> tr("Refusé par Epic Games. Vérifie que ce jeu appartient à ton compte.")
+    "epic-asks" -> tr("Epic Games demande une action sur ton compte. Ouvre epicgames.com, puis réessaie.")
     "steam-refused" -> tr("Refusé par Steam. Vérifie que ce jeu appartient à ton compte.")
     "steam-game-missing" -> tr("Ce jeu n'est plus installé. Télécharge-le de nouveau dans Boutiques.")
     "steam-offline-first" -> tr("Hors ligne impossible pour l'instant. Lance d'abord ce jeu une fois avec Internet.")

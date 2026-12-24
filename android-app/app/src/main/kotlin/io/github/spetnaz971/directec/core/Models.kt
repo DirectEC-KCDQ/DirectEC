@@ -194,6 +194,47 @@ data class EpicApp(
 )
 
 @Serializable
+data class EpicSession(
+    val account: String,
+    val id: String,
+    val access: String,
+    val refresh: String,
+    val ends: Long,
+    @SerialName("refresh_ends") val refreshEnds: Long,
+) {
+    override fun toString() = "EpicSession"
+}
+
+@Serializable
+data class EpicProduct(
+    val app: String,
+    val namespace: String,
+    val item: String,
+    val name: String,
+    val version: String,
+    val folder: String,
+    val cover: String? = null,
+    val banner: String? = null,
+    @SerialName("is_offline") val isOffline: Boolean = false,
+    @SerialName("wants_proof") val wantsProof: Boolean = false,
+    @SerialName("other_launcher") val otherLauncher: String? = null,
+    val extensions: JsonArray = JsonArray(emptyList()),
+)
+
+@Serializable
+data class EpicInstall(
+    val game: EpicProduct,
+    val version: String,
+    val executable: String,
+    val arguments: String = "",
+    val folder: String,
+    val bytes: Long = 0,
+)
+
+@Serializable
+data class EpicStart(val game: EpicProduct, val arguments: String, val language: String)
+
+@Serializable
 data class AchievementProgress(val unlocked: Int, val total: Int)
 
 @Serializable
@@ -281,6 +322,7 @@ data class SessionRequest(
     val fingerprint: String,
     val gpu: String,
     val build: String = "",
+    val epic: EpicStart? = null,
 )
 
 @Serializable

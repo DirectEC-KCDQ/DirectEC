@@ -92,7 +92,7 @@ struct JobName {
     job: String,
 }
 
-fn pace(speed: Speed) -> Pace {
+pub(crate) fn pace(speed: Speed) -> Pace {
     let (connections, limit) = match speed {
         Speed::Slow => (4, Some(SLOW)),
         Speed::Automatic => (16, None),
@@ -279,7 +279,7 @@ fn client(core: &Core, name: &JobName) -> Result<Value, Failure> {
 }
 
 impl Core {
-    fn follow(
+    pub(crate) fn follow(
         &self,
         name: &str,
         work: impl FnOnce(&Job) -> Result<Value, Failure>,
