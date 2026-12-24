@@ -156,9 +156,9 @@ def build(manifest_path, cache, output):
     for package, texts in licences.items():
         for name, text in texts.items():
             contents[f"licenses/{package}/{name}"] = text
-    version = manifest["version"]
+    name = manifest["name"]
     contents["profile.json"] = json.dumps(
-        {"type": "runtime-libs", "versionName": version, "files": []}
+        {"type": "runtime-libs", "versionName": name, "files": []}
     ).encode()
 
     output.parent.mkdir(parents=True, exist_ok=True)

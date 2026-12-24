@@ -18,9 +18,13 @@ import io.github.spetnaz971.directec.core.Cause
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
-import io.github.spetnaz971.directec.core.EpicStatus
+import io.github.spetnaz971.directec.core.EpicInstall
+import io.github.spetnaz971.directec.core.EpicProduct
+import io.github.spetnaz971.directec.core.EpicStart
 import io.github.spetnaz971.directec.core.Executable
+import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Hardware
+import io.github.spetnaz971.directec.core.Installed
 import io.github.spetnaz971.directec.core.NativeBackend
 import io.github.spetnaz971.directec.core.Probe
 import io.github.spetnaz971.directec.core.Remedy
@@ -47,11 +51,9 @@ import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Doctor
-import io.github.spetnaz971.directec.data.EPIC_PREFIX
-import io.github.spetnaz971.directec.data.EpicGame
+import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
-import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.Preferences
@@ -71,6 +73,9 @@ import io.github.spetnaz971.directec.data.changedBy
 import io.github.spetnaz971.directec.data.clearCaches
 import io.github.spetnaz971.directec.data.copyTree
 import io.github.spetnaz971.directec.data.decodePicture
+import io.github.spetnaz971.directec.data.epicKey
+import io.github.spetnaz971.directec.data.epicPicture
+import io.github.spetnaz971.directec.data.epicRoots
 import io.github.spetnaz971.directec.data.deliver
 import io.github.spetnaz971.directec.data.describePhone
 import io.github.spetnaz971.directec.data.download
@@ -87,6 +92,7 @@ import io.github.spetnaz971.directec.data.valueOf
 import io.github.spetnaz971.directec.data.volumesOf
 import io.github.spetnaz971.directec.session.SessionLaunch
 import io.github.spetnaz971.directec.session.SessionOutcome
+import io.github.spetnaz971.directec.session.SessionService
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
@@ -94,6 +100,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,12 +114,13 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 enum class Tab(private val french: String) {
     Games("Jeux"),
-    Stores("Boutiques"),
+    Stores("Plateformes"),
     Components("Composants"),
     Doctor("Direct'Doctor"),
     Options("Paramètres"),
@@ -125,12 +133,6 @@ private const val STEAM_SETUP = "https://cdn.akamai.steamstatic.com/client/insta
 private const val STEAM_CLIENT = "steam-client"
 
 private const val PICTURES_AT_ONCE = 4
-
-private const val EPIC_SETUP =
-    "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
-private const val EPIC_CLIENT = "epic-client"
-
-private const val EPIC_OPTIONS = "/qn SKIP_AUTOLAUNCH=1 SKIP_DIRECTX=1"
 
 sealed interface Screen {
     data class Main(val tab: Tab) : Screen
@@ -171,6 +173,10 @@ sealed interface Screen {
 
     data object SteamSignIn : Screen
 
+    data object EpicSignIn : Screen
+
+    data object Downloads : Screen
+
     data class Legal(val text: LegalText) : Screen
 }
 
@@ -186,7 +192,13 @@ sealed interface Import {
     data class Choosing(val folder: File, val isCopied: Boolean, val executables: List<Executable>) : Import
 }
 
-data class Notice(val title: String, val text: String, val remedy: Remedy? = null, val gameId: String? = null)
+data class Notice(
+    val title: String,
+    val text: String,
+    val remedy: Remedy? = null,
+    val gameId: String? = null,
+    val isAlert: Boolean = false,
+)
 
 class AppModel @JvmOverloads constructor(
     application: Application,
@@ -195,17 +207,19 @@ class AppModel @JvmOverloads constructor(
     shaderSource: String = ShaderLibrary.SOURCE,
     feedSource: String = FEED,
     private val stores: Stores = Stores.of(application),
+    private val pictureOfEpic: suspend (String) -> ByteArray = { epicPicture(it) },
     decode: (ByteArray) -> Bitmap = ::decodePicture,
 ) : AndroidViewModel(application) {
     private val context get() = getApplication<Application>()
     private val core = Core(application, backend)
     val steamAccount get() = stores.steam
+    val epicAccount get() = stores.epic
     val downloads get() = stores.downloads
     val preferences = Preferences(application)
     val library = Library(File(application.filesDir, "library.json"))
     val setup = Setup(application, core, Catalog.load(application))
     val covers = Covers(File(application.filesDir, "covers"), decode)
-    private val shelf = Shelf(application, core, library, covers, store) { preferences.options.value.looksForCovers == true }
+    private val shelf = Shelf(application, core, library, covers, store, pictureOfEpic) { preferences.options.value.looksForCovers == true }
     val news = News(File(application.filesDir, "news.json"), feedSource)
     val updates = Updates(application, news)
     val sounds = Sounds(application) { preferences.options.value }
@@ -215,11 +229,11 @@ class AppModel @JvmOverloads constructor(
     private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
     private val mutableHardware = MutableStateFlow<Hardware?>(null)
     private val mutableNotice = MutableStateFlow<Notice?>(null)
+    private val mutableDiscord = MutableStateFlow(false)
     private val mutableImport = MutableStateFlow<Import>(Import.Picking)
     private val mutableSteam = MutableStateFlow<SteamStatus?>(null)
     private val mutableSteamDownload = MutableStateFlow<Long?>(null)
-    private val mutableEpic = MutableStateFlow<EpicStatus?>(null)
-    private val mutableEpicDownload = MutableStateFlow<Long?>(null)
+    private val mutableEpicInstalls = MutableStateFlow<List<EpicInstall>>(emptyList())
     private var importJob: Job? = null
     private var signInJob: Job? = null
 
@@ -228,12 +242,12 @@ class AppModel @JvmOverloads constructor(
     val notice: StateFlow<Notice?> = mutableNotice.asStateFlow()
     val import: StateFlow<Import> = mutableImport.asStateFlow()
 
+    val bigPictureCalls = Channel<Unit>(Channel.CONFLATED)
     val steam: StateFlow<SteamStatus?> = mutableSteam.asStateFlow()
 
     val steamDownload: StateFlow<Long?> = mutableSteamDownload.asStateFlow()
 
-    val epic: StateFlow<EpicStatus?> = mutableEpic.asStateFlow()
-    val epicDownload: StateFlow<Long?> = mutableEpicDownload.asStateFlow()
+    val epicInstalls: StateFlow<List<EpicInstall>> = mutableEpicInstalls.asStateFlow()
 
     val dropFolder: File? = application.getExternalFilesDir("Jeux")
 
@@ -241,16 +255,22 @@ class AppModel @JvmOverloads constructor(
         setup.offer(news.catalog)
         attempt {
             mutableHardware.value = describePhone(context, core)
+            withContext(Dispatchers.IO) { File(context.cacheDir, "epic").deleteRecursively() }
             setup.installRuntimeLibraries()
+            leaveReplaced()
             refreshSteam().join()
             refreshEpic().join()
             shelf.dressAll()
         }
-        attempt { steamAccount.open() }
+        attempt {
+            steamAccount.open()
+            epicAccount.open()
+            downloads.resume()
+        }
         viewModelScope.launch {
-            downloads.done.collect {
+            downloads.done.collect { order ->
                 sounds.play(Sound.Done)
-                refreshSteam()
+                if (order is Order.EpicFiles) refreshEpic() else refreshSteam()
             }
         }
     }
@@ -262,6 +282,25 @@ class AppModel @JvmOverloads constructor(
     fun turnTab(step: Int) {
         val tab = (screens.value.last() as? Screen.Main)?.tab ?: return
         open(Screen.Main(Tab.entries[(tab.ordinal + step).mod(Tab.entries.size)]))
+        sounds.answer(if (step > 0) Sound.TabRight else Sound.TabLeft)
+    }
+
+    fun choose(tab: Tab) {
+        val before = (screens.value.last() as? Screen.Main)?.tab
+        open(Screen.Main(tab))
+        sounds.answer(if (before == null || tab == before) Sound.Touch else if (tab > before) Sound.TabRight else Sound.TabLeft)
+    }
+
+    val isDiscordOpen: StateFlow<Boolean> = mutableDiscord.asStateFlow()
+
+    fun showDiscord() {
+        mutableDiscord.value = true
+        sounds.answer(Sound.Open)
+    }
+
+    fun closeDiscord() {
+        mutableDiscord.value = false
+        sounds.answer(Sound.Close)
     }
 
     private fun move(change: (List<Screen>) -> List<Screen>) {
@@ -287,8 +326,16 @@ class AppModel @JvmOverloads constructor(
     fun install(entries: List<CatalogEntry>) {
         viewModelScope.launch {
             for (entry in entries) if (!setup.install(entry)) return@launch
+            leaveReplaced()
             sounds.play(Sound.Done)
         }
+    }
+
+    private suspend fun leaveReplaced() {
+        if (SessionService.isRunning(context)) return
+        setup.rename()
+        for (new in setup.arrived()) library.replace(new)
+        setup.removeReplaced()
     }
 
     fun importComponent(uri: Uri) = attempt { setup.import(uri, nameOf(uri) ?: "composant") }
@@ -358,7 +405,7 @@ class AppModel @JvmOverloads constructor(
         try {
             val executables = core.executables(folder.path)
             if (executables.isEmpty()) {
-                mutableNotice.value = Notice(tr("Aucun jeu trouvé"), tr("Ce dossier ne contient aucun fichier .exe."))
+                mutableNotice.value = Notice(tr("Aucun jeu trouvé"), tr("Ce dossier ne contient aucun fichier .exe ou .msi."))
                 mutableImport.value = Import.Picking
             } else {
                 mutableImport.value = Import.Choosing(folder, isCopied, executables)
@@ -390,6 +437,40 @@ class AppModel @JvmOverloads constructor(
         back()
         open(Screen.GamePage(game.id))
         shelf.dress(game)
+    }
+
+    suspend fun installedBy(game: Game): Installed? = try {
+        val found = core.installed(game.prefix)
+        found.copy(executables = found.executables.filter { !it.isTool }.ifEmpty { found.executables })
+            .takeIf { it.executables.isNotEmpty() }
+    } catch (_: CoreException) {
+        null
+    }
+
+    fun useInstalled(game: Game, installed: Installed, executable: Executable) = attempt(tr("Jeu non ajouté")) {
+        val names = executable.path.split('/')
+        val depth = if (names.size > 3 && names[0].startsWith("Program Files")) 2 else names.size - 1
+        val folder = (listOf(installed.folder) + names.take(depth)).joinToString("/")
+        val path = names.drop(depth).joinToString("/")
+        val inspection = core.inspect("$folder/$path")
+        core.clearCache(game.prefix, game.fingerprint)
+        val name = shelf.nameOf(folder, path) ?: readableName(path)
+        library.update(game.id) {
+            it.copy(
+                name = name,
+                folder = folder,
+                executable = path,
+                fingerprint = inspection.game.getValue("fingerprint").jsonPrimitive.content,
+                inspection = inspection.game,
+                is32Bit = inspection.is32Bit,
+                api = inspection.mainApi,
+                impossibleAntiCheats = inspection.impossibleAntiCheats,
+                isCopied = false,
+                installer = game.installer ?: game.folder.takeIf { game.isCopied },
+                isCoverSearched = false,
+            )
+        }
+        library.games.value.find { it.id == game.id }?.let { shelf.dress(it) }
     }
 
     private val presets = viewModelScope.async(start = CoroutineStart.LAZY) { core.translationPresets() }
@@ -431,15 +512,16 @@ class AppModel @JvmOverloads constructor(
         library.remove(game.id)
         game.cover?.let { covers.remove(it) }
         core.forget(game.prefix, game.fingerprint)
-        if (game.isCopied) {
+        for (copy in listOfNotNull(game.folder.takeIf { game.isCopied }, game.installer)) {
             withContext(Dispatchers.IO) {
-                if (!File(game.folder).deleteRecursively()) throw IOException("cannot delete ${game.folder}")
+                if (!File(copy).deleteRecursively()) throw IOException("cannot delete $copy")
             }
         }
     }
 
     fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
-        if (game.isFromSteam) applySteamSpeed()
+        if (game.isFromSteam) prepareSteam()
+        game.ownEpic?.let { epicAccount.prepare(it.game) }
         launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
             library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
             start(it)
@@ -453,11 +535,7 @@ class AppModel @JvmOverloads constructor(
                     put("type", "steam")
                     put("big_picture", false)
                     put("app_id", game.steamApp)
-                }
-
-                game.epic != null -> {
-                    put("type", "epic")
-                    put("game", json.encodeToJsonElement(EpicGame.serializer(), game.epic))
+                    put("safe_mode", steamAccount.games.value.find { it.id == game.steamApp }?.safeMode)
                 }
 
                 else -> {
@@ -467,7 +545,8 @@ class AppModel @JvmOverloads constructor(
                 }
             }
         }
-        return request(target, resolve(game).settings, game.prefix, game.fingerprint)
+        val epic = game.ownEpic?.let { EpicStart(it.game, it.arguments, Texts.language.code) }
+        return request(target, resolve(game).settings, game.prefix, game.fingerprint).copy(epic = epic)
     }
 
     private suspend fun request(target: JsonObject, settings: JsonObject, prefix: String, fingerprint: String) =
@@ -527,14 +606,34 @@ class AppModel @JvmOverloads constructor(
 
     fun leaveSteam() = attempt { steamAccount.leave() }
 
+    fun playSafely(game: Game, isSafe: Boolean) {
+        change(game, mapOf("steam_safe_mode" to JsonPrimitive(isSafe)))
+        if (!isSafe || steamAccount.games.value.any { it.id == game.steamApp && it.safeMode != null }) return
+        viewModelScope.launch {
+            try {
+                steamAccount.refresh(Texts.language)
+            } catch (_: CoreException) {
+            }
+        }
+    }
+
     fun refreshSteamGames() = attempt(tr("Bibliothèque non actualisée")) { steamAccount.refresh(Texts.language) }
 
     fun download(game: SteamGame, isRepair: Boolean = false) = downloads.start(Order.SteamFiles(game, isRepair))
 
     fun abandon(order: Order) = attempt(tr("Suppression incomplète")) {
         downloads.forget(order.key)
-        val isInstalled = mutableSteam.value?.apps.orEmpty().any { steamKey(it.app.id) == order.key }
-        if (order is Order.SteamFiles && !isInstalled) core.removeSteamGame(order.game.id, order.game.folder)
+        when (order) {
+            Order.SteamClient -> {}
+            is Order.SteamFiles -> {
+                val isInstalled = mutableSteam.value?.apps.orEmpty().any { steamKey(it.app.id) == order.key }
+                if (!isInstalled) core.removeSteamGame(order.game.id, order.game.folder)
+            }
+            is Order.EpicFiles -> {
+                val isInstalled = mutableEpicInstalls.value.any { it.game.app == order.game.app }
+                if (!isInstalled) core.removeEpicGame(order.root, order.game.app, order.game.folder)
+            }
+        }
     }
 
     fun uninstall(app: SteamApp) = attempt(tr("Suppression incomplète")) {
@@ -547,11 +646,20 @@ class AppModel @JvmOverloads constructor(
 
     suspend fun coverOf(game: SteamGame): File? {
         val path = game.cover ?: return null
-        val file = File(context.cacheDir, "steam-covers/${game.id}")
+        return coverIn("steam-covers/${game.id}") { store.picture("steam/apps/${game.id}/$path") }
+    }
+
+    suspend fun coverOf(game: EpicProduct): File? {
+        val address = game.cover ?: return null
+        return coverIn("epic-covers/${epicKey(game.app)}") { pictureOfEpic(address) }
+    }
+
+    private suspend fun coverIn(name: String, fetch: suspend () -> ByteArray?): File? {
+        val file = File(context.cacheDir, name)
         return pictures.withPermit {
             if (file.exists()) return@withPermit file
             try {
-                val bytes = store.picture("steam/apps/${game.id}/$path") ?: return@withPermit null
+                val bytes = fetch() ?: return@withPermit null
                 withContext(Dispatchers.IO) {
                     file.parentFile?.mkdirs()
                     file.writeBytes(bytes)
@@ -590,13 +698,22 @@ class AppModel @JvmOverloads constructor(
 
     fun chooseSteamSpeed(speed: SteamSpeed) = preferences.change { it.copy(steamSpeed = speed) }
 
-    private suspend fun applySteamSpeed() = try {
-        core.setSteamSpeed(preferences.options.value.steamSpeed)
-    } catch (_: CoreException) {
+    private suspend fun prepareSteam() {
+        steamAccount.handOver(Texts.language)
+        try {
+            core.setSteamSpeed(preferences.options.value.steamSpeed)
+        } catch (_: CoreException) {
+        }
     }
 
     suspend fun achievements(game: Game): List<Achievement> =
         game.steamApp?.takeIf { game.isFromSteam }?.let { core.achievements(it, Texts.language) }?.achievements.orEmpty()
+
+    fun callBigPicture() = attempt {
+        val status = shelf.syncSteam()
+        mutableSteam.value = status
+        if (status.isInstalled) bigPictureCalls.trySend(Unit) else open(Screen.Main(Tab.Stores))
+    }.let {}
 
     fun openSteam(isBigPicture: Boolean, page: String? = null, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         val program = mutableSteam.value?.program ?: return@attempt
@@ -605,22 +722,42 @@ class AppModel @JvmOverloads constructor(
             put("big_picture", isBigPicture)
             put("page", page)
         }
-        applySteamSpeed()
-        val isExtreme = preferences.options.value.steamSpeed == SteamSpeed.Extreme
-        val choices = if (isExtreme) mapOf("power_mode" to JsonPrimitive("performance")) else emptyMap()
+        prepareSteam()
+        val options = preferences.options.value
+        val choices = buildMap {
+            if (options.steamSpeed == SteamSpeed.Extreme) put("power_mode", JsonPrimitive("performance"))
+            if (isBigPicture) put("height", JsonPrimitive(options.bigPictureLines))
+        }
         startClient(STEAM_CLIENT, STEAM_PREFIX, "Steam", target, program, choices, start)
     }
 
-    fun refreshEpic() = attempt { mutableEpic.value = shelf.syncEpic() }
-
-    fun installEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Epic Games non installé")) {
-        val installer = fetchInstaller(EPIC_SETUP, "epic/EpicInstaller.msi", mutableEpicDownload)
-        startClient(EPIC_CLIENT, EPIC_PREFIX, tr("Installation d'Epic Games"), installing(installer), installer.path, arguments(EPIC_OPTIONS), start)
+    fun refreshEpic() = attempt {
+        mutableEpicInstalls.value = shelf.syncEpic()
     }
 
-    fun openEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
-        val program = mutableEpic.value?.program ?: return@attempt
-        startClient(EPIC_CLIENT, EPIC_PREFIX, "Epic Games", buildJsonObject { put("type", "epic") }, program, emptyMap(), start)
+    fun signInToEpic(code: String) = attempt(tr("Connexion impossible")) {
+        if (screens.value.last() == Screen.EpicSignIn) back()
+        epicAccount.signIn(code)
+        refreshEpicGames()
+    }.let {}
+
+    fun leaveEpic() = attempt { epicAccount.leave() }
+
+    fun refreshEpicGames() = attempt(tr("Bibliothèque non actualisée")) { epicAccount.refresh(Texts.language) }
+
+    fun download(game: EpicProduct, installed: EpicInstall? = null, isRepair: Boolean = false) = attempt {
+        val root = installed?.let { File(it.folder).parent } ?: epicRoots(context).first()
+        downloads.start(Order.EpicFiles(game, root, isRepair))
+    }
+
+    fun uninstall(one: EpicInstall) = attempt(tr("Suppression incomplète")) {
+        val folder = File(one.folder)
+        downloads.forget(epicKey(one.game.app))
+        val game = library.games.value.find { it.id == epicKey(one.game.app) }
+        game?.let { core.keepSaves(it.prefix, it.ownFolder) }
+        core.removeEpicGame(folder.parent.orEmpty(), one.game.app, folder.name)
+        game?.let { core.forget(it.prefix, it.fingerprint) }
+        refreshEpic()
     }
 
     private suspend fun startClient(
@@ -753,25 +890,38 @@ class AppModel @JvmOverloads constructor(
         downloads.release()
         setup.ended(outcome?.hasRun == true)
         val played = library.games.value.let { games -> games.find { it.id == outcome?.gameId } ?: games.firstOrNull() }
-        if (outcome?.gameId != STEAM_CLIENT && outcome?.gameId != EPIC_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
+        if (outcome?.gameId != STEAM_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
         if (played?.isFromSteam == true || outcome?.gameId == STEAM_CLIENT) refreshSteam()
-        if (played?.epic != null || outcome?.gameId == EPIC_CLIENT) refreshEpic()
+        if (played?.isFromEpic == true) refreshEpic()
         if (outcome == null) {
-            mutableNotice.value = Notice(
-                tr("Arrêt inattendu du jeu"),
-                tr("Consulte le journal Direct Debug pour plus de détails."),
-            )
+            alert(Notice(tr("Arrêt inattendu du jeu"), tr("Consulte le journal Direct Debug pour plus de détails."), isAlert = true))
             return@attempt
         }
         val chosen = outcome.images + outcome.frameLimit?.let { mapOf("fps_cap" to JsonPrimitive(it)) }.orEmpty()
         library.update(outcome.gameId) { it.changedBy(chosen).copy(playedSeconds = it.playedSeconds + outcome.seconds) }
         val worst = outcome.findings.firstOrNull { it.severity == "fatal" }
         val failure = outcome.failure
-        mutableNotice.value = when {
-            worst != null -> Notice(trCore(worst.title), tr(worst.advice), worst.action, outcome.gameId)
-            failure != null -> Notice(tr("Le jeu n'a pas démarré"), messageOf(failure))
-            else -> null
+        val isTold = worst != null && (preferences.options.value.warnsOfProblems || failure == null)
+        when {
+            isTold -> alert(Notice(trCore(worst.title), tr(worst.advice), remedyFor(worst, outcome.gameId), outcome.gameId, isAlert = true))
+            failure != null -> mutableNotice.value = Notice(tr("Le jeu n'a pas démarré"), messageOf(failure))
         }
+    }
+
+    private fun alert(notice: Notice) {
+        if (preferences.options.value.warnsOfProblems) mutableNotice.value = notice
+    }
+
+    private suspend fun remedyFor(finding: Finding, gameId: String): Remedy? {
+        val game = library.games.value.find { it.id == gameId } ?: return null
+        val remedy = finding.action ?: return Remedy(ASK_DOCTOR)
+        val key = remedy.key?.takeIf { remedy.type == "change-setting" } ?: return remedy
+        val current = try {
+            resolve(game).value(key)?.contentOrNull
+        } catch (_: CoreException) {
+            null
+        }
+        return if (current == remedy.value) Remedy(ASK_DOCTOR) else remedy
     }
 
     fun apply(notice: Notice) {
@@ -784,6 +934,7 @@ class AppModel @JvmOverloads constructor(
             remedy.type == "change-setting" && key != null && value != null -> change(game, mapOf(key to valueOf(value)))
             remedy.type == "change-driver" -> open(Screen.Engine(game.id))
             remedy.type == "install-redistributable" -> open(Screen.Modules(game.id))
+            remedy.type == ASK_DOCTOR -> open(Screen.Main(Tab.Doctor))
         }
     }
 
@@ -809,6 +960,7 @@ class AppModel @JvmOverloads constructor(
         if (!mayDownload) return@launch
         try {
             for (entry in setup.renewals(phone.gpu)) setup.install(entry)
+            leaveReplaced()
         } catch (_: CoreException) {
         }
     }
@@ -838,10 +990,13 @@ class AppModel @JvmOverloads constructor(
     fun exportLog(target: Uri) = viewModelScope.launch { export(lastLog(), target) }
 
     companion object {
+        private const val ASK_DOCTOR = "ask-doctor"
+
         fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
             "change-setting" -> tr("Appliquer")
             "change-driver" -> tr("Changer de pilote")
             "install-redistributable" -> tr("Modules Windows")
+            ASK_DOCTOR -> "Direct'Doctor"
             else -> null
         }
     }

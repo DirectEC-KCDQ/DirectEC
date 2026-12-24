@@ -13,6 +13,8 @@ const USUAL_CACHE: &str = "FEX_DISKCACHE";
 const LOCATION: &str = "FEX_APP_CACHE_LOCATION";
 const COMPILERS: [&str; 2] = ["FEXOfflineCompiler64.exe", "FEXOfflineCompiler32.exe"];
 
+const BROKEN: &str = "broken";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeCache {
     folder: PathBuf,
@@ -29,13 +31,19 @@ impl CodeCache {
             env.remove(SWITCH);
             return None;
         }
-        env.insert(USUAL_CACHE.into(), "0".into());
+        let usual = env.insert(USUAL_CACHE.into(), "0".into());
         let mut hasher = DefaultHasher::new();
         fex?.id.hash(&mut hasher);
         for (name, value) in env.iter().filter(|(name, _)| name.starts_with("FEX_")) {
             (name, value).hash(&mut hasher);
         }
         let folder = all.join(format!("{:016x}", hasher.finish()));
+        if folder.join(BROKEN).exists() {
+            env.remove(SWITCH);
+            env.remove(USUAL_CACHE);
+            env.extend(usual.map(|value| (USUAL_CACHE.into(), value)));
+            return None;
+        }
         let windows = folder.to_string_lossy().replace('/', "\\");
         env.insert(LOCATION.into(), format!("Z:{windows}\\"));
         Some(Self { folder })
@@ -59,6 +67,12 @@ impl CodeCache {
             }
         }
         Ok(())
+    }
+
+    pub fn give_up(&self) -> io::Result<()> {
+        fs::remove_dir_all(&self.folder)?;
+        fs::create_dir_all(&self.folder)?;
+        fs::write(self.folder.join(BROKEN), "")
     }
 
     pub fn has_news(&self) -> bool {
@@ -100,6 +114,7 @@ mod tests {
             },
             sha256: String::new(),
             unpacked_bytes: 0,
+            traits: None,
             imported: false,
             path: PathBuf::new(),
         }
@@ -131,6 +146,26 @@ mod tests {
         assert_eq!(env[USUAL_CACHE], "0");
         assert!(env[LOCATION].starts_with("Z:\\cache\\cpu\\code\\"));
         assert!(env[LOCATION].ends_with('\\'));
+    }
+
+    #[test]
+    fn a_compiler_that_fails_is_not_tried_again_before_a_change() {
+        let root = tempfile::tempdir().unwrap();
+        let choose = |id: &str| {
+            let mut env = asked();
+            env.insert(USUAL_CACHE.into(), "1".into());
+            let cache = CodeCache::choose(Some(&fex(id, &COMPILERS)), root.path(), &mut env);
+            (cache, env)
+        };
+        let cache = choose("fex-2").0.unwrap();
+        cache.prepare().unwrap();
+        fs::write(cache.met().join("a.exe.1.bin"), b"code").unwrap();
+        cache.give_up().unwrap();
+        assert!(!cache.has_news());
+        let (none, env) = choose("fex-2");
+        assert_eq!(none, None);
+        assert_eq!((env.get(SWITCH), env[USUAL_CACHE].as_str()), (None, "1"));
+        assert!(choose("fex-3").0.is_some());
     }
 
     #[test]

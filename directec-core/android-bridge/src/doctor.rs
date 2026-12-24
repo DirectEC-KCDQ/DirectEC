@@ -3,6 +3,7 @@
 
 use crate::core::{answer, check_name, Core, Failure, SessionRequest};
 use directec_direct_doctor::{Device, Doctor, Error, Patient};
+use directec_runtime::Target;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -26,8 +27,16 @@ pub struct Visit {
     executable: String,
     is_32bit: bool,
     #[serde(default)]
+    inspection: Map<String, Value>,
+    #[serde(default)]
     offered: BTreeMap<String, Vec<String>>,
     symptom: Option<String>,
+}
+
+impl Visit {
+    fn found(&self, name: &str) -> &Value {
+        self.inspection.get(name).unwrap_or(&Value::Null)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +68,10 @@ pub fn doctor(core: &Core) -> Doctor {
     Doctor::new(layout.files.join("doctor"), layout.logs())
 }
 
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
 fn name_of(value: impl serde::Serialize) -> Result<String, Failure> {
     Ok(answer(value)?.as_str().unwrap_or_default().to_owned())
 }
@@ -87,6 +100,15 @@ fn patient(core: &Core, visit: &Visit) -> Result<Patient, Failure> {
         folder: visit.folder.clone(),
         executable: visit.executable.clone(),
         is_32bit: visit.is_32bit,
+        engine: text(visit.found("engine")),
+        store: match session.target {
+            Target::Steam { .. } => "steam",
+            _ if session.epic.is_some() => "epic",
+            _ => "",
+        }
+        .to_owned(),
+        anti_cheats: (visit.found("anti_cheats").as_array())
+            .map_or_else(Vec::new, |names| names.iter().map(text).collect()),
         settings,
         used,
         offered,

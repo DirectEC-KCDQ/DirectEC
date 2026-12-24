@@ -39,11 +39,7 @@ private fun reasonOf(copy: SaveCopy): String = when (copy.reason) {
 
 private fun date(milliseconds: Long) = readableDate(Instant.ofEpochMilli(milliseconds))
 
-private fun sharedName(game: Game): String? = when {
-    game.isFromSteam -> tr("Jeux de Steam")
-    game.epic != null -> tr("Jeux d'Epic Games")
-    else -> null
-}
+private fun sharedName(game: Game): String? = if (game.isFromSteam) tr("Jeux de Steam") else null
 
 @Composable
 fun SavesScreen(model: AppModel, id: String) {
@@ -73,7 +69,6 @@ fun SavesScreen(model: AppModel, id: String) {
             Panel(Modifier.fillMaxWidth(), sharedName(game) ?: game.name) {
                 Text(tr("Copie automatique après chaque partie. Les 12 dernières versions sont conservées."))
                 if (game.isFromSteam) Help(tr("En complément du cloud de Steam. Chaque copie regroupe tous les jeux de Steam."))
-                if (game.epic != null) Help(tr("En complément du cloud d'Epic Games. Chaque copie regroupe tous ses jeux."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton(tr("Copier maintenant"), {
                         model.keepSaves(game) {

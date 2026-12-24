@@ -102,7 +102,7 @@ class Doctor(
     private suspend fun visit(game: Game): Visit {
         val gpu = gpu()
         val offered = setup.catalog.value.components.filter { it.isPinned && it.suits(gpu) }.groupBy({ it.kind }, { it.id })
-        return Visit(sessionOf(game), game.folder, game.executable, game.is32Bit, offered, state.value.symptom)
+        return Visit(sessionOf(game), game.folder, game.executable, game.is32Bit, game.inspection, offered, state.value.symptom)
     }
 }
 

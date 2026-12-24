@@ -15,7 +15,7 @@ struct Store {
 }
 
 impl Source<usize> for Store {
-    fn fetch(&self, key: &usize, attempt: u32) -> Result<Vec<u8>> {
+    fn fetch(&self, key: &usize, attempt: u32, _: &AtomicU64) -> Result<Vec<u8>> {
         let mut asked = self.asked.lock().unwrap();
         if self.cut_after.is_some_and(|count| asked.len() >= count) {
             return Err(Error::Refused("cut".into()));
@@ -160,11 +160,15 @@ fn a_game_is_put_together() {
     assert_eq!(files["Data/a.pak"], noise(2, 5100));
     assert!(disk.folder().join("Saves/Empty").is_dir());
     let total = plan.download_size();
+    let written = || disk.progress.written.load(Ordering::Relaxed);
     assert_eq!(disk.progress.done.load(Ordering::Relaxed), total);
+    assert_eq!(disk.progress.size.load(Ordering::Relaxed), 8300);
+    assert_eq!(written(), 8300);
 
     let (_, again) = game("1", &first_version());
     disk.run(&plan, &again, false).unwrap();
     assert!(again.asked.lock().unwrap().is_empty());
+    assert_eq!(written(), 8300);
 }
 
 #[test]
@@ -254,6 +258,94 @@ fn a_cancelled_download_stops_at_once() {
         assert!(matches!(error, Error::Cancelled), "{error}");
         assert!(start.elapsed() < Duration::from_secs(2));
     });
+}
+
+#[derive(Default)]
+struct Silence {
+    is_stopped: AtomicBool,
+}
+
+impl Source<usize> for Silence {
+    fn fetch(&self, _: &usize, _: u32, _: &AtomicU64) -> Result<Vec<u8>> {
+        while !self.is_stopped.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err(Error::Network("closed".into()))
+    }
+
+    fn hang_up(&self) {
+        self.is_stopped.store(true, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn a_silent_server_does_not_hold_back_the_player() {
+    let disk = Disk::new();
+    let (plan, _) = game("1", &first_version());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(100));
+            disk.progress.cancel();
+        });
+        let start = std::time::Instant::now();
+        let download = Download {
+            folder: &disk.folder(),
+            record: &disk.root.path().join("game.txt"),
+            pace: Pace {
+                connections: 4,
+                limit: None,
+            },
+            is_repair: false,
+        };
+        let error = (download.run(&plan, &Silence::default(), &disk.progress)).unwrap_err();
+        assert!(matches!(error, Error::Cancelled), "{error}");
+        assert!(start.elapsed() < Duration::from_secs(1));
+    });
+}
+
+struct Straggler {
+    store: Store,
+    silence: Silence,
+}
+
+impl Source<usize> for Straggler {
+    fn fetch(&self, key: &usize, attempt: u32, received: &AtomicU64) -> Result<Vec<u8>> {
+        if (*key, attempt) == (2, 0) {
+            return self.silence.fetch(key, attempt, received);
+        }
+        self.store.fetch(key, attempt, received)
+    }
+
+    fn hang_up(&self) {
+        self.silence.hang_up();
+    }
+}
+
+#[test]
+fn the_last_pieces_do_not_wait_for_a_slow_server() {
+    let disk = Disk::new();
+    let (plan, store) = game("1", &first_version());
+    let source = Straggler {
+        store,
+        silence: Silence::default(),
+    };
+    let start = Instant::now();
+    let download = Download {
+        folder: &disk.folder(),
+        record: &disk.root.path().join("game.txt"),
+        pace: Pace {
+            connections: 4,
+            limit: None,
+        },
+        is_repair: false,
+    };
+    download.run(&plan, &source, &disk.progress).unwrap();
+    assert!(start.elapsed() < Duration::from_secs(1));
+    assert_eq!(disk.files()["Data/a.pak"], noise(2, 5100));
+    let done = disk.progress.done.load(Ordering::Relaxed);
+    assert_eq!(done, plan.download_size());
+    let asked = source.store.asked.lock().unwrap();
+    assert_eq!(asked.iter().filter(|(key, _)| *key == 2).count(), 1);
 }
 
 #[test]

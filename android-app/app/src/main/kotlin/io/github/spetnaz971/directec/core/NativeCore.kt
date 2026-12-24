@@ -36,6 +36,8 @@ object NativeCore {
 
     external fun skipShaders()
 
+    external fun keepSaves(ofCloud: Boolean)
+
     external fun openTaskManager(): String
 
     external fun attachWindow(surface: Surface, width: Int, height: Int): String

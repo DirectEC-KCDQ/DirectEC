@@ -15,6 +15,7 @@ import android.view.ViewConfiguration
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import io.github.spetnaz971.directec.core.NativeCore
 import io.github.spetnaz971.directec.core.tr
 
@@ -41,12 +42,26 @@ private object CoreMouse : MouseSink {
     override fun scroll(dx: Float, dy: Float, time: Long) = NativeCore.pointerScroll(dx, dy, time)
 }
 
+private const val FIELD_DP = 40
+
+private const val MAKE_ROOM_MS = 180L
+
 class GameView(context: Context) : SurfaceView(context) {
-    private val touchMouse = TouchMouse(CoreMouse, ViewConfiguration.get(context).scaledTouchSlop.toFloat())
+    private val writing = WritingKeyboard({ time, action -> postDelayed(action, time) }, ::showKeyboard)
+    private val mouse = object : MouseSink by CoreMouse {
+        override fun button(button: Int, isPressed: Boolean, time: Long) {
+            CoreMouse.button(button, isPressed, time)
+            clicked(button, isPressed)
+        }
+    }
+    private val touchMouse = TouchMouse(mouse, ViewConfiguration.get(context).scaledTouchSlop.toFloat())
     private val longPress = Runnable { touchMouse.longPress(SystemClock.uptimeMillis()) }
     private var mouseButtons = 0
     private var cursor = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
     private var wantsCapture = false
+
+    private var keyboard = 0
+    private var touched = 0f
 
     fun setTouchSpeed(speed: Int) {
         touchMouse.speed = speed / 100f
@@ -70,9 +85,27 @@ class GameView(context: Context) : SurfaceView(context) {
 
     fun setPointer(pointer: Pointer) {
         cursor = PointerIcon.getSystemIcon(context, iconOf(pointer.cursor))
+        writing.point(pointer.cursor == "text" || pointer.cursor == "vertical-text")
         wantsCapture = pointer.isLocked
         touchMouse.isLocked = pointer.isLocked
         updateCapture()
+    }
+
+    fun clicked(button: Int, isPressed: Boolean) {
+        if (button == BUTTON_LEFT && !isPressed && isPlayed) writing.click()
+    }
+
+    fun showKeyboard(isShown: Boolean) {
+        val keyboards = context.getSystemService(InputMethodManager::class.java)
+        if (isShown) keyboards.showSoftInput(this, 0) else keyboards.hideSoftInputFromWindow(windowToken, 0)
+        makeRoom(keyboard)
+    }
+
+    fun makeRoom(keyboard: Int) {
+        this.keyboard = keyboard
+        val hidden = touched + FIELD_DP * resources.displayMetrics.density - (height - keyboard)
+        val rise = if (keyboard > 0) hidden.coerceIn(0f, keyboard.toFloat()) else 0f
+        if (translationY != -rise) animate().translationY(-rise).setDuration(MAKE_ROOM_MS)
     }
 
     private fun updateCapture() {
@@ -103,6 +136,7 @@ class GameView(context: Context) : SurfaceView(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 requestFocus()
+                touched = event.y
                 touchMouse.down(event.x, event.y, time)
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
@@ -158,7 +192,8 @@ class GameView(context: Context) : SurfaceView(context) {
         val changed = mouseButtons xor event.buttonState
         for ((android, linux) in MOUSE_BUTTONS) {
             if (changed and android != 0) {
-                CoreMouse.button(linux, event.buttonState and android != 0, event.eventTime)
+                touched = event.y
+                mouse.button(linux, event.buttonState and android != 0, event.eventTime)
             }
         }
         mouseButtons = event.buttonState

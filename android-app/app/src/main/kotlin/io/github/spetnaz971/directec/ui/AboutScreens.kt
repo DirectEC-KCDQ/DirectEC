@@ -67,6 +67,7 @@ fun AboutScreen(model: AppModel) = LazyColumn(
     }
     item {
         Panel(Modifier.fillMaxWidth()) {
+            LinkRow("Discord", tr("Entraide, nouveautés et idées pour DirectEC"), model::showDiscord)
             LinkRow(tr("Infos de l'appareil"), tr("Modèle, Android, pilote graphique, compatibilité DirectX"), { model.open(Screen.Device) })
             LinkRow(tr("Vérifier les mises à jour"), tr("Version installée : {0}", BuildConfig.VERSION_NAME), { model.open(Screen.Updates) })
             LinkRow(tr("Contrat d'utilisation"), tr("Conditions d'utilisation et garanties"), { model.open(Screen.Legal(LegalText.Terms)) })

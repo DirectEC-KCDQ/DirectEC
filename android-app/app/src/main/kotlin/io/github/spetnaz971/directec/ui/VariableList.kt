@@ -3,8 +3,6 @@
 package io.github.spetnaz971.directec.ui
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -30,13 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -117,27 +107,13 @@ private fun Line(
 @Composable
 private fun Mark(label: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val colors = MaterialTheme.colorScheme
-    val place by animateFloatAsState(if (isOn) 1f else 0f, label = "mark")
-    Canvas(
+    Box(
         Modifier
             .focusFrame(source, CircleShape, growth = 1f)
             .hinted(source, CircleShape)
-            .toggleable(isOn, source, null, role = Role.Checkbox, onValueChange = onChange)
-            .semantics { contentDescription = label }
-            .size(48.dp),
+            .switched(isOn, source, Role.Checkbox, onChange = onChange)
+            .semantics { contentDescription = label },
     ) {
-        val side = 22.dp.toPx()
-        val corner = Offset((size.width - side) / 2, (size.height - side) / 2)
-        val radius = CornerRadius(7.dp.toPx())
-        val line = 2.dp.toPx()
-        drawRoundRect(colors.outline, corner, Size(side, side), radius, Stroke(line), alpha = 1 - place)
-        drawRoundRect(colors.primary, corner, Size(side, side), radius, alpha = place)
-        val tick = Path().apply {
-            moveTo(corner.x + side * 0.27f, corner.y + side * 0.52f)
-            lineTo(corner.x + side * 0.44f, corner.y + side * 0.68f)
-            lineTo(corner.x + side * 0.74f, corner.y + side * 0.34f)
-        }
-        drawPath(tick, colors.onPrimary, place, Stroke(line * 1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        CheckMark(isOn, Modifier.size(48.dp))
     }
 }

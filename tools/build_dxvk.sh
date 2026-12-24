@@ -27,7 +27,7 @@ if [ ! -d "$source" ]; then
         basename "$patch"
         git -C "$source.new" apply --whitespace=nowarn "$patch"
     done
-    grep -q "\"v${version#dxvk-}\"" "$source.new/version.h.in" || { echo "the patches do not name $version"; exit 1; }
+    grep -q "\"$(value library_version)\"" "$source.new/version.h.in" || { echo "the patches do not name $version"; exit 1; }
     mv "$source.new" "$source"
 fi
 
@@ -65,14 +65,14 @@ for folder in . $(value submodules); do
         cp "$file" "$work/package/licenses/$name/"
     done
 done
-python3 - "$version" "$(value source commit)" > "$work/package/profile.json" <<'PYTHON'
+python3 - "$(value name)" "$(value source commit)" "$(value traits)" > "$work/package/profile.json" <<'PYTHON'
 import json, sys
 names = ("d3d10core.dll", "d3d11.dll", "d3d8.dll", "d3d9.dll", "dxgi.dll")
 print(json.dumps({
     "type": "DXVK",
-    "versionName": sys.argv[1].removeprefix("dxvk-"),
+    "versionName": sys.argv[1],
     "versionCode": 0,
-    "description": f"DXVK, changed and built by DirectEC from {sys.argv[2]}",
+    "description": f"DXVK, changed and built by DirectEC from {sys.argv[2]} ({sys.argv[3]})",
     "files": [{"source": f"{folder}/{name}", "target": f"${{{folder}}}/{name}"} for folder in ("system32", "syswow64") for name in names],
 }, indent=2))
 PYTHON

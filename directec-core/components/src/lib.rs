@@ -11,12 +11,14 @@ mod modules;
 mod opening;
 mod profile;
 mod store;
+mod traits;
 
 pub use archive::{sha256_file, Format, Limits};
 pub use kind::Kind;
-pub use modules::{modules, Module};
+pub use modules::{modules, Category, Module};
 pub use profile::{FileMapping, PackageInfo, Target, WineLayout};
 pub use store::{Component, InstallRequest, Progress, Store};
+pub use traits::Trait;
 
 use std::path::PathBuf;
 

@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 sha1 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

@@ -1,6 +1,9 @@
 {
   "schema": 1,
-  "version": "dxvk-3.2.1-directec2",
+  "version": "DXVK-3.2.1-DirectEC-v2",
+  "name": "DXVK 3.2.1 Direct'EC-v2",
+  "library_version": "v3.2.1-directec2",
+  "traits": "GPL, Timeline Semaphore",
   "source": {
     "url": "https://github.com/doitsujin/dxvk.git",
     "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e",

@@ -78,14 +78,20 @@ import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.session.PlayGame
 import io.github.spetnaz971.directec.session.SessionLaunch
+import io.github.spetnaz971.directec.session.UsbPads
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val GIVEN_BACK_MS = 1_500L
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
     private val steering by lazy {
-        Steering(window.decorView, model::turnTab) { if (onBackPressedDispatcher.hasEnabledCallbacks()) onBackPressedDispatcher.onBackPressed() }
+        Steering(window.decorView, model::turnTab, model::callBigPicture) { if (onBackPressedDispatcher.hasEnabledCallbacks()) onBackPressedDispatcher.onBackPressed() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,7 +129,9 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (model.sounds.hear(event) == Sound.Press && model.preferences.options.value.playsPadSounds) {
+        model.sounds.hear(event)
+        val isPressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && KeyEvent.isGamepadButton(event.keyCode)
+        if (isPressed && isOfPad(event) && model.preferences.options.value.playsPadSounds) {
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
         return super.dispatchKeyEvent(event)
@@ -134,6 +142,14 @@ class MainActivity : ComponentActivity() {
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         steering.lean(event)
         return super.onGenericMotionEvent(event)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch {
+            delay(GIVEN_BACK_MS)
+            withContext(Dispatchers.IO) { UsbPads.revive(applicationContext) }
+        }
     }
 
     override fun onPause() {
@@ -149,7 +165,7 @@ class MainActivity : ComponentActivity() {
 
 private val Tab.icon: Int get() = when (this) {
     Tab.Games -> R.drawable.ic_games
-    Tab.Stores -> R.drawable.ic_store
+    Tab.Stores -> R.drawable.ic_platforms
     Tab.Components -> R.drawable.ic_components
     Tab.Doctor -> R.drawable.ic_doctor
     Tab.Options -> R.drawable.ic_options
@@ -161,6 +177,7 @@ fun App(model: AppModel, isCovered: Boolean = false) = Heard(model.sounds) {
     val notice by model.notice.collectAsStateWithLifecycle()
     val session = rememberLauncherForActivityResult(PlayGame()) { model.ended(it) }
     val play = { game: Game -> model.play(game, session::launch).let {} }
+    LaunchedEffect(Unit) { for (call in model.bigPictureCalls) model.openSteam(true, start = session::launch) }
     val anchors = remember { TipAnchors() }
     val screen = screens.last()
 
@@ -201,12 +218,13 @@ fun App(model: AppModel, isCovered: Boolean = false) = Heard(model.sounds) {
                 val chosen = remember { FocusRequester() }
                 val watched = Modifier.onFocusChanged { keys.isOnTabs = it.hasFocus }.enteredBy(direction, chosen) { keys.isOnPage }
                 LaunchedEffect(screen.tab) { if (keys.isOnTabs) chosen.requestFocus() }
-                Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }, watched, chosen, content)
+                Tabs(screen.tab, isWide, model::choose, watched, chosen, content)
             } else {
                 content()
             }
         }
-        if (notice == null && !isCovered) TipHost(model, anchors)
+        val isDiscordOpen by model.isDiscordOpen.collectAsStateWithLifecycle()
+        if (notice == null && !isCovered) if (isDiscordOpen) DiscordHost(model, anchors) else TipHost(model, anchors)
     }
     if (!isCovered) notice?.let { NoticeDialog(it, model) }
 }
@@ -245,6 +263,8 @@ private fun Content(
         Screen.Personalize -> PersonalizeScreen(model)
         Screen.Updates -> UpdatesScreen(model)
         Screen.SteamSignIn -> SteamSignInScreen(model, isWide)
+        Screen.EpicSignIn -> EpicSignInScreen(model)
+        Screen.Downloads -> DownloadsScreen(model, start)
         is Screen.Legal -> LegalScreen(model, screen.text)
     }
 }
@@ -279,7 +299,7 @@ private fun Tabs(
 ) {
     val colors = MaterialTheme.colorScheme
     val framed = @Composable { tab: Tab, source: MutableInteractionSource ->
-        (if (tab == current) Modifier.focusRequester(chosen) else Modifier).focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+        (if (tab == current) Modifier.focusRequester(chosen) else Modifier).answering().focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
     }
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
@@ -336,19 +356,36 @@ private fun Tabs(
 @Composable
 private fun NoticeDialog(notice: Notice, model: AppModel) {
     val action = AppModel.actionOf(notice.remedy)
+    var isLast by remember(notice) { mutableStateOf(false) }
+    val heed = { if (isLast) model.preferences.change { it.copy(warnsOfProblems = false) } }
+    val close = {
+        heed()
+        model.dismissNotice()
+    }
     Window(
-        onDismissRequest = model::dismissNotice,
+        onDismissRequest = close,
         title = { Text(notice.title) },
-        text = { Text(notice.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(notice.text)
+                if (notice.isAlert) {
+                    CheckRow(tr("Ne plus afficher"), isLast, { isLast = it })
+                    if (isLast) Help(tr("À réactiver dans Paramètres › Aide."))
+                }
+            }
+        },
         confirmButton = {
             if (action == null) {
-                ActionButton(tr("Compris"), model::dismissNotice, isMain = true)
+                ActionButton(tr("Compris"), close, isMain = true)
             } else {
-                ActionButton(action, { model.apply(notice) }, isMain = true)
+                ActionButton(action, {
+                    heed()
+                    model.apply(notice)
+                }, isMain = true)
             }
         },
         dismissButton = {
-            if (action != null) ActionButton(tr("Plus tard"), model::dismissNotice)
+            if (action != null) ActionButton(tr("Plus tard"), close)
         },
     )
 }

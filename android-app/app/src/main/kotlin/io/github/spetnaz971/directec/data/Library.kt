@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.data
 
+import io.github.spetnaz971.directec.core.Component
+import io.github.spetnaz971.directec.core.EpicInstall
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.tr
 import java.io.File
@@ -15,6 +17,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class Game(
@@ -29,6 +32,7 @@ data class Game(
     val impossibleAntiCheats: List<String> = emptyList(),
     val player: JsonObject = JsonObject(emptyMap()),
     val isCopied: Boolean = false,
+    val installer: String? = null,
     val lastPlayed: Long = 0,
     val playedSeconds: Long = 0,
     val cover: String? = null,
@@ -37,26 +41,26 @@ data class Game(
     val isCoverSearched: Boolean = false,
     val steamApp: Int? = null,
     val isFromSteam: Boolean = false,
-    val epic: EpicGame? = null,
+    val ownEpic: EpicInstall? = null,
 ) {
     val hasAntiCheat: Boolean get() = !(inspection["anti_cheats"] as? JsonArray).isNullOrEmpty()
 
-    val isFromStore: Boolean get() = isFromSteam || epic != null
-
-    val prefix: String get() = when {
-        isFromSteam -> STEAM_PREFIX
-        epic != null -> EPIC_PREFIX
-        else -> id
+    val isInstaller: Boolean get() = !isFromStore && executable.substringAfterLast('/').lowercase().let { name ->
+        name.endsWith(".msi") || INSTALLERS.any { it in name }
     }
 
-    val ownFolder: String? get() = folder.takeUnless { isFromStore }
+    val isFromStore: Boolean get() = isFromSteam || isFromEpic
+
+    val isFromEpic: Boolean get() = ownEpic != null
+
+    val prefix: String get() = if (isFromSteam) STEAM_PREFIX else id
+
+    val ownFolder: String? get() = folder.takeUnless { isFromSteam }
 }
 
-@Serializable
-data class EpicGame(val id: String, val folder: String)
+private val INSTALLERS = listOf("setup", "install")
 
 const val STEAM_PREFIX = "steam"
-const val EPIC_PREFIX = "epic"
 
 class Library(private val file: File) {
     private val mutex = Mutex()
@@ -70,6 +74,15 @@ class Library(private val file: File) {
 
     suspend fun update(id: String, transform: (Game) -> Game) = change { games ->
         games.map { if (it.id == id) transform(it) else it }
+    }
+
+    suspend fun replace(new: CatalogEntry) {
+        val setting = new.kind.replace('-', '_')
+        val isUsed = { game: Game -> (game.player[setting] as? JsonPrimitive)?.content in new.replaces }
+        if (games.value.none(isUsed)) return
+        change { games ->
+            games.map { if (isUsed(it)) it.copy(player = JsonObject(it.player + (setting to JsonPrimitive(new.id)))) else it }
+        }
     }
 
     private suspend fun change(transform: (List<Game>) -> List<Game>) = mutex.withLock {

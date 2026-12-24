@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::big_picture::BigPicture;
 use crate::process::{Exit, Program};
+use crate::steam::{Played, Player};
 use directec_auto_profiler::Settings;
 use directec_runtime::{
     plan, take_back, trim_shaders, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack,
     Target,
 };
+use directec_steam::choices;
+use directec_steam_agent::end::End;
+use directec_steam_agent::saves::{Differing, Keep};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const BOOT_LIMIT: Duration = Duration::from_secs(300);
-const TICK: Duration = Duration::from_millis(100);
+pub(crate) const TICK: Duration = Duration::from_millis(100);
 const STEAM: &str = "\\steam.exe";
-const STEAM_GAMES: &str = "\\steamapps\\common\\";
-const EPIC: &str = "\\epicgameslauncher.exe";
+pub(crate) const STEAM_GAMES: &str = "\\steamapps\\common\\";
 const TRANSLATION_LIMIT: Duration = Duration::from_secs(300);
-const EPIC_FAREWELL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -25,6 +28,10 @@ pub enum Phase {
     Booting,
     Translating,
     Shaders,
+    Connecting,
+    Greeting,
+    Offline,
+    Saves(Differing),
     Running,
     Closing,
 }
@@ -34,6 +41,8 @@ pub enum LaunchError {
     Prefix(PrefixError),
     Start(io::Error),
     Boot(Option<Exit>),
+    Steam(End),
+    Store(&'static str, String),
 }
 
 impl std::fmt::Display for LaunchError {
@@ -43,6 +52,8 @@ impl std::fmt::Display for LaunchError {
             Self::Start(error) => write!(f, "program not started: {error}"),
             Self::Boot(Some(exit)) => write!(f, "Windows did not start: {exit:?}"),
             Self::Boot(None) => f.write_str("Windows did not start in time"),
+            Self::Steam(end) => write!(f, "refused by Steam: {end:?}"),
+            Self::Store(_, reason) => write!(f, "refused by the store: {reason}"),
         }
     }
 }
@@ -71,6 +82,7 @@ pub struct Launch {
     pub build: String,
     pub panel: (i32, i32),
     pub dlss: Option<Replacement>,
+    pub player: Option<Player>,
 }
 
 pub trait Host {
@@ -83,6 +95,12 @@ pub trait Host {
     fn compiled(&self, _done: usize, _total: usize) {}
     fn is_impatient(&self) -> bool {
         false
+    }
+    fn last_words(&self) -> Result<Vec<String>, LaunchError> {
+        Ok(Vec::new())
+    }
+    fn kept_saves(&self) -> Option<Keep> {
+        None
     }
     fn note(&self, _text: &str) {}
     fn created(&self) {}
@@ -114,8 +132,8 @@ impl Launch {
             Target::Program { folder, .. } => Some(folder),
             Target::Installer { path } => path.parent(),
             Target::Steam { .. }
+            | Target::SteamAgent
             | Target::SteamExit
-            | Target::Epic { .. }
             | Target::CodeCompiler
             | Target::TaskManager
             | Target::Boot => None,
@@ -142,7 +160,7 @@ impl Launch {
         let model = self.layout.model(&self.stack.wine.id);
         let was_missing = prefix.create(&self.stack.wine, &model)?;
         prefix.map_drives(self.folder())?;
-        let plan = self.plan(&self.target);
+        let mut plan = self.plan(&self.target);
         let update = prefix.update(&self.stack, &self.settings, &plan)?;
         for directory in ["cpu", "gpu"] {
             let cache = self.layout.cache(&self.fingerprint).join(directory);
@@ -190,18 +208,39 @@ impl Launch {
         if let Some(Err(error)) = self.dlss.as_ref().map(|dlss| dlss.place(&self.prefix)) {
             host.note(&format!("DLSS not replaced: {error}"));
         }
+        if let Target::Steam { app_id, .. } = self.target {
+            self.tell_steam(app_id, host);
+            if let Played::Done(exit) = self.play_without_windows(host)? {
+                return Ok(exit);
+            }
+            if host.is_cancelled() {
+                return Ok(None);
+            }
+        }
+        if matches!(self.target, Target::Program { .. }) {
+            plan.arguments.extend(host.last_words()?);
+            if host.is_cancelled() {
+                return Ok(None);
+            }
+        }
         host.enter(Phase::Running);
+        let mut console = matches!(
+            self.target,
+            Target::Steam {
+                big_picture: true,
+                ..
+            }
+        )
+        .then(|| BigPicture::new(&self.steam_folder()));
         let program = host.start(&plan).map_err(LaunchError::Start)?;
         if let Target::Steam { app_id, .. } = self.target {
             let games = app_id.map(|_| STEAM_GAMES);
-            let exit = follow_client(&program, host, STEAM, games);
+            let is_left = || {
+                let is_left = console.as_mut().is_some_and(BigPicture::is_left);
+                is_left && !host.is_running(STEAM_GAMES)
+            };
+            let exit = follow_client(&program, host, STEAM, games, is_left);
             self.close_steam(host);
-            return Ok(exit);
-        }
-        if let Target::Epic { game } = &self.target {
-            let folder = game.as_ref().map(|game| marker(&game.folder));
-            let exit = follow_client(&program, host, EPIC, folder.as_deref());
-            close_epic(host);
             return Ok(exit);
         }
         let exit = wait(&program, host, Duration::MAX);
@@ -213,6 +252,21 @@ impl Launch {
             }
         }
         Ok(exit)
+    }
+
+    pub(crate) fn steam_folder(&self) -> PathBuf {
+        self.prefix.join("drive_c/Program Files (x86)/Steam")
+    }
+
+    fn tell_steam(&self, app: Option<u32>, host: &impl Host) {
+        let root = self.steam_folder();
+        let mut result = choices::set_offline(&root, self.settings.steam_offline);
+        if let Some(app) = app {
+            result = result.and(choices::set_cloud(&root, app, self.settings.steam_cloud));
+        }
+        if let Err(error) = result {
+            host.note(&format!("choices not given to Steam: {error}"));
+        }
     }
 
     fn translate(&self, plan: &LaunchPlan, host: &impl Host) {
@@ -241,6 +295,11 @@ impl Launch {
                     "code translated in {} s: {exit:?}",
                     start.elapsed().as_secs()
                 ));
+                if exit != Exit::Code(0) {
+                    if let Err(error) = cache.give_up() {
+                        host.note(&format!("code cache still used: {error}"));
+                    }
+                }
                 return;
             }
         }
@@ -263,34 +322,16 @@ impl Launch {
     }
 }
 
-fn marker(folder: &str) -> String {
-    let path = folder.split_once(':').map_or(folder, |(_, path)| path);
-    let parts = path.split(['\\', '/']).filter(|part| !part.is_empty());
-    let parts: Vec<&str> = parts.collect();
-    format!("\\{}\\", parts.join("\\"))
-}
-
-fn close_epic(host: &impl Host) {
-    if host.is_cancelled() || !host.is_running(EPIC) {
-        return;
-    }
-    host.enter(Phase::Closing);
-    let start = Instant::now();
-    let limit = EPIC_FAREWELL.min(host.farewell());
-    while !host.is_cancelled() && host.is_running(EPIC) && start.elapsed() < limit {
-        std::thread::sleep(TICK);
-    }
-}
-
 fn follow_client(
     program: &Program,
     host: &impl Host,
     client: &str,
     games: Option<&str>,
+    mut is_left: impl FnMut() -> bool,
 ) -> Option<Exit> {
     let mut has_played = false;
     let mut last_seen = Instant::now();
-    while !host.is_cancelled() && last_seen.elapsed() < host.patience() {
+    while !host.is_cancelled() && last_seen.elapsed() < host.patience() && !is_left() {
         std::thread::sleep(TICK);
         let is_playing = games.is_some_and(|games| host.is_running(games));
         has_played |= is_playing;

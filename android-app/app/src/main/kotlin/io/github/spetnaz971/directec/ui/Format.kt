@@ -10,6 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -23,6 +24,13 @@ fun readableSize(bytes: Long): String {
     }
     val pattern = if (unit == 0 || size >= 100) "%.0f %s" else "%.1f %s"
     return String.format(Texts.locale, pattern, size, units[unit])
+}
+
+fun shareOf(part: Long, whole: Long): Float = if (whole <= 0) 0f else (part.toFloat() / whole).coerceIn(0f, 1f)
+
+fun readableShare(part: Long, whole: Long): String {
+    val tenths = if (whole <= 0) 0 else (part.coerceIn(0, whole) * 1000.0 / whole).toInt()
+    return if (tenths == 1000) "100 %" else String.format(Texts.locale, "%.1f %%", tenths / 10.0)
 }
 
 fun readableDuration(seconds: Long): String {
@@ -83,6 +91,19 @@ private val days get() = DateTimeFormatter.ofPattern(tr("d MMMM yyyy"), Texts.lo
 private val moments get() = DateTimeFormatter.ofPattern(tr("d MMMM 'à' HH:mm"), Texts.locale)
 
 fun readableDate(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String = moments.format(moment.atZone(zone))
+
+private val clock get() = DateTimeFormatter.ofPattern("HH:mm", Texts.locale)
+
+fun recentDate(seconds: Long, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    if (seconds == 0L) return tr("Date inconnue")
+    val moment = Instant.ofEpochSecond(seconds)
+    val time = clock.format(moment.atZone(zone))
+    return when (ChronoUnit.DAYS.between(moment.atZone(zone).toLocalDate(), now.atZone(zone).toLocalDate())) {
+        0L -> tr("Aujourd'hui, {0}", time)
+        1L -> tr("Hier, {0}", time)
+        else -> readableDate(moment, zone)
+    }
+}
 
 fun readableDate(day: String): String = try {
     days.format(LocalDate.parse(day))

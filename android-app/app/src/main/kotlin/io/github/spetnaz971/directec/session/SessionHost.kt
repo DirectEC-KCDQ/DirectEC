@@ -28,6 +28,8 @@ data class Pointer(val isLocked: Boolean, val cursor: String)
 
 data class ShaderProgress(val done: Int, val total: Int)
 
+data class DifferingSaves(val here: Long, val cloud: Long)
+
 sealed interface SessionState {
     data object Idle : SessionState
 
@@ -35,6 +37,7 @@ sealed interface SessionState {
         val phase: String,
         val isClosing: Boolean = false,
         val shaders: ShaderProgress? = null,
+        val saves: DifferingSaves? = null,
     ) : SessionState
 
     data class Over(val failure: Failure?, val findings: List<Finding>, val exit: Exit? = null) : SessionState
@@ -82,6 +85,8 @@ object SessionHost {
 
     fun skipShaders() = NativeCore.skipShaders()
 
+    fun keepSaves(ofCloud: Boolean) = NativeCore.keepSaves(ofCloud)
+
     fun reset() {
         if (!isActive) mutableState.value = SessionState.Idle
     }
@@ -94,7 +99,8 @@ object SessionHost {
             when (event.type) {
                 "phase" -> {
                     val isClosing = (mutableState.value as? SessionState.Active)?.isClosing == true
-                    mutableState.value = SessionState.Active(event.phase.orEmpty(), isClosing)
+                    val saves = DifferingSaves(event.here, event.cloud).takeIf { event.phase == "saves" }
+                    mutableState.value = SessionState.Active(event.phase.orEmpty(), isClosing, saves = saves)
                 }
                 "shaders" -> {
                     val current = mutableState.value as? SessionState.Active

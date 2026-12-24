@@ -54,7 +54,7 @@ fun OptionsScreen(model: AppModel) {
         item { ScreenTitle(tr("Paramètres"), onBack = null) }
         item {
             Panel(Modifier.fillMaxWidth()) {
-                LinkRow(tr("Personnaliser"), tr("Fond d'écran du menu"), { model.open(Screen.Personalize) }) {
+                LinkRow(tr("Personnaliser"), tr("Fond d'écran et sons des touches"), { model.open(Screen.Personalize) }) {
                     Image(rememberTile(options.wallpaper), null, Modifier.size(80.dp, 36.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
                 }
             }
@@ -200,11 +200,13 @@ fun LogScreen(model: AppModel) {
     }
 }
 
+private val half = Regex(""" \((32|64)[^)]*\)$""")
+
 @Composable
 fun ComponentLicencesScreen(model: AppModel) {
     val links = LocalUriHandler.current
     val catalog by model.setup.catalog.collectAsStateWithLifecycle()
-    val (modules, components) = catalog.components.partition { it.kind == "windows-modules" }
+    val (modules, components) = catalog.components.partition { it.kind == "windows-modules" && "Microsoft" in it.license }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle(tr("Licences et mentions légales"), model::back) }
         item {
@@ -232,9 +234,15 @@ fun ComponentLicencesScreen(model: AppModel) {
                 ActionButton(tr("Licence"), { links.openUri("https://creativecommons.org/licenses/by/3.0/deed.fr") })
             }
         }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Steam") {
+                Text("©2026 Valve Corporation. Steam and the Steam logo are trademarks and/or registered trademarks of Valve Corporation in the U.S. and/or other countries.")
+                Help(tr("DirectEC n'est ni édité ni approuvé par Valve."))
+            }
+        }
         item { Text(tr("Logiciels libres que DirectEC télécharge, chez leurs éditeurs ou dans son propre dépôt :")) }
-        items(components, key = { it.id }) {
-            Panel(Modifier.fillMaxWidth(), tr(it.name)) {
+        items(components.distinctBy { it.name.replace(half, "") }, key = { it.id }) {
+            Panel(Modifier.fillMaxWidth(), tr(it.name).replace(half, "")) {
                 Text(tr("Licence {0}", it.license))
                 ActionButton(tr("Page du projet"), { links.openUri(it.homepage) })
             }

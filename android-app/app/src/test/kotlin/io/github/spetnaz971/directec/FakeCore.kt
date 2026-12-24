@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec
 
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.identifierOf
 import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -15,12 +16,19 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+fun epicSession(refresh: String) =
+    """{"account":"Otter","id":"a1","access":"a-very-secret-access","refresh":"$refresh","ends":1,"refresh_ends":2}"""
+
 class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
 
     var picture: File? = null
+    var installed = """{"folder":"/prefixes/otter/drive_c","executables":[]}"""
     var steam = """{"is_installed":false,"apps":[]}"""
-    var epic = """{"is_installed":false,"apps":[]}"""
+    var epicGames = "[]"
+    var epicInstalled = "[]"
+
+    var renewal: String? = null
     var achievements = "null"
 
     var steamSpeed: String? = null
@@ -61,17 +69,22 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
     override fun call(method: String, request: String): String {
         val body = json.parseToJsonElement(request).jsonObject
-        if (method == "steam/install" || method == "steam/client") {
+        if (method == "steam/install" || method == "steam/client" || method == "epic/install") {
             val refusal = synchronized(this) {
                 calls += method
                 refusals[method]
             }
             return when (val code = refusal ?: download(body)) {
-                null -> """{"ok":null}"""
+                null -> if (method != "epic/install") """{"ok":null}""" else """{"ok":${epicInstall(body.getValue("game"), body.getValue("root").jsonPrimitive.content)}}"""
                 else -> """{"error":{"code":"$code","detail":""}}"""
             }
         }
         return call(method, body)
+    }
+
+    private fun epicInstall(game: JsonElement, root: String): String {
+        val folder = "$root/${game.jsonObject["folder"]?.jsonPrimitive?.content}"
+        return """{"game":$game,"version":"2","executable":"Game.exe","arguments":"-window","folder":${JsonPrimitive(folder)},"bytes":7500000000}"""
     }
 
     @Synchronized
@@ -94,7 +107,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         )
         "components/install" -> {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
-            component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
+            component(label ?: "runtimelibs-1.0-direct-ec", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
         }
         "session/components" -> {
             val settings = body.getValue("settings").jsonObject
@@ -103,6 +116,12 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
                 if (id.isEmpty()) all.first() else all.find { it.getValue("id").jsonPrimitive.content == id }
             }
             JsonArray(chosen)
+        }
+        "components/rename" -> {
+            val label = body.getValue("label").jsonPrimitive.content
+            parts.removeAll { it["id"] == body["id"] }
+            JsonObject(component(identifierOf(label), body.getValue("kind").jsonPrimitive.content) + ("version" to JsonPrimitive(label)))
+                .also { parts += it }
         }
         "components/remove" -> parts.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
         "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
@@ -143,6 +162,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             """[{"path":"DevilMayCry4SpecialEdition.exe","bytes":28311552,"is_tool":false},
                 {"path":"_CommonRedist/vcredist_x86.exe","bytes":6500000,"is_tool":true}]""",
         )
+        "games/installed" -> parse(installed)
         "games/inspect" -> parse(
             """{"is_32bit":true,"main_api":"d3d11","impossible_anti_cheats":[],
                 "game":{"fingerprint":"0123456789abcdef"}}""",
@@ -151,13 +171,17 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             """{"name":null,"steam_app":null,"picture":${picture?.let { JsonPrimitive(it.path) }},"has_icon":false}""",
         )
         "steam/status" -> parse(steam)
-        "epic/status" -> parse(epic)
+        "epic/sign-in" -> parse("""{"session":${epicSession("refresh-one")}}""")
+        "epic/renew" -> parse("""{"session":$renewal}""").also { renewal = null }
+        "epic/games" -> parse(epicGames)
+        "epic/installed" -> parse(epicInstalled)
+        "epic/sign-out", "epic/remove" -> JsonNull
         "steam/sign-in" -> {
             val isPassword = body.getValue("way").jsonPrimitive.content == "password"
             parse(if (isPassword) """{"address":null,"code":null,"guards":$GUARDS,"interval":1}""" else """{"address":"$ADDRESS","code":$CODE,"guards":[],"interval":1}""")
         }
         "steam/sign-in-state" -> parse(signInSteps.removeFirstOrNull() ?: """{"address":"$ADDRESS","code":$CODE,"is_seen":false}""")
-        "steam/sign-in-code", "steam/sign-in-end", "steam/remove" -> JsonNull
+        "steam/sign-in-code", "steam/sign-in-end", "steam/remove", "steam/hand-over", "steam/forget" -> JsonNull
         "steam/games" -> parse(steamGames)
         "steam/speed" -> JsonNull.also { steamSpeed = body["speed"]?.jsonPrimitive?.content }
         "steam/achievements" -> parse(achievements)
@@ -229,7 +253,8 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
                 "ubwc":"auto","bcn_mode":"auto","shader_delivery":true,"shader_cache_mb":512,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
                 "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_base":"stable","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
-                "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",
+                "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false,
+                "steam_safe_mode":false,"steam_cloud":true,"steam_offline":false}""",
         ).jsonObject
         val reasons = listOf(
             "vram_limit_mb" to "Mémoire abondante : 8 Go annoncés au jeu",
@@ -269,20 +294,21 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
         fun parse(text: String): JsonElement = json.parseToJsonElement(text)
 
-        fun component(id: String, kind: String): JsonObject = buildJsonObject {
+        fun component(id: String, kind: String, vararg traits: String): JsonObject = buildJsonObject {
             put("id", id)
             put("kind", kind)
             put("version", id)
             put("unpacked_bytes", 12_900_000)
+            put("traits", JsonArray(traits.map(::JsonPrimitive)))
         }
 
         fun ready() = FakeCore(
             mutableListOf(
-                component("runtime-libs-1", "runtime-libs"),
+                component("runtimelibs-1.0-direct-ec", "runtime-libs"),
                 component("proton-11.0-3-arm64ec", "wine"),
                 component("fex-2612", "fex"),
-                component("dxvk-3.2.1", "dxvk"),
-                component("vkd3d-proton-3.2", "vkd3d"),
+                component("dxvk-3.2.1", "dxvk", "gpl", "timeline-semaphore"),
+                component("vkd3d-proton-3.2", "vkd3d", "timeline-semaphore"),
                 component("turnip-27.0.0-20261220", "gpu-driver"),
                 component("wine-mono-10.4.1", "mono"),
             ),

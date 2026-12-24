@@ -41,6 +41,8 @@ pub struct Game {
     pub banner: Option<String>,
     #[serde(default)]
     pub depots: Vec<GameDepot>,
+    #[serde(default)]
+    pub safe_mode: Option<String>,
 }
 
 impl Game {
@@ -192,6 +194,7 @@ impl Library {
             banner: image("library_header")
                 .or_else(|| Some(common.at(&["header_image"])?.text("english")?.to_owned())),
             depots,
+            safe_mode: safe_mode(table),
         })
     }
 
@@ -259,6 +262,48 @@ impl Library {
         depots.sort_by_key(|depot| depot.id);
         depots
     }
+}
+
+fn safe_mode(app: &Table) -> Option<String> {
+    struct Way<'a> {
+        program: String,
+        arguments: &'a str,
+        kind: &'a str,
+        description: String,
+    }
+    let list = app.at(&["config", "launch"])?;
+    let ways: Vec<Way> = (list.tables())
+        .filter(|(_, way)| {
+            let option = |name| way.at(&["config"]).and_then(|config| config.text(name));
+            let systems = option("oslist").unwrap_or_default();
+            (systems.is_empty() || systems.contains("windows"))
+                && option("betakey").is_none()
+                && option("ownsdlc").is_none()
+        })
+        .map(|(_, way)| {
+            let english = way
+                .at(&["description_loc"])
+                .and_then(|all| all.text("english"));
+            let description = english.or_else(|| way.text("description"));
+            Way {
+                program: way.text("executable").unwrap_or_default().to_lowercase(),
+                arguments: way.text("arguments").unwrap_or_default().trim(),
+                kind: way.text("type").unwrap_or_default(),
+                description: description.unwrap_or_default().to_lowercase(),
+            }
+        })
+        .collect();
+    let usual = (ways.iter()).find(|way| ["", "none", "default"].contains(&way.kind))?;
+    let says = |way: &Way, words: &[&str]| words.iter().any(|word| way.description.contains(word));
+    let others = || {
+        ways.iter()
+            .filter(|way| way.program == usual.program && way.arguments != usual.arguments)
+    };
+    others()
+        .find(|way| way.kind == "safemode" || says(way, &["compatib", "safe mode"]))
+        .or_else(|| others().find(|way| says(way, &["directx 11", "dx11", "d3d11"])))
+        .map(|way| way.arguments.to_owned())
+        .filter(|arguments| !arguments.is_empty())
 }
 
 fn is_game(app: &Table) -> bool {
@@ -499,6 +544,35 @@ mod tests {
             }
             _ => Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_way_to_start_made_for_difficult_devices_is_found() {
+        let of = |ways: &str| {
+            let table = Table::parse(&format!(r#""config" {{ "launch" {{ {ways} }} }}"#));
+            safe_mode(&table)
+        };
+        let usual =
+            r#""0" { "executable" "b1.exe" "type" "default" "config" { "oslist" "windows" } }"#;
+        let safe = r#""1" { "executable" "b1.exe" "arguments" "-saferender" "type" "none"
+            "description" "Compatibility Mode" "config" { "oslist" "windows" }
+            "description_loc" { "english" "Play Black Myth: Wukong (Compatibility Mode)" } }"#;
+        assert_eq!(
+            of(&format!("{usual} {safe}")).as_deref(),
+            Some("-saferender")
+        );
+        assert_eq!(of(usual), None);
+        assert_eq!(of(""), None);
+        let other = safe.replace("b1.exe", "safe.exe");
+        assert_eq!(of(&format!("{usual} {other}")), None);
+        let beta = safe.replace(r#""oslist" "windows""#, r#""betakey" "test""#);
+        assert_eq!(of(&format!("{usual} {beta}")), None);
+        let old = r#""2" { "executable" "b1.exe" "arguments" "-dx11" "description" "Play (DirectX 11)" }"#;
+        assert_eq!(of(&format!("{usual} {old}")).as_deref(), Some("-dx11"));
+        assert_eq!(
+            of(&format!("{usual} {old} {safe}")).as_deref(),
+            Some("-saferender")
+        );
     }
 
     #[test]

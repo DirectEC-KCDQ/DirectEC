@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -76,9 +75,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusDirection
@@ -90,13 +91,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -173,6 +178,7 @@ fun ActionButton(
     isEnabled: Boolean = true,
     icon: Int? = null,
     isStart: Boolean = false,
+    detail: String? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
@@ -185,14 +191,41 @@ fun ActionButton(
         disabledContainerColor = scheme.surfaceContainerHigh,
     )
     Button(
-        onClick, modifier.kept(source, isStart).heightIn(min = 48.dp).scale(scale), isEnabled, CircleShape, colors,
+        onClick, modifier.kept(source, isStart).heightIn(min = if (detail == null) 48.dp else 60.dp).scale(scale), isEnabled, CircleShape, colors,
         border = frame, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp), interactionSource = source,
     ) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.padding(end = 8.dp).size(20.dp))
         val weight = if (isMain) FontWeight.SemiBold else FontWeight.Medium
-        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = weight))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = weight))
+            if (detail != null) Text(detail, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
+
+private const val STEAM_LOGO_SHAPE = 293.44f / 89.333f
+
+@Composable
+fun SteamLogo(
+    height: Dp,
+    modifier: Modifier = Modifier,
+    color: Color = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) Color.Black else Color.White,
+) = Image(
+    painterResource(R.drawable.steam_logo), "Steam", modifier.size(height * STEAM_LOGO_SHAPE, height),
+    colorFilter = ColorFilter.tint(color),
+)
+
+private const val EPIC_LOGO_SHAPE = 485.374f / 563.226f
+
+@Composable
+fun EpicLogo(
+    height: Dp,
+    modifier: Modifier = Modifier,
+    isOnDark: Boolean = MaterialTheme.colorScheme.background.luminance() <= 0.5f,
+) = Image(
+    painterResource(if (isOnDark) R.drawable.epic_logo_white else R.drawable.epic_logo_black), "Epic Games",
+    modifier.size(height * EPIC_LOGO_SHAPE, height),
+)
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, title: String? = null, room: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
@@ -223,13 +256,58 @@ fun EmojiRow(emoji: Emoji, content: @Composable ColumnScope.() -> Unit) = Row(
 }
 
 @Composable
-fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: String? = null, officialName: String? = null) {
+fun CheckRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .lineFrame(source)
-            .toggleable(isOn, source, null, role = Role.Switch, onValueChange = onChange)
+            .switched(isOn, source, Role.Checkbox, onChange = onChange)
+            .heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CheckMark(isOn, Modifier.size(22.dp))
+        Text(label, Modifier.weight(1f))
+    }
+}
+
+@Composable
+fun CheckMark(isOn: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val place by animateFloatAsState(if (isOn) 1f else 0f, label = "mark")
+    Canvas(modifier) {
+        val side = 22.dp.toPx()
+        val corner = Offset((size.width - side) / 2, (size.height - side) / 2)
+        val radius = CornerRadius(7.dp.toPx())
+        val line = 2.dp.toPx()
+        drawRoundRect(colors.outline, corner, Size(side, side), radius, Stroke(line), alpha = 1 - place)
+        drawRoundRect(colors.primary, corner, Size(side, side), radius, alpha = place)
+        val tick = Path().apply {
+            moveTo(corner.x + side * 0.27f, corner.y + side * 0.52f)
+            lineTo(corner.x + side * 0.44f, corner.y + side * 0.68f)
+            lineTo(corner.x + side * 0.74f, corner.y + side * 0.34f)
+        }
+        drawPath(tick, colors.onPrimary, place, Stroke(line * 1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun SwitchRow(
+    label: String,
+    isOn: Boolean,
+    onChange: (Boolean) -> Unit,
+    help: String? = null,
+    officialName: String? = null,
+    isEnabled: Boolean = true,
+) {
+    val source = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .lineFrame(source)
+            .switched(isOn, source, Role.Switch, isEnabled, onChange)
+            .alpha(if (isEnabled) 1f else DISABLED)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -285,6 +363,8 @@ fun ProgressLine(share: Float?, modifier: Modifier = Modifier) {
 
 private const val RUNNER = 0.35f
 
+private const val DISABLED = 0.38f
+
 @Composable
 fun LinkRow(label: String, help: String, onClick: () -> Unit, picture: @Composable () -> Unit = {}) {
     val source = remember { MutableInteractionSource() }
@@ -308,6 +388,40 @@ fun LinkRow(label: String, help: String, onClick: () -> Unit, picture: @Composab
 
 @Composable
 fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+
+@Composable
+fun ColumnScope.Fold(
+    title: String,
+    isOpen: Boolean,
+    onChange: (Boolean) -> Unit,
+    style: TextStyle = MaterialTheme.typography.titleMedium,
+    detail: String? = null,
+    count: Int? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val state = if (isOpen) tr("Ouvert") else tr("Replié")
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .lineFrame(source)
+            .clickable(source, null, role = Role.Button) { onChange(!isOpen) }
+            .semantics { stateDescription = state },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = style)
+            if (detail != null && !isOpen) {
+                Text(detail, color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (count != null) Text("$count", color = soft, style = MaterialTheme.typography.labelLarge)
+        Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp).rotate(if (isOpen) -90f else 90f), tint = soft)
+    }
+    if (isOpen) content()
+}
 
 @Composable
 fun <T> Ruled(lines: Iterable<T>, line: @Composable (T) -> Unit) {
@@ -375,7 +489,7 @@ fun Field(
 }
 
 @Composable
-fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modifier, onDone: () -> Unit) {
+fun SecretField(state: TextFieldState, modifier: Modifier = Modifier, onDone: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     var isAsked by remember { mutableStateOf(false) }
     SecureTextField(
@@ -384,7 +498,7 @@ fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modif
             keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
             showKeyboardOnFocus = isAsked || isTouched(),
         ),
-        onKeyboardAction = { onDone() }, label = { Text(label) }, shape = FIELD_SHAPE, interactionSource = source,
+        onKeyboardAction = { onDone() }, shape = FIELD_SHAPE, interactionSource = source,
         colors = fieldColors(),
     )
 }
@@ -416,6 +530,8 @@ fun <T> PickRow(
     isNew: (T) -> Boolean = { false },
     isValueApart: Boolean = false,
     officialName: String? = null,
+    detailOf: (T) -> String? = { null },
+    legend: List<String> = emptyList(),
 ) {
     var isOpen by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
@@ -432,7 +548,8 @@ fun <T> PickRow(
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Label(label, officialName)
-            Help(if (isValueApart) help else value ?: help)
+            val detail = selected?.let(detailOf)
+            Help(if (isValueApart) help else listOfNotNull(value ?: help, detail).joinToString(" · "))
         }
         if (isValueApart && value != null) Text(value, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
         if (options.any { isNew(it.first) }) EmojiView(Emoji.New, size = 24.dp)
@@ -447,11 +564,12 @@ fun <T> PickRow(
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 Help(help, Modifier.padding(bottom = 8.dp))
                 for ((value, name) in options) {
-                    OptionRow(name, value == selected, isNew(value)) {
+                    OptionRow(name, value == selected, isNew(value), detailOf(value)) {
                         isOpen = false
                         onSelect(value)
                     }
                 }
+                Legend(legend, Modifier.padding(top = 12.dp))
             }
         },
         confirmButton = { ActionButton(tr("Fermer"), { isOpen = false }) },
@@ -459,7 +577,7 @@ fun <T> PickRow(
 }
 
 @Composable
-private fun OptionRow(name: String, isSelected: Boolean, isNew: Boolean, onClick: () -> Unit) {
+private fun OptionRow(name: String, isSelected: Boolean, isNew: Boolean, detail: String?, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
     val first = remember { FocusRequester() }
@@ -479,11 +597,25 @@ private fun OptionRow(name: String, isSelected: Boolean, isNew: Boolean, onClick
         Arrangement.spacedBy(10.dp),
         Alignment.CenterVertically,
     ) {
-        Text(
-            name, Modifier.weight(1f), color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium, style = MaterialTheme.typography.bodyMedium,
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                name, color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium, style = MaterialTheme.typography.bodyMedium,
+            )
+            detail?.let {
+                Text(it, color = if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (isNew) EmojiView(Emoji.New, size = 22.dp)
+    }
+}
+
+@Composable
+fun Legend(lines: List<String>, modifier: Modifier = Modifier) {
+    if (lines.isEmpty()) return
+    Column(modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        Text(tr("Légende"), style = MaterialTheme.typography.labelLarge)
+        for (line in lines) Help(line)
     }
 }
 
@@ -621,7 +753,7 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
             .focusFrame(source, CircleShape)
             .hinted(source, CircleShape)
             .background(colors.surfaceContainerHigh, CircleShape)
-            .toggleable(isSecond, source, null, role = Role.Switch, onValueChange = onChange)
+            .switched(isSecond, source, Role.Switch, onChange = onChange)
             .semantics { stateDescription = chosen },
     ) {
         Box(
@@ -675,7 +807,7 @@ private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew:
 fun ScreenTitle(
     title: String,
     onBack: (() -> Unit)?,
-    isHome: Boolean = false,
+    onTwice: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     val place = LocalPlace.current
@@ -686,8 +818,7 @@ fun ScreenTitle(
         Alignment.CenterVertically,
     ) {
         if (onBack != null) IconAction(R.drawable.ic_back, tr("Retour"), onBack)
-        if (isHome) Image(painterResource(R.drawable.logo_symbol), null, Modifier.height(40.dp))
-        Text(
+        if (onTwice != null) Box(Modifier.weight(1f)) { Brand(title, onTwice) } else Text(
             title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1,
             overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(16.sp, 25.sp, 1.sp),
         )
@@ -704,7 +835,7 @@ fun IconAction(icon: Int, label: String, onClick: () -> Unit, isEnabled: Boolean
         isEnabled,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isEnabled) 1f else 0.38f),
+        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isEnabled) 1f else DISABLED),
         interactionSource = source,
     ) {
         Icon(painterResource(icon), label, Modifier.padding(13.dp))

@@ -1,15 +1,25 @@
 {
- "revision": 1,
+ "revision": 2,
  "never": [
   "turnip-26.0.0-a8xx"
  ],
  "first": {
   "dxvk": [
+   "dxvk-3.2.1-direct-ec-v2",
    "dxvk-3.1.1-arm64ec",
    "dxvk-2.7.1-arm64ec",
    "dxvk-2.4.1-arm64ec"
   ]
  },
+ "harmless": [
+  "no Kerberos support",
+  "Services\\\\winebth",
+  "vkCreateInstance Exception",
+  "Wayland compositor doesn't support",
+  "poll_events bind failed",
+  "lsteamclient disabled",
+  "Failed to get EDID reg key size"
+ ],
  "cases": [
   {
    "id": "disk-full",
@@ -25,9 +35,6 @@
    "severity": "fatal",
    "title": "Le jeu n'a pas démarré",
    "opens": "components",
-   "symptoms": [
-    "no-start"
-   ],
    "advice": "Vérifie l'installation des composants requis."
   },
   {
@@ -99,6 +106,39 @@
      "other": "gpu-driver"
     },
     {
+     "label": "Unreal en DirectX 11",
+     "set": {
+      "engine_arguments": "-d3d11"
+     },
+     "when": {
+      "engine": [
+       "unreal"
+      ]
+     }
+    },
+    {
+     "label": "Unity en DirectX 11",
+     "set": {
+      "engine_arguments": "-force-d3d11"
+     },
+     "when": {
+      "engine": [
+       "unity"
+      ]
+     }
+    },
+    {
+     "label": "Mode compatibilité de Steam",
+     "set": {
+      "steam_safe_mode": true
+     },
+     "when": {
+      "store": [
+       "steam"
+      ]
+     }
+    },
+    {
      "other": "dxvk"
     },
     {
@@ -137,6 +177,17 @@
      "label": "Sans remplacement du DLSS",
      "set": {
       "dlss": "off"
+     }
+    },
+    {
+     "label": "Rendu Unity simplifié",
+     "set": {
+      "engine_arguments": "-force-gfx-direct"
+     },
+     "when": {
+      "engine": [
+       "unity"
+      ]
      }
     },
     {
@@ -281,6 +332,19 @@
    "words": "illegal instruction opcode translator fex box64 avx sse",
    "treatments": [
     {
+     "label": "Traduction « Stable »",
+     "set": {
+      "translation_preset": "stable"
+     },
+     "when": {
+      "translation_preset": [
+       "extreme",
+       "performance",
+       "custom"
+      ]
+     }
+    },
+    {
      "label": "Traducteur Box64",
      "set": {
       "translator32": "box64"
@@ -300,6 +364,19 @@
    ]
   },
   {
+   "id": "anti-cheat",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Anti-triche du jeu",
+   "signs": [
+    "Services\\\\EasyAntiCheat",
+    "Services\\\\BEDaisy",
+    "Services\\\\ACE-"
+   ],
+   "advice": "Le jeu attend son anti-triche, prévu pour Windows. Seul son éditeur peut l'autoriser ici : DirectEC ne le contourne jamais.",
+   "words": "anticheat easyanticheat battleye eac ace driver service kernel"
+  },
+  {
    "id": "module-refused",
    "origin": "game",
    "severity": "fatal",
@@ -310,6 +387,19 @@
    "advice": "Un composant du jeu s'est arrêté avant l'affichage.",
    "words": "initialize dll attach entry point abort",
    "treatments": [
+    {
+     "label": "Traduction « Stable »",
+     "set": {
+      "translation_preset": "stable"
+     },
+     "when": {
+      "translation_preset": [
+       "extreme",
+       "performance",
+       "custom"
+      ]
+     }
+    },
     {
      "label": "Traduction « Compatible »",
      "set": {
@@ -420,9 +510,55 @@
    "words": "exception page fault access violation crash",
    "treatments": [
     {
+     "label": "Traduction « Stable »",
+     "set": {
+      "translation_preset": "stable"
+     },
+     "when": {
+      "translation_preset": [
+       "extreme",
+       "performance",
+       "custom"
+      ]
+     }
+    },
+    {
      "label": "Traduction « Compatible »",
      "set": {
       "translation_preset": "compatible"
+     }
+    },
+    {
+     "label": "Mode compatibilité de Steam",
+     "set": {
+      "steam_safe_mode": true
+     },
+     "when": {
+      "store": [
+       "steam"
+      ]
+     }
+    },
+    {
+     "label": "Rendu Unity simplifié",
+     "set": {
+      "engine_arguments": "-force-gfx-direct"
+     },
+     "when": {
+      "engine": [
+       "unity"
+      ]
+     }
+    },
+    {
+     "label": "Démarrage Unreal allégé",
+     "set": {
+      "engine_arguments": "-nohmd -nocrashreports"
+     },
+     "when": {
+      "engine": [
+       "unreal"
+      ]
      }
     },
     {
@@ -451,6 +587,68 @@
    ]
   },
   {
+   "id": "stopped",
+   "origin": "unknown",
+   "severity": "fatal",
+   "title": "Arrêt dès le démarrage",
+   "symptoms": [
+    "no-start"
+   ],
+   "advice": "Le jeu s'est fermé sans dire pourquoi. Applique les solutions une par une, dans l'ordre proposé.",
+   "treatments": [
+    {
+     "label": "Traduction « Stable »",
+     "set": {
+      "translation_preset": "stable"
+     },
+     "when": {
+      "translation_preset": [
+       "extreme",
+       "performance",
+       "custom"
+      ]
+     }
+    },
+    {
+     "label": "Traduction « Compatible »",
+     "set": {
+      "translation_preset": "compatible"
+     }
+    },
+    {
+     "label": "Mode compatibilité de Steam",
+     "set": {
+      "steam_safe_mode": true
+     },
+     "when": {
+      "store": [
+       "steam"
+      ]
+     }
+    },
+    {
+     "label": "Démarrage Unreal allégé",
+     "set": {
+      "engine_arguments": "-nohmd -nocrashreports"
+     },
+     "when": {
+      "engine": [
+       "unreal"
+      ]
+     }
+    },
+    {
+     "set_aside": true
+    },
+    {
+     "other": "dxvk"
+    },
+    {
+     "other": "vkd3d"
+    }
+   ]
+  },
+  {
    "id": "black-screen",
    "origin": "dxvk",
    "severity": "fatal",
@@ -462,6 +660,41 @@
    "treatments": [
     {
      "set_aside": true
+    },
+    {
+     "label": "Traduction « Stable »",
+     "set": {
+      "translation_preset": "stable"
+     },
+     "when": {
+      "translation_preset": [
+       "extreme",
+       "performance",
+       "custom"
+      ]
+     }
+    },
+    {
+     "label": "Mode compatibilité de Steam",
+     "set": {
+      "steam_safe_mode": true
+     },
+     "when": {
+      "store": [
+       "steam"
+      ]
+     }
+    },
+    {
+     "label": "Rendu Unity simplifié",
+     "set": {
+      "engine_arguments": "-force-gfx-direct"
+     },
+     "when": {
+      "engine": [
+       "unity"
+      ]
+     }
     },
     {
      "other": "dxvk"

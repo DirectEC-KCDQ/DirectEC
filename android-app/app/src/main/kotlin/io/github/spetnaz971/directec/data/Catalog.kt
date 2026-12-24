@@ -22,8 +22,15 @@ data class CatalogEntry(
     val gpu: String? = null,
     val note: String? = null,
     val origin: String? = null,
+    val replaces: List<String> = emptyList(),
+    val renames: Map<String, String> = emptyMap(),
+    val traits: List<String> = emptyList(),
 ) {
     val urls: List<String> get() = listOfNotNull(url, origin)
+
+    val label: String get() = name.takeIf { identifierOf(it) == id } ?: id
+
+    fun replaces(component: Component): Boolean = component.kind == kind && component.id in replaces
 
     fun suits(gpuName: String): Boolean = gpu == null || gpu.split('|').any { gpuName.contains(it, ignoreCase = true) }
 
@@ -61,8 +68,20 @@ fun Catalog.needs(installedKinds: Set<String>, gpu: String): List<Need> {
 fun Catalog.renewals(installed: List<Component>, gpu: String): List<CatalogEntry> {
     val kinds = installed.filterNot { it.imported }.map { it.kind }
     return components.filter { entry ->
-        entry.required && entry.suits(gpu) && entry.kind in kinds && installed.none { it.id == entry.id }
+        val isWanted = entry.kind in kinds || installed.any(entry::replaces)
+        entry.required && entry.suits(gpu) && isWanted && installed.none { it.id == entry.id }
     }
+}
+
+fun identifierOf(name: String): String =
+    name.lowercase().replace(Regex("[^a-z0-9._+]+"), "-").trim('-', '.')
+
+fun Catalog.arrived(installed: List<Component>): List<CatalogEntry> =
+    components.filter { new -> new.replaces.isNotEmpty() && installed.any { it.kind == new.kind && it.id == new.id } }
+
+fun Catalog.renamed(installed: List<Component>): List<Pair<Component, CatalogEntry>> = components.mapNotNull { new ->
+    if (installed.any { it.kind == new.kind && it.id == new.id }) return@mapNotNull null
+    installed.firstOrNull { it.kind == new.kind && new.renames[it.id] == it.sha256 }?.let { it to new }
 }
 
 val componentKinds get() = linkedMapOf(
@@ -75,7 +94,7 @@ val componentKinds get() = linkedMapOf(
     "d7vk" to tr("Direct3D 1 à 7 (D7VK)"),
     "opengl" to "OpenGL (Zink)",
     "gpu-driver" to tr("Pilote graphique"),
-    "windows-modules" to tr("Modules Windows (Microsoft)"),
+    "windows-modules" to tr("Modules Windows"),
     "mono" to tr("Programmes .NET (Mono)"),
     "upscaler" to tr("Remplaçant du DLSS (OptiScaler)"),
     "runtime-libs" to tr("Bibliothèques système"),

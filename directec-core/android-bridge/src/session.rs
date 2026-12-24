@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
+use crate::core::{
+    check_page_file, forget_requests, monitor_size, Core, Failure, Phone, SessionRequest,
+};
+use crate::epic::Player;
 use directec_compositor::server::{Monitor, PointerState};
 use directec_cores::pico::Wishes;
-use directec_direct_debug::{redact, Capture};
+use directec_direct_debug::{redact, Capture, Severity, PHASE, RUNNING};
 use directec_direct_doctor::{End, Journal, Playing};
+use directec_epic_network::Epic;
 use directec_flux::{tell, watch::Watch};
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
@@ -14,10 +18,12 @@ use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
 use directec_session::process::{is_guest, is_running, processes, stop_all, Exit, Program};
+use directec_session::steam;
+use directec_steam_agent::saves::{Differing, Keep};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -41,6 +47,7 @@ pub struct Session {
     events: Mutex<Receiver<Value>>,
     is_cancelled: Arc<AtomicBool>,
     is_impatient: Arc<AtomicBool>,
+    kept: Arc<Mutex<Option<Keep>>>,
     manager: LaunchPlan,
     thread: Option<JoinHandle<()>>,
     stream: Option<Stream>,
@@ -53,10 +60,12 @@ struct Saves {
 
 struct AndroidHost {
     saves: Saves,
+    epic: Option<(Player, PathBuf)>,
     display: Arc<Display>,
     capture: Arc<Capture>,
     is_cancelled: Arc<AtomicBool>,
     is_impatient: Arc<AtomicBool>,
+    kept: Arc<Mutex<Option<Keep>>>,
     events: Sender<Value>,
 }
 
@@ -105,17 +114,42 @@ impl Host for AndroidHost {
         self.capture.push(line.as_bytes());
     }
 
+    fn last_words(&self) -> Result<Vec<String>, LaunchError> {
+        let Some((player, folder)) = &self.epic else {
+            return Ok(Vec::new());
+        };
+        self.enter(Phase::Greeting);
+        let words = player.words(&Epic::new(1), folder);
+        words.map_err(|error| LaunchError::Store(error.name(), error.to_string()))
+    }
+
+    fn kept_saves(&self) -> Option<Keep> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.take()
+    }
+
     fn enter(&self, phase: Phase) {
+        let differing = match phase {
+            Phase::Saves(differing) => differing,
+            _ => Differing::default(),
+        };
         let phase = match phase {
             Phase::Preparing => "preparing",
             Phase::Booting => "booting",
             Phase::Translating => "translating",
             Phase::Shaders => "shaders",
-            Phase::Running => "running",
+            Phase::Connecting => "connecting",
+            Phase::Greeting => "greeting",
+            Phase::Offline => "offline",
+            Phase::Saves(_) => "saves",
+            Phase::Running => RUNNING,
             Phase::Closing => "closing",
         };
         tell!("phase", now = phase);
-        let _ = self.events.send(json!({ "type": "phase", "phase": phase }));
+        self.capture.push(format!("{PHASE}{phase}").as_bytes());
+        let _ = self.events.send(json!({
+            "type": "phase", "phase": phase, "here": differing.here, "cloud": differing.cloud,
+        }));
     }
 }
 
@@ -126,6 +160,8 @@ impl From<LaunchError> for Failure {
             LaunchError::Prefix(PrefixError::Archive(error)) => error.into(),
             LaunchError::Start(error) => Self::new("start-failed", error),
             error @ LaunchError::Boot(_) => Self::new("windows-failed", error),
+            LaunchError::Steam(end) => crate::steam::refused(end),
+            LaunchError::Store(code, reason) => Self::new(code, reason),
         }
     }
 }
@@ -178,6 +214,7 @@ impl Session {
         check_page_file(&mut request.settings);
         let layout = core.layout().clone();
         layout.prepare()?;
+        forget_requests(&layout, Duration::ZERO);
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |time| time.as_millis() as u64);
@@ -195,12 +232,26 @@ impl Session {
                 },
             },
         };
+        directec_runtime::play_safe_if_asked(&mut request.settings, &request.target);
         let mut stack = core.stack(&request)?;
         let dlss = core.replace_dlss(&mut request, &mut stack)?;
         let refusal = dlss.as_ref().err().copied();
+        let player = request.player.take().and_then(|player| {
+            Some(steam::Player {
+                id: player.id()?,
+                account: player.account,
+                token: player.token,
+            })
+        });
+        let folder = match &request.target {
+            Target::Program { folder, .. } => folder.clone(),
+            _ => PathBuf::new(),
+        };
+        let epic = request.epic.take().map(|player| (player, folder));
         let launch = Launch {
             stack,
             dlss: dlss.ok().flatten(),
+            player,
             prefix: core.prefix(&request)?,
             layout: layout.clone(),
             settings: request.settings,
@@ -210,6 +261,15 @@ impl Session {
             panel: panel.size,
         };
         let (width, height) = monitor_size(&launch.settings, panel.size);
+        let is_one_game = match &launch.target {
+            Target::Program { .. } => true,
+            Target::Steam {
+                big_picture,
+                app_id,
+                ..
+            } => !big_picture && app_id.is_some(),
+            _ => false,
+        };
         let config = Config {
             socket: layout.run().join("wayland-0"),
             monitor: Monitor {
@@ -222,6 +282,7 @@ impl Session {
                 power: directec_runtime::power(launch.settings.power_mode),
                 is_turbo: launch.settings.gpu_turbo,
             },
+            is_exclusive: launch.settings.exclusive_screen && is_one_game,
         };
         let (sender, events) = channel();
         let rumbles = sender.clone();
@@ -260,12 +321,15 @@ impl Session {
         let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));
         let is_cancelled = Arc::new(AtomicBool::new(false));
         let is_impatient = Arc::new(AtomicBool::new(false));
+        let kept = Arc::new(Mutex::new(None));
         let host = AndroidHost {
             saves,
+            epic,
             display: display.clone(),
             capture: capture.clone(),
             is_cancelled: is_cancelled.clone(),
             is_impatient: is_impatient.clone(),
+            kept: kept.clone(),
             events: sender,
         };
         if let Some(refusal) = refusal {
@@ -309,6 +373,7 @@ impl Session {
             events: Mutex::new(events),
             is_cancelled,
             is_impatient,
+            kept,
             manager,
             thread: Some(thread),
             stream,
@@ -328,14 +393,27 @@ impl Session {
         self.is_impatient.store(true, Ordering::Relaxed);
     }
 
+    pub fn keep_saves(&self, keep: Keep) {
+        *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(keep);
+    }
+
     pub fn open_task_manager(&self) -> io::Result<()> {
+        self.display.let_one_window_in();
         Program::start(&self.manager, &self.capture).map(drop)
     }
 
     pub fn log(&self, after: u64, limit: usize) -> Value {
+        let mut findings = self.capture.findings();
+        if self.is_cancelled.load(Ordering::Relaxed) {
+            for finding in &mut findings {
+                if finding.id == "crash" && finding.program.is_none() {
+                    finding.severity = finding.severity.min(Severity::Degraded);
+                }
+            }
+        }
         json!({
             "events": self.capture.events_after(after, limit),
-            "findings": self.capture.findings(),
+            "findings": findings,
             "totals": self.capture.totals(),
         })
     }

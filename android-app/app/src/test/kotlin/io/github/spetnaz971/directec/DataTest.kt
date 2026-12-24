@@ -11,6 +11,7 @@ import io.github.spetnaz971.directec.core.TranslationTuning
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.readAnswer
+import io.github.spetnaz971.directec.data.BuildTrait
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.CustomTranslation
@@ -21,7 +22,10 @@ import io.github.spetnaz971.directec.data.Setting
 import io.github.spetnaz971.directec.data.TaskOrder
 import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.data.Translator
+import io.github.spetnaz971.directec.data.arrived
+import io.github.spetnaz971.directec.data.buildTraits
 import io.github.spetnaz971.directec.data.componentKinds
+import io.github.spetnaz971.directec.data.describeTraits
 import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.gameId
@@ -29,10 +33,13 @@ import io.github.spetnaz971.directec.data.isPlainName
 import io.github.spetnaz971.directec.data.jsonOf
 import io.github.spetnaz971.directec.data.linesOf
 import io.github.spetnaz971.directec.data.needs
-import io.github.spetnaz971.directec.data.renewals
 import io.github.spetnaz971.directec.data.pathOfDocument
 import io.github.spetnaz971.directec.data.presetChange
 import io.github.spetnaz971.directec.data.readableName
+import io.github.spetnaz971.directec.data.readableVersion
+import io.github.spetnaz971.directec.data.renamed
+import io.github.spetnaz971.directec.data.renewals
+import io.github.spetnaz971.directec.data.titleOf
 import io.github.spetnaz971.directec.data.translatorOf
 import io.github.spetnaz971.directec.data.valueOf
 import io.github.spetnaz971.directec.data.variablesOf
@@ -41,8 +48,8 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertArrayEquals
@@ -118,6 +125,68 @@ class CatalogTest {
         assertEquals(emptyList<String>(), renewals(listOf(old, old.copy(id = "dxvk-2"))))
         assertEquals(emptyList<String>(), renewals(listOf(old.copy(imported = true))))
         assertEquals(emptyList<String>(), renewals(emptyList()))
+    }
+
+    @Test
+    fun `an older component of DirectEC leaves once the new one is there`() = runBlocking {
+        val entry = CatalogEntry(
+            "dxvk-2-direct-ec-v2", "dxvk", "DXVK 2 Direct'EC-v2", "https://example.com/d.wcp", "0".repeat(64), 1, "Zlib", "", true,
+            replaces = listOf("dxvk-directec1", "dxvk-directec2"), renames = mapOf("dxvk-directec2" to "f".repeat(64)),
+        )
+        assertEquals("DXVK 2 Direct'EC-v2", entry.label)
+        assertEquals("dxvk-3", entry.copy(id = "dxvk-3", name = "DXVK 3 beta").label)
+        val catalog = Catalog(1, 1, listOf(entry))
+        val failed = Component("dxvk-directec1", "dxvk", "1", imported = true)
+        val same = Component("dxvk-directec2", "dxvk", "2", sha256 = "f".repeat(64))
+        val new = Component(entry.id, "dxvk", entry.name)
+        val other = Component("dxvk-directec1", "fex", "1")
+        assertEquals(listOf(entry), catalog.renewals(listOf(failed), "Adreno (TM) 840"))
+        assertEquals(emptyList<Any>(), catalog.arrived(listOf(failed, other)))
+        assertEquals(listOf(entry), catalog.arrived(listOf(failed, new)))
+        assertEquals(listOf(same to entry), catalog.renamed(listOf(failed, same)))
+        assertEquals(emptyList<Any>(), catalog.renamed(listOf(failed, same.copy(sha256 = "a"), same.copy(kind = "fex"))))
+        assertEquals(emptyList<Any>(), catalog.renamed(listOf(same, new)))
+
+        val library = Library(File.createTempFile("games", ".json").apply { delete(); deleteOnExit() })
+        val game = Game("a", "A", "/a", "a.exe", "1", JsonObject(emptyMap()), is32Bit = false)
+        val set = { id: String -> JsonObject(mapOf("dxvk" to JsonPrimitive(id), "fex" to JsonPrimitive("dxvk-directec1"))) }
+        library.save(game.copy(player = set(failed.id)))
+        library.save(game.copy(id = "b", player = set("dxvk-3")))
+        library.save(game.copy(id = "c"))
+        library.save(game.copy(id = "d", player = set(same.id)))
+        library.replace(entry)
+        val players = library.games.value.associate { it.id to it.player }
+        assertEquals(mapOf("a" to set(new.id), "b" to set("dxvk-3"), "c" to JsonObject(emptyMap()), "d" to set(new.id)), players)
+    }
+
+    @Test
+    fun `components are never shown by the name of their folder`() {
+        assertEquals("Proton-11.0-3_Direct'EC-v4", readableVersion("wine", "proton-11.0-3-directec4"))
+        assertEquals("FEX 2612-Direct'EC-v2", readableVersion("fex", "fex-2612-directec2"))
+        assertEquals("DXVK 3.2.1 Direct'EC-v2", readableVersion("dxvk", "dxvk-3.2.1-directec2"))
+        assertEquals("DXVK 2.7.1 GPLAsync", readableVersion("dxvk", "2.7.1-gplasync"))
+        assertEquals("DXVK 3.2.1-1 GPLAsync (ARM64EC)", readableVersion("dxvk", "3.2.1-1-gplasync-arm64ec"))
+        assertEquals("VKD3D-Proton 3.0b", readableVersion("vkd3d", "3.0b"))
+        assertEquals("VKD3D-Proton 3.2 (ARM64EC)", readableVersion("vkd3d", "vkd3d-proton-3.2-arm64ec"))
+        assertEquals("FEX 20260103", readableVersion("fex", "fex-20260103"))
+        assertEquals("Turnip Gen8 V41 Patched", readableVersion("gpu-driver", "Turnip_Gen8_V41_Patched"))
+        assertEquals("WN-Turnip 1.19 P Axxx", readableVersion("gpu-driver", "WN-Turnip-1.19-p_Axxx"))
+        assertEquals("Turnip driver for A8xx", readableVersion("gpu-driver", "Turnip driver for A8xx"))
+        assertEquals("my-libraries", readableVersion("windows-modules", "my-libraries"))
+        val known = catalog.components.first { it.kind == "gpu-driver" }
+        assertEquals(known.name, catalog.titleOf(Component(known.id, known.kind, known.id)))
+        for (entry in catalog.components.filter { it.replaces.isNotEmpty() }) assertEquals(entry.name, entry.label)
+    }
+
+    @Test
+    fun `each build of DXVK and VKD3D-Proton tells what it is`() {
+        val builds = catalog.components.filter { it.kind == "dxvk" || it.kind == "vkd3d" }
+        for (entry in builds) assertEquals(entry.id, entry.traits.size, buildTraits(entry.traits).size)
+        assertTrue(builds.all { it.traits.isNotEmpty() })
+        val async = builds.first { "gplasync" in it.id }
+        assertEquals("GPLAsync · Timeline Semaphore", describeTraits(async.traits))
+        assertTrue(BuildTrait.entries.all { it.explanation.startsWith("${it.label} : ") })
+        assertEquals(null, describeTraits(listOf("something newer")))
     }
 
     @Test

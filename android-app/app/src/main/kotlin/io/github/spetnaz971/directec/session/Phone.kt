@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.provider.Settings
@@ -28,6 +29,11 @@ data class Phone(
 
 fun isDeveloper(context: Context): Boolean =
     Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
+
+fun hasNetwork(context: Context): Boolean {
+    val manager = context.getSystemService(ConnectivityManager::class.java)
+    return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+}
 
 fun phoneForWindows(context: Context, keyboard: KeyboardLayout): Phone {
     val network = context.getSystemService(ConnectivityManager::class.java)

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 const _: &str = include_str!("../protocol/directec-buffer-v1.xml");
+const _: &str = include_str!("../protocol/directec-window-v1.xml");
 
 #[cfg(all(unix, feature = "client"))]
 #[allow(clippy::all, clippy::undocumented_unsafe_blocks, missing_docs)]
@@ -31,6 +32,38 @@ pub mod server {
     use self::__interfaces::*;
 
     wayland_scanner::generate_server_code!("protocol/directec-buffer-v1.xml");
+}
+
+pub mod window {
+    #[cfg(all(unix, feature = "client"))]
+    #[allow(clippy::all, clippy::undocumented_unsafe_blocks, missing_docs)]
+    pub mod client {
+        use wayland_client;
+        use wayland_client::protocol::*;
+
+        pub mod __interfaces {
+            use wayland_client::protocol::__interfaces::*;
+            wayland_scanner::generate_interfaces!("protocol/directec-window-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_client_code!("protocol/directec-window-v1.xml");
+    }
+
+    #[cfg(all(unix, feature = "server"))]
+    #[allow(clippy::all, clippy::undocumented_unsafe_blocks, missing_docs)]
+    pub mod server {
+        use wayland_server;
+        use wayland_server::protocol::*;
+
+        pub mod __interfaces {
+            use wayland_server::protocol::__interfaces::*;
+            wayland_scanner::generate_interfaces!("protocol/directec-window-v1.xml");
+        }
+        use self::__interfaces::*;
+
+        wayland_scanner::generate_server_code!("protocol/directec-window-v1.xml");
+    }
 }
 
 const NANOSECONDS: u64 = 1_000_000_000;

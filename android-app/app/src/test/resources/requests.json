@@ -10,6 +10,12 @@
   "kind": "dxvk",
   "id": "dxvk-3.2.1"
  },
+ "components/rename": {
+  "kind": "dxvk",
+  "id": "dxvk-3.2.1-directec2",
+  "label": "DXVK 3.2.1 Direct'EC-v2",
+  "sha256": "00"
+ },
  "doctor/conclude": {
   "id": 1,
   "has_worked": true,
@@ -34,6 +40,9 @@
   "folder": "/games/dmc4",
   "executable": "a.exe",
   "is_32bit": true,
+  "inspection": {
+   "engine": "mt-framework"
+  },
   "offered": {
    "dxvk": [
     "dxvk-2.7.1-arm64ec"
@@ -63,6 +72,9 @@
   "folder": "/games/dmc4",
   "executable": "a.exe",
   "is_32bit": true,
+  "inspection": {
+   "engine": "mt-framework"
+  },
   "offered": {
    "dxvk": [
     "dxvk-2.7.1-arm64ec"
@@ -74,7 +86,83 @@
   "player": {},
   "now": 1
  },
- "epic/status": {},
+ "epic/games": {
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  },
+  "language": ""
+ },
+ "epic/install": {
+  "job": "1",
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  },
+  "game": {
+   "app": "Kestrel",
+   "namespace": "n1",
+   "item": "i1",
+   "name": "Alan Wake 2",
+   "version": "1.2",
+   "folder": "AlanWake2",
+   "cover": "https://cdn1.epicgames.com/a.jpg",
+   "is_offline": true,
+   "extensions": [
+    {
+     "app": "Night",
+     "item": "i2",
+     "version": "1",
+     "namespace": "n1",
+     "name": "Night Springs"
+    }
+   ]
+  },
+  "root": "/none/epic",
+  "speed": "slow",
+  "is_repair": true
+ },
+ "epic/installed": {
+  "roots": [
+   "/none/epic"
+  ]
+ },
+ "epic/remove": {
+  "root": "/none/epic",
+  "app": "Kestrel",
+  "folder": "AlanWake2"
+ },
+ "epic/renew": {
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  }
+ },
+ "epic/sign-in": {
+  "code": "0123abcd"
+ },
+ "epic/sign-out": {
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  }
+ },
  "games/artwork": {
   "folder": "/games/dmc4",
   "executable": "a.exe",
@@ -93,6 +181,9 @@
  },
  "games/inspect": {
   "path": "/games/dmc4/a.exe"
+ },
+ "games/installed": {
+  "prefix": "dmc4"
  },
  "games/resolve": {
   "game": {
@@ -200,7 +291,39 @@
    "prefix": "dmc4",
    "fingerprint": "0123abcd",
    "gpu": "Adreno (TM) 840",
-   "build": "nubia/NX809J"
+   "build": "nubia/NX809J",
+   "epic": {
+    "game": {
+     "app": "Kestrel",
+     "namespace": "n1",
+     "item": "i1",
+     "name": "Alan Wake 2",
+     "version": "1.2",
+     "folder": "AlanWake2",
+     "cover": "https://cdn1.epicgames.com/a.jpg",
+     "is_offline": true,
+     "extensions": [
+      {
+       "app": "Night",
+       "item": "i2",
+       "version": "1",
+       "namespace": "n1",
+       "name": "Night Springs"
+      }
+     ]
+    },
+    "arguments": "-window",
+    "language": "fr",
+    "session": {
+     "account": "Otter",
+     "id": "a1",
+     "access": "access",
+     "refresh": "refresh",
+     "ends": 99999999999,
+     "refresh_ends": 99999999999
+    },
+    "is_offline": true
+   }
   },
   "phone": {
    "keyboard": "fr",
@@ -313,7 +436,17 @@
  "steam/client": {
   "job": "1"
  },
+ "steam/forget": {
+  "account": "otter"
+ },
  "steam/games": {
+  "session": {
+   "account": "otter",
+   "token": "token"
+  },
+  "language": "french"
+ },
+ "steam/hand-over": {
   "session": {
    "account": "otter",
    "token": "token"

@@ -21,6 +21,7 @@ data class Component(
     val sha256: String = "",
     val imported: Boolean = false,
     @SerialName("unpacked_bytes") val unpackedBytes: Long = 0,
+    val traits: List<String> = emptyList(),
 ) {
     val key: String get() = "$kind/$id"
 }
@@ -31,6 +32,9 @@ data class Executable(
     val bytes: Long,
     @SerialName("is_tool") val isTool: Boolean,
 )
+
+@Serializable
+data class Installed(val folder: String, val executables: List<Executable>)
 
 @Serializable
 data class Inspection(
@@ -90,6 +94,9 @@ data class Progress(
     val stage: String,
     val bytes: Long,
     val total: Long = 0,
+    val received: Long = 0,
+    val written: Long = 0,
+    val size: Long = 0,
 )
 
 @Serializable
@@ -144,6 +151,7 @@ data class SteamGame(
     val banner: String? = null,
     val depots: JsonArray = JsonArray(emptyList()),
     val bytes: Long = 0,
+    @SerialName("safe_mode") val safeMode: String? = null,
 )
 
 @Serializable
@@ -172,22 +180,45 @@ data class SteamApp(
 )
 
 @Serializable
-data class EpicStatus(
-    @SerialName("is_installed") val isInstalled: Boolean,
-    val program: String? = null,
-    val apps: List<EpicApp> = emptyList(),
+data class EpicSession(
+    val account: String,
+    val id: String,
+    val access: String,
+    val refresh: String,
+    val ends: Long,
+    @SerialName("refresh_ends") val refreshEnds: Long,
+) {
+    override fun toString() = "EpicSession"
+}
+
+@Serializable
+data class EpicProduct(
+    val app: String,
+    val namespace: String,
+    val item: String,
+    val name: String,
+    val version: String,
+    val folder: String,
+    val cover: String? = null,
+    val banner: String? = null,
+    @SerialName("is_offline") val isOffline: Boolean = false,
+    @SerialName("wants_proof") val wantsProof: Boolean = false,
+    @SerialName("other_launcher") val otherLauncher: String? = null,
+    val extensions: JsonArray = JsonArray(emptyList()),
 )
 
 @Serializable
-data class EpicApp(
-    val id: String,
-    val name: String,
-    val folder: String,
-    @SerialName("windows_folder") val windowsFolder: String,
+data class EpicInstall(
+    val game: EpicProduct,
+    val version: String,
     val executable: String,
-    @SerialName("is_installed") val isInstalled: Boolean,
+    val arguments: String = "",
+    val folder: String,
     val bytes: Long = 0,
 )
+
+@Serializable
+data class EpicStart(val game: EpicProduct, val arguments: String, val language: String)
 
 @Serializable
 data class AchievementProgress(val unlocked: Int, val total: Int)
@@ -277,6 +308,7 @@ data class SessionRequest(
     val fingerprint: String,
     val gpu: String,
     val build: String = "",
+    val epic: EpicStart? = null,
 )
 
 @Serializable
@@ -293,6 +325,8 @@ data class SessionEvent(
     val text: String? = null,
     val done: Int = 0,
     val total: Int = 0,
+    val here: Long = 0,
+    val cloud: Long = 0,
 )
 
 @Serializable
@@ -371,11 +405,15 @@ data class TranslationPreset(val preset: String, val tuning: TranslationTuning)
 @Serializable
 data class WindowsModule(
     val id: String,
+    val category: String,
     val name: String,
     val note: String,
     val packages: List<String>,
     val detect: List<String>,
+    val files: List<String> = emptyList(),
 ) {
+    val isIncluded: Boolean get() = packages.isEmpty()
+
     fun packagesFor(is32Bit: Boolean): List<String> = packages.filterNot { it.endsWith(if (is32Bit) "-x64" else "-x86") }
 }
 

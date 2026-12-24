@@ -31,6 +31,7 @@ enum Command {
     LimitFrameRate(FrameRate),
     FinishImages(Finishing),
     ShowMenu(bool),
+    LetOneWindowIn,
     Stop,
 }
 
@@ -39,6 +40,7 @@ pub struct Config {
     pub monitor: Monitor,
     pub keyboard_layout: String,
     pub wishes: Wishes,
+    pub is_exclusive: bool,
 }
 
 #[derive(Default)]
@@ -171,6 +173,10 @@ impl Display {
         self.send(Command::ShowMenu(is_shown));
     }
 
+    pub fn let_one_window_in(&self) {
+        self.send(Command::LetOneWindowIn);
+    }
+
     pub fn release_keys(&self, time: u32) {
         self.send(Command::ReleaseKeys(time));
     }
@@ -229,6 +235,7 @@ impl Loop {
         let pico = Pico::start(config.wishes);
         let presenter = SurfacePresenter::new(window, size, (monitor.width, monitor.height))?;
         let mut server = Server::new(config.socket, monitor, &config.keyboard_layout, presenter)?;
+        server.set_exclusive(config.is_exclusive);
         looper.add(wake.as_ref().as_fd())?;
         looper.add(server.listening_fd())?;
         looper.add(server.clients_fd())?;
@@ -326,6 +333,7 @@ impl Loop {
             Command::LimitFrameRate(rate) => self.server.limit_frame_rate(rate),
             Command::FinishImages(finishing) => self.server.finish_images(finishing),
             Command::ShowMenu(is_shown) => self.has_menu = is_shown,
+            Command::LetOneWindowIn => self.server.let_one_window_in(),
             Command::Stop => return Ok(false),
         }
         Ok(true)

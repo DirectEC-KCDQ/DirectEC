@@ -41,7 +41,7 @@ class SetupTest {
         val core = Core(application, backend)
         val setup = Setup(application, core, Catalog.load(application))
         setup.installRuntimeLibraries()
-        assertEquals(listOf("dxvk-3.2.1", "runtime-libs-1"), core.components().map { it.id }.sorted())
+        assertEquals(listOf("dxvk-3.2.1", "runtimelibs-1.0-direct-ec"), core.components().map { it.id }.sorted())
         setup.installRuntimeLibraries()
         assertEquals(1, backend.calls.count { it == "components/install" })
         assertEquals(emptySet<String>(), setup.fresh.value)
@@ -49,10 +49,11 @@ class SetupTest {
 
     @Test
     fun `the choices about Steam are kept`() {
-        Preferences(application).change { it.copy(steamSpeed = SteamSpeed.Extreme, announcesAchievements = false) }
+        Preferences(application).change { it.copy(steamSpeed = SteamSpeed.Extreme, announcesAchievements = false, bigPictureLines = 720) }
         val kept = Preferences(application).options.value
         assertEquals(SteamSpeed.Extreme, kept.steamSpeed)
         assertFalse(kept.announcesAchievements)
+        assertEquals(720, kept.bigPictureLines)
     }
 
     @Test

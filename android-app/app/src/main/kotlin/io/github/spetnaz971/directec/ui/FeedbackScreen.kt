@@ -47,6 +47,7 @@ private const val MOST_CAPTURES = 4
 @Composable
 fun FeedbackScreen(model: AppModel) {
     val hardware by model.hardware.collectAsStateWithLifecycle()
+    val options by model.preferences.options.collectAsStateWithLifecycle()
     val probe by produceState<Probe?>(null) { value = model.probe() }
     val links = LocalUriHandler.current
     val clipboard = LocalClipboard.current
@@ -106,6 +107,10 @@ fun FeedbackScreen(model: AppModel) {
                 model.preferences.changeSeenTips(emptySet())
                 model.open(Screen.Main(Tab.Games))
             })
+            SwitchRow(
+                tr("Alertes de plantage"), options.warnsOfProblems, { isOn -> model.preferences.change { it.copy(warnsOfProblems = isOn) } },
+                tr("Prévient après une partie si le jeu s'est arrêté sur une erreur."),
+            )
         }
     }
 }

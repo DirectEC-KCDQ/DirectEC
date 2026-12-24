@@ -27,6 +27,14 @@ private const val SHORTEST_WAIT_MS = 1_000L
 
 private const val LONGEST_CUT = 24
 
+suspend fun Vault.steamPlayer(): StoreSession? = read(SECRET)?.let { decode<StoreSession>(it) }
+
+private inline fun <reified T> decode(text: String): T? = try {
+    json.decodeFromString<T>(text)
+} catch (_: SerializationException) {
+    null
+}
+
 sealed interface SignIn {
     data object Unknown : SignIn
 
@@ -55,7 +63,7 @@ class SteamAccount(private val core: Core, private val vault: Vault, private val
 
     suspend fun open() {
         if (mutableState.value != SignIn.Unknown) return
-        session = vault.read(SECRET)?.let { decode<StoreSession>(it) }
+        session = vault.steamPlayer()
         mutableGames.value = if (session == null) emptyList() else withContext(Dispatchers.IO) { remembered() }
         mutableState.value = session?.let { SignIn.In(it.account) } ?: SignIn.Out
     }
@@ -64,12 +72,6 @@ class SteamAccount(private val core: Core, private val vault: Vault, private val
         decode<List<SteamGame>>(memory.readText()).orEmpty()
     } catch (_: IOException) {
         emptyList()
-    }
-
-    private inline fun <reified T> decode(text: String): T? = try {
-        json.decodeFromString<T>(text)
-    } catch (_: SerializationException) {
-        null
     }
 
     suspend fun signIn() = follow { core.signInToSteam() }
@@ -120,6 +122,15 @@ class SteamAccount(private val core: Core, private val vault: Vault, private val
     suspend fun install(job: String, game: SteamGame, language: Language, speed: SteamSpeed, isRepair: Boolean) =
         signedIn { core.installSteamGame(job, it, game, language, speed, isRepair) }
 
+    suspend fun handOver(language: Language) {
+        open()
+        val current = session ?: return
+        try {
+            core.handOverSteam(current, language)
+        } catch (_: CoreException) {
+        }
+    }
+
     private suspend fun <T> signedIn(work: suspend (StoreSession) -> T): T {
         open()
         val current = session ?: throw CoreException(Failure("sign-in-expired"))
@@ -132,10 +143,15 @@ class SteamAccount(private val core: Core, private val vault: Vault, private val
     }
 
     suspend fun leave() {
+        val account = session?.account
         session = null
         vault.erase(SECRET)
         withContext(Dispatchers.IO) { memory.delete() }
         mutableGames.value = emptyList()
         mutableState.value = SignIn.Out
+        try {
+            account?.let { core.forgetSteam(it) }
+        } catch (_: CoreException) {
+        }
     }
 }

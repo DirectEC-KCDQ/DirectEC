@@ -22,6 +22,7 @@ SCHEMA = 1
 LONGEST_NEWS = 30
 PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".7z", ".so")
 KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver", "windows-modules", "mono", "upscaler", "opengl"}
+TRAITS = {"async", "gplasync", "gpl", "binary-semaphore", "binary-semaphore-option", "timeline-semaphore", "low-latency"}
 HOSTED_TAG = "components"
 UPDATE_TAG = "update"
 LANGUAGES = ("es", "pt", "ru")
@@ -38,6 +39,12 @@ PUBLISHERS = (
     "https://download.microsoft.com/download/",
     "https://download.visualstudio.microsoft.com/download/",
     "https://dl.winehq.org/wine/wine-mono/",
+    "https://github.com/microsoft/DirectXShaderCompiler/releases/download/",
+    "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.directstorage/",
+    "https://api.nuget.org/v3-flatcontainer/microsoft.xaudio2.redist/",
+    "https://github.com/libsdl-org/",
+    "https://www.libsdl.org/release/",
+    "https://github.com/kcat/openal-soft/releases/download/",
     "https://github.com/optiscaler/OptiScaler/releases/download/",
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -113,13 +120,13 @@ def check_hosting(entry: dict) -> None:
         require("origin" not in entry, f"{name}: has an origin, but is not hosted")
         return
     file = entry["url"].removeprefix(HOST)
-    require(re.fullmatch(r"[a-z0-9][a-z0-9.+-]*", file) is not None, f"{name}: unexpected file name {file}")
+    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", file) is not None, f"{name}: unexpected file name {file}")
     origin = entry.get("origin", PUBLISHERS[0])
     require(origin.startswith(PUBLISHERS), f"{name}: not from its publisher: {origin}")
     source = entry.get("source", {})
     is_exact = re.fullmatch(r"[0-9a-f]{40}", source.get("commit", "")) is not None
     require(is_exact and source["repository"].startswith("https://"), f"{name}: its source code is not pinned")
-    require(re.fullmatch(r"[a-z0-9.-]+", source["name"]) is not None, f"{name}: unexpected name of source")
+    require(re.fullmatch(r"[A-Za-z0-9._-]+", source["name"]) is not None, f"{name}: unexpected name of source")
 
 
 def check_catalog(catalog: dict) -> None:
@@ -130,7 +137,16 @@ def check_catalog(catalog: dict) -> None:
         require(entry["url"].startswith(PUBLISHERS), f"{name}: not from its publisher: {entry['url']}")
         require(SHA256.fullmatch(entry["sha256"]) is not None and entry["bytes"] > 0, f"{name}: not pinned")
         check_hosting(entry)
+        traits = entry.get("traits", [])
+        require(set(traits) <= TRAITS, f"{name}: unknown trait")
+        require(bool(traits) == (entry["kind"] in ("dxvk", "vkd3d")), f"{name}: which build it is has to be told")
+        renames = entry.get("renames", {})
+        require(set(renames) <= set(entry.get("replaces", [])), f"{name}: renames what it does not replace")
+        require(all(SHA256.fullmatch(old) for old in renames.values()), f"{name}: renames an unknown file")
+        require(name == name.lower(), f"{name}: an identifier has no capital")
     ids = [entry["id"] for entry in catalog["components"]]
+    replaced = [old for entry in catalog["components"] for old in entry.get("replaces", [])]
+    require(not set(ids) & set(replaced), "catalog: a component is replaced and still offered")
     require(len(ids) == len(set(ids)), "catalog: identifier used twice")
 
 

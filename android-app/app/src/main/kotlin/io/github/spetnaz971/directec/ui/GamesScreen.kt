@@ -72,7 +72,7 @@ fun GamesScreen(model: AppModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            ScreenTitle("DirectEC", onBack = null, isHome = true) {
+            ScreenTitle(BRAND, onBack = null, onTwice = model::showDiscord) {
                 if (isLying) RotationToggle(model)
                 ActionButton(tr("Ajouter un jeu"), model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
             }
@@ -107,7 +107,7 @@ private fun isLyingDown() = LocalConfiguration.current.orientation == Configurat
 @Composable
 private fun Welcome() = Panel(Modifier.fillMaxWidth(), tr("Bienvenue")) {
     Text(tr("Ajoute le dossier d'un jeu Windows. DirectEC le configure automatiquement."))
-    Help(tr("Tout dossier contenant un fichier .exe et ses données. Sans compte ni publicité."))
+    Help(tr("Tout dossier contenant un fichier .exe ou .msi et ses données. Sans compte ni publicité."))
 }
 
 @Composable
@@ -122,7 +122,7 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
             Text(tr("Il manque {0}, soit {1} à télécharger.", tr(offered.size, "{0} composant|{0} composants"), readableSize(offered.sumOf { it.bytes })))
             for (entry in offered) states[entry.id]?.let { InstallProgress(entry.name, it) }
             ActionButton(
-                if (isBusy) tr("Installation en cours…") else tr("Tout installer"),
+                if (isBusy) tr("Installation en cours…") else installVerb(offered.map { states[it.id] }, tr("Tout installer")),
                 { model.install(offered) },
                 isMain = true,
                 isEnabled = !isBusy,
@@ -157,7 +157,7 @@ private fun GameCard(covers: Covers, game: Game, isFirst: Boolean, onClick: () -
                 val isBlocked = antiCheatNotice(game) != null
                 val facts = listOfNotNull(
                     "Steam".takeIf { game.isFromSteam },
-                    "Epic Games".takeIf { game.epic != null },
+                    "Epic Games".takeIf { game.isFromEpic },
                     if (isBlocked) tr("Anti-triche") else apiName(game.api),
                 )
                 if (facts.isNotEmpty()) {

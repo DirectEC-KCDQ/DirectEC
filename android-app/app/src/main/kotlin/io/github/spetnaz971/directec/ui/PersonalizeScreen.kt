@@ -26,8 +26,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.data.Timbre
 import io.github.spetnaz971.directec.data.Wallpaper
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun PersonalizeScreen(model: AppModel) {
@@ -62,8 +67,31 @@ fun PersonalizeScreen(model: AppModel) {
                 }
             }
         }
+        item {
+            Panel(Modifier.fillMaxWidth(), tr("Sons des touches")) {
+                Timbres(options.timbre, model.sounds, { change { old -> old.copy(timbre = it) } })
+            }
+        }
     }
 }
+
+@Composable
+private fun Timbres(chosen: Timbre, sounds: Sounds, onChoose: (Timbre) -> Unit) {
+    LaunchedEffect(sounds) { Timbre.entries.forEach(sounds::prepare) }
+    val scope = rememberCoroutineScope()
+    val choose = { timbre: Timbre ->
+        onChoose(timbre)
+        scope.launch {
+            delay(SILENCE_MS)
+            sounds.sample()
+        }
+        Unit
+    }
+    Choice(Timbre.entries.map { it to it.label }, chosen, choose)
+    Help(tr("Prisme : clair et lumineux. Velours : doux et feutré."))
+}
+
+private const val SILENCE_MS = 220L
 
 @Composable
 private fun Wallpapers(chosen: Wallpaper, onChoose: (Wallpaper) -> Unit) = BoxWithConstraints {

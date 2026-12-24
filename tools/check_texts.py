@@ -109,7 +109,7 @@ def texts_of_core() -> dict[str, str]:
         if isinstance(value, dict):
             for key, inner in value.items():
                 if key in keys and isinstance(inner, str):
-                    if key != "name" or FRENCH.search(inner) or re.search(r"officiel|bits\)|essai|juin", inner):
+                    if key != "name" or FRENCH.search(inner) or re.search(r"officiel|bits\)|essai|juin|Compilateur|redistribuable|universel|enrichi|d'origine", inner):
                         texts.setdefault(inner, where)
                 walk(inner, keys, where)
         elif isinstance(value, list):

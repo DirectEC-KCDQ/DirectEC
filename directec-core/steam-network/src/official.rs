@@ -83,7 +83,7 @@ impl Official {
     }
 
     pub fn download(&self, web: &Web, steam: &Path, progress: &Progress) -> Result<()> {
-        let open = |name: &str, from| web.open(&format!("{SERVER}/{name}"), from);
+        let open = |name: &str, from| Ok(web.open(&format!("{SERVER}/{name}"), from)?);
         let folder = steam.join("package");
         self.fetch(&open, &folder, progress, Duration::from_secs(2))?;
         self.put_program(steam)
@@ -213,6 +213,7 @@ impl Package {
                 let read = read.min((self.size - done) as usize);
                 file.write_all(&buffer[..read]).map_err(pieces::Error::Io)?;
                 done += read as u64;
+                progress.received.fetch_add(read as u64, Ordering::Relaxed);
                 show(done);
             }
             file.sync_all().map_err(pieces::Error::Io)?;
@@ -300,6 +301,7 @@ mod tests {
         );
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
         assert_eq!(progress.done.load(Ordering::Relaxed), 1_000_000);
+        assert_eq!(progress.received.load(Ordering::Relaxed), 1_000_000);
         let expected = [
             ("strings.zip.ab", 0),
             ("strings.zip.ab", 400_000),

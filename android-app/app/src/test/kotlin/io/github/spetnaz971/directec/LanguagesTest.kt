@@ -196,7 +196,7 @@ class LanguagesTest {
     @Test
     fun `the side bar is translated while a game runs`() {
         var controls by mutableStateOf(Controls())
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, ControlActions({ controls = it }, {}, {}, {}), FakeTasks())
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, ControlActions({ controls = it }, {}, {}, {}), FakeTasks())
         actions.layout.open += Part.entries
         val finding = Finding("missing", "fatal", "Bibliothèque manquante : d3dx9_43.dll", "Stockage plein")
         val pad = Peripheral(1, "Xbox", Peripheral.Kind.Controller, player = 1, battery = 60, vibrates = true)

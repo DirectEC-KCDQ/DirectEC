@@ -8,6 +8,9 @@ import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.EpicProduct
+import io.github.spetnaz971.directec.core.EpicSession
+import io.github.spetnaz971.directec.core.EpicStart
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.SessionRequest
@@ -22,6 +25,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -56,7 +60,7 @@ class ContractTest {
         soc = "SM8850", gpu = "Adreno (TM) 840", ramMb = 24_000, androidApi = 36, pageSize = 4096, refreshHz = 144.0,
         displayWidth = 2688, displayHeight = 1216, hdr = true, bcTextures = true, cpuFeatures = listOf("asimd"),
     )
-    private val visit = Visit(session, "/games/dmc4", "a.exe", true, mapOf("dxvk" to listOf("dxvk-2.7.1-arm64ec")), "crash")
+    private val visit = Visit(session, "/games/dmc4", "a.exe", true, JsonObject(mapOf("engine" to JsonPrimitive("mt-framework"))), mapOf("dxvk" to listOf("dxvk-2.7.1-arm64ec")), "crash")
     private val none = JsonObject(emptyMap())
     private val game = json.parseToJsonElement(
         """{"executable":"a.exe","fingerprint":"0123abcd","pe":{"arch":"x86","console":false,"dll":false,"dotnet":false,
@@ -70,6 +74,13 @@ class ContractTest {
             "cover":"library_600x900.jpg","banner":null,"depots":[{"id":45701,"app":45700,"manifest":18446744073709551615,"size":10,"download":5}],"bytes":10}""",
     )
 
+    private val epicAccount = EpicSession("Otter", "a1", "access", "refresh", 99_999_999_999, 99_999_999_999)
+    private val epicGame = json.decodeFromString<EpicProduct>(
+        """{"app":"Kestrel","namespace":"n1","item":"i1","name":"Alan Wake 2","version":"1.2","folder":"AlanWake2","cover":"https://cdn1.epicgames.com/a.jpg",
+            "banner":null,"is_offline":true,"wants_proof":false,"other_launcher":null,
+            "extensions":[{"app":"Night","item":"i2","version":"1","namespace":"n1","name":"Night Springs"}]}""",
+    )
+
     private val questions: List<suspend Core.() -> Unit> = listOf(
         { components() },
         { modules() },
@@ -77,19 +88,32 @@ class ContractTest {
         { install("1", "/tmp/a.wcp", "00", "dxvk-3.2.1") },
         { progress("1") },
         { cancel("1") },
+        {
+            val old = json.decodeFromString<Component>("""{"id":"dxvk-3.2.1-directec2","kind":"dxvk","version":"3.2.1"}""")
+            rename(old, "DXVK 3.2.1 Direct'EC-v2", "00")
+        },
         { remove(json.decodeFromString<Component>("""{"id":"dxvk-3.2.1","kind":"dxvk","version":"3.2.1"}""")) },
         { executables("/games/dmc4") },
+        { installed("dmc4") },
         { inspect("/games/dmc4/a.exe") },
         { resolve(game, hardware, none) },
         { artwork("/games/dmc4", "a.exe", "/tmp/icon.png") },
         { steam() },
-        { epic() },
+        { signInToEpic("0123abcd") },
+        { renewEpic(epicAccount) },
+        { signOutOfEpic(epicAccount) },
+        { epicGames(epicAccount, Language.entries.first()) },
+        { installedEpicGames(listOf("/none/epic")) },
+        { installEpicGame("1", epicAccount, epicGame, "/none/epic", SteamSpeed.entries.first(), isRepair = true) },
+        { removeEpicGame("/none/epic", "Kestrel", "AlanWake2") },
         { setSteamSpeed(SteamSpeed.entries.first()) },
         { signInToSteam("otter", "secret") },
         { confirmSteam("email", "ABCDE") },
         { steamSignIn() },
         { endSteamSignIn() },
         { steamGames(account, Language.entries.first()) },
+        { handOverSteam(account, Language.entries.first()) },
+        { forgetSteam("otter") },
         { installSteamGame("1", account, owned, Language.entries.first(), SteamSpeed.entries.first(), isRepair = true) },
         { removeSteamGame(45_700, "Devil May Cry 4") },
         { installSteamClient("1") },
@@ -140,7 +164,9 @@ class ContractTest {
         val written = Regex("\"([a-z]+/[a-z-]+)\"").findAll(File("src/main/kotlin/io/github/spetnaz971/directec/core/Core.kt").readText())
         assertEquals(written.map { it.groupValues[1] }.toSortedSet(), recorder.requests.keys.toSortedSet())
         recorder.requests["session/start"] = buildJsonObject {
-            put("request", json.encodeToJsonElement(session))
+            val who = mapOf("session" to json.encodeToJsonElement(epicAccount), "is_offline" to JsonPrimitive(true))
+            val start = json.encodeToJsonElement(EpicStart(epicGame, "-window", "fr")).jsonObject
+            put("request", JsonObject(json.encodeToJsonElement(session).jsonObject + ("epic" to JsonObject(start + who))))
             put("phone", json.encodeToJsonElement(Phone("fr", "fr-FR", listOf("192.0.2.1"), isDeveloper = true)))
         }
         val known = json.parseToJsonElement(File("src/test/resources/requests.json").readText()).jsonObject

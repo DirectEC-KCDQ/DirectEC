@@ -38,6 +38,9 @@ cargo clippy --locked --quiet --all-features --all-targets -- -D warnings $stric
 step "lints, Android"
 cargo clippy --locked --quiet --all-features --target aarch64-linux-android -- \
     -D warnings $stricter
+step "lints, Windows"
+cargo clippy --locked --quiet --release --target x86_64-pc-windows-msvc \
+    -p directec-steam-agent -- -D warnings $stricter
 step "tests"
 cargo test --locked --quiet --all-features
 cd ..

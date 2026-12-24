@@ -43,7 +43,7 @@ bash tools/verify.sh
 Cette commande contrôle les en-têtes de licence, l'absence de secrets, l'API publique, la bibliothèque
 de shaders, la mise en forme, les analyses, les tests et l'application Android, jusqu'à l'APK. Il faut :
 
-- Rust avec la cible `aarch64-linux-android`, et
+- Rust avec les cibles `aarch64-linux-android` et `x86_64-pc-windows-msvc`, et
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` qui pointe vers le clang du NDK d'Android ;
 - un JDK 21, Python 3, et `ANDROID_HOME` qui pointe vers le SDK d'Android.
 

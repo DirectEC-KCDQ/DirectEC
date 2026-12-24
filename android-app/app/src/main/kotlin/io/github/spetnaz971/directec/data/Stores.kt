@@ -12,20 +12,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
+private fun vaultFolder(context: Context) = File(context.filesDir, "stores/vault")
+
+fun vaultOf(context: Context) = Vault(vaultFolder(context))
+
 class Stores(context: Context, core: Core, key: (() -> SecretKey)? = null, keepAlive: () -> Unit = {}) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val folder = File(context.filesDir, "stores").apply { mkdirs() }
-    private val vault = File(folder, "vault").let { if (key == null) Vault(it) else Vault(it, key) }
+    private val vault = if (key == null) vaultOf(context) else Vault(vaultFolder(context), key)
 
     val steam = SteamAccount(core, vault, File(folder, "steam.json"))
+    val epic = EpicAccount(core, vault, File(folder, "epic.json"))
 
     val downloads = Downloads(File(folder, "downloads.json"), scope, core, onStart = keepAlive) { order ->
+        val speed = Preferences(context).options.value.steamSpeed
         when (order) {
             Order.SteamClient -> core.installSteamClient(order.key)
-            is Order.SteamFiles -> {
-                val speed = Preferences(context).options.value.steamSpeed
-                steam.install(order.key, order.game, Texts.language, speed, order.isRepair)
-            }
+            is Order.SteamFiles -> steam.install(order.key, order.game, Texts.language, speed, order.isRepair)
+            is Order.EpicFiles -> epic.install(order.key, order.game, order.root, speed, order.isRepair)
         }
     }
 

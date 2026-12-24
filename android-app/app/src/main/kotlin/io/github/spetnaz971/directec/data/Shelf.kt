@@ -5,8 +5,7 @@ package io.github.spetnaz971.directec.data
 import android.content.Context
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
-import io.github.spetnaz971.directec.core.EpicApp
-import io.github.spetnaz971.directec.core.EpicStatus
+import io.github.spetnaz971.directec.core.EpicInstall
 import io.github.spetnaz971.directec.core.SteamApp
 import io.github.spetnaz971.directec.core.SteamStatus
 import java.io.File
@@ -18,11 +17,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonPrimitive
 
 class Shelf(
-    context: Context,
+    private val context: Context,
     private val core: Core,
     private val library: Library,
     private val covers: Covers,
     private val store: SteamStore,
+    private val pictureOfEpic: suspend (String) -> ByteArray,
     private val mayAskSteam: () -> Boolean,
 ) {
     private val icon = File(context.cacheDir, "icon.png")
@@ -52,6 +52,7 @@ class Shelf(
         val app = game.steamApp ?: artwork.steamApp
         var isSearched = game.isCoverSearched
         val picture = artwork.picture?.let { tryStore(game) { read(File(it)) } }
+            ?: game.ownEpic?.game?.cover?.let { address -> tryStore(game) { pictureOfEpic(address) } }
             ?: if (mayAskSteam() && (insists || !isSearched)) {
                 try {
                     val known = app ?: store.find(game.name)?.id
@@ -65,15 +66,17 @@ class Shelf(
                 null
             }
         val small = if (picture == null && artwork.hasIcon) tryStore(game) { read(icon) } else null
+        val found = picture ?: small
         replace(game) {
-            it.copy(
-                cover = picture ?: small,
+            if (it.isCoverChosen && !insists) it.copy(isCoverSearched = isSearched, steamApp = app) else it.copy(
+                cover = found,
                 isCoverIcon = small != null,
                 isCoverChosen = false,
                 isCoverSearched = isSearched,
                 steamApp = app,
             )
         }
+        found?.takeIf { name -> library.games.value.none { it.cover == name } }?.let { covers.remove(it) }
     }
 
     suspend fun choose(game: Game, picture: ByteArray) {
@@ -120,15 +123,21 @@ class Shelf(
 
     private fun steamId(app: SteamApp) = steamKey(app.id)
 
-    suspend fun syncEpic(): EpicStatus {
-        val status = core.epic()
-        follow(library.games.value.filter { it.epic != null }, status.apps.map { epicId(it) }, status.apps.filter { it.isInstalled }.map { app ->
-            epicId(app) to { describe(epicId(app), app.name, app.folder, app.executable).copy(epic = EpicGame(app.id, app.windowsFolder)) }
+    suspend fun syncEpic(): List<EpicInstall> {
+        val roots = epicRoots(context)
+        val installed = core.installedEpicGames(roots)
+        val byId = installed.associateBy { epicKey(it.game.app) }
+        val known = library.games.value.filter { game -> game.ownEpic != null && (game.id in byId || roots.any { File(game.folder).startsWith(it) }) }
+        follow(known, byId.keys.toList(), byId.map { (id, one) ->
+            id to { describe(id, one.game.name, one.folder, one.executable).copy(ownEpic = one) }
         })
-        return status
+        for ((id, one) in byId) {
+            if (library.games.value.any { it.id == id && it.ownEpic != one }) {
+                library.update(id) { it.copy(folder = one.folder, executable = one.executable, ownEpic = one) }
+            }
+        }
+        return installed
     }
-
-    private fun epicId(app: EpicApp) = "epic-${app.id.replace(Regex("[^A-Za-z0-9]"), "-")}"
 
     private suspend fun follow(known: List<Game>, present: List<String>, installed: List<Pair<String, suspend () -> Game?>>) {
         for (game in known.filter { it.id !in present }) {

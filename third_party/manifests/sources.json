@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "archives": {
-    "proton-11.0-3-directec5": {
+    "Proton-11.0-3_DirectEC-v8": {
       "files": [
         "patches/copyleft-export/wine",
         "third_party/manifests/wine.json",
@@ -189,7 +189,7 @@
         }
       ]
     },
-    "runtime-libs-1": {
+    "RuntimeLibs-1.0-DirectEC": {
       "files": [
         "third_party/manifests/runtime-libs.json",
         "tools/runtime_libs.py"
@@ -268,7 +268,7 @@
         }
       ]
     },
-    "fex-2612-directec2": {
+    "FEX-2612-DirectEC": {
       "files": [
         "patches/fex",
         "third_party/manifests/fex.json",

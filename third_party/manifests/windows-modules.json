@@ -3,6 +3,7 @@
   "modules": [
     {
       "id": "vcrun2022",
+      "category": "visual-cpp",
       "name": "Visual C++ 2015 à 2022",
       "note": "Pour les jeux récents qui se ferment dès le lancement.",
       "packages": [
@@ -41,6 +42,7 @@
     },
     {
       "id": "vcrun2013",
+      "category": "visual-cpp",
       "name": "Visual C++ 2013",
       "note": "Bibliothèques d'origine de Microsoft, avec MFC.",
       "packages": [
@@ -72,6 +74,7 @@
     },
     {
       "id": "vcrun2012",
+      "category": "visual-cpp",
       "name": "Visual C++ 2012",
       "note": "Bibliothèques d'origine de Microsoft, avec MFC.",
       "packages": [
@@ -104,6 +107,7 @@
     },
     {
       "id": "vcrun2010",
+      "category": "visual-cpp",
       "name": "Visual C++ 2010",
       "note": "Bibliothèques d'origine de Microsoft, avec MFC.",
       "packages": [
@@ -134,6 +138,7 @@
     },
     {
       "id": "vcrun2008",
+      "category": "visual-cpp",
       "name": "Visual C++ 2008",
       "note": "MFC et ATL. Le reste est déjà inclus.",
       "packages": [
@@ -162,6 +167,7 @@
     },
     {
       "id": "vcrun2005",
+      "category": "visual-cpp",
       "name": "Visual C++ 2005",
       "note": "MFC et ATL. Le reste est déjà inclus.",
       "packages": [
@@ -187,7 +193,24 @@
       ]
     },
     {
+      "id": "vcrun2003",
+      "category": "visual-cpp",
+      "name": "Visual C++ 2002 et 2003",
+      "note": "Pour les jeux du début des années 2000.",
+      "packages": [],
+      "detect": [
+        "vcrun2003"
+      ],
+      "files": [
+        "msvcr70.dll",
+        "msvcr71.dll",
+        "msvcp70.dll",
+        "msvcp71.dll"
+      ]
+    },
+    {
       "id": "vcrun6",
+      "category": "visual-cpp",
       "name": "Visual C++ 6",
       "note": "MFC 4.2, pour les jeux des années 2000.",
       "packages": [
@@ -204,7 +227,105 @@
       ]
     },
     {
+      "id": "msvcrt",
+      "category": "visual-cpp",
+      "name": "Visual C++ d'origine",
+      "note": "Bibliothèques de base de Windows.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "msvcrt.dll"
+      ]
+    },
+    {
+      "id": "ucrt",
+      "category": "visual-cpp",
+      "name": "C universel (UCRT)",
+      "note": "Base de tous les programmes récents.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "ucrtbase.dll"
+      ]
+    },
+    {
+      "id": "directdraw",
+      "category": "direct3d",
+      "name": "DirectX 1 à 7",
+      "note": "DirectDraw et les premiers Direct3D.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "ddraw.dll",
+        "d3dim.dll",
+        "d3dim700.dll",
+        "d3drm.dll",
+        "d3dxof.dll"
+      ]
+    },
+    {
+      "id": "direct3d8",
+      "category": "direct3d",
+      "name": "DirectX 8",
+      "note": "Traduit en Vulkan par DXVK.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "d3d8.dll"
+      ]
+    },
+    {
+      "id": "direct3d9",
+      "category": "direct3d",
+      "name": "DirectX 9",
+      "note": "Traduit en Vulkan par DXVK.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "d3d9.dll"
+      ]
+    },
+    {
+      "id": "direct3d10",
+      "category": "direct3d",
+      "name": "DirectX 10 et 10.1",
+      "note": "Traduit en Vulkan par DXVK.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "d3d10.dll",
+        "d3d10_1.dll",
+        "d3d10core.dll"
+      ]
+    },
+    {
+      "id": "direct3d11",
+      "category": "direct3d",
+      "name": "DirectX 11",
+      "note": "Traduit en Vulkan par DXVK.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "d3d11.dll",
+        "dxgi.dll"
+      ]
+    },
+    {
+      "id": "direct3d12",
+      "category": "direct3d",
+      "name": "DirectX 12 et 12.2",
+      "note": "Traduit en Vulkan par VKD3D-Proton. Le niveau atteint dépend du pilote.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "d3d12.dll",
+        "d3d12core.dll",
+        "dxcore.dll"
+      ]
+    },
+    {
       "id": "d3dx9",
+      "category": "direct3d",
       "name": "DirectX 9 (D3DX9)",
       "note": "À essayer si des effets ou des textures manquent.",
       "packages": [
@@ -238,6 +359,7 @@
     },
     {
       "id": "d3dx10",
+      "category": "direct3d",
       "name": "DirectX 10 (D3DX10)",
       "note": "À essayer si des effets ou des textures manquent.",
       "packages": [
@@ -263,6 +385,7 @@
     },
     {
       "id": "d3dx11",
+      "category": "direct3d",
       "name": "DirectX 11 (D3DX11)",
       "note": "Avec D3DCSX, que Windows n'a pas ici.",
       "packages": [
@@ -280,7 +403,36 @@
       ]
     },
     {
+      "id": "directstorage",
+      "category": "direct3d",
+      "name": "DirectStorage",
+      "note": "Chargement rapide des jeux récents, s'il manque au jeu.",
+      "packages": [
+        "directstorage"
+      ],
+      "detect": [
+        "directstorage"
+      ],
+      "files": [
+        "dstorage.dll",
+        "dstoragecore.dll"
+      ]
+    },
+    {
+      "id": "vulkan",
+      "category": "direct3d",
+      "name": "Vulkan",
+      "note": "Relié directement au pilote du téléphone.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "vulkan-1.dll",
+        "winevulkan.dll"
+      ]
+    },
+    {
       "id": "d3dcompiler",
+      "category": "shaders",
       "name": "Compilateur de shaders (33 à 43)",
       "note": "À essayer si l'image est fausse ou si un shader est refusé.",
       "packages": [
@@ -304,7 +456,56 @@
       ]
     },
     {
+      "id": "d3dcompiler46",
+      "category": "shaders",
+      "name": "Compilateur de shaders 46",
+      "note": "Version d'origine de Microsoft, si celle de Wine ne suffit pas.",
+      "packages": [
+        "d3dcompiler-46-x86",
+        "d3dcompiler-46-x64"
+      ],
+      "detect": [
+        "d3dcompiler_46"
+      ],
+      "files": [
+        "d3dcompiler_46.dll"
+      ]
+    },
+    {
+      "id": "d3dcompiler47",
+      "category": "shaders",
+      "name": "Compilateur de shaders 47",
+      "note": "Version d'origine de Microsoft. À essayer en premier si un shader est refusé.",
+      "packages": [
+        "d3dcompiler-47-x86",
+        "d3dcompiler-47-x64"
+      ],
+      "detect": [
+        "d3dcompiler_47"
+      ],
+      "files": [
+        "d3dcompiler_47.dll"
+      ]
+    },
+    {
+      "id": "dxc",
+      "category": "shaders",
+      "name": "Compilateur DirectX 12 (DXC)",
+      "note": "Pour les jeux DirectX 12 qui compilent leurs shaders eux-mêmes.",
+      "packages": [
+        "dxc"
+      ],
+      "detect": [
+        "dxc"
+      ],
+      "files": [
+        "dxcompiler.dll",
+        "dxil.dll"
+      ]
+    },
+    {
       "id": "xaudio2",
+      "category": "sound",
       "name": "XAudio 2.0 à 2.7",
       "note": "À essayer si le son manque ou grésille.",
       "packages": [
@@ -339,7 +540,35 @@
       ]
     },
     {
+      "id": "xaudio28",
+      "category": "sound",
+      "name": "XAudio 2.8 et 2.9",
+      "note": "Son des jeux récents.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "xaudio2_8.dll",
+        "xaudio2_9.dll"
+      ]
+    },
+    {
+      "id": "xaudio2-redist",
+      "category": "sound",
+      "name": "XAudio 2.9 redistribuable",
+      "note": "Pour les jeux qui le demandent sans le fournir.",
+      "packages": [
+        "xaudio2-redist"
+      ],
+      "detect": [
+        "xaudio2_9redist"
+      ],
+      "files": [
+        "xaudio2_9redist.dll"
+      ]
+    },
+    {
       "id": "xact",
+      "category": "sound",
       "name": "XACT 2 et 3",
       "note": "À essayer si la musique ou les bruitages manquent.",
       "packages": [
@@ -368,6 +597,632 @@
         "xactengine3_5.dll",
         "xactengine3_6.dll",
         "xactengine3_7.dll"
+      ]
+    },
+    {
+      "id": "directsound",
+      "category": "sound",
+      "name": "DirectSound",
+      "note": "Son des jeux DirectX 1 à 9.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "dsound.dll"
+      ]
+    },
+    {
+      "id": "directmusic",
+      "category": "sound",
+      "name": "DirectMusic",
+      "note": "Musique interactive des jeux DirectX 6 à 9.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "dmusic.dll",
+        "dmusic32.dll",
+        "dmband.dll",
+        "dmcompos.dll",
+        "dmime.dll",
+        "dmloader.dll",
+        "dmscript.dll",
+        "dmstyle.dll",
+        "dmsynth.dll",
+        "dswave.dll"
+      ]
+    },
+    {
+      "id": "wasapi",
+      "category": "sound",
+      "name": "WASAPI",
+      "note": "Sortie audio de Windows.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "mmdevapi.dll",
+        "audioses.dll"
+      ]
+    },
+    {
+      "id": "winmm",
+      "category": "sound",
+      "name": "Multimédia Windows",
+      "note": "Sons WAV et MIDI, compression audio.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "winmm.dll",
+        "msacm32.dll",
+        "midimap.dll",
+        "l3codeca.acm",
+        "msadp32.acm",
+        "imaadp32.acm"
+      ]
+    },
+    {
+      "id": "openal",
+      "category": "sound",
+      "name": "OpenAL",
+      "note": "Son 3D, pour les jeux qui ne le fournissent pas.",
+      "packages": [
+        "openal"
+      ],
+      "detect": [
+        "openal"
+      ],
+      "files": [
+        "openal32.dll",
+        "soft_oal.dll"
+      ]
+    },
+    {
+      "id": "mediafoundation",
+      "category": "video",
+      "name": "Media Foundation",
+      "note": "Vidéos des jeux récents.",
+      "packages": [],
+      "detect": [
+        "mediafoundation"
+      ],
+      "files": [
+        "mf.dll",
+        "mfplat.dll",
+        "mfplay.dll",
+        "mfreadwrite.dll",
+        "mfmediaengine.dll",
+        "evr.dll"
+      ]
+    },
+    {
+      "id": "directshow",
+      "category": "video",
+      "name": "DirectShow",
+      "note": "Vidéos des jeux plus anciens.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "quartz.dll",
+        "devenum.dll",
+        "amstream.dll",
+        "qedit.dll",
+        "qcap.dll",
+        "qasf.dll",
+        "qdvd.dll"
+      ]
+    },
+    {
+      "id": "windowsmedia",
+      "category": "video",
+      "name": "Windows Media",
+      "note": "Vidéos WMV et sons WMA.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "wmvcore.dll",
+        "wmasf.dll",
+        "wmvdecod.dll",
+        "wmadmod.dll"
+      ]
+    },
+    {
+      "id": "avi",
+      "category": "video",
+      "name": "Vidéo pour Windows",
+      "note": "Vidéos AVI.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "msvfw32.dll",
+        "avifil32.dll",
+        "iccvid.dll",
+        "msrle32.dll",
+        "msvidc32.dll"
+      ]
+    },
+    {
+      "id": "dxva2",
+      "category": "video",
+      "name": "DXVA 2",
+      "note": "Interface de décodage vidéo.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "dxva2.dll"
+      ]
+    },
+    {
+      "id": "directinput",
+      "category": "input",
+      "name": "DirectInput",
+      "note": "Manettes, volants et claviers des jeux DirectX 1 à 9.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "dinput.dll",
+        "dinput8.dll"
+      ]
+    },
+    {
+      "id": "xinput",
+      "category": "input",
+      "name": "XInput",
+      "note": "Manettes compatibles Xbox.",
+      "packages": [],
+      "detect": [
+        "xinput"
+      ],
+      "files": [
+        "xinput1_1.dll",
+        "xinput1_2.dll",
+        "xinput1_3.dll",
+        "xinput1_4.dll",
+        "xinput9_1_0.dll",
+        "xinputuap.dll"
+      ]
+    },
+    {
+      "id": "gameinput",
+      "category": "input",
+      "name": "GameInput",
+      "note": "Commandes des jeux Xbox pour PC.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "gameinput.dll"
+      ]
+    },
+    {
+      "id": "windowsgaminginput",
+      "category": "input",
+      "name": "Windows.Gaming.Input",
+      "note": "Manettes des applications Windows 10.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "windows.gaming.input.dll"
+      ]
+    },
+    {
+      "id": "hid",
+      "category": "input",
+      "name": "Périphériques HID",
+      "note": "Manettes lues directement par le jeu.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "hid.dll"
+      ]
+    },
+    {
+      "id": "winhttp",
+      "category": "network",
+      "name": "WinHTTP",
+      "note": "Connexions des lanceurs et des jeux en ligne.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "winhttp.dll"
+      ]
+    },
+    {
+      "id": "wininet",
+      "category": "network",
+      "name": "WinINet",
+      "note": "Connexions Internet de Windows.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "wininet.dll",
+        "urlmon.dll"
+      ]
+    },
+    {
+      "id": "directplay",
+      "category": "network",
+      "name": "DirectPlay",
+      "note": "Parties en réseau des jeux DirectX 5 à 9.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "dplay.dll",
+        "dplayx.dll",
+        "dpnet.dll",
+        "dpnaddr.dll",
+        "dpnhpast.dll",
+        "dpnhupnp.dll",
+        "dpnlobby.dll",
+        "dpvoice.dll",
+        "dpwsockx.dll"
+      ]
+    },
+    {
+      "id": "winsock",
+      "category": "network",
+      "name": "Winsock",
+      "note": "Base de tous les échanges réseau.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "ws2_32.dll",
+        "wsock32.dll",
+        "mswsock.dll"
+      ]
+    },
+    {
+      "id": "iphelper",
+      "category": "network",
+      "name": "Réseau local",
+      "note": "Adresses, noms et partages du réseau.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "iphlpapi.dll",
+        "dnsapi.dll",
+        "netapi32.dll"
+      ]
+    },
+    {
+      "id": "schannel",
+      "category": "network",
+      "name": "Connexions sécurisées",
+      "note": "Chiffrement et certificats.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "schannel.dll",
+        "secur32.dll",
+        "crypt32.dll",
+        "bcrypt.dll",
+        "ncrypt.dll"
+      ]
+    },
+    {
+      "id": "gdiplus",
+      "category": "display",
+      "name": "GDI+",
+      "note": "Images et textes des lanceurs.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "gdiplus.dll"
+      ]
+    },
+    {
+      "id": "direct2d",
+      "category": "display",
+      "name": "Direct2D et DirectWrite",
+      "note": "Dessin et texte accélérés.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "d2d1.dll",
+        "dwrite.dll"
+      ]
+    },
+    {
+      "id": "dcomp",
+      "category": "display",
+      "name": "DirectComposition",
+      "note": "Assemblage des fenêtres récentes.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "dcomp.dll",
+        "dwmapi.dll"
+      ]
+    },
+    {
+      "id": "wic",
+      "category": "display",
+      "name": "Images (WIC)",
+      "note": "Lecture des images PNG, JPEG et autres.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "windowscodecs.dll",
+        "windowscodecsext.dll"
+      ]
+    },
+    {
+      "id": "richedit",
+      "category": "display",
+      "name": "Texte enrichi",
+      "note": "Riched20 et MSFTEdit.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "riched20.dll",
+        "riched32.dll",
+        "msftedit.dll"
+      ]
+    },
+    {
+      "id": "uniscribe",
+      "category": "display",
+      "name": "Uniscribe",
+      "note": "Écritures complexes, dont l'arabe.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "usp10.dll"
+      ]
+    },
+    {
+      "id": "comctl32",
+      "category": "display",
+      "name": "Contrôles Windows",
+      "note": "Boutons, listes et fenêtres de choix.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "comctl32.dll",
+        "comdlg32.dll"
+      ]
+    },
+    {
+      "id": "msxml",
+      "category": "system",
+      "name": "MSXML 3, 4 et 6",
+      "note": "Fichiers XML des jeux et des lanceurs.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "msxml.dll",
+        "msxml2.dll",
+        "msxml3.dll",
+        "msxml4.dll",
+        "msxml6.dll"
+      ]
+    },
+    {
+      "id": "mspatcha",
+      "category": "system",
+      "name": "MSPatchA et MSDelta",
+      "note": "Mises à jour des jeux.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "mspatcha.dll",
+        "msdelta.dll"
+      ]
+    },
+    {
+      "id": "scripts",
+      "category": "system",
+      "name": "VBScript et JScript",
+      "note": "Scripts des installeurs.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "vbscript.dll",
+        "jscript.dll"
+      ]
+    },
+    {
+      "id": "dotnet",
+      "category": "system",
+      "name": ".NET Framework et XNA",
+      "note": "Fournis par le composant Mono.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "mscoree.dll",
+        "fusion.dll"
+      ]
+    },
+    {
+      "id": "com",
+      "category": "system",
+      "name": "COM et OLE",
+      "note": "Liaison entre les programmes.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "ole32.dll",
+        "oleaut32.dll"
+      ]
+    },
+    {
+      "id": "wmi",
+      "category": "system",
+      "name": "WMI",
+      "note": "Informations sur l'ordinateur.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "wbemprox.dll",
+        "wbemdisp.dll"
+      ]
+    },
+    {
+      "id": "msi",
+      "category": "system",
+      "name": "Windows Installer",
+      "note": "Installeurs MSI.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "msi.dll",
+        "cabinet.dll"
+      ]
+    },
+    {
+      "id": "dbghelp",
+      "category": "system",
+      "name": "DbgHelp",
+      "note": "Rapports d'erreur des jeux.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "dbghelp.dll",
+        "imagehlp.dll"
+      ]
+    },
+    {
+      "id": "sdl2",
+      "category": "games",
+      "name": "SDL 2",
+      "note": "Fenêtre, son et manettes de nombreux jeux indépendants.",
+      "packages": [
+        "sdl2-x86",
+        "sdl2-x64"
+      ],
+      "detect": [
+        "sdl2"
+      ],
+      "files": [
+        "sdl2.dll"
+      ]
+    },
+    {
+      "id": "sdl2-image",
+      "category": "games",
+      "name": "SDL 2 Image",
+      "note": "Images des jeux SDL 2.",
+      "packages": [
+        "sdl2-image-x86",
+        "sdl2-image-x64"
+      ],
+      "detect": [
+        "sdl2_image"
+      ],
+      "files": [
+        "sdl2_image.dll",
+        "libavif-16.dll",
+        "libtiff-5.dll",
+        "libwebp-7.dll",
+        "libwebpdemux-2.dll"
+      ]
+    },
+    {
+      "id": "sdl2-mixer",
+      "category": "games",
+      "name": "SDL 2 Mixer",
+      "note": "Sons et musiques des jeux SDL 2.",
+      "packages": [
+        "sdl2-mixer-x86",
+        "sdl2-mixer-x64"
+      ],
+      "detect": [
+        "sdl2_mixer"
+      ],
+      "files": [
+        "sdl2_mixer.dll",
+        "libgme.dll",
+        "libogg-0.dll",
+        "libopus-0.dll",
+        "libopusfile-0.dll",
+        "libwavpack-1.dll",
+        "libxmp.dll"
+      ]
+    },
+    {
+      "id": "sdl2-ttf",
+      "category": "games",
+      "name": "SDL 2 TTF",
+      "note": "Polices des jeux SDL 2.",
+      "packages": [
+        "sdl2-ttf-x86",
+        "sdl2-ttf-x64"
+      ],
+      "detect": [
+        "sdl2_ttf"
+      ],
+      "files": [
+        "sdl2_ttf.dll"
+      ]
+    },
+    {
+      "id": "sdl2-net",
+      "category": "games",
+      "name": "SDL 2 Net",
+      "note": "Réseau des jeux SDL 2.",
+      "packages": [
+        "sdl2-net-x86",
+        "sdl2-net-x64"
+      ],
+      "detect": [
+        "sdl2_net"
+      ],
+      "files": [
+        "sdl2_net.dll"
+      ]
+    },
+    {
+      "id": "sdl3",
+      "category": "games",
+      "name": "SDL 3",
+      "note": "Successeur de SDL 2.",
+      "packages": [
+        "sdl3-x86",
+        "sdl3-x64"
+      ],
+      "detect": [
+        "sdl3"
+      ],
+      "files": [
+        "sdl3.dll"
+      ]
+    },
+    {
+      "id": "sdl",
+      "category": "games",
+      "name": "SDL 1.2",
+      "note": "Pour les jeux indépendants plus anciens.",
+      "packages": [
+        "sdl-1.2-x86",
+        "sdl-1.2-x64"
+      ],
+      "detect": [
+        "sdl1"
+      ],
+      "files": [
+        "sdl.dll"
+      ]
+    },
+    {
+      "id": "xgameruntime",
+      "category": "games",
+      "name": "Xbox Game Runtime",
+      "note": "Version libre, limitée : démarrage et tâches du jeu, sans compte ni boutique Xbox.",
+      "packages": [
+        "xgameruntime-x64"
+      ],
+      "detect": [
+        "xgameruntime"
+      ],
+      "files": [
+        "xgameruntime.dll"
+      ]
+    },
+    {
+      "id": "gameux",
+      "category": "games",
+      "name": "Explorateur de jeux",
+      "note": "Demandé par des jeux de l'époque de Windows Vista.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "gameux.dll"
       ]
     }
   ]

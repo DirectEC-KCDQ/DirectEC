@@ -280,13 +280,14 @@ impl Writer<'_> {
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(to_io)?;
             self.count_entry()?;
-            let Some(relative) = self.mapped(Path::new(entry.name()))? else {
+            let name = entry.name().replace('\\', "/");
+            let Some(relative) = self.mapped(Path::new(&name))? else {
                 continue;
             };
             if entry.is_symlink() {
                 return Err(Error::UnsafePath(entry.name().to_owned()));
             }
-            if entry.is_dir() {
+            if name.ends_with('/') {
                 fs::create_dir_all(self.resolve(&relative)?)?;
             } else {
                 let exec = entry.unix_mode().unwrap_or(0) & 0o111 != 0;
@@ -428,6 +429,27 @@ mod tests {
     fn paths_leaving_the_destination_are_refused() {
         for name in ["../evil", "/etc/evil", "a/../../evil", "a\\..\\evil"] {
             let (dir, result) = unpack(&tar_with(&[(name, Regular, "", b"x")]), Limits::default());
+            assert!(matches!(result, Err(Error::UnsafePath(_))), "{name}");
+            assert!(!dir.path().join("evil").exists());
+        }
+    }
+
+    #[test]
+    fn a_zip_with_the_separators_of_windows_is_read_and_still_checked() {
+        let unzip = |names: &[&str]| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for name in names {
+                let options = zip::write::SimpleFileOptions::default();
+                zip.start_file(*name, options).unwrap();
+                zip.write_all(b"x").unwrap();
+            }
+            unpack(&zip.finish().unwrap().into_inner(), Limits::default())
+        };
+        let (dir, result) = unzip(&["bin\\x64\\dxil.dll"]);
+        result.unwrap();
+        assert!(dir.path().join("out/bin/x64/dxil.dll").is_file());
+        for name in ["..\\evil", "a\\..\\..\\evil", "\\evil", "\\\\host\\evil"] {
+            let (dir, result) = unzip(&[name]);
             assert!(matches!(result, Err(Error::UnsafePath(_))), "{name}");
             assert!(!dir.path().join("evil").exists());
         }

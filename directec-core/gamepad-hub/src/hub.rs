@@ -77,7 +77,11 @@ impl Hub {
         let Some(current) = state.pads.get_mut(slot) else {
             return;
         };
-        if *current == pad {
+        let is_quiet = match (&pad, &*current) {
+            (Some(now), Some(sent)) => now.only_trembles(sent),
+            (now, sent) => now.is_none() && sent.is_none(),
+        };
+        if is_quiet {
             return;
         }
         current.clone_from(&pad);

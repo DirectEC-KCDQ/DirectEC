@@ -43,7 +43,7 @@ bash tools/verify.sh
 Эта команда проверяет заголовки лицензий, отсутствие секретов, публичный API, библиотеку шейдеров,
 форматирование, статический анализ, тесты и приложение Android вплоть до APK. Потребуются:
 
-- Rust с целью `aarch64-linux-android` и переменная
+- Rust с целями `aarch64-linux-android` и `x86_64-pc-windows-msvc` и переменная
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`, указывающая на clang из Android NDK;
 - JDK 21, Python 3 и переменная `ANDROID_HOME`, указывающая на Android SDK.
 

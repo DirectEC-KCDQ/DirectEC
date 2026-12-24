@@ -131,7 +131,7 @@ def assemble(cache, installed, root, media, package):
 
     profile = {
         "type": "Proton",
-        "versionName": manifest["version"],
+        "versionName": manifest["name"],
         "description": f"Wine of Proton, built by DirectEC from {manifest['source']['commit']}",
         "files": [],
         "wine": {"binPath": "bin", "libPath": "lib", "sharesFiles": True},

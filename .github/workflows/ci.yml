@@ -47,7 +47,7 @@ jobs:
       - name: Install Rust
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal \
-            --component clippy,rustfmt --target aarch64-linux-android
+            --component clippy,rustfmt --target aarch64-linux-android,x86_64-pc-windows-msvc
           rustup default "$RUST_VERSION"
       - name: Select the NDK linker
         run: |

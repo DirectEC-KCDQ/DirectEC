@@ -34,16 +34,20 @@ import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.CUSTOM
+import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CustomTranslation
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.PRESET
 import io.github.spetnaz971.directec.data.Setting
 import io.github.spetnaz971.directec.data.Translator
 import io.github.spetnaz971.directec.data.Volume
+import io.github.spetnaz971.directec.data.buildTraits
+import io.github.spetnaz971.directec.data.describeTraits
 import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.jsonOf
 import io.github.spetnaz971.directec.data.presetChange
 import io.github.spetnaz971.directec.data.text
+import io.github.spetnaz971.directec.data.titleOf
 import io.github.spetnaz971.directec.data.translationPresets
 import io.github.spetnaz971.directec.data.variablesOf
 import kotlinx.serialization.json.JsonElement
@@ -81,8 +85,14 @@ fun EngineScreen(model: AppModel, id: String) {
                 Panel(Modifier.fillMaxWidth(), title) {
                     Ruled(settings) { setting ->
                         key(setting.label) {
-                            SettingRow(model, setting, game, resolved, installed.orEmpty(), fresh) { changes ->
-                                model.change(game, changes.mapValues { (key, value) -> value.takeIf { key !in setting.keys || it != usual.settings[key] } })
+                            SettingRow(model, setting, game, resolved, usual, installed.orEmpty(), fresh) { changes ->
+                                val isAutomatic = (setting as? Setting.Choice)?.isAutomatic == true
+                                model.change(
+                                    game,
+                                    changes.mapValues { (key, value) ->
+                                        value.takeIf { isAutomatic || key !in setting.keys || it != usual.settings[key] }
+                                    },
+                                )
                             }
                         }
                     }
@@ -105,6 +115,7 @@ private fun SettingRow(
     setting: Setting,
     game: Game,
     resolved: Resolved,
+    usual: Resolved,
     installed: List<Component>,
     fresh: Set<String>,
     change: (Map<String, JsonElement?>) -> Unit,
@@ -122,10 +133,16 @@ private fun SettingRow(
                             set(if (it) setting.on else setting.off)
                         }, setting.help)
                     }
-                    is Setting.Component -> PickRow(
-                        setting.label, setting.help, versions(setting.kind, installed, fresh), resolved.value(key)?.contentOrNull,
-                        { set(JsonPrimitive(it)) }, isNew = { "${setting.kind}/$it" in fresh },
-                    )
+                    is Setting.Component -> {
+                        val catalog by model.setup.catalog.collectAsStateWithLifecycle()
+                        val traits = installed.filter { it.kind == setting.kind }.associate { it.id to it.traits }
+                        PickRow(
+                            setting.label, setting.help, versions(setting.kind, installed, fresh, catalog), resolved.value(key)?.contentOrNull,
+                            { set(JsonPrimitive(it)) }, isNew = { "${setting.kind}/$it" in fresh },
+                            detailOf = { describeTraits(traits[it].orEmpty()) },
+                            legend = buildTraits(traits.values.flatten()).map { it.explanation },
+                        )
+                    }
                     is Setting.Custom -> CustomRow(model, setting, game, resolved, change)
                     else -> {
                         Text(setting.label, style = MaterialTheme.typography.titleMedium)
@@ -139,7 +156,7 @@ private fun SettingRow(
             is Setting.Choice -> {
                 val automatic = setting.options.first().first.takeIf { setting.isAutomatic }
                 val selected = automatic?.takeIf { key !in game.player } ?: setting.keys.map { resolved.value(it) }
-                Choice(setting.options, selected, { values ->
+                Choice(setting.optionsFor(usual.settings), selected, { values ->
                     change(
                         when {
                             key == PRESET -> presetChange(resolved.settings, values.single()?.content.orEmpty())
@@ -175,10 +192,10 @@ private fun choices(setting: Setting): Array<String> = when (setting) {
     else -> emptyList()
 }.toTypedArray()
 
-private fun versions(kind: String, installed: List<Component>, fresh: Set<String>): List<Pair<String, String>> = buildList {
+private fun versions(kind: String, installed: List<Component>, fresh: Set<String>, catalog: Catalog): List<Pair<String, String>> = buildList {
     add("" to tr("Automatique"))
     if (kind == "gpu-driver") add("system" to tr("Pilote du téléphone"))
-    installed.filter { it.kind == kind }.sortedByDescending { it.key in fresh }.mapTo(this) { it.id to tr(it.version) }
+    installed.filter { it.kind == kind }.sortedByDescending { it.key in fresh }.mapTo(this) { it.id to catalog.titleOf(it) }
 }
 
 @Composable

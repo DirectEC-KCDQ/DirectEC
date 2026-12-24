@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -68,10 +67,11 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
         if (!status.isInstalled) item { InstallSteam(model, start) }
         if (status.isInstalled) item {
             Panel(Modifier.fillMaxWidth()) {
+                SteamLogo(28.dp, Modifier.padding(bottom = 6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Big Picture", { model.openSteam(true, start = start) }, isMain = true, icon = R.drawable.ic_play)
                     ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start = start) })
-                    ActionButton(tr("Téléchargements"), { model.openSteam(false, "downloads", start) })
+                    ActionButton(tr("Téléchargements"), { model.open(Screen.Downloads) })
                     ActionButton(tr("Boutique"), { model.openSteam(false, "store", start) })
                 }
                 byKey[Order.SteamClient.key]?.let {
@@ -79,12 +79,11 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                             Text(tr("Préparation de Steam"), style = MaterialTheme.typography.titleMedium)
-                            DownloadProgress(it.state)
+                            DownloadProgress(it)
                         }
                         DownloadActions(model, it)
                     }
                 }
-                Help(tr("Au premier lancement, Steam demande aussi ta connexion dans sa fenêtre."))
             }
         }
         if (status.isInstalled) item { SteamOptions(model) }
@@ -93,6 +92,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
             val app = entry.app
             SteamRow(model, entry, games.find { it.isFromSteam && it.steamApp == app.id }, owned.find { it.id == app.id }, byKey[steamKey(app.id)])
         }
+        if (status.isInstalled) item { BigPictureOptions(model) }
         item(key = "account") { SteamAccountPanel(model) }
         val present = status.apps.map { it.app.id }.toSet()
         val others = owned.filter { it.id !in present && it.folder.isNotEmpty() }
@@ -120,19 +120,32 @@ private fun SteamOptions(model: AppModel) {
 }
 
 @Composable
+private fun BigPictureOptions(model: AppModel) {
+    val options by model.preferences.options.collectAsStateWithLifecycle()
+    Panel(Modifier.fillMaxWidth(), "Big Picture") {
+        Choice(
+            listOf(0 to tr("Écran"), 1080 to "1080p", 900 to "900p", 720 to "720p"), options.bigPictureLines,
+            { lines -> model.preferences.change { it.copy(bigPictureLines = lines) } },
+        )
+        Help(tr("Résolution vue par les jeux lancés depuis Big Picture. Une valeur plus basse allège le GPU."))
+    }
+}
+
+@Composable
 private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
     val received by model.steamDownload.collectAsStateWithLifecycle()
     InstallStore(
-        tr("Installer Steam"),
+        { SteamLogo(28.dp, Modifier.padding(bottom = 6.dp)) },
         tr("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud."),
-        received, R.drawable.ic_steam, { model.installSteam(start) },
+        received, { model.installSteam(start) },
         tr("Facultatif. Steam n'est pas requis pour les autres jeux."),
     )
 }
 
 @Composable
-internal fun InstallStore(title: String, text: String, received: Long?, @DrawableRes icon: Int, install: () -> Unit, help: String) =
-    Panel(Modifier.fillMaxWidth(), title) {
+private fun InstallStore(title: @Composable () -> Unit, text: String, received: Long?, install: () -> Unit, help: String) =
+    Panel(Modifier.fillMaxWidth()) {
+        title()
         Text(text)
         received?.let {
             Text(tr("{0} reçus", readableSize(it)))
@@ -140,7 +153,7 @@ internal fun InstallStore(title: String, text: String, received: Long?, @Drawabl
         }
         ActionButton(
             if (received == null) tr("Installer") else tr("Téléchargement…"),
-            install, isMain = true, isEnabled = received == null, icon = icon,
+            install, isMain = true, isEnabled = received == null,
         )
         Help(help)
     }
@@ -162,7 +175,7 @@ private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?, owned: Ste
             FileCover(model.covers, app.name, entry.picture, Modifier.width(56.dp).aspectRatio(COVER_RATIO).clip(MaterialTheme.shapes.small))
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 Text(app.name, style = MaterialTheme.typography.titleMedium)
-                if (download != null) DownloadProgress(download.state) else SteamFacts(app, owned)
+                if (download != null) DownloadProgress(download) else SteamFacts(app, owned)
                 if (download == null && isNarrow) Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(12.dp)) { actions() }
             }
             when {

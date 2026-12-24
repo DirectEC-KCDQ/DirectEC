@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const VRAM_CHOICES_MB: [u32; 4] = [2048, 4096, 8192, 12288];
+pub const VRAM_CHOICES_MB: [u32; 5] = [2048, 4096, 6144, 8192, 12288];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -116,6 +116,7 @@ pub struct Settings {
     pub translation_base: TranslationPreset,
     pub translation_env: BTreeMap<String, String>,
     pub force_ssbs: Tristate,
+    pub exclusive_screen: bool,
 
     pub wine: String,
     pub dxvk: String,
@@ -154,11 +155,38 @@ pub struct Settings {
     pub modules: BTreeMap<String, bool>,
     pub dll_overrides: BTreeMap<String, String>,
     pub arguments: String,
+    pub engine_arguments: String,
     pub env: BTreeMap<String, String>,
     pub language: String,
+
+    pub steam_safe_mode: bool,
+    pub steam_cloud: bool,
+    pub steam_offline: bool,
 }
 
 impl Settings {
+    pub fn play_safe(&mut self) {
+        let usual = Self::default();
+        self.translation_preset = TranslationPreset::Compatible;
+        self.translation_env.clear();
+        self.gpu_turbo = false;
+        self.frame_gen = usual.frame_gen;
+        self.upscaler = usual.upscaler;
+        self.dlss = usual.dlss;
+        for component in [
+            &mut self.wine,
+            &mut self.dxvk,
+            &mut self.vkd3d,
+            &mut self.d7vk,
+            &mut self.fex,
+            &mut self.wowbox64,
+            &mut self.box64ec,
+            &mut self.gpu_driver,
+        ] {
+            component.clear();
+        }
+    }
+
     pub fn translation_start(&self) -> TranslationPreset {
         match (self.translation_preset, self.translation_base) {
             (TranslationPreset::Custom, TranslationPreset::Custom) => TranslationPreset::Stable,
@@ -181,6 +209,7 @@ impl Default for Settings {
             translation_base: TranslationPreset::Stable,
             translation_env: BTreeMap::new(),
             force_ssbs: Tristate::Auto,
+            exclusive_screen: true,
             wine: String::new(),
             dxvk: String::new(),
             vkd3d: String::new(),
@@ -213,8 +242,12 @@ impl Default for Settings {
             modules: BTreeMap::new(),
             dll_overrides: BTreeMap::new(),
             arguments: String::new(),
+            engine_arguments: String::new(),
             env: BTreeMap::new(),
             language: String::new(),
+            steam_safe_mode: false,
+            steam_cloud: true,
+            steam_offline: false,
         }
     }
 }

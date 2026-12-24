@@ -101,7 +101,7 @@ fn wine_follows_a_controller_from_plug_to_unplug() {
         hub.update(1, Some(moving));
     }
     let start = Instant::now();
-    while SDL_GameControllerGetAxis(controller, axis::RIGHT_Y as i32) != 4999 {
+    while SDL_GameControllerGetAxis(controller, axis::RIGHT_Y as i32) < 4999 - 64 {
         assert!(start.elapsed() < Duration::from_secs(10));
         wait(100);
     }

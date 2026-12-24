@@ -3,21 +3,34 @@
 package io.github.spetnaz971.directec
 
 import android.app.Application
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.EpicProduct
+import io.github.spetnaz971.directec.core.EpicStart
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Language
+import io.github.spetnaz971.directec.core.SessionRequest
 import io.github.spetnaz971.directec.core.SignInGuard
 import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.StoreSession
+import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.Advance
 import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.DownloadState
 import io.github.spetnaz971.directec.data.Downloads
+import io.github.spetnaz971.directec.data.EPIC_SIGN_IN
+import io.github.spetnaz971.directec.data.EpicAccount
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamAccount
 import io.github.spetnaz971.directec.data.Vault
+import io.github.spetnaz971.directec.data.epicCodeOf
+import io.github.spetnaz971.directec.data.isEndOfEpicSignIn
+import io.github.spetnaz971.directec.data.pastedEpicCode
+import io.github.spetnaz971.directec.session.complete
+import io.github.spetnaz971.directec.ui.pageOf
 import java.io.File
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +43,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -88,6 +107,35 @@ class StoresTest {
     }
 
     @Test
+    fun `only a game of Steam is started with who plays`() = within {
+        val vault = vault()
+        fun request(target: String) =
+            SessionRequest(json.decodeFromString(target), JsonObject(emptyMap()), "steam", "id", "Adreno (TM) 840")
+        suspend fun player(target: String) = json.parseToJsonElement(complete(request(target), vault, true)).jsonObject["player"]
+
+        val game = """{"type":"steam","big_picture":false,"app_id":480}"""
+        assertEquals(JsonNull, player(game))
+        vault.write("steam", """{"account":"otter","token":"a-very-secret-token"}""")
+        assertEquals(json.parseToJsonElement("""{"account":"otter","token":"a-very-secret-token"}"""), player(game))
+        assertEquals(JsonNull, player("""{"type":"steam","big_picture":true,"app_id":null}"""))
+        assertEquals(JsonNull, player("""{"type":"program","folder":"/otter","executable":"otter.exe"}"""))
+        assertFalse("secret" in json.encodeToString(request(game)))
+    }
+
+    @Test
+    fun `a phone without network starts the games of Steam without it`() = within {
+        val vault = vault()
+        suspend fun isOffline(target: String, hasNetwork: Boolean): JsonElement? {
+            val request = SessionRequest(json.decodeFromString(target), JsonObject(emptyMap()), "steam", "id", "Adreno (TM) 840")
+            return json.parseToJsonElement(complete(request, vault, hasNetwork)).jsonObject["settings"]!!.jsonObject["steam_offline"]
+        }
+        val game = """{"type":"steam","big_picture":false,"app_id":480}"""
+        assertEquals(JsonPrimitive(true), isOffline(game, false))
+        assertNull(isOffline(game, true))
+        assertNull(isOffline("""{"type":"program","folder":"/otter","executable":"otter.exe"}""", false))
+    }
+
+    @Test
     fun `the player signs in with the application of Steam, once`() = within {
         val first = account()
         first.open()
@@ -117,6 +165,26 @@ class StoresTest {
         second.leave()
         assertEquals(SignIn.Out, second.state.value)
         assertEquals(emptyList<File>(), folder.root.walk().filter { it.isFile }.toList())
+    }
+
+    @Test
+    fun `the client of Valve opens with the account, until the player leaves`() = within {
+        val nobody = account()
+        nobody.handOver(Language.French)
+        nobody.leave()
+        assertFalse(backend.calls.any { it == "steam/hand-over" || it == "steam/forget" })
+
+        vault().write("steam", """{"account":"otter","token":"t"}""")
+        val account = account()
+        account.handOver(Language.French)
+        assertEquals(1, backend.calls.count { it == "steam/hand-over" })
+        backend.refusals["steam/hand-over"] = "io"
+        account.handOver(Language.French)
+        assertEquals(SignIn.In("otter"), account.state.value)
+        backend.refusals["steam/forget"] = "io"
+        account.leave()
+        assertTrue("steam/forget" in backend.calls)
+        assertEquals(SignIn.Out, account.state.value)
     }
 
     @Test
@@ -155,6 +223,96 @@ class StoresTest {
         assertEquals("sign-in-expired", refusal { account.refresh(Language.French) })
         assertEquals(SignIn.Out, account.state.value)
         assertNull(vault().read("steam"))
+    }
+
+    private fun epicAccount() = EpicAccount(core, vault(), File(folder.root, "epic.json"))
+
+    @Test
+    fun `the page of Epic ends on a code`() {
+        assertTrue(isEndOfEpicSignIn("https://www.epicgames.com/id/api/redirect?clientId=1&responseType=code"))
+        for (other in listOf(
+            EPIC_SIGN_IN, "http://www.epicgames.com/id/api/redirect", "https://www.epicgames.com.example.org/id/api/redirect",
+            "https://example.org/id/api/redirect", "https://www.epicgames.com/id/login", "not an address",
+        )) assertFalse(other, isEndOfEpicSignIn(other))
+        fun given(text: String) = JsonPrimitive(text).toString()
+        assertEquals("0123abcd", epicCodeOf(given("""{"redirectUrl":"https://localhost/","authorizationCode":"0123abcd","sid":null}""")))
+        for (text in listOf("""{"authorizationCode":null}""", """{"authorizationCode":""}""", "{}", "[]", "Sorry")) assertNull(text, epicCodeOf(given(text)))
+        assertNull(epicCodeOf("null"))
+    }
+
+    @Test
+    fun `the code may come from a browser`() {
+        val code = "0123456789abcdef0123456789abcdef"
+        for (text in listOf(
+            """{"warning":"Do not share it","redirectUrl":"https://localhost/","authorizationCode":"$code","sid":null}""",
+            "{\n  \"authorizationCode\" : \"$code\"\n}", " $code\n", "\"$code\"",
+        )) assertEquals(text, code, pastedEpicCode(text))
+        for (text in listOf("", "hello", """{"authorizationCode":null}""", EPIC_SIGN_IN, "$code $code")) assertNull(text, pastedEpicCode(text))
+    }
+
+    @Test
+    fun `the page of Epic knows the height of its window`() {
+        val page = pageOf(ApplicationProvider.getApplicationContext(), {}, {}, {})
+        assertEquals(MATCH_PARENT, page.layoutParams.width)
+        assertEquals(MATCH_PARENT, page.layoutParams.height)
+        page.destroy()
+    }
+
+    @Test
+    fun `the player signs in to Epic once, and each authorisation is used once`() = within {
+        val first = epicAccount()
+        first.open()
+        assertEquals(SignIn.Out, first.state.value)
+        assertEquals("sign-in-expired", refusal { first.ready() })
+        first.signIn("0123abcd")
+        assertEquals(SignIn.In("Otter"), first.state.value)
+        backend.epicGames = """[{"app":"Kestrel","namespace":"n","item":"i","name":"Alan Wake 2","version":"1","folder":"AlanWake2"}]"""
+        first.refresh(Language.French)
+        assertEquals(listOf("Alan Wake 2"), first.games.value.map { it.name })
+
+        val second = epicAccount()
+        second.open()
+        assertEquals(SignIn.In("Otter") to 1, second.state.value to second.games.value.size)
+        backend.renewal = epicSession("refresh-two")
+        assertEquals("refresh-two", second.ready().refresh)
+        assertEquals("refresh-two", second.ready().refresh)
+        assertEquals("refresh-two", first.ready().refresh)
+        folder.root.walk().filter { it.isFile }.forEach { assertFalse(it.name, "refresh-" in it.readText()) }
+        assertFalse("refresh-" in "${second.ready()}")
+
+        second.leave()
+        assertTrue("epic/sign-out" in backend.calls)
+        assertEquals(SignIn.Out, second.state.value)
+        assertEquals(emptyList<File>(), folder.root.walk().filter { it.isFile }.toList())
+    }
+
+    @Test
+    fun `an account Epic no longer knows signs in again, a phone without network does not`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        val alone = EpicProduct("Fish", "n", "i", "Fish", "1", "Fish", isOffline = true)
+        backend.refusals["epic/renew"] = "offline"
+        account.prepare(alone)
+        assertEquals("offline", refusal { account.prepare(alone.copy(isOffline = false)) })
+        assertEquals(SignIn.In("Otter"), account.state.value)
+        backend.refusals["epic/renew"] = "sign-in-expired"
+        assertEquals("sign-in-expired", refusal { account.prepare(alone) })
+        assertEquals(SignIn.Out, account.state.value)
+        account.prepare(alone)
+        assertEquals("sign-in-expired", refusal { account.prepare(alone.copy(isOffline = false)) })
+    }
+
+    @Test
+    fun `a game of Epic is started with who plays`() = within {
+        val vault = vault()
+        val epic = EpicStart(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish"), "-window", "fr")
+        val request = SessionRequest(JsonObject(emptyMap()), JsonObject(emptyMap()), "epic-Fish", "id", "Adreno (TM) 840", epic = epic)
+        suspend fun sent(hasNetwork: Boolean) = json.parseToJsonElement(complete(request, vault, hasNetwork)).jsonObject.getValue("epic").jsonObject
+        assertEquals(JsonNull to JsonPrimitive(true), sent(false).let { it["session"] to it["is_offline"] })
+        vault.write("epic", epicSession("refresh-one"))
+        assertEquals("refresh-one", sent(true).getValue("session").jsonObject["refresh"]?.jsonPrimitive?.content)
+        assertEquals(JsonPrimitive(false), sent(true)["is_offline"])
+        assertFalse("secret" in json.encodeToString(request))
     }
 
     private suspend fun waitForCalls(method: String, count: Int) {
@@ -197,15 +355,19 @@ class StoresTest {
 
     @Test
     fun `downloads come one after the other and show how far they are`() = downloading { downloads, turns ->
-        backend.progress = """{"stage":"downloading","bytes":1000,"total":4000}"""
+        fun advance() = downloads.list.value.first { it.order == game(1) }.advance
+        backend.progress = """{"stage":"downloading","bytes":1000,"total":4000,"received":0,"written":1500,"size":9000}"""
         downloads.start(game(1))
         downloads.start(game(2))
         downloads.waitFor(game(1)) { it is DownloadState.Running }
         assertEquals(DownloadState.Waiting, downloads.stateOf(game(2)))
-        backend.progress = """{"stage":"downloading","bytes":3000,"total":4000}"""
-        downloads.waitFor(game(1)) { it is DownloadState.Running && it.bytes == 3000L && it.speed > 0 }
-        backend.progress = """{"stage":"verifying","bytes":100,"total":4000}"""
-        downloads.waitFor(game(1)) { it is DownloadState.Running && it.isChecking && it.bytes == 100L }
+        assertEquals(Advance(1000, 4000, 1500, 9000), advance())
+        backend.progress = """{"stage":"downloading","bytes":3000,"total":4000,"received":2000,"written":5000,"size":9000}"""
+        downloads.waitFor(game(1)) { it is DownloadState.Running && it.speed > 0 }
+        assertEquals(Advance(3000, 4000, 5000, 9000), advance())
+        backend.progress = """{"stage":"verifying","bytes":0,"total":4000,"received":0,"written":100,"size":9000}"""
+        downloads.waitFor(game(1)) { it is DownloadState.Running && it.isChecking }
+        assertEquals(100L, advance().written)
         turns.end(game(1))
         downloads.waitFor(game(1)) { it == null }
         turns.end(game(2))
@@ -258,24 +420,41 @@ class StoresTest {
     }
 
     @Test
-    fun `unfinished downloads are found again, paused`() {
+    fun `unfinished downloads go on once DirectEC is open again`() {
+        val file = File(folder.root, "downloads.json")
+        suspend fun waitForFile(isExpected: (String) -> Boolean) {
+            while (!isExpected(file.takeIf { it.exists() }?.readText().orEmpty())) delay(20)
+        }
+        backend.progress = """{"stage":"downloading","bytes":1000,"total":4000,"received":1000,"written":1500,"size":9000}"""
         downloading { downloads, _ ->
             downloads.start(Order.SteamClient)
             downloads.start(game(1))
             downloads.start(game(2))
+            downloads.start(game(3))
+            downloads.waitFor(Order.SteamClient) { it is DownloadState.Running }
+            downloads.pause(game(1).key)
             downloads.forget(game(2).key)
-            while ("Game 2" in File(folder.root, "downloads.json").takeIf { it.exists() }?.readText().orEmpty().ifEmpty { "Game 2" }) {
-                delay(20)
-            }
+            waitForFile { "Game 3" in it && "Game 2" !in it && "\"isPaused\":true" in it }
         }
         downloading { downloads, turns ->
-            assertEquals(
-                listOf(Order.SteamClient.key to DownloadState.Paused, "steam-1" to DownloadState.Paused),
-                downloads.list.value.map { it.order.key to it.state },
+            val expected = listOf(
+                Order.SteamClient.key to DownloadState.Waiting, "steam-1" to DownloadState.Paused, "steam-3" to DownloadState.Waiting,
             )
+            assertEquals(expected, downloads.list.value.map { it.order.key to it.state })
+            assertEquals(4000L, downloads.list.value.first().advance.toReceive)
             assertEquals(emptyList<String>(), turns.started)
+            turns.end(Order.SteamClient)
+            turns.end(game(3))
+            downloads.resume()
+            downloads.waitFor(game(3)) { it == null }
+            assertEquals(listOf(Order.SteamClient.key, "steam-3"), turns.started)
+            assertEquals(DownloadState.Paused, downloads.stateOf(game(1)))
         }
-        File(folder.root, "downloads.json").writeText("damaged")
+        file.writeText("""[{"type":"steam-client"},{"type":"steam-game","game":{"id":1,"name":"Game 1"}}]""")
+        downloading { downloads, _ ->
+            assertEquals(listOf(DownloadState.Paused, DownloadState.Paused), downloads.list.value.map(Download::state))
+        }
+        file.writeText("damaged")
         downloading { downloads, _ -> assertEquals(emptyList<Download>(), downloads.list.value) }
     }
 

@@ -13,7 +13,7 @@ mod settings;
 
 pub use artwork::{find_background, find_cover};
 pub use game::{anti_cheats_in, inspect, AntiCheat, Engine, GameReport, GraphicsApi};
-pub use library::{find_executables, Executable};
+pub use library::{find_executables, find_installed, Executable};
 pub use pe::{is_arm64ec, Arch, PeError, PeInfo};
 pub use profile::{Decision, GpuFamily, Hardware, ProfileDb, ProfileError, Resolved};
 pub use resources::{icon, product_name};

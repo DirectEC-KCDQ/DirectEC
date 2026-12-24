@@ -31,6 +31,14 @@ enum class KeyboardLayout(val code: String, private val french: String) {
     val label: String get() = tr(french)
 }
 
+enum class Timbre(private val french: String) {
+    Prism("Prisme"),
+    Velvet("Velours"),
+    ;
+
+    val label: String get() = tr(french)
+}
+
 enum class Rotation(private val french: String) {
     System("Automatique"),
     Vertical("Vertical"),
@@ -65,9 +73,12 @@ data class Options(
     val playsSounds: Boolean = true,
     val playsPadSounds: Boolean = true,
     val playsDownloadSound: Boolean = true,
+    val timbre: Timbre = Timbre.Prism,
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
+    val bigPictureLines: Int = 0,
     val announcesAchievements: Boolean = true,
     val staysCurrent: Boolean = true,
+    val warnsOfProblems: Boolean = true,
     val wallpaper: Wallpaper = Wallpaper.Panes,
     val movesWallpaper: Boolean = true,
 )
@@ -99,9 +110,12 @@ class Preferences(context: Context) {
             putBoolean("sounds", options.playsSounds)
             putBoolean("pad-sounds", options.playsPadSounds)
             putBoolean("download-sound", options.playsDownloadSound)
+            putString("timbre", options.timbre.name)
             putString("steam-speed", options.steamSpeed.name)
+            putInt("big-picture-lines", options.bigPictureLines)
             putBoolean("achievements", options.announcesAchievements)
             putBoolean("automatic-updates", options.staysCurrent)
+            putBoolean("problem-alerts", options.warnsOfProblems)
             putString("wallpaper", options.wallpaper.name)
             putBoolean("moving-wallpaper", options.movesWallpaper)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
@@ -125,9 +139,12 @@ class Preferences(context: Context) {
             playsSounds = store.getBoolean("sounds", default.playsSounds),
             playsPadSounds = store.getBoolean("pad-sounds", default.playsPadSounds),
             playsDownloadSound = store.getBoolean("download-sound", default.playsDownloadSound),
+            timbre = Timbre.entries.find { it.name == store.getString("timbre", null) } ?: default.timbre,
+            bigPictureLines = store.getInt("big-picture-lines", default.bigPictureLines),
             steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
             announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
             staysCurrent = store.getBoolean("automatic-updates", default.staysCurrent),
+            warnsOfProblems = store.getBoolean("problem-alerts", default.warnsOfProblems),
             wallpaper = Wallpaper.entries.find { it.name == store.getString("wallpaper", null) } ?: default.wallpaper,
             movesWallpaper = store.getBoolean("moving-wallpaper", default.movesWallpaper),
         )

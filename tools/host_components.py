@@ -35,7 +35,7 @@ appartient à ses auteurs et garde sa licence.
   DirectEC : ses correctifs et ses outils sont dans son archive `*-source.tar.gz`.
 - Les fichiers `*-notices.txt` reprennent les licences des auteurs.
 - Les fichiers `*-source.tar.gz` sont le code source complet des composants sous LGPL ;
-  `runtime-libs-1` est celui des bibliothèques contenues dans l'application.
+  `RuntimeLibs-1.0-DirectEC` est celui des bibliothèques contenues dans l'application.
 """
 
 
@@ -188,8 +188,10 @@ def main() -> int:
             notes.write_text(NOTES, encoding="utf-8", newline="\n")
             run("gh", "release", "create", HOSTED_TAG, "-R", REPOSITORY, "--latest=false",
                 "--title", "Composants", "--notes-file", str(notes))
+        shown = {e["url"].removeprefix(HOST): e["name"] for e in catalog["components"] if "origin" not in e}
         for file in files:
-            run("gh", "release", "upload", HOSTED_TAG, str(file), "-R", REPOSITORY)
+            label = f"#{shown[file.name]}" if file.name in shown else ""
+            run("gh", "release", "upload", HOSTED_TAG, f"{file}{label}", "-R", REPOSITORY)
         received = hosted_files() or {}
         for file in files:
             require(received.get(file.name) == digest(file), f"{file.name}: damaged by the upload")

@@ -20,7 +20,16 @@ sealed interface Setting {
         override val help: String,
         val options: List<Pair<List<JsonPrimitive>, String>>,
         val isAutomatic: Boolean = false,
-    ) : Setting
+        private val usual: String? = null,
+    ) : Setting {
+        fun optionsFor(settings: JsonObject): List<Pair<List<JsonPrimitive>, String>> {
+            if (!isAutomatic) return options
+            val (automatic, name) = options.first()
+            val given = keys.map { settings[it] }
+            val value = options.drop(1).find { it.first == given }?.second ?: usual ?: return options
+            return listOf(automatic to "$name · $value") + options.drop(1)
+        }
+    }
 
     class Toggle(
         key: String,
@@ -65,12 +74,13 @@ private fun choice(key: String, label: String, help: String, vararg options: Pai
     options.map { (value, name) -> listOf(primitive(value)) to name },
 )
 
-private fun automatic(key: String, label: String, help: String, automatic: Any, vararg options: Pair<Any, String>) = Setting.Choice(
+private fun automatic(key: String, label: String, help: String, automatic: Any, vararg options: Pair<Any, String>, usual: String? = null) = Setting.Choice(
     listOf(key),
     label,
     help,
     listOf(listOf(primitive(automatic)) to tr("Automatique")) + options.map { (value, name) -> listOf(primitive(value)) to name },
     isAutomatic = true,
+    usual = usual,
 )
 
 private fun primitive(value: Any): JsonPrimitive = when (value) {
@@ -196,7 +206,7 @@ val engineSettings get() = listOf(
                 "vram_limit_mb",
                 tr("Mémoire vidéo annoncée"),
                 tr("Quantité de mémoire vidéo visible par le jeu. Une valeur trop basse peut empêcher son démarrage."),
-                0, 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 12288 to tr("12 Go"),
+                0, 2048 to tr("2 Go"), 4096 to tr("4 Go"), 6144 to tr("6 Go"), 8192 to tr("8 Go"), 12288 to tr("12 Go"),
             ),
             Setting.Toggle(
                 "ubwc",
@@ -258,6 +268,7 @@ val engineSettings get() = listOf(
                 tr("Sortie audio"),
                 tr("AAudio : latence la plus faible. OpenSL ES : à essayer si le son grésille. DirectAudio : pilote fourni avec Proton."),
                 "auto", "alsa-bridge" to "AAudio", "open-sl" to "OpenSL ES", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
+                usual = "AAudio",
             ),
             automatic(
                 "audio_buffer_ms",

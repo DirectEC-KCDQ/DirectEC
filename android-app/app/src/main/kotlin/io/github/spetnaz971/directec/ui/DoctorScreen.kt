@@ -45,6 +45,7 @@ import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.DoctorState
 import io.github.spetnaz971.directec.data.DoctorWork
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.readableVersion
 
 private const val SHOWN_GAMES = 8
 
@@ -220,7 +221,7 @@ private fun nameOf(key: String, label: String, files: List<String>, catalog: Lis
         label.isNotEmpty() -> tr(label)
         value == "system" -> tr("Pilote du téléphone")
         key.startsWith("module=") -> tr("Installer {0}", modules.find { it.id == value }?.let { tr(it.name) } ?: value)
-        else -> tr("Passer à {0}", catalog.find { it.id == value }?.let { tr(it.name) } ?: value)
+        else -> tr("Passer à {0}", catalog.find { it.id == value }?.let { tr(it.name) } ?: readableVersion(key.substringBefore('=').replace('_', '-'), value))
     }
 }
 

@@ -97,6 +97,12 @@ fun comparable(name: String): String = Normalizer.normalize(name, Normalizer.For
     .replace("&", "and")
     .filter { it.isLetterOrDigit() }
 
+suspend fun epicPicture(address: String, fetch: (String) -> ByteArray = ::fetchPublic): ByteArray {
+    if (!address.startsWith("https://")) throw IOException("not a safe address")
+    val size = if ('?' in address) "" else "?h=720&w=540&resize=1"
+    return withContext(Dispatchers.IO) { fetch(address + size) }
+}
+
 private fun fetchPublic(url: String): ByteArray {
     val connection = URI(url).toURL().openConnection() as HttpURLConnection
     try {
@@ -104,7 +110,7 @@ private fun fetchPublic(url: String): ByteArray {
         connection.readTimeout = TIMEOUT_MS
         connection.setRequestProperty("User-Agent", "DirectEC")
         if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-            throw IOException("Steam answered ${connection.responseCode}")
+            throw IOException("the store answered ${connection.responseCode}")
         }
         if (connection.contentLengthLong > LARGEST_ANSWER) throw IOException("the answer is too large")
         return connection.inputStream.use { it.readBytes() }

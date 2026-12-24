@@ -18,6 +18,7 @@
 
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <queries>
@@ -65,6 +66,23 @@
             android:theme="@style/DirectEC.Game"
             android:windowSoftInputMode="adjustNothing"
             tools:ignore="DiscouragedApi" />
+
+        <activity
+            android:name=".session.PadActivity"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:process=":flux"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/controllers" />
+        </activity>
 
         <provider
             android:name=".session.FluxProvider"

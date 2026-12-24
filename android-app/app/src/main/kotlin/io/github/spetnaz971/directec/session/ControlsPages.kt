@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.session
 
-import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -34,13 +33,6 @@ import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
 import kotlin.math.roundToInt
-
-private val keys get() = listOf(
-    tr("Échap") to listOf(KeyEvent.KEYCODE_ESCAPE),
-    tr("Entrée") to listOf(KeyEvent.KEYCODE_ENTER),
-    "Tab" to listOf(KeyEvent.KEYCODE_TAB),
-    tr("Alt + Entrée") to listOf(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ENTER),
-)
 
 @Composable
 internal fun CommandsPage(state: SidebarState, actions: SessionActions) {
@@ -109,20 +101,21 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
         }
         if (controls.rumble != RumbleTarget.Off) {
             SliderRow(tr("Force des vibrations"), controls.rumbleStrength, 10..100, 10, { change(controls.copy(rumbleStrength = it)) })
-            RumbleTest(controls.rumble, pads, actions.controls.testRumble)
+            RumbleTest(state, pads, actions.controls)
         }
     }
     Section(layout, Part.Keyboard) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(tr("Clavier à l'écran"), actions.openKeyboard)
             ActionButton(tr("Coller le texte du téléphone"), actions.paste)
-            for ((name, keys) in keys) ActionButton(name, { actions.press(keys) })
         }
+        Help(tr("Le clavier s'ouvre seul quand tu touches une zone de texte."))
     }
 }
 
 @Composable
-private fun RumbleTest(target: RumbleTarget, pads: List<Peripheral>, test: () -> Unit) {
+private fun RumbleTest(state: SidebarState, pads: List<Peripheral>, actions: ControlActions) {
+    val target = state.controls.rumble
     val onController = target.usesController && pads.any { it.vibrates }
     val onPhone = if (pads.isEmpty()) target.usesPhone(false) else pads.any { target.usesPhone(it.vibrates) }
     val text = when {
@@ -130,7 +123,12 @@ private fun RumbleTest(target: RumbleTarget, pads: List<Peripheral>, test: () ->
         onPhone -> tr("Tester le téléphone")
         else -> tr("Tester la manette")
     }
-    ActionButton(text, test, isEnabled = onController || onPhone)
+    ActionButton(text, actions.testRumble, isEnabled = onController || onPhone)
+    if (state.canAllowRumble && target.usesController) {
+        Help(tr("DirectEC peut faire vibrer cette manette, avec ton accord. Coche « Toujours ouvrir » pour ne donner cet accord qu'une fois."))
+        ActionButton(tr("Activer les vibrations"), actions.allowRumble)
+        return
+    }
     if (onController || target != RumbleTarget.Controller && target != RumbleTarget.Both) return
     Help(if (pads.isEmpty()) tr("Aucune manette connectée.") else tr("Cette manette ne propose pas de vibrations à Android."))
 }

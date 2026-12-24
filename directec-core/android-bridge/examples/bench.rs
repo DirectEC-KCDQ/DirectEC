@@ -87,6 +87,7 @@ mod android {
             keyboard: "fr".into(),
             language: "fr-FR".into(),
             dns: vec!["127.0.0.53".into()],
+            is_developer: false,
         };
         phone.complete(&mut request.settings);
         let layout = core.layout().clone();
@@ -106,6 +107,7 @@ mod android {
             target: request.target,
             build: request.build,
             panel: PANEL,
+            player: None,
         };
         let (width, height) = monitor_size(&launch.settings, PANEL);
         let monitor = Monitor {

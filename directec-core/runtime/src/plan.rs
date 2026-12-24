@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
+use crate::clients::ClientOptions;
 use crate::code_cache::CodeCache;
 use crate::environment::{self, Env};
 use crate::layout::Layout;
@@ -30,6 +31,7 @@ pub struct Stack {
     pub mono: Option<Component>,
     pub upscaler: Option<Component>,
     pub opengl: Option<Component>,
+    pub compilers: Option<usize>,
 }
 
 impl Stack {
@@ -90,23 +92,17 @@ impl SteamPage {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EpicGame {
-    pub id: String,
-    pub folder: String,
-}
-
-impl EpicGame {
-    fn address(&self) -> String {
-        let mut id = String::new();
-        for byte in self.id.bytes() {
-            if byte.is_ascii_alphanumeric() || b"-_.".contains(&byte) {
-                id.push(byte.into());
-            } else {
-                id.push_str(&format!("%{byte:02X}"));
-            }
+pub fn play_safe_if_asked(settings: &mut Settings, target: &Target) {
+    let has_none = matches!(
+        target,
+        Target::Steam {
+            app_id: Some(_),
+            safe_mode: None,
+            ..
         }
-        format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true")
+    );
+    if has_none && settings.steam_safe_mode {
+        settings.play_safe();
     }
 }
 
@@ -125,12 +121,11 @@ pub enum Target {
         app_id: Option<u32>,
         #[serde(default)]
         page: Option<SteamPage>,
-    },
-    SteamExit,
-    Epic {
         #[serde(default)]
-        game: Option<EpicGame>,
+        safe_mode: Option<String>,
     },
+    SteamAgent,
+    SteamExit,
     CodeCompiler,
     TaskManager,
     Boot,
@@ -147,13 +142,20 @@ pub struct LaunchPlan {
     pub power: PowerMode,
     #[serde(skip)]
     pub code_cache: Option<CodeCache>,
+    #[serde(skip)]
+    pub client_options: Option<ClientOptions>,
 }
 
 const LINKER: &str = "/system/bin/linker64";
 const PAGEFILE_THRESHOLD: u32 = 25;
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
-const EPIC: &str =
-    "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
+const STEAM_AGENT: &str = "C:\\Program Files (x86)\\Steam\\directec\\steam.exe";
+const STEAM_REQUEST: &str = "C:\\windows\\temp\\directec.request";
+
+pub fn steam_request(prefix: &Path) -> PathBuf {
+    let path = STEAM_REQUEST.replacen("C:", "drive_c", 1);
+    prefix.join(path.replace('\\', "/"))
+}
 
 pub fn split_arguments(text: &str) -> Vec<String> {
     let mut arguments = Vec::new();
@@ -272,6 +274,7 @@ pub fn plan(
         ("WINEDEBUG", verbosity.winedebug().into()),
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
         ("WINE_DISABLE_FULLSCREEN_HACK", "1".into()),
+        ("PROTON_DISABLE_LSTEAMCLIENT", "1".into()),
     ];
     env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
     let unix_overlays: Vec<PathBuf> = stack
@@ -331,6 +334,13 @@ pub fn plan(
         has_one_queue: !matches!(stack.gpu, GpuFamily::Xclipse | GpuFamily::Other),
     };
     env.extend(variables::for_phone(graphics).map(|(k, v)| (k.to_owned(), v.to_owned())));
+    if let Some(threads) = stack.compilers {
+        let dxvk = env.entry("DXVK_CONFIG".into()).or_default();
+        if !dxvk.is_empty() {
+            dxvk.push(';');
+        }
+        dxvk.push_str(&format!("dxvk.numCompilerThreads = {threads}"));
+    }
     if is_mesa {
         let size = environment::mesa_size(settings.shader_cache_mb);
         env.insert("MESA_SHADER_CACHE_MAX_SIZE".into(), size);
@@ -382,6 +392,12 @@ pub fn plan(
     if *target == Target::CodeCompiler {
         CodeCache::quieten(&mut env);
     }
+    let client_options = match target {
+        Target::Steam { .. } | Target::SteamAgent | Target::SteamExit => {
+            ClientOptions::split(&mut env, &prefix.join(HOME))
+        }
+        _ => None,
+    };
 
     let mut arguments = vec![text(&wine_unix.join("wine"))];
     let working_directory = target_arguments(target, settings, prefix, &mut arguments);
@@ -394,7 +410,22 @@ pub fn plan(
         translator64: translator64.into(),
         power: settings.power_mode,
         code_cache,
+        client_options,
     }
+}
+
+pub fn steam_words<'a>(safe_mode: Option<&'a str>, settings: &'a Settings) -> Vec<&'a str> {
+    let safe = safe_mode.filter(|_| settings.steam_safe_mode);
+    let mine = [
+        settings.engine_arguments.as_str(),
+        settings.arguments.as_str(),
+    ];
+    let words = safe.into_iter().chain(mine);
+    words.filter(|words| !words.trim().is_empty()).collect()
+}
+
+fn is_package(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".msi")
 }
 
 fn target_arguments(
@@ -407,8 +438,12 @@ fn target_arguments(
     match target {
         Target::Program { folder, executable } => {
             let relative = executable.replace('/', "\\");
+            if is_package(&relative) {
+                arguments.extend(["msiexec".into(), "/i".into()]);
+            }
             arguments.push(format!("G:\\{}", relative.trim_start_matches('\\')));
             arguments.extend(split_arguments(&settings.arguments));
+            arguments.extend(split_arguments(&settings.engine_arguments));
             match executable.replace('\\', "/").rsplit_once('/') {
                 Some((directory, _)) => folder.join(directory),
                 None => folder.clone(),
@@ -420,7 +455,7 @@ fn target_arguments(
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if name.to_ascii_lowercase().ends_with(".msi") {
+            if is_package(&name) {
                 arguments.extend(["msiexec".into(), "/i".into()]);
             }
             arguments.push(format!("G:\\{name}"));
@@ -431,6 +466,7 @@ fn target_arguments(
             big_picture,
             app_id,
             page,
+            safe_mode,
         } => {
             arguments.extend([STEAM.into(), "-no-cef-sandbox".into()]);
             if *big_picture {
@@ -438,21 +474,21 @@ fn target_arguments(
             }
             if let Some(id) = app_id {
                 arguments.extend(["-applaunch".into(), id.to_string()]);
+                let words = steam_words(safe_mode.as_deref(), settings).join(" ");
+                arguments.extend(split_arguments(&words));
+            } else {
+                arguments.extend(split_arguments(&settings.arguments));
             }
-            arguments.extend(split_arguments(&settings.arguments));
             arguments.extend(page.map(|page| page.address().to_owned()));
+            drive_c.join("Program Files (x86)/Steam")
+        }
+        Target::SteamAgent => {
+            arguments.extend([STEAM_AGENT, "-nojoy", STEAM_REQUEST].map(Into::into));
             drive_c.join("Program Files (x86)/Steam")
         }
         Target::SteamExit => {
             arguments.extend([STEAM.into(), "-shutdown".into()]);
             drive_c.join("Program Files (x86)/Steam")
-        }
-        Target::Epic { game } => {
-            arguments.push(EPIC.into());
-            arguments.push("-SkipBuildPatchPrereq".into());
-            arguments.extend(split_arguments(&settings.arguments));
-            arguments.extend(game.as_ref().map(EpicGame::address));
-            drive_c.join("Program Files/Epic Games/Launcher/Portal/Binaries/Win64")
         }
         Target::CodeCompiler => {
             arguments.extend(CodeCache::command());
@@ -533,6 +569,7 @@ mod tests {
             },
             sha256: String::new(),
             unpacked_bytes: 0,
+            traits: None,
             imported: false,
             path: PathBuf::from("/data/c").join(kind.slug()).join(id),
         }
@@ -562,6 +599,7 @@ mod tests {
             mono: None,
             upscaler: None,
             opengl: None,
+            compilers: None,
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
             gpu: GpuFamily::Adreno8xx,
@@ -672,6 +710,20 @@ mod tests {
     }
 
     #[test]
+    fn steam_loads_its_own_library() {
+        let steam = Target::Steam {
+            big_picture: true,
+            app_id: None,
+            page: None,
+            safe_mode: None,
+        };
+        for target in [steam, dmc4()] {
+            let plan = launch(&Settings::default(), &target);
+            assert_eq!(plan.environment["PROTON_DISABLE_LSTEAMCLIENT"], "1");
+        }
+    }
+
+    #[test]
     fn the_display_enlarges_the_images_of_games() {
         let plan = launch(&Settings::default(), &dmc4());
         assert_eq!(plan.environment["WINE_DISABLE_FULLSCREEN_HACK"], "1");
@@ -775,6 +827,28 @@ mod tests {
             let plan = launch(&settings, &dmc4());
             assert_eq!(plan.environment["FEX_TSOENABLED"], tso, "{preset:?}");
         }
+    }
+
+    #[test]
+    fn the_client_of_a_store_does_not_take_the_options_of_the_game() {
+        let steam = Target::Steam {
+            big_picture: false,
+            app_id: Some(2_358_720),
+            page: None,
+            safe_mode: None,
+        };
+        let mut settings = Settings::default();
+        let plan = launch(&settings, &steam);
+        assert_eq!(plan.client_options, None);
+        assert_eq!(plan.environment["FEX_TSOENABLED"], "1");
+
+        settings.translation_preset = TranslationPreset::Extreme;
+        let plan = launch(&settings, &steam);
+        assert!(plan.client_options.is_some());
+        assert!(!plan.environment.contains_key("FEX_TSOENABLED"));
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.client_options, None);
+        assert_eq!(plan.environment["FEX_TSOENABLED"], "0");
     }
 
     #[test]
@@ -936,6 +1010,48 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_with_slow_processors_prepares_shaders_with_fewer_threads() {
+        let mut stack = stack();
+        stack.compilers = Some(4);
+        let layout = Layout::new("/files", "/lib");
+        let prefix = layout.prefixes().join("dmc4");
+        let settings = Settings {
+            vram_limit_mb: 2048,
+            ..Default::default()
+        };
+        let plan = plan(&layout, &stack, &settings, &prefix, "dmc4", &dmc4());
+        assert_eq!(
+            plan.environment["DXVK_CONFIG"],
+            "dxvk.tilerMode = False;dxvk.numCompilerThreads = 4;dxgi.maxDeviceMemory=2048;d3d9.maxAvailableMemory=2048"
+        );
+    }
+
+    #[test]
+    fn what_the_engine_of_a_game_is_told_goes_to_the_game() {
+        let settings = Settings {
+            arguments: "-skipintro".into(),
+            engine_arguments: "-nohmd -nocrashreports".into(),
+            ..Default::default()
+        };
+        let own = launch(&settings, &dmc4()).arguments;
+        assert!(own.ends_with(&[
+            "-skipintro".into(),
+            "-nohmd".into(),
+            "-nocrashreports".into()
+        ]));
+        let steam = |app_id| Target::Steam {
+            big_picture: false,
+            app_id,
+            page: None,
+            safe_mode: None,
+        };
+        let game = launch(&settings, &steam(Some(7))).arguments;
+        assert!(game.contains(&"-nohmd".to_owned()));
+        let client = launch(&settings, &steam(None)).arguments;
+        assert!(!client.contains(&"-nohmd".to_owned()));
+    }
+
+    #[test]
     fn a_memory_ceiling_reaches_every_layer() {
         let settings = Settings {
             vram_limit_mb: 8192,
@@ -950,17 +1066,6 @@ mod tests {
     }
 
     #[test]
-    fn games_of_epic_are_started_by_its_launcher() {
-        let client = launch(&Settings::default(), &Target::Epic { game: None });
-        assert_eq!(client.arguments[1..], [EPIC, "-SkipBuildPatchPrereq"]);
-        let asked = r#"{"type":"epic","game":{"id":"a1:b2:Otter & Co","folder":"C:\\Otter"}}"#;
-        let game = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
-        let address =
-            "com.epicgames.launcher://apps/a1%3Ab2%3AOtter%20%26%20Co?action=launch&silent=true";
-        assert_eq!(game.arguments[2..], ["-SkipBuildPatchPrereq", address]);
-    }
-
-    #[test]
     fn installers_and_steam() {
         let msi = launch(
             &Settings::default(),
@@ -969,18 +1074,53 @@ mod tests {
             },
         );
         assert_eq!(msi.arguments[1..], ["msiexec", "/i", "G:\\setup.MSI"]);
+        let imported = launch(
+            &Settings::default(),
+            &Target::Program {
+                folder: "/games/otter".into(),
+                executable: "disk 1/Otter.msi".into(),
+            },
+        );
+        assert_eq!(
+            imported.arguments[1..],
+            ["msiexec", "/i", "G:\\disk 1\\Otter.msi"]
+        );
         let steam = launch(
             &Settings::default(),
             &Target::Steam {
                 big_picture: true,
                 app_id: Some(329050),
                 page: None,
+                safe_mode: None,
             },
         );
         assert_eq!(
             steam.arguments[2..],
             ["-no-cef-sandbox", "-gamepadui", "-applaunch", "329050"]
         );
+        let safe = Target::Steam {
+            big_picture: false,
+            app_id: Some(2358720),
+            page: None,
+            safe_mode: Some("-saferender".into()),
+        };
+        let mut settings = Settings::default();
+        let words = |settings: &Settings| launch(settings, &safe).arguments[3..].join(" ");
+        assert_eq!(words(&settings), "-applaunch 2358720");
+        settings.steam_safe_mode = true;
+        settings.arguments = "-novid".into();
+        assert_eq!(words(&settings), "-applaunch 2358720 -saferender -novid");
+        let mut fast = Settings {
+            translation_preset: TranslationPreset::Extreme,
+            fex: "own".into(),
+            ..settings
+        };
+        play_safe_if_asked(&mut fast, &safe);
+        assert_eq!(fast.translation_preset, TranslationPreset::Extreme);
+        let none = r#"{"type":"steam","big_picture":false,"app_id":10}"#;
+        play_safe_if_asked(&mut fast, &serde_json::from_str(none).unwrap());
+        assert_eq!(fast.translation_preset, TranslationPreset::Compatible);
+        assert_eq!((fast.fex.as_str(), fast.arguments.as_str()), ("", "-novid"));
         let asked = r#"{"type":"steam","big_picture":false,"page":"downloads"}"#;
         let downloads = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
         assert_eq!(

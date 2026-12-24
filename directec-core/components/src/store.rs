@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use crate::archive::{sha256_file, Limits};
 use crate::opening::{open, Opened};
-use crate::{Error, Kind, PackageInfo, Result};
+use crate::{traits, Error, Kind, PackageInfo, Result, Trait};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,8 @@ pub struct Component {
     pub sha256: String,
     pub unpacked_bytes: u64,
     pub imported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub traits: Option<Vec<Trait>>,
     #[serde(skip)]
     pub path: PathBuf,
 }
@@ -113,15 +115,14 @@ impl Store {
         let destination = self.root.join(info.kind.slug()).join(&id);
         let component = Component {
             id,
+            traits: traits::read(&folder, &info),
             info,
             sha256: sha256.to_owned(),
             unpacked_bytes: bytes,
             imported: request.expected_sha256.is_none(),
             path: destination.clone(),
         };
-        let receipt =
-            serde_json::to_vec_pretty(&component).map_err(|e| Error::BadMetadata(e.to_string()))?;
-        fs::write(folder.join(RECEIPT), receipt)?;
+        write_receipt(&folder, &component)?;
 
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)?;
@@ -158,6 +159,22 @@ impl Store {
             .ok_or_else(|| Error::NotInstalled(id.to_owned()))
     }
 
+    pub fn rename(&self, kind: Kind, id: &str, label: &str, sha256: &str) -> Result<Component> {
+        let mut component = self.get(kind, id)?;
+        let path = self.root.join(kind.slug()).join(slugify(label));
+        if path.exists() {
+            return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into());
+        }
+        fs::rename(&component.path, &path)?;
+        component.id = slugify(label);
+        label.clone_into(&mut component.info.version);
+        sha256.clone_into(&mut component.sha256);
+        component.imported = false;
+        component.path = path;
+        write_receipt(&component.path, &component)?;
+        Ok(component)
+    }
+
     pub fn remove(&self, kind: Kind, id: &str) -> Result<()> {
         let component = self.get(kind, id)?;
         Ok(fs::remove_dir_all(component.path)?)
@@ -168,7 +185,25 @@ fn read_receipt(directory: &Path) -> Option<Component> {
     let bytes = fs::read(directory.join(RECEIPT)).ok()?;
     let mut component: Component = serde_json::from_slice(&bytes).ok()?;
     component.path = directory.to_path_buf();
+    directory
+        .file_name()?
+        .to_str()?
+        .clone_into(&mut component.id);
+    if component.traits.is_none() {
+        component.traits = traits::read(directory, &component.info);
+        if component.traits.is_some() {
+            let _ = write_receipt(directory, &component);
+        }
+    }
     Some(component)
+}
+
+fn write_receipt(directory: &Path, component: &Component) -> Result<()> {
+    let receipt =
+        serde_json::to_vec_pretty(component).map_err(|e| Error::BadMetadata(e.to_string()))?;
+    let next = directory.join(format!("{RECEIPT}.new"));
+    fs::write(&next, receipt)?;
+    Ok(fs::rename(next, directory.join(RECEIPT))?)
 }
 
 const EGL: &str = "lib/libEGL.so.1";
@@ -243,6 +278,114 @@ mod tests {
         }
         zip.finish().unwrap();
         path
+    }
+
+    #[test]
+    fn a_build_of_dxvk_is_known_by_its_libraries() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let traits_of = |texts: &[&str]| {
+            let library = format!("MZ\0{}\0\u{1}", texts.join("\0"));
+            let archive = package(
+                dir.path(),
+                "dxvk.zip",
+                &[("profile.json", DXVK), ("system32/d3d11.dll", &library)],
+            );
+            let installed = store.install(&request(&archive), &mut |_| true).unwrap();
+            installed.traits.unwrap()
+        };
+        let gpl = "dxvk.enableGraphicsPipelineLibrary";
+        assert_eq!(traits_of(&[]), []);
+        assert_eq!(
+            traits_of(&["v3.2.1-arm64ec", gpl]),
+            [Trait::Gpl, Trait::TimelineSemaphore]
+        );
+        assert_eq!(
+            traits_of(&["v2.4.1-293-g4c0cbbef-gplasync", gpl, "dxvk.enableAsync"]),
+            [Trait::Gplasync, Trait::BinarySemaphore]
+        );
+        assert_eq!(
+            traits_of(&["Game: ", "DXVK: ", "3.2.1", "Build: ", "22.1.8", gpl]),
+            [Trait::Gpl, Trait::TimelineSemaphore]
+        );
+        assert_eq!(
+            traits_of(&["v1.10.3", "DXVK_ASYNC"]),
+            [Trait::Async, Trait::BinarySemaphore]
+        );
+        assert_eq!(
+            traits_of(&["v2.7.1", gpl, "DXVK_DISABLE_TIMELINE_SEMAPHORES"]),
+            [Trait::Gpl, Trait::BinarySemaphoreOption]
+        );
+        assert_eq!(
+            traits_of(&["v2.10", gpl, "dxvk.framePace"]),
+            [Trait::Gpl, Trait::TimelineSemaphore, Trait::LowLatency]
+        );
+    }
+
+    #[test]
+    fn a_receipt_of_an_older_version_is_completed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let library = "MZ\0v2.4.1\0dxvk.enableAsync\0";
+        let files = [("profile.json", DXVK), ("system32/d3d11.dll", library)];
+        let archive = package(dir.path(), "dxvk.zip", &files);
+        let installed = store.install(&request(&archive), &mut |_| true).unwrap();
+        let receipt = installed.path.join(RECEIPT);
+        let mut old: serde_json::Value =
+            serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+        assert!(old.as_object_mut().unwrap().remove("traits").is_some());
+        fs::write(&receipt, old.to_string()).unwrap();
+        assert_eq!(store.list().unwrap(), [installed]);
+        assert!(fs::read_to_string(&receipt).unwrap().contains("\"async\""));
+    }
+
+    #[test]
+    fn a_component_can_change_its_name_without_being_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let files = [("profile.json", DXVK), ("system32/d3d11.dll", "MZ")];
+        let archive = package(dir.path(), "dxvk.zip", &files);
+        let old = store.install(&request(&archive), &mut |_| true).unwrap();
+        let name = "DXVK 3.2.1 Direct'EC-v2";
+        let new = store.rename(Kind::Dxvk, &old.id, name, "abc").unwrap();
+        assert_eq!(new.id, "dxvk-3.2.1-direct-ec-v2");
+        assert_eq!((new.info.version.as_str(), new.imported), (name, false));
+        assert_eq!(store.list().unwrap(), std::slice::from_ref(&new));
+        assert!(new.path.join("system32/d3d11.dll").exists());
+        assert!(!old.path.exists());
+        assert!(matches!(
+            store.rename(Kind::Dxvk, &old.id, name, "abc"),
+            Err(Error::NotInstalled(_))
+        ));
+        store.install(&request(&archive), &mut |_| true).unwrap();
+        assert!(store.rename(Kind::Dxvk, &old.id, name, "abc").is_err());
+        assert_eq!(store.list().unwrap().len(), 2);
+    }
+
+    #[test]
+    #[ignore = "needs the packages"]
+    fn the_catalogue_tells_what_the_packages_are() {
+        let folder = PathBuf::from(std::env::var_os("DIRECTEC_PACKAGES").unwrap());
+        let catalogue = include_str!("../../../third_party/manifests/catalog.json");
+        let catalogue: serde_json::Value = serde_json::from_str(catalogue).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let mut wrong = Vec::new();
+        for file in fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            let id = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let mut request = request(&path);
+            request.label = Some(&id);
+            let installed = store.install(&request, &mut |_| true).unwrap();
+            let traits = serde_json::to_value(&installed.traits).unwrap();
+            println!("{id}: {traits}");
+            let entries = catalogue["components"].as_array().unwrap();
+            let entry = entries.iter().find(|entry| entry["id"] == installed.id);
+            if entry.is_some_and(|entry| entry["traits"] != traits) {
+                wrong.push(id);
+            }
+        }
+        assert_eq!(wrong, [""; 0]);
     }
 
     const DXVK: &str = r#"{"type":"DXVK","versionName":"3.2.1 (arm64ec)","files":[

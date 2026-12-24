@@ -20,6 +20,13 @@ mod thermal;
 pub mod threads;
 pub mod variables;
 
+#[cfg(unix)]
+pub fn compilers() -> Option<usize> {
+    processors::compilers(&processors::speeds(std::path::Path::new(
+        processors::FOLDER,
+    )))
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Power {
     Battery,

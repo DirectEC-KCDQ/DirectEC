@@ -27,8 +27,8 @@ android {
         applicationId = "com.direct.EC"
         minSdk = 31
         targetSdk = 36
-        versionCode = 10801
-        versionName = "1.8.1"
+        versionCode = 20701
+        versionName = "2.7.1"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -59,6 +59,7 @@ android {
     }
 
     packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols += "**/libdirectec_steam.so"
 
     testOptions.unitTests {
         isIncludeAndroidResources = true

@@ -22,7 +22,6 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager.LayoutParams
-import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -64,13 +63,18 @@ import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.heldRate
 import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.data.refreshRatesOf
+import io.github.spetnaz971.directec.data.vaultOf
 import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.ui.DirectEcTheme
+import io.github.spetnaz971.directec.ui.Heard
+import io.github.spetnaz971.directec.ui.Sound
+import io.github.spetnaz971.directec.ui.Sounds
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
@@ -81,7 +85,6 @@ import kotlinx.serialization.json.jsonPrimitive
 private const val METER_PERIOD_MS = 500L
 private const val LONGEST_CURVE = 60
 private const val SENSORS_PERIOD_MS = 1000L
-private const val PRESS_MS = 60L
 private const val PICTURE_PERIOD_MS = 100L
 private const val RUMBLE_PERIOD_MS = 1000L
 
@@ -100,6 +103,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var figures: ComposeView
     private lateinit var overlay: ComposeView
     private lateinit var controllers: Controllers
+    private lateinit var usbPads: UsbPads
+    private var canAllowRumble by mutableStateOf(false)
     private var touchPad: TouchPadView? = null
     private var refresh = 60_000
     private var startedAt = 0L
@@ -108,6 +113,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var isMenuOpen by mutableStateOf(false)
     private lateinit var tasks: TaskSource
     private lateinit var layout: SidebarLayout
+    private val sounds by lazy { Sounds(this, BESIDE) { launch.options } }
     private var hasController by mutableStateOf(false)
     private var hud by mutableStateOf(Hud())
     private var rates by mutableStateOf(emptyList<Float>())
@@ -129,6 +135,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var firstToPlace: String? = null
     private var smoothness by mutableStateOf(Smoothness())
     private var isPreparing = false
+    private var isWriting = false
     private var wasRunning = false
     private var isLaunching by mutableStateOf(false)
     private var achievement by mutableStateOf<Achievement?>(null)
@@ -175,13 +182,15 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             setContent { DirectEcTheme(launch.options.theme) { Figures() } }
         }
         overlay = ComposeView(this).apply {
-            setContent { DirectEcTheme(launch.options.theme) { Overlay() } }
+            setContent { DirectEcTheme(launch.options.theme) { Heard(sounds) { Overlay() } } }
+            isSoundEffectsEnabled = false
         }
         val root = FrameLayout(this)
         root.addView(game)
         root.addView(figures)
         root.addView(overlay)
         setContentView(root)
+        followKeyboard(game, ::follow)
         game.requestFocus()
 
         controllers = Controllers(
@@ -190,10 +199,15 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             onCountChange = {
                 hasController = it > 0
                 updateTouchPad()
+                usbPads.look()
             },
-            onMenu = { setMenu(true) },
+            onMenu = {
+                sounds.isByPad = true
+                setMenu(true)
+            },
             onLeave = SessionHost::forgetRumble,
         )
+        usbPads = UsbPads(this, controllers, padListener)
         phoneMotor = AndroidMotor.of(getSystemService(VibratorManager::class.java))
         vibrations = Vibrations(phoneMotor, controllers::seatOf)
         gyroscope = Gyroscope(this, { display?.rotation ?: Surface.ROTATION_90 }, ::aim)
@@ -266,7 +280,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
                 wasRunning = isRunning
                 updateOverlay()
-                setPreparing(state is SessionState.Active && state.phase == "shaders")
+                setPreparing(state is SessionState.Active && state.phase in setOf("shaders", "saves"))
                 if (state is SessionState.Over) finishWith(state)
             }
         }
@@ -368,6 +382,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         phone = phoneState(this)
         isPhoneHot = isHot(this)
         peripherals = controllers.peripherals()
+        canAllowRumble = usbPads.canAsk
         if (SessionHost.isActive) findings = json.decodeFromString<SessionLog>(NativeCore.log(0, 1)).findings
     }
 
@@ -431,16 +446,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 
-    private fun press(keys: List<Int>) {
-        setMenu(false)
-        val codes = keys.mapNotNull(::codeOf)
-        lifecycleScope.launch {
-            for (code in codes) NativeCore.key(code, true, SystemClock.uptimeMillis())
-            delay(PRESS_MS)
-            for (code in codes.reversed()) NativeCore.key(code, false, SystemClock.uptimeMillis())
-        }
-    }
-
     private fun needsOverlay(state: SessionState): Boolean =
         isMenuOpen || isArranging || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
@@ -458,6 +463,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun setMenu(isOpen: Boolean) {
         if (isOpen == isMenuOpen) return
         isMenuOpen = isOpen
+        sounds.answer(if (isOpen) Sound.Open else Sound.Close)
         awaited = null
         if (isOpen) {
             isArranging = false
@@ -473,6 +479,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateFocus()
     }
 
+    private fun follow(keyboard: Int) {
+        game.makeRoom(keyboard)
+        if (isWriting == keyboard > 0) return
+        isWriting = keyboard > 0
+        updateTouchPad()
+    }
+
     private val showsPad: Boolean get() = controls.showsPad ?: launch.options.showsTouchPad
 
     private fun change(controls: Controls) {
@@ -484,6 +497,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyControls() {
         controllers.settings = controls
         game.setTouchSpeed(controls.mouseSpeed)
+        usbPads.isWanted = controls.rumble.usesController
         vibrations.target = controls.rumble
         vibrations.strength = controls.rumbleStrength
         updateSenses()
@@ -529,7 +543,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun updateTouchPad() {
         val hasPicture = (SessionHost.state.value as? SessionState.Active)?.phase == "running" && !isLaunching
-        val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController && hasPicture)
+        val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController && !isWriting && hasPicture)
         val root = game.parent as FrameLayout
         val current = touchPad
         if (isShown && current == null) {
@@ -552,7 +566,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         val time = SystemClock.uptimeMillis()
         when (command.kind) {
             Command.Kind.Key -> NativeCore.key(command.code, isPressed, time)
-            Command.Kind.Mouse -> NativeCore.pointerButton(command.code, isPressed, time)
+            Command.Kind.Mouse -> {
+                NativeCore.pointerButton(command.code, isPressed, time)
+                game.clicked(command.code, isPressed)
+            }
             Command.Kind.Pad -> Unit
         }
     }
@@ -580,12 +597,17 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             name = launch.name,
             state = state,
             isLaunching = isLaunching,
+            platform = when {
+                launch.request.target["type"]?.jsonPrimitive?.contentOrNull == "steam" -> Platform.Steam
+                launch.request.epic != null -> Platform.Epic
+                else -> null
+            },
             sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
                 resume = { setMenu(false) },
                 openKeyboard = {
                     setMenu(false)
-                    getSystemService(InputMethodManager::class.java).showSoftInput(game, 0)
+                    game.showKeyboard(true)
                 },
                 changeHud = ::change,
                 close = {
@@ -593,6 +615,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     SessionHost.close()
                 },
                 skipShaders = SessionHost::skipShaders,
+                keepSaves = SessionHost::keepSaves,
                 limitFrameRate = ::limitFrameRate,
                 finishImages = ::finishImages,
                 paste = {
@@ -602,12 +625,12 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 openBatterySettings = ::openBatterySettings,
                 tasks = tasks,
                 layout = layout,
-                press = ::press,
                 controls = ControlActions(
                     change = ::change,
                     arrange = ::arrange,
                     await = { awaited = it },
                     testRumble = { vibrations.test(controllers.seats) },
+                    allowRumble = { usbPads.askAgain() },
                 ),
             ),
             arranging = if (isArranging) arranging() else null,
@@ -649,6 +672,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         findings = findings,
         controls = controls,
         peripherals = peripherals,
+        canAllowRumble = canAllowRumble,
         hasGyroscope = gyroscope.exists,
         keyboard = launch.options.keyboard,
         awaited = awaited,
@@ -664,7 +688,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             isAttached -> NativeCore.resizeWindow(width, height)
             SessionHost.isActive -> attach(holder, width, height)
             SessionHost.state.value == SessionState.Idle -> {
-                val request = json.encodeToString(launch.request)
+                val request = runBlocking { complete(launch.request, vaultOf(this@SessionActivity), hasNetwork(this@SessionActivity)) }
                 val phone = phoneForWindows(this, launch.options.keyboard)
                 SessionHost.start(request, holder.surface, width, height, refresh, phone)
                 isAttached = SessionHost.isActive
@@ -672,6 +696,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         if (isAttached && !isListening) {
             controllers.start()
+            usbPads.start()
             isListening = true
         }
         updateTouchPad()
@@ -693,6 +718,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (isTold) tell(event)
+        sounds.touched()
         return super.dispatchTouchEvent(event)
     }
 
@@ -716,6 +742,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         if (answers(event)) return true
         val isForGame = isAttached && !isMenuOpen && !isArranging && !isPreparing
+        if (isMenuOpen && sounds.soundOf(event) != Sound.Back) sounds.hear(event)
         return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)
     }
 
@@ -746,6 +773,41 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         return isAttached && !isMenuOpen && !isArranging && !isPreparing && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
     }
 
+    private val padListener = object : PadListener {
+        override val use: PadListener.Use? get() = when {
+            !hasWindowFocus() -> null
+            awaited != null -> PadListener.Use.Question
+            isAttached && !isMenuOpen && !isArranging && !isPreparing -> PadListener.Use.Game
+            else -> PadListener.Use.Menu
+        }
+
+        override fun answer(button: Int) = answerWith(button)
+
+        override fun key(keyCode: Int, isDown: Boolean, repeat: Int) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                if (!isDown) onBackPressedDispatcher.onBackPressed()
+                return
+            }
+            if (isDown && overlay.isInTouchMode) {
+                overlay.requestFocusFromTouch()
+                return
+            }
+            val now = SystemClock.uptimeMillis()
+            val action = if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+            window.decorView.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, repeat, 0, 0, 0, 0, InputDevice.SOURCE_GAMEPAD))
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (isListening) usbPads.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isListening) usbPads.stop()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!::controllers.isInitialized) return
@@ -766,6 +828,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         super.onDestroy()
+        sounds.release()
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(screenListener)
         if (!::vibrations.isInitialized) return
         gyroscope.isOn = false
@@ -785,6 +848,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private companion object {
+        const val BESIDE = 0.15f
         const val STARTED_AT = "started-at"
         const val LIMIT = "limit"
     }

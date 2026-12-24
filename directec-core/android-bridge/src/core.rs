@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::{doctor, shaders, steam};
+use crate::{doctor, epic, shaders, steam};
 use directec_auto_profiler::{
-    find_background, find_cover, find_executables, icon, inspect, product_name, GameReport,
-    Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
+    find_background, find_cover, find_executables, find_installed, icon, inspect, product_name,
+    GameReport, Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
 };
 use directec_components::{
     Component, Error as ComponentError, InstallRequest, Kind, Progress, Store,
 };
-use directec_epic::Epic;
 use directec_runtime::{
-    plan, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement, Stack, Target,
-    Tuning,
+    plan, steam_request, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement,
+    Stack, Target, Tuning,
 };
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
 #[cfg(target_os = "android")]
@@ -27,6 +26,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Failure {
@@ -128,6 +128,10 @@ pub struct SessionRequest {
     pub gpu: String,
     #[serde(default)]
     pub build: String,
+    #[serde(default)]
+    pub player: Option<directec_steam_network::Session>,
+    #[serde(default)]
+    pub epic: Option<epic::Player>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -216,6 +220,20 @@ pub(crate) fn check_name(name: &str) -> Result<&str, Failure> {
     Ok(name)
 }
 
+const REQUEST_READ: Duration = Duration::from_secs(300);
+
+pub(crate) fn forget_requests(layout: &Layout, age: Duration) {
+    let prefixes = std::fs::read_dir(layout.prefixes());
+    for prefix in prefixes.into_iter().flatten().flatten() {
+        let request = steam_request(&prefix.path());
+        let written = std::fs::metadata(&request).and_then(|about| about.modified());
+        let Ok(written) = written else { continue };
+        if written.elapsed().map_or(true, |elapsed| elapsed >= age) {
+            let _ = std::fs::remove_file(request);
+        }
+    }
+}
+
 fn remove_folder(path: &Path) -> io::Result<()> {
     match std::fs::remove_dir_all(path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -240,6 +258,7 @@ fn folder_size(path: &Path) -> u64 {
 impl Core {
     pub fn new(files: &str, native_libs: &str) -> Result<Self, Failure> {
         let layout = Layout::new(files, native_libs);
+        forget_requests(&layout, REQUEST_READ);
         Ok(Self {
             store: Store::open(layout.components())?,
             profiles: ProfileDb::builtin()?,
@@ -272,6 +291,13 @@ impl Core {
             id: String,
         }
         #[derive(Deserialize)]
+        struct Renaming {
+            kind: Kind,
+            id: String,
+            label: String,
+            sha256: String,
+        }
+        #[derive(Deserialize)]
         struct JobName {
             job: String,
         }
@@ -286,6 +312,11 @@ impl Core {
             #[serde(default)]
             player: Map<String, Value>,
         }
+        #[derive(Deserialize)]
+        struct InPrefix {
+            prefix: String,
+        }
+
         #[derive(Deserialize)]
         struct Data {
             prefix: String,
@@ -312,6 +343,15 @@ impl Core {
                     .map(|preset| json!({ "preset": preset, "tuning": Tuning::of(preset) })),
             ),
             "modules/list" => answer(directec_components::modules()),
+            "components/rename" => {
+                let Renaming {
+                    kind,
+                    id,
+                    label,
+                    sha256,
+                } = read(request)?;
+                answer(self.store.rename(kind, &id, &label, &sha256)?)
+            }
             "components/remove" => {
                 let ComponentId { kind, id } = read(request)?;
                 answer(self.store.remove(kind, &id)?)
@@ -326,6 +366,9 @@ impl Core {
                         "stage": if is_checking { "verifying" } else { *lock(&job.stage) },
                         "bytes": progress.done.load(Ordering::Relaxed),
                         "total": progress.total.load(Ordering::Relaxed),
+                        "received": progress.received.load(Ordering::Relaxed),
+                        "written": progress.written.load(Ordering::Relaxed),
+                        "size": progress.size.load(Ordering::Relaxed),
                     })
                 }))
             }
@@ -339,6 +382,16 @@ impl Core {
             "games/find" => {
                 let Location { path } = read(request)?;
                 answer(find_executables(&path)?)
+            }
+            "games/installed" => {
+                let place: InPrefix = read(request)?;
+                let prefix = self.layout.prefixes().join(check_name(&place.prefix)?);
+                let drive = prefix.join("drive_c");
+                let executables = match find_installed(&drive) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                    found => found?,
+                };
+                Ok(json!({ "folder": drive, "executables": executables }))
             }
             "games/inspect" => {
                 let Location { path } = read(request)?;
@@ -368,7 +421,6 @@ impl Core {
                 self.artwork(&game.folder, &game.executable, &game.icon)
             }
             "steam/status" => Ok(self.steam_status()),
-            "epic/status" => Ok(self.epic_status()),
             "steam/speed" => {
                 let choice: SteamSpeed = read(request)?;
                 if let Some(steam) = Steam::open(self.steam_folder()) {
@@ -478,6 +530,7 @@ impl Core {
             #[cfg(target_os = "android")]
             "hardware/probe" => answer(crate::hardware::probe()),
             _ => steam::dispatch(self, method, request)
+                .or_else(|| epic::dispatch(self, method, request))
                 .unwrap_or_else(|| Err(Failure::new("unknown-method", method))),
         }
     }
@@ -537,16 +590,20 @@ impl Core {
         }))
     }
 
+    pub(crate) fn steam_prefix(&self) -> PathBuf {
+        self.layout.prefixes().join(STEAM_PREFIX)
+    }
+
     pub(crate) fn steam_folder(&self) -> PathBuf {
-        let prefix = self.layout.prefixes().join(STEAM_PREFIX);
-        prefix.join("drive_c/Program Files (x86)/Steam")
+        self.steam_prefix()
+            .join("drive_c/Program Files (x86)/Steam")
     }
 
     fn steam_status(&self) -> Value {
         let Some(steam) = Steam::open(self.steam_folder()) else {
             return json!({ "is_installed": false, "apps": [] });
         };
-        let prefix = Prefix::new(self.layout.prefixes().join(STEAM_PREFIX));
+        let prefix = Prefix::new(self.steam_prefix());
         let apps = steam.apps(&|path| prefix.locate(path));
         let apps: Vec<Value> = apps
             .iter()
@@ -558,16 +615,6 @@ impl Core {
             "program": steam.program(),
             "apps": apps,
         })
-    }
-
-    fn epic_status(&self) -> Value {
-        let prefix = self.layout.prefixes().join(EPIC_PREFIX);
-        let Some(epic) = Epic::open(prefix.join("drive_c")) else {
-            return json!({ "is_installed": false, "apps": [] });
-        };
-        let prefix = Prefix::new(prefix);
-        let apps = epic.apps(&|path| prefix.locate(path));
-        json!({ "is_installed": true, "program": epic.program(), "apps": apps })
     }
 
     fn steam_achievements(&self, question: &SteamGame) -> Value {
@@ -608,11 +655,13 @@ impl Core {
             ..Hardware::default()
         };
         let installed = self.store.list()?;
-        Ok(Stack::select(
-            &installed,
-            &request.settings,
-            hardware.gpu_family(),
-        )?)
+        let stack = Stack::select(&installed, &request.settings, hardware.gpu_family())?;
+        #[cfg(target_os = "android")]
+        let stack = Stack {
+            compilers: directec_cores::compilers(),
+            ..stack
+        };
+        Ok(stack)
     }
 
     pub fn replace_dlss(
@@ -652,10 +701,14 @@ pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
         let scaled = (full * scale / 100) & !1;
         i32::try_from(scaled.clamp(320, 7680)).unwrap_or(1920)
     };
-    (
-        length(settings.width, panel.0),
-        length(settings.height, panel.1),
-    )
+    let width = match (settings.width, settings.height) {
+        (0, lines) if lines > 0 && panel.1 > 0 => {
+            let width = i64::from(panel.0) * i64::from(lines) / i64::from(panel.1);
+            u32::try_from(width).unwrap_or(0)
+        }
+        (width, _) => width,
+    };
+    (length(width, panel.0), length(settings.height, panel.1))
 }
 
 #[derive(Deserialize)]
@@ -687,7 +740,6 @@ struct TaskPriority {
 }
 
 const STEAM_PREFIX: &str = "steam";
-const EPIC_PREFIX: &str = "epic";
 const STEAM_LANGUAGE: &str = "french";
 
 #[derive(Deserialize)]
@@ -747,6 +799,19 @@ mod tests {
             zip.finish().unwrap();
             path
         }
+    }
+
+    #[test]
+    fn a_request_nobody_read_does_not_stay() {
+        let fixture = Fixture::new();
+        let layout = fixture.core.layout();
+        let request = steam_request(&layout.prefixes().join("steam"));
+        std::fs::create_dir_all(request.parent().unwrap()).unwrap();
+        std::fs::write(&request, "token").unwrap();
+        forget_requests(layout, REQUEST_READ);
+        assert!(request.exists());
+        forget_requests(layout, Duration::ZERO);
+        assert!(!request.exists());
     }
 
     #[test]
@@ -940,6 +1005,15 @@ mod tests {
         let progress = f.call("jobs/progress", json!({ "job": "1" }));
         assert_eq!(progress.unwrap(), Value::Null);
 
+        let renaming = json!({
+            "kind": "dxvk",
+            "id": installed["id"],
+            "label": "DXVK 3.2.1 Direct'EC-v2",
+            "sha256": "0".repeat(64),
+        });
+        let installed = f.call("components/rename", renaming).unwrap();
+        assert_eq!(installed["version"], "DXVK 3.2.1 Direct'EC-v2");
+
         let id = json!({ "kind": "dxvk", "id": installed["id"] });
         f.call("components/remove", id.clone()).unwrap();
         assert_eq!(
@@ -1002,6 +1076,7 @@ mod tests {
                 }
                 "tasks/list" | "hardware/probe" => Ok(()),
                 _ if steam::is_online(&method) => steam::understand(&method, &text),
+                _ if epic::is_online(&method) => epic::understand(&method, &text),
                 _ => f.core.dispatch(&method, &text).map(drop),
             };
             if let Err(failure) = result {
@@ -1140,32 +1215,6 @@ mod tests {
     }
 
     #[test]
-    fn a_game_of_epic_is_found() {
-        let f = Fixture::new();
-        let status = f.call("epic/status", json!({})).unwrap();
-        assert_eq!(status, json!({ "is_installed": false, "apps": [] }));
-        let drive = f.directory.path().join("files/prefixes/epic/drive_c");
-        let games = drive.join("Program Files/Epic Games");
-        write(
-            games.join("Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe"),
-            "",
-        );
-        write(games.join("Otter/Otter.exe"), "");
-        let manifest = r#"{"AppName":"Otter","DisplayName":"Otter","LaunchExecutable":"Otter.exe",
-            "InstallLocation":"C:\\Program Files\\Epic Games\\otter","bIsIncompleteInstall":false,
-            "CatalogNamespace":"a","CatalogItemId":"b","AppCategories":["games"],"InstallSize":7}"#;
-        write(
-            drive.join("ProgramData/Epic/EpicGamesLauncher/Data/Manifests/1.item"),
-            manifest,
-        );
-        let status = f.call("epic/status", json!({})).unwrap();
-        assert_eq!(status["apps"][0]["id"], "a:b:Otter");
-        assert_eq!(status["apps"][0]["bytes"], 7);
-        let folder = PathBuf::from(status["apps"][0]["folder"].as_str().unwrap());
-        assert!(folder.join("Otter.exe").is_file());
-    }
-
-    #[test]
     fn a_game_of_steam_is_found_with_its_picture() {
         let f = Fixture::new();
         let status = f.call("steam/status", json!({})).unwrap();
@@ -1221,6 +1270,8 @@ mod tests {
         settings.render_scale = 100;
         (settings.width, settings.height) = (1280, 720);
         assert_eq!(monitor_size(&settings, panel), (1280, 720));
+        settings.width = 0;
+        assert_eq!(monitor_size(&settings, (2688, 1216)), (1590, 720));
         assert_eq!(monitor_size(&Settings::default(), (0, 0)), (320, 320));
     }
 

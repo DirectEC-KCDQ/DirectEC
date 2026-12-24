@@ -46,10 +46,19 @@ fn suits(driver: &Component, gpu: GpuFamily) -> bool {
     names.iter().any(|name| library.contains(name))
 }
 
+fn is_ours(id: &str) -> bool {
+    id.rsplit_once("direct-ec").is_some_and(|(_, revision)| {
+        let revision = revision.strip_prefix("-v").unwrap_or(revision);
+        revision.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
 fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Component> {
     components.max_by(|a, b| {
         let order = b.imported.cmp(&a.imported);
-        order.then_with(|| compare_versions(&a.id, &b.id))
+        order
+            .then_with(|| is_ours(&a.id).cmp(&is_ours(&b.id)))
+            .then_with(|| compare_versions(&a.id, &b.id))
     })
 }
 
@@ -161,6 +170,7 @@ impl Stack {
             mono: default(Kind::Mono, &|_| true),
             upscaler: None,
             opengl: default(Kind::Opengl, &|_| true),
+            compilers: None,
         })
     }
 }
@@ -184,6 +194,7 @@ mod tests {
             },
             sha256: String::new(),
             unpacked_bytes: 0,
+            traits: None,
             imported,
             path: id.into(),
         }
@@ -252,6 +263,24 @@ mod tests {
     }
 
     #[test]
+    fn what_directec_built_comes_first() {
+        let installed = [
+            component(Kind::Wine, "proton-11.0-3-directec8", false),
+            component(Kind::Wine, "proton-11.0-3_direct-ec-v8", false),
+            component(Kind::Dxvk, "dxvk-3.2.1-direct-ec-v22", false),
+            component(Kind::Dxvk, "dxvk-3.2.1-direct-ec-v2", false),
+            component(Kind::Dxvk, "dxvk-3.3-arm64ec", false),
+            component(Kind::Fex, "fex-2612-direct-ec", true),
+            component(Kind::Fex, "fex-2611", false),
+        ];
+        let stack = select(&installed, &Settings::default()).unwrap();
+        assert_eq!(stack.wine.id, "proton-11.0-3_direct-ec-v8");
+        assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-direct-ec-v22");
+        assert_eq!(stack.fex.unwrap().id, "fex-2611");
+        assert!(!is_ours("proton-11.0-3-directec8") && !is_ours("my-decoder"));
+    }
+
+    #[test]
     fn native_versions_are_preferred_to_the_others_of_the_catalogue() {
         let catalogue = include_str!("../../../third_party/manifests/catalog.json");
         let ids = |kind: &str| -> Vec<Component> {
@@ -265,9 +294,9 @@ mod tests {
         let mut installed = vec![component(Kind::Wine, "11", false)];
         installed.extend(["dxvk", "vkd3d", "fex"].into_iter().flat_map(ids));
         let stack = select(&installed, &Settings::default()).unwrap();
-        assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-arm64ec");
+        assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-direct-ec-v2");
         assert_eq!(stack.vkd3d.unwrap().id, "vkd3d-proton-3.2-arm64ec");
-        assert_eq!(stack.fex.unwrap().id, "fex-2612-directec2");
+        assert_eq!(stack.fex.unwrap().id, "fex-2612-direct-ec");
     }
 
     #[test]

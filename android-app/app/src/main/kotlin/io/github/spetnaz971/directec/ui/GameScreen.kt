@@ -26,22 +26,28 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Installed
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.powerEffects
 import io.github.spetnaz971.directec.data.powerModes
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 @Composable
@@ -115,8 +121,9 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
         }
     }
     if (resolved != null) MissingModules(model, game, resolved)
+    if (game.isInstaller) InstalledPrograms(model, game)
     ActionButton(
-        tr("Jouer"),
+        if (game.isInstaller) tr("Installer") else tr("Jouer"),
         { play(game) },
         Modifier.fillMaxWidth().heightIn(min = 72.dp).tip(Tip.Play),
         isMain = true,
@@ -133,9 +140,66 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
         Panel(Modifier.fillMaxWidth(), tr("Choisi pour ce téléphone")) { Ruled(it) { reason -> Text(tr(reason), style = MaterialTheme.typography.bodyMedium) } }
     }
-    if (game.isFromSteam) AchievementsPanel(model, game)
+    if (game.isFromSteam) {
+        if (resolved != null) SteamPanel(model, game, resolved)
+        AchievementsPanel(model, game)
+    }
     ShadersPanel(model, game)
     Management(model, game)
+}
+
+@Composable
+private fun InstalledPrograms(model: AppModel, game: Game) {
+    val scope = rememberCoroutineScope()
+    var installed by remember(game.id) { mutableStateOf<Installed?>(null) }
+    LifecycleResumeEffect(game.id) {
+        val search = scope.launch { installed = model.installedBy(game) }
+        onPauseOrDispose { search.cancel() }
+    }
+    val found = installed ?: return
+    Panel(Modifier.fillMaxWidth(), tr("Programme installé")) {
+        Help(tr("Choisis celui que « Jouer » lancera."))
+        Ruled(found.executables) { executable ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(executable.path.substringAfterLast('/'), style = MaterialTheme.typography.titleMedium)
+                    Help(executable.path.substringBeforeLast('/', ""))
+                }
+                ActionButton(tr("Choisir"), { model.useInstalled(game, found, executable) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SteamPanel(model: AppModel, game: Game, resolved: Resolved) {
+    val games by model.steamAccount.games.collectAsStateWithLifecycle()
+    val hasOwnMode = games.any { it.id == game.steamApp && it.safeMode != null }
+    fun isOn(key: String) = resolved.value(key)?.booleanOrNull == true
+    val isOffline = isOn("steam_offline")
+    Panel(Modifier.fillMaxWidth()) {
+        SteamLogo(28.dp, Modifier.padding(bottom = 6.dp))
+        SwitchRow(
+            tr("Démarrage en mode compatibilité"), isOn("steam_safe_mode"), { model.playSafely(game, it) },
+            if (hasOwnMode) {
+                tr("Prévu par le jeu, pour les appareils où il ne démarre pas.")
+            } else {
+                tr("Pour un jeu qui ne démarre pas : DirectEC prend ses réglages les plus sûrs.")
+            },
+        )
+        Rule()
+        SwitchRow(
+            tr("Sauvegarde cloud"), isOn("steam_cloud") && !isOffline,
+            { model.change(game, mapOf("steam_cloud" to JsonPrimitive(it))) },
+            if (isOffline) tr("Indisponible hors ligne.") else tr("Steam synchronise tes parties avec tes autres appareils."),
+            isEnabled = !isOffline,
+        )
+        Rule()
+        SwitchRow(
+            tr("Passer hors ligne"), isOffline, { model.change(game, mapOf("steam_offline" to JsonPrimitive(it))) },
+            tr("Joue sans connexion, avec la session Steam de ce téléphone. Lance d'abord le jeu une fois en ligne."),
+        )
+    }
 }
 
 @Composable
@@ -177,7 +241,7 @@ private fun Management(model: AppModel, game: Game) {
     }
     if (isRemoving) {
         var keepsSaves by remember { mutableStateOf(true) }
-        val files = if (game.isCopied) tr("Les fichiers copiés dans DirectEC seront supprimés.") else tr("Le dossier du jeu ne sera pas touché.")
+        val files = if (game.isCopied || game.installer != null) tr("Les fichiers copiés dans DirectEC seront supprimés.") else tr("Le dossier du jeu ne sera pas touché.")
         Window(
             onDismissRequest = { isRemoving = false },
             title = { Text(tr("Retirer {0} ?", game.name)) },

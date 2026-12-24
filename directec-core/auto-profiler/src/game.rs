@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::pe::{Arch, PeError, PeInfo};
+use crate::pe::{is_installer_package, Arch, PeError, PeInfo};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -78,6 +78,8 @@ pub struct GameReport {
     pub redistributables: BTreeSet<String>,
     #[serde(default)]
     pub needed_modules: BTreeSet<String>,
+    #[serde(default)]
+    pub libraries: BTreeSet<String>,
 }
 
 const MAX_DEPTH: usize = 4;
@@ -88,6 +90,7 @@ const WHOLE_ENTRIES: usize = 200_000;
 struct Listing {
     files: Vec<String>,
     directories: Vec<String>,
+    shipping: Option<PathBuf>,
     max_depth: usize,
     max_entries: usize,
     is_whole: bool,
@@ -98,6 +101,7 @@ impl Listing {
         let mut listing = Self {
             files: Vec::new(),
             directories: Vec::new(),
+            shipping: None,
             max_depth,
             max_entries,
             is_whole: true,
@@ -128,7 +132,14 @@ impl Listing {
                     self.directories.push(relative.clone());
                     children.push((entry.path(), relative));
                 }
-                Ok(t) if t.is_file() => self.files.push(relative),
+                Ok(t) if t.is_file() => {
+                    let is_shipping =
+                        relative.contains("/binaries/win") && relative.ends_with("-shipping.exe");
+                    if is_shipping && self.shipping.is_none() {
+                        self.shipping = Some(entry.path());
+                    }
+                    self.files.push(relative);
+                }
                 _ => {}
             }
         }
@@ -172,7 +183,10 @@ pub fn anti_cheats_in(root: &Path) -> Option<BTreeSet<AntiCheat>> {
 }
 
 pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
-    let pe = PeInfo::read(executable)?;
+    let pe = match PeInfo::read(executable) {
+        Err(PeError::NotPe) if is_installer_package(executable)? => PeInfo::of_windows_installer(),
+        other => other?,
+    };
     let name = executable
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
@@ -191,6 +205,11 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     let listing = Listing::scan(root, MAX_DEPTH, MAX_ENTRIES);
 
     let mut modules: BTreeSet<String> = pe.imports.iter().cloned().collect();
+    let real = listing.shipping.as_deref().filter(|_| folder == root);
+    if let Some(game) = real.and_then(|path| PeInfo::read(path).ok()) {
+        modules.extend(game.imports);
+    }
+    let folder = real.and_then(Path::parent).unwrap_or(folder);
     if let Ok(entries) = fs::read_dir(folder) {
         for entry in entries.flatten().take(400) {
             let path = entry.path();
@@ -208,7 +227,8 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     }
 
     let engine = detect_engine(&name, &pe, &listing);
-    let apis = detect_apis(&modules, engine);
+    let apis = detect_apis(&modules, engine, &listing);
+    let libraries = modules.iter().filter(|module| !listing.file(module));
     Ok(GameReport {
         fingerprint: fingerprint(executable, &pe)?,
         anti_cheats: detect_anti_cheats(&listing, &modules),
@@ -217,6 +237,7 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
         uses_wmv: listing.file_ending(".wmv") || listing.file_ending(".asf"),
         redistributables: detect_redistributables(&modules),
         needed_modules: detect_needed_modules(&listing, &modules),
+        libraries: libraries.cloned().collect(),
         executable: name,
         engine,
         apis,
@@ -282,7 +303,11 @@ fn detect_engine(executable: &str, pe: &PeInfo, listing: &Listing) -> Engine {
     }
 }
 
-fn detect_apis(modules: &BTreeSet<String>, engine: Engine) -> BTreeSet<GraphicsApi> {
+fn detect_apis(
+    modules: &BTreeSet<String>,
+    engine: Engine,
+    listing: &Listing,
+) -> BTreeSet<GraphicsApi> {
     let mut apis: BTreeSet<GraphicsApi> = modules
         .iter()
         .filter_map(|m| {
@@ -302,6 +327,9 @@ fn detect_apis(modules: &BTreeSet<String>, engine: Engine) -> BTreeSet<GraphicsA
             })
         })
         .collect();
+    if listing.directory("d3d12") || listing.file("d3d12core.dll") {
+        apis.insert(GraphicsApi::D3d12);
+    }
     if apis.is_empty() {
         match engine {
             Engine::Unity | Engine::Unreal | Engine::ReEngine => {
@@ -398,6 +426,22 @@ fn detect_needed_modules(listing: &Listing, modules: &BTreeSet<String>) -> BTree
             if name.starts_with("d3dcsx_") {
                 return Some("d3dx11");
             }
+            let id = match name {
+                "sdl" | "sdl2" | "sdl3" => Some(name),
+                "sdl2_image" => Some("sdl2-image"),
+                "sdl2_mixer" => Some("sdl2-mixer"),
+                "sdl2_ttf" => Some("sdl2-ttf"),
+                "sdl2_net" => Some("sdl2-net"),
+                "openal32" | "soft_oal" => Some("openal"),
+                "xgameruntime" => Some("xgameruntime"),
+                "dstorage" | "dstoragecore" => Some("directstorage"),
+                "dxcompiler" | "dxil" => Some("dxc"),
+                "xaudio2_9redist" => Some("xaudio2-redist"),
+                _ => None,
+            };
+            if id.is_some() {
+                return id;
+            }
             mfc_version(name)
                 .filter(|version| !version.starts_with('7'))
                 .map(visual_cpp)
@@ -469,6 +513,48 @@ mod tests {
             fs::write(path, content).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn the_game_behind_the_launcher_of_unreal_is_read() {
+        let launcher = synthetic(Arch::X64, &["kernel32.dll"], b".idata\0\0");
+        let game = synthetic(
+            Arch::X64,
+            &["d3d11.dll", "SDL2.dll", "xgameruntime.dll", "libogg_64.dll"],
+            b".idata\0\0",
+        );
+        let dir = folder(&[
+            ("b1.exe", &launcher),
+            ("b1/Binaries/Win64/b1-Win64-Shipping.exe", &game),
+            ("b1/Binaries/Win64/D3D12/D3D12Core.dll", b""),
+            ("Engine/Binaries/ThirdParty/libogg_64.dll", b""),
+        ]);
+        let report = inspect(&dir.path().join("b1.exe")).unwrap();
+        assert_eq!(report.engine, Engine::Unreal);
+        assert_eq!(report.main_api(), Some(GraphicsApi::D3d12));
+        let needed: Vec<_> = report.needed_modules.iter().collect();
+        assert_eq!(needed, ["sdl2", "xgameruntime"]);
+        assert!(report.libraries.contains("sdl2.dll"));
+        assert!(!report.libraries.contains("libogg_64.dll"));
+    }
+
+    #[test]
+    fn a_package_of_windows_installer_can_be_started() {
+        let mut package = vec![0; 600];
+        package[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+        let dir = folder(&[
+            ("EpicInstaller.msi", &package),
+            ("letter.doc", &package),
+            ("false.msi", b"hello"),
+        ]);
+        let report = inspect(&dir.path().join("EpicInstaller.msi")).unwrap();
+        assert!(!report.is_32bit());
+        assert_eq!(report.main_api(), None);
+        assert_eq!(report.fingerprint.len(), 24);
+        for name in ["letter.doc", "false.msi"] {
+            let error = inspect(&dir.path().join(name)).unwrap_err();
+            assert!(matches!(error, PeError::NotPe), "{name}: {error}");
+        }
     }
 
     #[test]

@@ -289,6 +289,7 @@ mod tests {
             uses_wmv: false,
             redistributables: BTreeSet::new(),
             needed_modules: BTreeSet::new(),
+            libraries: BTreeSet::new(),
         }
     }
 

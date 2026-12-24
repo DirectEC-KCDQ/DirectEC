@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod caches;
+mod clients;
 mod code_cache;
 mod dlss;
 mod environment;
@@ -16,11 +17,15 @@ mod shaders;
 mod windows;
 
 pub use caches::trim_shaders;
+pub use clients::ClientOptions;
 pub use code_cache::CodeCache;
 pub use dlss::{take_back, Refusal, Replacement};
 pub use environment::{power, Tuning};
 pub use layout::Layout;
-pub use plan::{plan, split_arguments, EpicGame, LaunchPlan, Stack, SteamPage, Target};
+pub use plan::{
+    plan, play_safe_if_asked, split_arguments, steam_request, steam_words, LaunchPlan, Stack,
+    SteamPage, Target,
+};
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};
 pub use registry::{RegistryFile, Value};
 pub use select::{Missing, SYSTEM_DRIVER};

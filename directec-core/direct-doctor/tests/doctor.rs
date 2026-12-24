@@ -31,7 +31,7 @@ impl Clinic {
         fs::write(game.join("bin/game.exe"), "game").unwrap();
         let offered = [
             ("dxvk", vec!["dxvk-3.2.1-arm64ec", "dxvk-3.1.1-arm64ec"]),
-            ("fex", vec!["fex-2612-directec1", "fex-2612"]),
+            ("fex", vec!["fex-2612-direct-ec", "fex-2612"]),
             ("wowbox64", vec!["wowbox64-0.4.2"]),
             ("gpu-driver", vec!["turnip-26.0.0-a8xx", "turnip-26.0.0-r8"]),
         ];
@@ -43,10 +43,13 @@ impl Clinic {
                 folder: Some(game),
                 executable: "bin/game.exe".into(),
                 is_32bit: false,
+                engine: String::new(),
+                store: String::new(),
+                anti_cheats: Vec::new(),
                 settings: map(json!({ "translation_preset": "stable", "gpu_turbo": false })),
                 used: BTreeMap::from([
                     ("dxvk".into(), "dxvk-3.2.1-arm64ec".into()),
-                    ("fex".into(), "fex-2612-directec1".into()),
+                    ("fex".into(), "fex-2612-direct-ec".into()),
                 ]),
                 offered: offered.map(|(kind, list)| (kind.into(), of(list))).into(),
                 device: Device {

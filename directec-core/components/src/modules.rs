@@ -15,11 +15,27 @@ use std::sync::OnceLock;
 #[serde(deny_unknown_fields)]
 pub struct Module {
     pub id: String,
+    pub category: Category,
     pub name: String,
     pub note: String,
     pub packages: Vec<String>,
     pub detect: Vec<String>,
     pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Category {
+    VisualCpp,
+    Direct3d,
+    Shaders,
+    Sound,
+    Video,
+    Input,
+    Network,
+    Display,
+    System,
+    Games,
 }
 
 impl Module {
@@ -132,6 +148,28 @@ fn library_name(entry: &str) -> Option<String> {
     (rest != "_arm64").then(|| format!("{stem}.dll"))
 }
 
+fn own_name(file: &[u8]) -> Option<String> {
+    let word = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
+    let half = |at: usize| Some(u16::from_le_bytes(file.get(at..at + 2)?.try_into().ok()?));
+    let place = |value: u32| usize::try_from(value).ok();
+    let header = place(word(0x3C)?)?;
+    let options = header.checked_add(24)?;
+    let table = options + if half(options)? == 0x20B { 112 } else { 96 };
+    let sections = options + usize::from(half(header + 20)?);
+    let on_disk = |address: u32| {
+        (0..usize::from(half(header + 6)?)).find_map(|index| {
+            let section = sections + index * 40;
+            let (start, size) = (word(section + 12)?, word(section + 16)?);
+            let inside = address.checked_sub(start).filter(|inside| *inside < size)?;
+            place(word(section + 20)?.checked_add(inside)?)
+        })
+    };
+    let exports = on_disk(word(table)?)?;
+    let name = file.get(on_disk(word(exports.checked_add(12)?)?)?..)?;
+    let length = name.iter().take(64).position(|byte| *byte == 0)?;
+    library_name(std::str::from_utf8(&name[..length]).ok()?)
+}
+
 fn placed(file: &[u8]) -> Option<(Target, u32)> {
     let word = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
     if !file.starts_with(b"MZ") {
@@ -149,40 +187,96 @@ fn placed(file: &[u8]) -> Option<(Target, u32)> {
     }
 }
 
-pub fn unpack(
-    installer: &Path,
-    destination: &Path,
-    limits: Limits,
-    on_bytes: &mut dyn FnMut(u64) -> bool,
-) -> Result<PackageInfo> {
-    let known: BTreeSet<&str> = (modules().iter())
-        .flat_map(|module| module.files.iter().map(String::as_str))
-        .collect();
-    let mut found: BTreeMap<(&str, String), u32> = BTreeMap::new();
-    let mut budget = Budget {
-        left: limits.max_unpacked,
-        read: 0,
-        on_bytes,
-    };
-    walk(&fs::read(installer)?, &mut budget, &mut |entry, file| {
-        let library = library_name(entry).filter(|name| known.contains(name.as_str()));
-        let Some((name, (target, made))) = library.zip(placed(file)) else {
-            return Ok(ControlFlow::Continue(()));
+type Found = BTreeMap<(&'static str, String), u32>;
+
+struct Picker<'a> {
+    known: BTreeSet<&'static str>,
+    destination: &'a Path,
+    found: Found,
+}
+
+impl<'a> Picker<'a> {
+    fn new(destination: &'a Path) -> Self {
+        let offered = modules().iter().filter(|m| !m.packages.is_empty());
+        Self {
+            known: offered
+                .flat_map(|module| module.files.iter().map(String::as_str))
+                .collect(),
+            destination,
+            found: Found::new(),
+        }
+    }
+
+    fn take(&mut self, entry: &str, file: &[u8]) -> Result<bool> {
+        let Some((target, made)) = placed(file) else {
+            return Ok(false);
+        };
+        let library = library_name(entry).or_else(|| own_name(file));
+        let Some(name) = library.filter(|name| self.known.contains(name.as_str())) else {
+            return Ok(false);
         };
         let folder = match target {
             Target::System32 => "system32",
             _ => "syswow64",
         };
         let key = (folder, name);
-        if found.get(&key).is_none_or(|other| *other < made) {
-            fs::create_dir_all(destination.join(folder))?;
-            fs::write(destination.join(folder).join(&key.1), file)?;
-            found.insert(key, made);
+        if self.found.get(&key).is_none_or(|other| *other < made) {
+            fs::create_dir_all(self.destination.join(folder))?;
+            fs::write(self.destination.join(folder).join(&key.1), file)?;
+            self.found.insert(key, made);
         }
-        Ok(ControlFlow::Break(()))
-    })?;
+        Ok(true)
+    }
+}
+
+pub fn unpack(
+    installer: &Path,
+    destination: &Path,
+    limits: Limits,
+    on_bytes: &mut dyn FnMut(u64) -> bool,
+) -> Result<PackageInfo> {
+    let mut picker = Picker::new(destination);
+    let mut budget = Budget {
+        left: limits.max_unpacked,
+        read: 0,
+        on_bytes,
+    };
+    let bytes = fs::read(installer)?;
+    if !picker.take("", &bytes)? {
+        walk(&bytes, &mut budget, &mut |entry, file| {
+            Ok(if picker.take(entry, file)? {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            })
+        })?;
+    }
+    describe(&picker.found, destination)?.ok_or_else(|| Error::UnsupportedKind("program".into()))
+}
+
+pub fn gather(folder: &Path, destination: &Path) -> Result<Option<PackageInfo>> {
+    const LARGEST: u64 = 256 << 20;
+    let mut picker = Picker::new(destination);
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if kind.is_dir() && name != "debug" {
+                folders.push(entry.path());
+            } else if kind.is_file() && name.ends_with(".dll") && entry.metadata()?.len() <= LARGEST
+            {
+                picker.take(&name, &fs::read(entry.path())?)?;
+            }
+        }
+    }
+    describe(&picker.found, destination)
+}
+
+fn describe(found: &Found, destination: &Path) -> Result<Option<PackageInfo>> {
     if found.is_empty() {
-        return Err(Error::UnsupportedKind("program".into()));
+        return Ok(None);
     }
     let is_held = |module: &&Module| found.keys().any(|(_, name)| module.files.contains(name));
     let held: Vec<_> = modules().iter().filter(is_held).collect();
@@ -233,7 +327,7 @@ pub fn unpack(
             target: Target::WinSxs,
         });
     }
-    Ok(PackageInfo {
+    Ok(Some(PackageInfo {
         kind: Kind::WindowsModules,
         version: package.map_or_else(|| names.join(" "), ToString::to_string),
         description: names.join(", "),
@@ -241,13 +335,15 @@ pub fn unpack(
         wine: None,
         library: None,
         min_api: None,
-    })
+    }))
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::cabinet::tests::cabinet;
+    use crate::opening::open;
+    use crate::InstallRequest;
 
     pub fn library(machine: u16, made: u32, content: &str) -> Vec<u8> {
         let mut file = vec![0; 0x40];
@@ -261,21 +357,134 @@ pub(crate) mod tests {
         file
     }
 
+    fn exporting(name: &str, is_wide: bool) -> Vec<u8> {
+        const RAW: usize = 0x200;
+        let (machine, magic, table) = if is_wide {
+            (0x8664u16, 0x20Bu16, 112)
+        } else {
+            (0x14C, 0x10B, 96)
+        };
+        let mut file = vec![0; RAW + 64];
+        let mut put = |at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+        put(0, b"MZ");
+        put(0x3C, &0x40u32.to_le_bytes());
+        put(0x40, b"PE\0\0");
+        put(0x44, &machine.to_le_bytes());
+        put(0x46, &1u16.to_le_bytes());
+        put(0x48, &7u32.to_le_bytes());
+        let options = 0x40 + 24;
+        let size = table + 16;
+        put(0x54, &u16::try_from(size).unwrap().to_le_bytes());
+        put(options, &magic.to_le_bytes());
+        put(options + table, &0x1000u32.to_le_bytes());
+        let section = options + size;
+        for (at, value) in [(12, 0x1000u32), (16, 64), (20, 0x200)] {
+            put(section + at, &value.to_le_bytes());
+        }
+        put(RAW + 12, &0x1010u32.to_le_bytes());
+        put(RAW + 16, name.as_bytes());
+        file
+    }
+
     #[test]
     fn the_shipped_manifest_is_valid() {
         let modules = modules();
-        assert!(modules.len() >= 13);
+        assert!(modules.len() >= 70);
         let ids: BTreeSet<_> = modules.iter().map(|m| &m.id).collect();
         assert_eq!(ids.len(), modules.len());
         let mut files = BTreeSet::new();
         for module in modules {
-            assert!(!module.packages.is_empty() && !module.detect.is_empty());
+            assert!(!module.files.is_empty(), "{}", module.id);
+            let is_offered = !module.packages.is_empty();
+            assert!(!is_offered || !module.detect.is_empty(), "{}", module.id);
             for file in &module.files {
                 assert!(files.insert(file), "{file} is in two modules");
-                assert_eq!(library_name(file).as_ref(), Some(file));
-                assert!(!file.starts_with("xinput"));
+                let is_codec = file.ends_with(".acm") && !is_offered;
+                assert!(
+                    is_codec || library_name(file).as_ref() == Some(file),
+                    "{file}"
+                );
+                assert!(!is_offered || !file.starts_with("xinput"));
             }
         }
+        assert!(modules.is_sorted_by_key(|module| module.category));
+        for asked in [
+            "sdl2.dll",
+            "xgameruntime.dll",
+            "wininet.dll",
+            "amstream.dll",
+        ] {
+            assert!(files.contains(&asked.to_owned()), "{asked}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the package of Wine"]
+    fn wine_has_what_is_said_to_be_included() {
+        let wine = std::env::var("DIRECTEC_WINE").unwrap();
+        for module in modules().iter().filter(|m| m.packages.is_empty()) {
+            for file in &module.files {
+                for folder in ["aarch64-windows", "i386-windows"] {
+                    let path = Path::new(&wine).join(folder).join(file);
+                    assert!(path.is_file(), "{}: {}", module.id, path.display());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn libraries_without_a_name_say_it_themselves() {
+        let folder = tempfile::tempdir().unwrap();
+        for (is_wide, target) in [(false, "syswow64"), (true, "system32")] {
+            let library = exporting("D3DCOMPILER_47.dll", is_wide);
+            let mut kit = cabinet(&[("fila319f706acfa16d6707473ebf29bdc7f", &library)]);
+            let path = folder.path().join("kit.cab");
+            fs::write(&path, &kit).unwrap();
+            let to = tempfile::tempdir().unwrap();
+            let info = unpack(&path, to.path(), Limits::default(), &mut |_| true).unwrap();
+            let sources: Vec<_> = info.files.iter().map(|f| f.source.as_str()).collect();
+            assert_eq!(sources, [format!("{target}/d3dcompiler_47.dll")]);
+            let bits = if is_wide { "x64" } else { "x86" };
+            assert_eq!(info.version, format!("d3dcompiler-47-{bits}"));
+            for at in 0..library.len() {
+                let mut damaged = library.clone();
+                damaged[at] ^= 0xFF;
+                own_name(&damaged);
+                own_name(&library[..at]);
+            }
+            kit.clear();
+        }
+    }
+
+    #[test]
+    fn libraries_of_an_archive_are_gathered() {
+        let folder = tempfile::tempdir().unwrap();
+        let put = |path: &str, content: &[u8]| {
+            let path = folder.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        };
+        let to = tempfile::tempdir().unwrap();
+        put("README.txt", b"MZ");
+        put("bin/x64/d3d9.dll", &library(0x8664, 1, "of Wine"));
+        assert!(gather(folder.path(), to.path()).unwrap().is_none());
+        put("native/x64/SDL2.dll", &library(0x8664, 1, "wide"));
+        put("native/x86/SDL2.dll", &library(0x14C, 1, "narrow"));
+        put("native/arm64/SDL2.dll", &library(0xAA64, 9, "phone"));
+        put("debug/bin/x86/SDL2.dll", &library(0x14C, 9, "debug"));
+        put("optional/libwebp-7.dll", &library(0x14C, 1, "webp"));
+        let info = gather(folder.path(), to.path()).unwrap().unwrap();
+        let sources: Vec<_> = info.files.iter().map(|f| f.source.as_str()).collect();
+        assert_eq!(
+            sources,
+            [
+                "system32/sdl2.dll",
+                "syswow64/libwebp-7.dll",
+                "syswow64/sdl2.dll"
+            ]
+        );
+        let kept = fs::read(to.path().join("syswow64/sdl2.dll")).unwrap();
+        assert!(kept.ends_with(b"narrow"));
     }
 
     #[test]
@@ -372,8 +581,17 @@ pub(crate) mod tests {
             }
             let to = tempfile::tempdir().unwrap();
             let start = std::time::Instant::now();
-            let path = Path::new(&folder).join(package);
-            let info = unpack(&path, to.path(), Limits::default(), &mut |_| true).unwrap();
+            let request = InstallRequest {
+                archive: &Path::new(&folder).join(package),
+                expected_sha256: None,
+                name: None,
+                label: None,
+                kind_hint: Some(Kind::WindowsModules),
+            };
+            let limits = Limits::default();
+            let opened = open(&request, "", to.path(), limits, &mut |_| true).unwrap();
+            let info = opened.info;
+            assert_eq!(&info.version, package);
             println!(
                 "{package}: {} files, {:?}",
                 info.files.len(),
@@ -382,7 +600,7 @@ pub(crate) mod tests {
             let sources = info.files.iter().map(|file| file.source.clone());
             held.insert(package.clone(), sources.collect());
         }
-        for module in modules() {
+        for module in modules().iter().filter(|m| !m.packages.is_empty()) {
             for file in &module.files {
                 let is_held = module.packages.iter().any(|package| {
                     held[package]

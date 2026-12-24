@@ -3,6 +3,9 @@
 #![cfg(target_os = "linux")]
 
 use directec_buffer_protocol::client::{directec_buffer_manager_v1, directec_surface_sync_v1};
+use directec_buffer_protocol::window::client::{
+    directec_embedded_surface_v1, directec_window_manager_v1,
+};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Layer, Rect, SurfaceId};
 use directec_compositor::server::{
@@ -110,6 +113,12 @@ macro_rules! record {
 
 record! {
     wl_buffer::WlBuffer => |_, _| Some("release".into());
+    directec_window_manager_v1::DirectecWindowManagerV1 => |_, event| match event {
+        directec_window_manager_v1::Event::ContentsNeeded { window } => {
+            Some(format!("draw {window}"))
+        }
+        _ => None,
+    };
     wl_callback::WlCallback => |_, event| match event {
         wl_callback::Event::Done { callback_data } => Some(format!("frame {callback_data}")),
         _ => None,
@@ -280,6 +289,7 @@ delegate_noop!(App: wp_cursor_shape_device_v1::WpCursorShapeDeviceV1);
 delegate_noop!(App: wp_viewporter::WpViewporter);
 delegate_noop!(App: wp_viewport::WpViewport);
 delegate_noop!(App: directec_buffer_manager_v1::DirectecBufferManagerV1);
+delegate_noop!(App: directec_embedded_surface_v1::DirectecEmbeddedSurfaceV1);
 delegate_noop!(App: ignore wl_shm::WlShm);
 delegate_noop!(App: ignore wl_seat::WlSeat);
 delegate_noop!(App: ignore wl_surface::WlSurface);
@@ -636,6 +646,222 @@ fn a_game_in_a_window_is_displayed_on_the_whole_screen() {
         y: 100.0,
     };
     assert_eq!(session.send(moved), ["touch 1 108,79"]);
+}
+
+struct Program {
+    connection: Connection,
+    queue: EventQueue<App>,
+    app: App,
+    globals: GlobalList,
+}
+
+impl Program {
+    fn new(session: &mut Session) -> Self {
+        let path = session._directory.path().join("wayland-0");
+        let connection = Connection::from_socket(UnixStream::connect(path).unwrap()).unwrap();
+        let client = connection.clone();
+        let globals = std::thread::spawn(move || registry_queue_init::<App>(&client).unwrap());
+        while !globals.is_finished() {
+            session.server.dispatch().unwrap();
+            std::thread::yield_now();
+        }
+        let (globals, queue) = globals.join().unwrap();
+        Self {
+            connection,
+            queue,
+            app: App::default(),
+            globals,
+        }
+    }
+
+    fn pump(&mut self, session: &mut Session) {
+        for _ in 0..4 {
+            let _ = self.connection.flush();
+            session.pump();
+            if let Some(guard) = self.queue.prepare_read() {
+                let _ = guard.read();
+            }
+            self.queue.dispatch_pending(&mut self.app).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_program_draws_in_the_window_of_another_one() {
+    const WINDOW: u32 = 0x1_0042;
+    let mut session = Session::new();
+    let ours = session.queue.handle();
+    let windows: directec_window_manager_v1::DirectecWindowManagerV1 =
+        session.globals.bind(&ours, 1..=1, ()).unwrap();
+
+    let mut painter = Program::new(&mut session);
+    let theirs = painter.queue.handle();
+    let globals = &painter.globals;
+    let compositor: wl_compositor::WlCompositor = globals.bind(&theirs, 4..=4, ()).unwrap();
+    let buffers: directec_buffer_manager_v1::DirectecBufferManagerV1 =
+        globals.bind(&theirs, 4..=4, ()).unwrap();
+    let viewporter: wp_viewporter::WpViewporter = globals.bind(&theirs, 1..=1, ()).unwrap();
+    let embedder: directec_window_manager_v1::DirectecWindowManagerV1 =
+        globals.bind(&theirs, 1..=1, ()).unwrap();
+    let image = compositor.create_surface(&theirs, ());
+    let viewport = viewporter.get_viewport(&image, &theirs, ());
+    viewport.set_destination(1280, 720);
+    let embedded = embedder.embed(&image, &theirs, ());
+    embedded.place(WINDOW, 0, 0);
+    let (mut sent, received) = UnixStream::pair().unwrap();
+    sent.write_all(&[7]).unwrap();
+    let buffer = buffers.create_buffer(received.as_fd(), 1280, 720, &theirs, ());
+    image.attach(Some(&buffer), 0, 0);
+    image.commit();
+    painter.pump(&mut session);
+    assert!(session.recorder().layers.is_empty());
+
+    let surface = session.surface();
+    let xdg_surface = session.shell.get_xdg_surface(&surface, &ours, ());
+    let toplevel = xdg_surface.get_toplevel(&ours, ());
+    surface.commit();
+    windows.set_window(&surface, WINDOW, 0, 0);
+    assert!(session.log().contains(&format!("draw {WINDOW}")));
+    session.show(&surface, 1280, 720, [0; 4]);
+    session.log();
+    windows.set_window(&surface, WINDOW, 0, 0);
+    assert!(session.log().is_empty());
+    let targets = |session: &mut Session| {
+        let layers = session.recorder().layers.iter();
+        layers.map(|layer| layer.target).collect::<Vec<_>>()
+    };
+    assert_eq!(targets(&mut session), [Rect::new(0, 0, 1920, 1080)]);
+    assert_eq!(
+        session.recorder().frames.last().map(|frame| *frame.image),
+        Some(7)
+    );
+
+    toplevel.destroy();
+    xdg_surface.destroy();
+    surface.destroy();
+    session.pump();
+    assert!(targets(&mut session).is_empty());
+    let (surface, _toplevel) = session.window(1280, 720);
+    assert_eq!(targets(&mut session).len(), 1);
+    windows.set_window(&surface, WINDOW, 0, 0);
+    session.pump();
+    assert_eq!(targets(&mut session), [Rect::new(0, 0, 1920, 1080)]);
+
+    viewport.set_destination(200, 100);
+    embedded.place(WINDOW, 20, 30);
+    image.commit();
+    painter.pump(&mut session);
+    let around = Rect::new(320, 180, 1280, 720);
+    assert_eq!(
+        targets(&mut session),
+        [around, Rect::new(340, 210, 200, 100)]
+    );
+    windows.set_window(&surface, WINDOW, 3, 29);
+    session.pump();
+    assert_eq!(targets(&mut session)[1], Rect::new(343, 239, 200, 100));
+
+    embedded.destroy();
+    painter.pump(&mut session);
+    assert_eq!(targets(&mut session), [around]);
+    let second = embedder.embed(&image, &theirs, ());
+    second.place(WINDOW, 0, 0);
+    painter.pump(&mut session);
+    assert_eq!(targets(&mut session).len(), 2);
+    drop(painter);
+    session.pump();
+    assert_eq!(targets(&mut session), [around]);
+}
+
+impl Program {
+    fn window(
+        &mut self,
+        session: &mut Session,
+        (width, height): (i32, i32),
+    ) -> (wl_surface::WlSurface, xdg_toplevel::XdgToplevel) {
+        let handle = self.queue.handle();
+        let compositor: wl_compositor::WlCompositor =
+            self.globals.bind(&handle, 4..=4, ()).unwrap();
+        let shell: xdg_wm_base::XdgWmBase = self.globals.bind(&handle, 1..=3, ()).unwrap();
+        let shm: wl_shm::WlShm = self.globals.bind(&handle, 1..=1, ()).unwrap();
+        let surface = compositor.create_surface(&handle, ());
+        let toplevel = shell
+            .get_xdg_surface(&surface, &handle, ())
+            .get_toplevel(&handle, ());
+        surface.commit();
+        self.pump(session);
+        let bytes = width * height * 4;
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(bytes as u64).unwrap();
+        let pool = shm.create_pool(file.as_fd(), bytes, &handle, ());
+        let format = wl_shm::Format::Xrgb8888;
+        let buffer = pool.create_buffer(0, width, height, width * 4, format, &handle, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        self.pump(session);
+        (surface, toplevel)
+    }
+}
+
+#[test]
+fn a_game_with_the_whole_screen_keeps_it() {
+    let whole = Rect::new(0, 0, 1920, 1080);
+    let small = Rect::new(760, 440, 400, 200);
+    let targets = |session: &mut Session| {
+        let layers = session.recorder().layers.iter();
+        layers.map(|layer| layer.target).collect::<Vec<_>>()
+    };
+    for is_exclusive in [false, true] {
+        let mut session = Session::new();
+        session.server.set_exclusive(is_exclusive);
+        let handle = session.queue.handle();
+        let _keyboard = session.seat.get_keyboard(&handle, ());
+        let mut other = Program::new(&mut session);
+
+        let (game, toplevel) = session.window(1920, 1080);
+        game.attach(Some(&session.hardware_image(7)), 0, 0);
+        game.commit();
+        session.pump();
+        let (_first, first) = other.window(&mut session, (400, 200));
+        assert_eq!(targets(&mut session), [whole, small]);
+        first.destroy();
+        other.pump(&mut session);
+        assert_eq!(targets(&mut session), [whole]);
+
+        toplevel.set_fullscreen(None);
+        session.log();
+        let (_updater, updater) = other.window(&mut session, (400, 200));
+        let has_left = session.app.take().iter().any(|line| line == "blur");
+        assert_eq!(has_left, !is_exclusive);
+        if !is_exclusive {
+            assert_eq!(targets(&mut session), [whole, small]);
+            continue;
+        }
+        assert_eq!(targets(&mut session), [whole]);
+
+        let (_question, question) = session.window(400, 200);
+        assert_eq!(targets(&mut session), [whole, small]);
+        question.destroy();
+        session.pump();
+
+        session.server.let_one_window_in();
+        let (_manager, manager) = other.window(&mut session, (400, 200));
+        assert_eq!(targets(&mut session), [whole, small]);
+        manager.destroy();
+        other.pump(&mut session);
+
+        let (_next, next) = other.window(&mut session, (1920, 1080));
+        assert_eq!(targets(&mut session), [whole]);
+        next.set_fullscreen(None);
+        other.pump(&mut session);
+        assert_eq!(targets(&mut session).len(), 2);
+        next.destroy();
+        other.pump(&mut session);
+        assert_eq!(targets(&mut session), [whole]);
+        toplevel.destroy();
+        session.pump();
+        assert_eq!(targets(&mut session), [small]);
+        updater.destroy();
+    }
 }
 
 #[test]

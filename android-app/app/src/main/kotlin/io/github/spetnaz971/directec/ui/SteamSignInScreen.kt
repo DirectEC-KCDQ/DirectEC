@@ -6,14 +6,20 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +27,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,9 +42,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,32 +61,40 @@ import kotlin.math.floor
 fun SteamSignInScreen(model: AppModel, isWide: Boolean) {
     val state by model.steamAccount.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { if (model.steamAccount.state.value !is SignIn.Waiting) model.signInToSteam() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding), Arrangement.spacedBy(16.dp)) {
-        ScreenTitle(tr("Connexion à Steam"), model::back)
-        val waiting = state as? SignIn.Waiting
-        if (waiting != null && waiting.address == null) {
-            Confirmation(model, waiting)
-        } else if (isWide) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ByApplication(model, state, Modifier.weight(1f))
-                ByPassword(model, state, Modifier.weight(1f))
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(start = 28.dp, end = 28.dp, top = if (isWide) 36.dp else 92.dp, bottom = 24.dp),
+            Arrangement.spacedBy(if (isWide) 32.dp else 40.dp),
+            Alignment.CenterHorizontally,
+        ) {
+            SteamLogo(if (isWide) 38.dp else 44.dp)
+            val waiting = state as? SignIn.Waiting
+            if (waiting != null && waiting.address == null) {
+                Confirmation(model, waiting)
+            } else if (isWide) {
+                Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(56.dp), Alignment.CenterVertically) {
+                    ByPassword(model, state, Modifier.width(320.dp))
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerHigh))
+                    ByApplication(model, state, 142.dp, Modifier.width(260.dp))
+                }
+            } else {
+                ByPassword(model, state, Modifier.fillMaxWidth())
+                ByApplication(model, state, 190.dp, Modifier.fillMaxWidth())
             }
-        } else {
-            ByApplication(model, state, Modifier.fillMaxWidth())
-            ByPassword(model, state, Modifier.fillMaxWidth())
         }
-        Help(tr("Le mot de passe est chiffré pour Steam et jamais gardé. DirectEC garde une autorisation, chiffrée sur ce téléphone, que tu peux annuler depuis ton compte Steam."))
+        Box(Modifier.padding(start = 20.dp, top = 12.dp)) { IconAction(R.drawable.ic_back, tr("Retour"), model::back) }
     }
 }
 
 @Composable
-private fun ByApplication(model: AppModel, state: SignIn, modifier: Modifier) = Panel(modifier, tr("Avec l'application Steam")) {
-    val context = LocalContext.current
-    val waiting = state as? SignIn.Waiting
-    val address = waiting?.address
-    var isMissing by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(168.dp), Alignment.Center) {
+private fun ByApplication(model: AppModel, state: SignIn, side: Dp, modifier: Modifier) =
+    Column(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+        val context = LocalContext.current
+        val waiting = state as? SignIn.Waiting
+        val address = waiting?.address
+        var isMissing by remember { mutableStateOf(false) }
+        Box(Modifier.size(side), Alignment.Center) {
             when {
                 address != null -> QrCode(waiting.code, Modifier.fillMaxSize())
                 state is SignIn.Out -> ActionButton(tr("Nouveau code"), { model.signInToSteam() })
@@ -84,19 +102,14 @@ private fun ByApplication(model: AppModel, state: SignIn, modifier: Modifier) = 
             }
         }
         Text(
-            if (waiting?.isSeen == true) tr("Confirme la connexion dans l'application Steam.")
-            else tr("Scanne ce code avec l'application Steam d'un autre appareil."),
-            Modifier.weight(1f),
+            if (waiting?.isSeen == true) tr("Confirme la connexion dans l'application Steam.") else tr("Ou scanne avec l'application Steam"),
+            textAlign = TextAlign.Center,
         )
+        ActionButton(tr("Ouvrir l'application Steam"), { isMissing = !context.show(address.orEmpty()) }, isEnabled = address != null)
+        if (isMissing) Help(tr("L'application Steam n'est pas installée sur ce téléphone."))
     }
-    ActionButton(
-        tr("Ouvrir l'application Steam"), { isMissing = !context.show(address.orEmpty()) },
-        isEnabled = address != null, icon = R.drawable.ic_steam,
-    )
-    if (isMissing) Help(tr("L'application Steam n'est pas installée sur ce téléphone."))
-}
 
-private fun Context.show(address: String): Boolean = try {
+internal fun Context.show(address: String): Boolean = try {
     startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
     true
 } catch (_: ActivityNotFoundException) {
@@ -104,9 +117,9 @@ private fun Context.show(address: String): Boolean = try {
 }
 
 @Composable
-private fun QrCode(lines: List<String>, modifier: Modifier) = Surface(modifier, RoundedCornerShape(16.dp), Color.White) {
+private fun QrCode(lines: List<String>, modifier: Modifier) = Surface(modifier, RoundedCornerShape(14.dp), Color.White) {
     val description = tr("Code à scanner")
-    Canvas(Modifier.padding(14.dp).semantics { contentDescription = description }) {
+    Canvas(Modifier.padding(10.dp).semantics { contentDescription = description }) {
         if (lines.isEmpty()) return@Canvas
         val side = floor(size.minDimension / lines.size)
         val edge = floor((size.minDimension - side * lines.size) / 2)
@@ -119,7 +132,7 @@ private fun QrCode(lines: List<String>, modifier: Modifier) = Surface(modifier, 
 }
 
 @Composable
-private fun ByPassword(model: AppModel, state: SignIn, modifier: Modifier) = Panel(modifier, tr("Avec un mot de passe")) {
+private fun ByPassword(model: AppModel, state: SignIn, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(14.dp)) {
     val account = rememberTextFieldState()
     val password = remember { TextFieldState() }
     val isReady = account.text.isNotBlank() && password.text.isNotEmpty() && state !is SignIn.Asking
@@ -129,26 +142,37 @@ private fun ByPassword(model: AppModel, state: SignIn, modifier: Modifier) = Pan
             password.clearText()
         }
     }
-    Field(account, Modifier.fillMaxWidth(), tr("Nom de compte"), keyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
-    SecretField(password, tr("Mot de passe"), Modifier.fillMaxWidth(), signIn)
-    ActionButton(tr("Se connecter"), signIn, isMain = true, isEnabled = isReady)
+    Named(tr("Nom de compte")) {
+        Field(account, it, keyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
+    }
+    Named(tr("Mot de passe")) { SecretField(password, it, signIn) }
+    ActionButton(tr("Se connecter"), signIn, Modifier.fillMaxWidth(), isMain = true, isEnabled = isReady)
 }
 
 @Composable
-private fun Confirmation(model: AppModel, waiting: SignIn.Waiting) = Panel(Modifier.fillMaxWidth(), tr("Confirmation")) {
+internal fun Named(name: String, field: @Composable (Modifier) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(
+        name, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    field(Modifier.fillMaxWidth().semantics { contentDescription = name })
+}
+
+@Composable
+private fun Confirmation(model: AppModel, waiting: SignIn.Waiting) = Column(
+    Modifier.widthIn(max = 420.dp).fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
+) {
     val asked = waiting.guards.find { it.kind != "approval" }
-    if (waiting.guards.any { it.kind == "approval" }) Text(tr("Confirme la connexion dans l'application Steam."))
+    if (waiting.guards.any { it.kind == "approval" }) {
+        Text(tr("Confirme la connexion dans l'application Steam."), textAlign = TextAlign.Center)
+    }
     if (asked != null) {
         val code = rememberTextFieldState()
         val send = { if (code.text.isNotBlank()) model.confirmSteam(asked, code.content) }
-        Text(labelOf(asked))
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Field(
-                code, Modifier.weight(1f), tr("Code"),
-                keyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), onDone = send,
-            )
-            ActionButton(tr("Valider"), send, isMain = true, isEnabled = code.text.isNotBlank())
+        Named(labelOf(asked)) {
+            Field(code, it, keyboard = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done), onDone = send)
         }
+        ActionButton(tr("Valider"), send, Modifier.fillMaxWidth(), isMain = true, isEnabled = code.text.isNotBlank())
     }
     ProgressLine(null)
 }

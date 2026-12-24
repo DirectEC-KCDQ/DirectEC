@@ -57,6 +57,8 @@ pub enum Recipe {
         set: Map<String, Value>,
         needs: Option<String>,
         bits: Option<u32>,
+        #[serde(default)]
+        when: BTreeMap<String, Vec<Value>>,
     },
     Other {
         other: String,
@@ -73,6 +75,7 @@ pub struct Knowledge {
     pub revision: u32,
     pub never: Vec<String>,
     pub first: BTreeMap<String, Vec<String>>,
+    pub harmless: Vec<String>,
     pub cases: Vec<Case>,
 }
 
@@ -88,6 +91,10 @@ impl Knowledge {
     pub fn of_finding(&self, id: &str) -> Option<&Case> {
         self.case(id)
             .or_else(|| (self.cases.iter()).find(|case| case.findings.iter().any(|f| f == id)))
+    }
+
+    pub fn is_harmless(&self, text: &str) -> bool {
+        self.harmless.iter().any(|part| text.contains(part))
     }
 
     pub fn of_line(&self, text: &str) -> Option<&Case> {

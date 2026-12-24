@@ -52,9 +52,15 @@ class Controllers(
     private val onLeave: (slot: Int) -> Unit,
     private val sink: PadSink = CorePads,
 ) : InputManager.InputDeviceListener {
-    private class Player(val slot: Int, val vendor: Int, val product: Int, val name: String, val state: PadState, val motor: Motor?)
+    private class Player(
+        val slot: Int, val vendor: Int, val product: Int, val name: String, val state: PadState, val motor: Motor?,
+        val model: Pair<Int, Int>, val label: String,
+    )
+
+    private class Heir(val id: Int, val model: Pair<Int, Int>, val label: String, val motor: Motor)
 
     private val players = mutableMapOf<Int, Player>()
+    private val heirs = mutableListOf<Heir>()
     private var aimX = 0f
     private var aimY = 0f
 
@@ -81,6 +87,7 @@ class Controllers(
     fun stop() {
         input.unregisterInputDeviceListener(this)
         players.clear()
+        heirs.clear()
     }
 
     override fun onInputDeviceAdded(deviceId: Int) {
@@ -105,9 +112,39 @@ class Controllers(
     }
 
     override fun onInputDeviceRemoved(deviceId: Int) {
-        remove(deviceId)
+        val player = players[deviceId]
+        val heir = heirs.find { it.model == player?.model }
+        if (player != null && heir != null) {
+            heirs -= heir
+            players -= deviceId
+            players[heir.id] = Player(player.slot, player.vendor, player.product, player.name, PadState(), heir.motor, heir.model, heir.label)
+            send(players.getValue(heir.id))
+        } else {
+            remove(deviceId)
+        }
         onCountChange(physicalCount)
     }
+
+    fun replace(id: Int, vendor: Int, product: Int, label: String, motor: Motor) {
+        val model = vendor to product
+        val waiting = players.values.count { it.model == model && it.motor == null } - heirs.count { it.model == model }
+        if (waiting > 0) heirs += Heir(id, model, label, motor) else plug(id, vendor, product, label, PadState(), motor)
+    }
+
+    fun report(id: Int, buttons: Int, axes: ShortArray) {
+        val player = players[id] ?: return
+        player.state.set(buttons, axes)
+        send(player)
+    }
+
+    fun leave(id: Int) {
+        heirs.removeAll { it.id == id }
+        remove(id)
+        onCountChange(physicalCount)
+    }
+
+    fun vibrates(vendor: Int, product: Int): Boolean =
+        players.any { (id, player) -> id >= 0 && player.model == vendor to product && player.motor != null }
 
     override fun onInputDeviceChanged(deviceId: Int) = Unit
 
@@ -155,7 +192,11 @@ class Controllers(
         val battery = device.batteryState.takeIf { it.isPresent }?.capacity?.takeIf { it in 0f..1f }
         val player = players[id]
         Peripheral(id, device.name, kind, player?.slot?.plus(1), battery?.let { (it * 100).roundToInt() }, player?.motor != null)
-    }.sortedWith(compareBy({ it.kind }, { it.player }))
+    }.plus(
+        players.filterKeys { it < 0 && it != TOUCH }.map { (id, player) ->
+            Peripheral(id, player.label, Peripheral.Kind.Controller, player.slot + 1, null, player.motor != null)
+        },
+    ).sortedWith(compareBy({ it.kind }, { it.player }))
 
     fun removeTouch() = remove(TOUCH)
 
@@ -167,9 +208,9 @@ class Controllers(
     private fun add(id: Int, vendor: Int, product: Int, name: String, state: PadState, motor: Motor?): Player? {
         val slot = (0 until SLOTS).firstOrNull { free -> players.values.none { it.slot == free } } ?: return null
         val player = if (actsAsXbox) {
-            Player(slot, XBOX_VENDOR, XBOX_PRODUCT, XBOX_NAME, state, motor)
+            Player(slot, XBOX_VENDOR, XBOX_PRODUCT, XBOX_NAME, state, motor, vendor to product, name)
         } else {
-            Player(slot, vendor, product, name, state, motor)
+            Player(slot, vendor, product, name, state, motor, vendor to product, name)
         }
         players[id] = player
         send(player)

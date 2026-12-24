@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::clients::ClientOptions;
 use crate::layout::replace_link;
 use crate::plan::{LaunchPlan, Stack};
 use crate::registry::{RegistryFile, Value};
@@ -244,6 +245,7 @@ impl Prefix {
         }
 
         self.write_registry(stack, settings)?;
+        ClientOptions::write(plan.client_options.as_ref(), &self.path)?;
         let is_new = stamp.wine.is_empty();
         self.write_stamp(&Stamp {
             wine: stamp.wine,
@@ -557,6 +559,7 @@ mod tests {
             mono: None,
             upscaler: None,
             opengl: None,
+            compilers: None,
         };
         Fixture {
             layout: Layout::new(root, root.join("lib")),
@@ -719,6 +722,7 @@ mod tests {
             app_id: None,
             big_picture: true,
             page: None,
+            safe_mode: None,
         };
         for (target, is_preferred) in [(Target::Boot, false), (steam, true)] {
             let launch = plan(&f.layout, &f.stack, &settings, path, "id", &target);

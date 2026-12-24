@@ -56,9 +56,13 @@ data class Visit(
     val folder: String,
     val executable: String,
     val is32Bit: Boolean,
+    val inspection: JsonObject,
     val offered: Map<String, List<String>>,
     val symptom: String?,
 )
+
+@Serializable
+private data class EpicAnswer(val session: EpicSession? = null)
 
 class Core(context: Context, private val backend: Backend = NativeBackend) {
     private val files = context.filesDir.path
@@ -100,6 +104,14 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         request("jobs/cancel", buildJsonObject { put("job", job) })
     }
 
+    suspend fun rename(component: Component, label: String, sha256: String): Component =
+        ask("components/rename") {
+            put("kind", component.kind)
+            put("id", component.id)
+            put("label", label)
+            put("sha256", sha256)
+        }
+
     suspend fun remove(component: Component) {
         request(
             "components/remove",
@@ -111,6 +123,8 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
     }
 
     suspend fun executables(folder: String): List<Executable> = ask("games/find") { put("path", folder) }
+
+    suspend fun installed(prefix: String): Installed = ask("games/installed") { put("prefix", prefix) }
 
     suspend fun inspect(executable: String): Inspection = ask("games/inspect") { put("path", executable) }
 
@@ -127,8 +141,6 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
     }
 
     suspend fun steam(): SteamStatus = ask("steam/status")
-
-    suspend fun epic(): EpicStatus = ask("epic/status")
 
     suspend fun setSteamSpeed(speed: SteamSpeed) {
         request("steam/speed", buildJsonObject { put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed)) })
@@ -162,6 +174,14 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         account(session, language)
     }
 
+    suspend fun handOverSteam(session: StoreSession, language: Language) {
+        request("steam/hand-over", buildJsonObject { account(session, language) })
+    }
+
+    suspend fun forgetSteam(account: String) {
+        request("steam/forget", buildJsonObject { put("account", account) })
+    }
+
     suspend fun installSteamGame(
         job: String, session: StoreSession, game: SteamGame, language: Language, speed: SteamSpeed, isRepair: Boolean,
     ) {
@@ -189,6 +209,50 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun installSteamClient(job: String) {
         request("steam/client", buildJsonObject { put("job", job) })
+    }
+
+    suspend fun signInToEpic(code: String): EpicSession =
+        ask<EpicAnswer>("epic/sign-in") { put("code", code) }.session ?: throw CoreException(Failure("store-changed"))
+
+    suspend fun renewEpic(session: EpicSession): EpicSession? = ask<EpicAnswer>("epic/renew") { epic(session) }.session
+
+    suspend fun signOutOfEpic(session: EpicSession) {
+        request("epic/sign-out", buildJsonObject { epic(session) })
+    }
+
+    suspend fun epicGames(session: EpicSession, language: Language): List<EpicProduct> = ask("epic/games") {
+        epic(session)
+        put("language", language.code)
+    }
+
+    suspend fun installedEpicGames(roots: List<String>): List<EpicInstall> = ask("epic/installed") {
+        put("roots", JsonArray(roots.map(::JsonPrimitive)))
+    }
+
+    suspend fun installEpicGame(
+        job: String, session: EpicSession, game: EpicProduct, root: String, speed: SteamSpeed, isRepair: Boolean,
+    ): EpicInstall = ask("epic/install") {
+        put("job", job)
+        epic(session)
+        put("game", json.encodeToJsonElement(EpicProduct.serializer(), game))
+        put("root", root)
+        put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed))
+        put("is_repair", isRepair)
+    }
+
+    suspend fun removeEpicGame(root: String, app: String, folder: String) {
+        request(
+            "epic/remove",
+            buildJsonObject {
+                put("root", root)
+                put("app", app)
+                put("folder", folder)
+            },
+        )
+    }
+
+    private fun JsonObjectBuilder.epic(session: EpicSession) {
+        put("session", json.encodeToJsonElement(EpicSession.serializer(), session))
     }
 
     private fun JsonObjectBuilder.account(session: StoreSession, language: Language) {
@@ -364,6 +428,7 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         put("folder", visit.folder)
         put("executable", visit.executable)
         put("is_32bit", visit.is32Bit)
+        put("inspection", visit.inspection)
         put("offered", json.encodeToJsonElement(visit.offered))
         put("symptom", visit.symptom)
     }

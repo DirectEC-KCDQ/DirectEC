@@ -23,6 +23,7 @@ const LONGEST_WORK: Nanos = 500_000_000;
 const PATIENCE: Duration = Duration::from_millis(50);
 const COMPILATION: Duration = Duration::from_millis(3);
 const WORTH_TELLING: Duration = Duration::from_millis(1);
+const PROOF: u32 = 30;
 const WARNING_PERIOD: Duration = Duration::from_millis(500);
 
 #[derive(Debug)]
@@ -168,6 +169,10 @@ struct Engine<S> {
     may_place: bool,
     last: Nanos,
     images: Series<4>,
+    held_back: u32,
+    pace: Nanos,
+    worked: HashMap<i32, Nanos>,
+    clock: fn(i32) -> Option<Nanos>,
 }
 
 fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicBool) {
@@ -184,6 +189,10 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
         may_place: true,
         last: 0,
         images: images(),
+        held_back: 0,
+        pace: 0,
+        worked: HashMap::new(),
+        clock: worked,
     };
     let mut places = Places::new(Power::from_environment());
     let mut before = usage();
@@ -239,6 +248,11 @@ impl<S: System> Engine<S> {
     }
 
     fn follow(&mut self, threads: Vec<i32>, target: Nanos) {
+        let target = if self.is_held_back() {
+            self.target
+        } else {
+            target
+        };
         let Some(system) = &mut self.system else {
             return;
         };
@@ -257,6 +271,21 @@ impl<S: System> Engine<S> {
         }
     }
 
+    fn is_held_back(&self) -> bool {
+        self.held_back >= PROOF
+    }
+
+    fn work(&mut self) -> Option<Nanos> {
+        let clock = self.clock;
+        let threads = self.followed.iter();
+        let now: HashMap<_, _> = threads.filter_map(|&id| Some((id, clock(id)?))).collect();
+        let before = std::mem::replace(&mut self.worked, now);
+        (self.worked.iter())
+            .filter_map(|(thread, now)| Some(now - before.get(thread)?))
+            .filter(|&time| time >= 0)
+            .max()
+    }
+
     fn report(&mut self, image: &Image, drawn: Option<Nanos>) {
         let cpu = image.end - image.start;
         let former = std::mem::replace(&mut self.drawn, drawn.unwrap_or(image.end));
@@ -271,24 +300,57 @@ impl<S: System> Engine<S> {
             return;
         }
         if cpu >= LONGEST_WORK {
+            self.held_back = 0;
             self.warn(Change::Other);
             return;
         }
-        if image.target != self.target {
-            if image.target < self.target {
+        let busy = self.work();
+        let gpu = drawn.map(|drawn| (drawn - former.max(image.start)).max(1));
+        let was_held_back = self.is_held_back();
+        self.held_back = match (busy, gpu) {
+            (Some(_), Some(gpu)) if former >= image.end && gpu > image.target => {
+                self.pace = (self.pace * 7 + gpu) / 8;
+                self.held_back.saturating_add(1)
+            }
+            _ => {
+                self.pace = gpu.unwrap_or(0);
+                0
+            }
+        };
+        if self.is_held_back() != was_held_back {
+            tell!(
+                "held_back",
+                now = !was_held_back,
+                pace_us = self.pace / 1000
+            );
+        }
+        let wanted = self.pace * 11 / 10;
+        let target = match self.is_held_back() {
+            true if (wanted - self.target).abs() * 10 <= wanted => self.target,
+            true => wanted,
+            false => image.target,
+        };
+        if target != self.target {
+            if target < self.target {
                 self.warn(Change::More);
             }
-            self.target = image.target;
-            self.system
-                .iter_mut()
-                .for_each(|system| system.aim(image.target));
+            self.target = target;
+            self.system.iter_mut().for_each(|system| system.aim(target));
         }
         let end = drawn.unwrap_or(image.end).max(image.end);
-        let work = Work {
-            start: image.start,
-            total: end - image.start,
-            cpu,
-            gpu: drawn.map(|drawn| (drawn - former.max(image.start)).max(1)),
+        let work = match (busy, gpu) {
+            (Some(busy), Some(gpu)) if self.is_held_back() => Work {
+                start: image.start,
+                total: (busy * 4 / 3).max(gpu),
+                cpu: (busy * 4 / 3).max(1),
+                gpu: Some(gpu),
+            },
+            _ => Work {
+                start: image.start,
+                total: end - image.start,
+                cpu,
+                gpu,
+            },
         };
         self.system
             .iter_mut()
@@ -336,6 +398,20 @@ fn now() -> Nanos {
     #[allow(clippy::unnecessary_cast)]
     let (seconds, nanos) = (time.tv_sec as Nanos, time.tv_nsec as Nanos);
     seconds * 1_000_000_000 + nanos
+}
+
+fn worked(thread: i32) -> Option<Nanos> {
+    let clock = (!(thread as libc::clockid_t) << 3) | 6;
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    if unsafe { libc::clock_gettime(clock, &mut time) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)]
+    let (seconds, nanos) = (time.tv_sec as Nanos, time.tv_nsec as Nanos);
+    Some(seconds * 1_000_000_000 + nanos)
 }
 
 fn raise(thread: i32, nice: i32) -> bool {
@@ -415,7 +491,7 @@ fn read_stat(stat: &str) -> Option<Task> {
 mod tests {
     use super::*;
     use crate::threads::Role;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::io::Write;
     use std::os::unix::net::UnixStream;
 
@@ -521,6 +597,10 @@ mod tests {
             may_place: true,
             last: 0,
             images: images(),
+            held_back: 0,
+            pace: 0,
+            worked: HashMap::new(),
+            clock: |_| None,
         }
     }
 
@@ -601,6 +681,97 @@ mod tests {
                 "report 5 5 None"
             ]
         );
+    }
+
+    fn play(engine: &mut Engine<Fake>, images: std::ops::Range<Nanos>) {
+        for image in images {
+            let end = 100 + image * 38;
+            engine.report(&self::image(end - 38, end, 16), Some(end + 53));
+        }
+    }
+
+    #[test]
+    fn processors_that_wait_for_the_graphics_one_may_slow_down() {
+        thread_local!(static TIME: RefCell<Nanos> = const { RefCell::new(0) });
+        let fake = Fake::default();
+        let mut engine = engine(&fake);
+        engine.clock = |_| Some(TIME.with(|time| time.replace_with(|time| *time + 25)));
+        play(&mut engine, 0..Nanos::from(PROOF));
+        assert!(fake
+            .take()
+            .iter()
+            .all(|told| told == "report 91 38 Some(38)" || told == "report 91 38 Some(91)"));
+        play(&mut engine, Nanos::from(PROOF)..60);
+        let log = fake.take();
+        assert_eq!(log[0], "aim 41", "{log:?}");
+        assert!(
+            log[1..].iter().all(|told| told == "report 38 33 Some(38)"),
+            "{log:?}"
+        );
+        engine.follow(vec![1, 2], 16);
+        assert_eq!(fake.take(), ["follow 2 for 41"]);
+        engine.report(&image(3_000, 3_038, 16), Some(3_060));
+        assert_eq!(
+            fake.take(),
+            ["warn More", "aim 16", "report 60 38 Some(60)"]
+        );
+    }
+
+    #[test]
+    fn a_game_on_time_changes_nothing() {
+        let fake = Fake::default();
+        let mut engine = engine(&fake);
+        engine.clock = |_| Some(0);
+        for number in 0..100 {
+            let end = 100 + number * 16;
+            engine.report(&image(end - 16, end, 16), Some(end + 20));
+        }
+        assert!(!engine.is_held_back());
+        assert!(fake.take().iter().all(|told| told.starts_with("report ")));
+    }
+
+    #[test]
+    fn a_game_that_waits_for_its_own_processor_is_not_slowed_down() {
+        thread_local!(static TIME: Cell<Nanos> = const { Cell::new(0) });
+        let fake = Fake::default();
+        let mut engine = engine(&fake);
+        engine.clock = |_| {
+            TIME.set(TIME.get() + 35);
+            Some(TIME.get())
+        };
+        for number in 0..100 {
+            let end = 100 + number * 38;
+            engine.report(&image(end - 38, end, 16), Some(end + 20));
+        }
+        assert!(!engine.is_held_back());
+        assert!(fake.take().iter().all(|told| told.starts_with("report ")));
+    }
+
+    #[test]
+    fn a_new_thread_with_an_old_number_did_not_work_backwards() {
+        thread_local!(static AGE: Cell<Nanos> = const { Cell::new(0) });
+        let fake = Fake::default();
+        let mut engine = engine(&fake);
+        engine.followed = vec![1];
+        engine.clock = |_| Some([90, 95, 10][AGE.get() as usize]);
+        assert_eq!(engine.work(), None);
+        AGE.set(1);
+        assert_eq!(engine.work(), Some(5));
+        AGE.set(2);
+        assert_eq!(engine.work(), None);
+    }
+
+    #[test]
+    fn the_clock_of_a_thread_only_counts_its_work() {
+        let thread = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
+        let start = worked(thread).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let slept = worked(thread).unwrap() - start;
+        assert!((0..100_000_000).contains(&slept), "{slept}");
+        while worked(thread).unwrap() - start < 20_000_000 {
+            std::hint::black_box(0);
+        }
+        assert_eq!(worked(i32::MAX - 1), None);
     }
 
     #[test]
