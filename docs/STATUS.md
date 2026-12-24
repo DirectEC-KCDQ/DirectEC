@@ -513,3 +513,29 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   167 and 172, then 158, 161 and 156, then 178, 185 and 171 in the others.
 - 2026-12-24: the menus of Devil May Cry 4 and its page of results stay at 120 images a second by the
   game's own limit. Its performance test goes above, up to 226, and the HUD has no limit.
+- 2026-12-24: why the thread that draws waits in scene 4 of Devil May Cry 4. In each image the game copies
+  two dynamic buffers, of 256 and 16 KB, back into a staging buffer, maps it for reading and writing, then
+  copies it again: DXVK waits there for the graphics processor, 2.0 to 2.25 seconds out of every ten. A
+  build that compares the contents found them already known in every one of these copies but the first,
+  through the whole test. The DXVK of DirectEC (`patches/dxvk`, `tools/build_dxvk.sh`) keeps a copy of what
+  the processor wrote and gives it back without waiting, for any program that does the same. It stops for a
+  buffer that is never read back.
+- 2026-12-24: the same test with a first version of that DXVK: 193, 176, 200 and 121, against 168, 158, 178 and 99,
+  note S, clean pictures in the four scenes. In its heaviest part, scene 4 gives about 110 images a second, and 79 to 97
+  for the slowest hundredth. One run. That version forgot the buffers written by tiles, which this game does not use.
+- 2026-12-24: the version kept, `dxvk-3.2.1-directec2`, corrects that. `bench/copies.cpp` mixes copies, mappings,
+  updates, tiles and recorded lists at random and compares every byte. On the PC, 24 draws of 6000 rounds with the 32-bit
+  files of the package: a difference in two draws, 5 and 9, with the same number of wrong checks as the original
+  DXVK gives. The Direct3D of Windows has none: a defect of DXVK with recorded lists, cause not found. Reading back takes
+  about 30 µs there instead of 250. The package itself, its 64-bit files included, has not run on the phone yet.
+- 2026-12-24: four wallpapers for the menus, chosen in « Paramètres » › « Personnaliser »: Vitres, Pixels,
+  Voile and Manette, or Uni for the former background. Programs drawn by the graphics processor (AGSL) at
+  half the size of the screen, some thirty times a second, moved by time, the finger and the way the phone is held.
+  Sharp behind the games, blurred and still behind any other screen or message; stopped when the battery saver
+  or the switch of Android against animations says so. Android 12 shows a picture instead. Their light
+  was worked on with the help of Gemini, in drawings of our own. Seen in the pictures of the tests, not on the phone yet.
+- 2026-12-24: this version of the application is 1.7.0, number chosen by the owner. The code Android
+  compares is made from it: 10700.
+- 2026-12-24: OpenGL starts to be prepared: Mesa 26.3.3 with Zink, its OpenGL on Vulkan, compiled for Android and
+  changed to use the Vulkan loader of DirectEC and to do without a DRM device. The core and the application know this new kind of
+  component. No package yet, and nothing has run on a phone.

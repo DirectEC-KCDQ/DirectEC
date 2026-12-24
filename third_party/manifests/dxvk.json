@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "version": "dxvk-3.2.1-directec2",
+  "source": {
+    "url": "https://github.com/doitsujin/dxvk.git",
+    "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e",
+    "license": "Zlib"
+  },
+  "submodules": [
+    "include/native/directx",
+    "include/spirv",
+    "include/vulkan",
+    "subprojects/dxbc-spirv",
+    "subprojects/libdisplay-info"
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 14,
+  "revision": 15,
   "components": [
     {
       "id": "proton-11.0-3-directec5",
@@ -86,6 +86,22 @@
       "required": false
     },
     {
+      "id": "dxvk-3.2.1-directec2",
+      "kind": "dxvk",
+      "name": "DXVK 3.2.1 DirectEC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/dxvk-3.2.1-directec2.wcp",
+      "sha256": "8cebee621a71d0dd775824dec148fb7011b9245d620883644afcc36f8728a137",
+      "bytes": 10202454,
+      "license": "Zlib",
+      "homepage": "https://github.com/doitsujin/dxvk",
+      "source": {
+        "name": "dxvk-3.2.1",
+        "repository": "https://github.com/doitsujin/dxvk",
+        "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e"
+      },
+      "required": true
+    },
+    {
       "id": "dxvk-3.2.1-arm64ec",
       "kind": "dxvk",
       "name": "DXVK 3.2.1 (ARM64EC)",
@@ -100,7 +116,7 @@
         "repository": "https://github.com/doitsujin/dxvk",
         "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e"
       },
-      "required": true
+      "required": false
     },
     {
       "id": "dxvk-gplasync-3.2.1-1-arm64ec",

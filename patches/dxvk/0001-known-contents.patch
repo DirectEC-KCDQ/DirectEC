@@ -1,0 +1,371 @@
+From: DirectEC
+Subject: Do not wait for contents the processor already knows
+
+Licence: Zlib, like DXVK, of which this is an altered version.
+
+Programs written for older versions of Direct3D edit a dynamic buffer through a staging one:
+they copy it back, map it for reading and writing, then copy it again. DXVK waits for the
+graphics processor at each of these mappings. Devil May Cry 4 does it in every image, for
+2.0 to 2.25 seconds out of ten in its heaviest scene.
+
+If only the API ever wrote to both buffers, their contents are known. A buffer that a program
+reads back three times keeps a private copy of what is sent to it. The next copy back takes new
+memory, filled from there, without any command nor wait. Anything else that writes to a buffer
+forgets its contents: other mappings, updates, partial copies, counters, copies of tiles.
+Buffers that shaders, video or other devices can write to, and those a deferred context uses,
+are left as they were. Contents kept for nothing stop being kept.
+
+DirectEC checks it with random copies, mappings and updates, against a model (bench/copies.cpp).
+
+---
+diff --git a/src/d3d11/d3d11_buffer.cpp b/src/d3d11/d3d11_buffer.cpp
+index 1bee53e..e7e111e 100644
+--- a/src/d3d11/d3d11_buffer.cpp
++++ b/src/d3d11/d3d11_buffer.cpp
+@@ -450,6 +450,7 @@ namespace dxvk {
+           VkDeviceSize*           pOffset,
+           VkBufferCreateInfo*     pInfo) {
+     Rc<DxvkBuffer> buffer = m_buffer->GetBuffer();
++    m_buffer->NeverFollowContents();
+ 
+     Com<ID3D11Device> device;
+     m_buffer->GetDevice(&device);
+diff --git a/src/d3d11/d3d11_buffer.h b/src/d3d11/d3d11_buffer.h
+index 232ac22..3ac902c 100644
+--- a/src/d3d11/d3d11_buffer.h
++++ b/src/d3d11/d3d11_buffer.h
+@@ -189,6 +189,74 @@ namespace dxvk {
+         : DxvkCsThread::SynchronizeAll;
+     }
+ 
++    bool CanFollowContents() const {
++      constexpr UINT GpuWrites = D3D11_BIND_STREAM_OUTPUT | D3D11_BIND_RENDER_TARGET
++        | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_DEPTH_STENCIL
++        | D3D11_BIND_DECODER | D3D11_BIND_VIDEO_ENCODER;
++
++      return !(m_desc.BindFlags & GpuWrites)
++          && !m_desc.MiscFlags
++          && m_11on12.Resource == nullptr
++          && !m_neverKnown.load(std::memory_order_acquire);
++    }
++
++    void NeverFollowContents() {
++      m_neverKnown.store(true, std::memory_order_release);
++    }
++
++    const char* GetKnownContents() {
++      if (!m_isKnown)
++        return nullptr;
++
++      m_wasKnownUsed = true;
++      return m_known.get();
++    }
++
++    void SetKnownContents(const void* pData) {
++      if (!std::exchange(m_wasKnownUsed, false))
++        m_readbacks -= 1u;
++
++      if (!m_known)
++        m_known.reset(new char[m_desc.ByteWidth]);
++
++      std::memcpy(m_known.get(), pData, m_desc.ByteWidth);
++      m_isKnown = true;
++    }
++
++    void ForgetKnownContents() {
++      m_isKnown = false;
++    }
++
++    void ForgetContents() {
++      m_isKnown = false;
++      m_isReady = false;
++      m_isMapCurrent = false;
++    }
++
++    bool IsReady() const {
++      return m_isReady;
++    }
++
++    void SetReady(bool IsReady) {
++      m_isReady = IsReady;
++    }
++
++    bool IsMapCurrent() const {
++      return m_isMapCurrent;
++    }
++
++    void SetMapCurrent(bool IsCurrent) {
++      m_isMapCurrent = IsCurrent;
++    }
++
++    void CountReadback() {
++      m_readbacks = std::min(m_readbacks + 1u, MaxReadbacks);
++    }
++
++    bool IsReadBack() const {
++      return m_readbacks >= WantedReadbacks;
++    }
++
+     /**
+      * \brief Retrieves D3D11on12 resource info
+      * \returns 11on12 resource info
+@@ -234,6 +302,17 @@ namespace dxvk {
+ 
+     void*                         m_mapPtr = nullptr;
+ 
++    static constexpr uint32_t     WantedReadbacks = 3u;
++    static constexpr uint32_t     MaxReadbacks = 8u;
++
++    std::unique_ptr<char[]>       m_known;
++    std::atomic<bool>             m_neverKnown = { false };
++    bool                          m_isKnown = false;
++    bool                          m_wasKnownUsed = true;
++    bool                          m_isReady = false;
++    bool                          m_isMapCurrent = false;
++    uint32_t                      m_readbacks = 0u;
++
+     D3D11DXGIResource             m_resource;
+     D3D10Buffer                   m_d3d10;
+     D3D11VkInteropBuffer          m_interop;
+diff --git a/src/d3d11/d3d11_context.cpp b/src/d3d11/d3d11_context.cpp
+index 6fd48cc..296cc62 100644
+--- a/src/d3d11/d3d11_context.cpp
++++ b/src/d3d11/d3d11_context.cpp
+@@ -435,6 +435,11 @@ namespace dxvk {
+ 
+     AddCost(GpuCostEstimate::Transfer);
+ 
++    if constexpr (!IsDeferred)
++      buf->ForgetContents();
++    else
++      buf->NeverFollowContents();
++
+     EmitCs([
+       cDstSlice = buf->GetBufferSlice(DstAlignedByteOffset),
+       cSrcSlice = DxvkBufferSlice(counterView)
+@@ -2763,6 +2768,11 @@ namespace dxvk {
+     if (buffer->Desc()->ByteWidth < BufferStartOffsetInBytes + bufferSize)
+       return;
+ 
++    if constexpr (!IsDeferred)
++      buffer->ForgetContents();
++    else
++      buffer->NeverFollowContents();
++
+     DxvkBufferSlice slice = buffer->GetBufferSlice(BufferStartOffsetInBytes, bufferSize);
+ 
+     CopyTiledResourceData(pTiledResource,
+@@ -4228,6 +4238,16 @@ namespace dxvk {
+     ByteCount = std::min(dstLength - DstOffset, ByteCount);
+     ByteCount = std::min(srcLength - SrcOffset, ByteCount);
+ 
++    if constexpr (!IsDeferred) {
++      bool isWhole = !DstOffset && !SrcOffset && ByteCount == dstLength && ByteCount == srcLength;
++
++      if (GetTypedContext()->CopyKnownContents(pDstBuffer, pSrcBuffer, isWhole))
++        return;
++    } else {
++      pDstBuffer->NeverFollowContents();
++      pSrcBuffer->NeverFollowContents();
++    }
++
+     EmitCs([
+       cDstBuffer = pDstBuffer->GetBufferSlice(DstOffset, ByteCount),
+       cSrcBuffer = pSrcBuffer->GetBufferSlice(SrcOffset, ByteCount)
+@@ -5598,6 +5618,11 @@ namespace dxvk {
+     const void*                             pSrcData) {
+     constexpr uint32_t MaxDirectUpdateSize = 64u;
+ 
++    if constexpr (!IsDeferred)
++      pDstBuffer->ForgetContents();
++    else
++      pDstBuffer->NeverFollowContents();
++
+     DxvkBufferSlice bufferSlice = pDstBuffer->GetBufferSlice(Offset, Length);
+ 
+     if (Length <= MaxDirectUpdateSize && !((Offset | Length) & 0x3)) {
+diff --git a/src/d3d11/d3d11_context_def.cpp b/src/d3d11/d3d11_context_def.cpp
+index d58774c..6478272 100644
+--- a/src/d3d11/d3d11_context_def.cpp
++++ b/src/d3d11/d3d11_context_def.cpp
+@@ -281,6 +281,8 @@ namespace dxvk {
+       return E_INVALIDARG;
+     }
+ 
++    pBuffer->NeverFollowContents();
++
+     auto bufferSlice = pBuffer->AllocSlice(&m_allocationCache);
+     pMappedResource->pData        = bufferSlice->mapPtr();
+     pMappedResource->RowPitch     = pBuffer->Desc()->ByteWidth;
+diff --git a/src/d3d11/d3d11_context_imm.cpp b/src/d3d11/d3d11_context_imm.cpp
+index 303eacd..f86adf2 100644
+--- a/src/d3d11/d3d11_context_imm.cpp
++++ b/src/d3d11/d3d11_context_imm.cpp
+@@ -342,6 +342,21 @@ namespace dxvk {
+ 
+     VkDeviceSize bufferSize = pResource->Desc()->ByteWidth;
+ 
++    if (unlikely(pResource->IsReady() && pResource->CanFollowContents())) {
++      if (MapType != D3D11_MAP_WRITE_DISCARD) {
++        if (MapType != D3D11_MAP_READ)
++          pResource->ForgetKnownContents();
++
++        pMappedResource->pData      = pResource->GetMapPtr();
++        pMappedResource->RowPitch   = bufferSize;
++        pMappedResource->DepthPitch = bufferSize;
++        return S_OK;
++      }
++    }
++
++    if (MapType != D3D11_MAP_READ)
++      pResource->ForgetContents();
++
+     if (likely(MapType == D3D11_MAP_WRITE_DISCARD)) {
+       // Allocate a new backing slice for the buffer and set
+       // it as the 'new' mapped slice. This assumes that the
+@@ -408,6 +423,7 @@ namespace dxvk {
+         });
+ 
+         std::memcpy(dstPtr, srcPtr, bufferSize);
++        pResource->SetMapCurrent(true);
+         pMappedResource->pData      = dstPtr;
+         pMappedResource->RowPitch   = bufferSize;
+         pMappedResource->DepthPitch = bufferSize;
+@@ -420,6 +436,8 @@ namespace dxvk {
+           return DXGI_ERROR_WAS_STILL_DRAWING;
+         }
+ 
++        pResource->SetMapCurrent(true);
++
+         pMappedResource->pData      = pResource->GetMapPtr();
+         pMappedResource->RowPitch   = bufferSize;
+         pMappedResource->DepthPitch = bufferSize;
+@@ -745,6 +763,8 @@ namespace dxvk {
+           UINT                          CopyFlags) {
+     void* mapPtr = nullptr;
+ 
++    pDstBuffer->ForgetContents();
++
+     if (likely(CopyFlags != D3D11_COPY_NO_OVERWRITE)) {
+       auto bufferSlice = pDstBuffer->DiscardSlice(&m_allocationCache);
+       mapPtr = bufferSlice->mapPtr();
+@@ -1170,6 +1190,66 @@ namespace dxvk {
+   }
+ 
+ 
++  bool D3D11ImmediateContext::CopyKnownContents(
++          D3D11Buffer*                pDstBuffer,
++          D3D11Buffer*                pSrcBuffer,
++          bool                        IsWhole) {
++    VkDeviceSize size = pDstBuffer->Desc()->ByteWidth;
++
++    bool isReadback = pDstBuffer->Desc()->Usage == D3D11_USAGE_STAGING
++      && (pDstBuffer->Desc()->CPUAccessFlags & D3D11_CPU_ACCESS_READ);
++
++    bool canFollow = IsWhole && pDstBuffer != pSrcBuffer
++      && size <= D3D11Initializer::MaxMemoryPerSubmission / 4u
++      && pDstBuffer->CanFollowContents()
++      && pSrcBuffer->CanFollowContents();
++
++    pSrcBuffer->SetReady(false);
++
++    if (!canFollow) {
++      pDstBuffer->ForgetContents();
++      return false;
++    }
++
++    if (isReadback) {
++      pSrcBuffer->CountReadback();
++
++      auto known = pSrcBuffer->GetKnownContents();
++
++      if (!known || !(pDstBuffer->GetBuffer()->memFlags() & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
++        pDstBuffer->ForgetContents();
++        return false;
++      }
++
++      auto slice = pDstBuffer->DiscardSlice(&m_allocationCache);
++      std::memcpy(slice->mapPtr(), known, size);
++
++      pDstBuffer->ForgetContents();
++      pDstBuffer->SetReady(true);
++      pDstBuffer->SetMapCurrent(true);
++
++      EmitCs([
++        cBuffer      = pDstBuffer->GetBuffer(),
++        cBufferSlice = std::move(slice)
++      ] (DxvkContext* ctx) mutable {
++        ctx->invalidateBuffer(cBuffer, std::move(cBufferSlice));
++      });
++
++      ThrottleDiscard(size);
++      return true;
++    }
++
++    pDstBuffer->ForgetContents();
++
++    if (pDstBuffer->IsReadBack() && pSrcBuffer->IsMapCurrent()
++     && pSrcBuffer->Desc()->Usage == D3D11_USAGE_STAGING
++     && (pSrcBuffer->GetBuffer()->memFlags() & VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
++      pDstBuffer->SetKnownContents(pSrcBuffer->GetMapPtr());
++
++    return false;
++  }
++
++
+   void D3D11ImmediateContext::ThrottleDiscard(
+           VkDeviceSize                Size) {
+     m_discardMemoryCounter += Size;
+diff --git a/src/d3d11/d3d11_context_imm.h b/src/d3d11/d3d11_context_imm.h
+index 15286b2..1aee768 100644
+--- a/src/d3d11/d3d11_context_imm.h
++++ b/src/d3d11/d3d11_context_imm.h
+@@ -209,6 +209,11 @@ namespace dxvk {
+ 
+     void ThrottleAllocation();
+ 
++    bool CopyKnownContents(
++            D3D11Buffer*                pDstBuffer,
++            D3D11Buffer*                pSrcBuffer,
++            bool                        IsWhole);
++
+     void ThrottleDiscard(
+             VkDeviceSize                Size);
+ 
+diff --git a/src/d3d11/d3d11_cuda.cpp b/src/d3d11/d3d11_cuda.cpp
+index 4a31d34..14dce70 100644
+--- a/src/d3d11/d3d11_cuda.cpp
++++ b/src/d3d11/d3d11_cuda.cpp
+@@ -31,8 +31,10 @@ namespace dxvk {
+ 
+     if (img)
+       insertUniqueResource(images, img->GetImage(), access);
+-    if (buf)
++    if (buf) {
++      buf->NeverFollowContents();
+       insertUniqueResource(buffers, buf->GetBuffer(), access);
++    }
+   }
+ 
+ 
+diff --git a/src/d3d11/d3d11_device.cpp b/src/d3d11/d3d11_device.cpp
+index 141dc72..1917ff5 100644
+--- a/src/d3d11/d3d11_device.cpp
++++ b/src/d3d11/d3d11_device.cpp
+@@ -3080,6 +3080,7 @@ namespace dxvk {
+       *gpuVASize = imageViewAddressProperties.size;
+     } else if (resourceDesc.Dim == D3D11_RESOURCE_DIMENSION_BUFFER) {
+       Rc<DxvkBuffer> dxvkBuffer = GetCommonBuffer(pResource)->GetBuffer();
++      GetCommonBuffer(pResource)->NeverFollowContents();
+       LockBuffer(dxvkBuffer);
+ 
+       *gpuVAStart = dxvkBuffer->getSliceInfo().gpuAddress;
+diff --git a/version.h.in b/version.h.in
+index e9cc1c3..aa50ad7 100644
+--- a/version.h.in
++++ b/version.h.in
+@@ -1,3 +1,3 @@
+ #pragma once
+ 
+-#define DXVK_VERSION "@VCS_TAG@"
++#define DXVK_VERSION "v3.2.1-directec2"
