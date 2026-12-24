@@ -30,6 +30,13 @@ impl Rect {
         inside(x, self.x, self.width) && inside(y, self.y, self.height)
     }
 
+    fn covers(&self, other: &Self) -> bool {
+        self.x <= other.x
+            && self.y <= other.y
+            && self.x + self.width >= other.x + other.width
+            && self.y + self.height >= other.y + other.height
+    }
+
     fn intersects(&self, other: &Self) -> bool {
         self.x < other.x + other.width
             && other.x < self.x + self.width
@@ -401,6 +408,17 @@ impl Scene {
         false
     }
 
+    pub fn lower(&mut self, id: SurfaceId, front: SurfaceId) {
+        self.raise(id);
+        let Some(start) = self.stack.iter().position(|&other| other == id) else {
+            return;
+        };
+        let moved = self.stack.split_off(start);
+        let place = self.stack.iter().position(|&other| other == front);
+        let place = place.unwrap_or(self.stack.len());
+        self.stack.splice(place..place, moved);
+    }
+
     pub fn active(&self) -> Option<SurfaceId> {
         self.stack.iter().rev().copied().find(|id| {
             self.surfaces
@@ -440,6 +458,15 @@ impl Scene {
         let mut layers: Vec<_> = (windows.filter(|placed| placed.hidden_by.is_none()))
             .map(|placed| placed.layer)
             .collect();
+        let monitor = Rect::new(0, 0, self.monitor.0, self.monitor.1);
+        let is_view = |id| {
+            self.surfaces
+                .get(&id)
+                .is_some_and(|surface| surface.is_view)
+        };
+        let front = (layers.iter())
+            .rposition(|layer| is_view(layer.surface) && layer.target.covers(&monitor));
+        layers.drain(..front.unwrap_or(0));
         layers.extend(self.cursor_layer());
         layers
     }
@@ -462,31 +489,40 @@ impl Scene {
     }
 
     fn zoom(&self) -> Option<Zoom> {
-        let area = |rect: Rect| i64::from(rect.width) * i64::from(rect.height);
-        let windows = self.stack.iter().copied().enumerate().rev();
-        windows.into_iter().find_map(|(index, window)| {
-            let surface = self.surfaces.get(&window)?;
-            if surface.role != Role::Toplevel {
-                return None;
-            }
-            let mut layers = Vec::new();
-            self.collect(window, self.origin(window, 0)?, &mut layers);
-            let views = layers.iter().filter(|layer| {
-                let surface = self.surfaces.get(&layer.surface);
-                surface.is_some_and(|surface| surface.is_view)
-            });
-            let view = views.map(|layer| layer.target).max_by_key(|&r| area(r))?;
-            let content = surface.content?;
-            let whole = Rect::new(0, 0, content.width, content.height);
-            let is_most = area(view) * 4 >= area(surface.window.unwrap_or(whole)) * 3;
-            let is_screen = view.width >= 320 && view.height >= 200;
-            (is_most && is_screen).then(|| Zoom {
+        let mut windows = self.stack.iter().copied().enumerate().rev();
+        windows.find_map(|(index, window)| {
+            let view = self.view_of(window)?;
+            Some(Zoom {
                 index,
                 window,
                 view,
                 fit: Fit::new((view.width, view.height), self.monitor),
             })
         })
+    }
+
+    fn view_of(&self, window: SurfaceId) -> Option<Rect> {
+        let area = |rect: Rect| i64::from(rect.width) * i64::from(rect.height);
+        let surface = self.surfaces.get(&window)?;
+        if surface.role != Role::Toplevel {
+            return None;
+        }
+        let mut layers = Vec::new();
+        self.collect(window, self.origin(window, 0)?, &mut layers);
+        let views = layers.iter().filter(|layer| {
+            let surface = self.surfaces.get(&layer.surface);
+            surface.is_some_and(|surface| surface.is_view)
+        });
+        let view = views.map(|layer| layer.target).max_by_key(|&r| area(r))?;
+        let content = surface.content?;
+        let whole = Rect::new(0, 0, content.width, content.height);
+        let is_most = area(view) * 4 >= area(surface.window.unwrap_or(whole)) * 3;
+        let is_screen = view.width >= 320 && view.height >= 200;
+        (is_most && is_screen).then_some(view)
+    }
+
+    pub fn is_game(&self, window: SurfaceId) -> bool {
+        self.view_of(window).is_some()
     }
 
     fn windows(&self) -> Vec<Placed> {
@@ -688,6 +724,38 @@ mod tests {
                 (DIALOG, Rect::new(760, 440, 400, 200)),
             ]
         );
+    }
+
+    #[test]
+    fn an_opaque_view_that_covers_the_monitor_hides_what_is_under_it() {
+        let mut scene = scene_with_framed_game();
+        let front = 9;
+        scene.add(front);
+        scene.set_toplevel(front);
+        scene.get_mut(front).unwrap().content = content(1920, 1080);
+        assert_eq!(targets(&scene).len(), 2);
+        scene.get_mut(front).unwrap().is_view = true;
+        assert_eq!(targets(&scene), [(front, Rect::new(0, 0, 1920, 1080))]);
+        scene.get_mut(front).unwrap().content = content(1440, 1080);
+        assert_eq!(targets(&scene), [(front, Rect::new(240, 0, 1440, 1080))]);
+    }
+
+    #[test]
+    fn a_lowered_window_stays_above_what_was_behind_the_game() {
+        let mut scene = Scene::new((1920, 1080));
+        for id in [1, 2, 3, 4] {
+            scene.add(id);
+            scene.get_mut(id).unwrap().content = content(100, 100);
+        }
+        for id in [1, 2, 3] {
+            scene.set_toplevel(id);
+        }
+        scene.set_popup(4, 3, 0, 0);
+        scene.lower(3, 2);
+        assert_eq!(scene.stack, [1, 3, 4, 2]);
+        assert_eq!(scene.active(), Some(2));
+        scene.lower(1, 99);
+        assert_eq!(scene.stack, [3, 4, 2, 1]);
     }
 
     #[test]

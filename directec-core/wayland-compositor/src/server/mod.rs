@@ -3,6 +3,7 @@
 
 mod clipboard;
 mod embedded;
+mod exclusive;
 mod hardware;
 mod pointer;
 mod seat;
@@ -161,6 +162,7 @@ pub struct Compositor<P: Presenter> {
     handle: DisplayHandle,
     clipboard: clipboard::Clipboard,
     embedded: embedded::Embedded,
+    exclusive: exclusive::Exclusive,
     scene: Scene,
     monitor: Monitor,
     presenter: P,
@@ -395,6 +397,7 @@ impl<P: Presenter> Server<P> {
                 handle,
                 clipboard: clipboard::Clipboard::default(),
                 embedded: embedded::Embedded::default(),
+                exclusive: exclusive::Exclusive::default(),
                 scene: Scene::new((monitor.width, monitor.height)),
                 monitor,
                 presenter,
@@ -442,6 +445,7 @@ impl<P: Presenter> Server<P> {
         self.state.send_movement_if_read();
         self.display.dispatch_clients(&mut self.state)?;
         if !self.is_paused && std::mem::take(&mut self.state.dirty) {
+            self.state.bring_the_next_game();
             self.state.update_focus();
             self.state.present();
         }
@@ -488,6 +492,14 @@ impl<P: Presenter> Server<P> {
         if !self.is_paused {
             self.state.pass_refresh(time);
         }
+    }
+
+    pub fn set_exclusive(&mut self, is_on: bool) {
+        self.state.set_exclusive(is_on);
+    }
+
+    pub fn let_one_window_in(&mut self) {
+        self.state.let_one_window_in();
     }
 
     pub fn limit_frame_rate(&mut self, rate: FrameRate) {

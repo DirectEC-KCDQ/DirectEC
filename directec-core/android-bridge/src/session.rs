@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
+use crate::core::{
+    check_page_file, forget_requests, monitor_size, Core, Failure, Phone, SessionRequest,
+};
 use crate::epic::Player;
 use directec_compositor::server::{Monitor, PointerState};
 use directec_cores::pico::Wishes;
@@ -212,6 +214,7 @@ impl Session {
         check_page_file(&mut request.settings);
         let layout = core.layout().clone();
         layout.prepare()?;
+        forget_requests(&layout, Duration::ZERO);
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |time| time.as_millis() as u64);
@@ -258,6 +261,15 @@ impl Session {
             panel: panel.size,
         };
         let (width, height) = monitor_size(&launch.settings, panel.size);
+        let is_one_game = match &launch.target {
+            Target::Program { .. } => true,
+            Target::Steam {
+                big_picture,
+                app_id,
+                ..
+            } => !big_picture && app_id.is_some(),
+            _ => false,
+        };
         let config = Config {
             socket: layout.run().join("wayland-0"),
             monitor: Monitor {
@@ -270,6 +282,7 @@ impl Session {
                 power: directec_runtime::power(launch.settings.power_mode),
                 is_turbo: launch.settings.gpu_turbo,
             },
+            is_exclusive: launch.settings.exclusive_screen && is_one_game,
         };
         let (sender, events) = channel();
         let rumbles = sender.clone();
@@ -385,6 +398,7 @@ impl Session {
     }
 
     pub fn open_task_manager(&self) -> io::Result<()> {
+        self.display.let_one_window_in();
         Program::start(&self.manager, &self.capture).map(drop)
     }
 

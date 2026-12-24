@@ -116,6 +116,7 @@ pub struct Settings {
     pub translation_base: TranslationPreset,
     pub translation_env: BTreeMap<String, String>,
     pub force_ssbs: Tristate,
+    pub exclusive_screen: bool,
 
     pub wine: String,
     pub dxvk: String,
@@ -208,6 +209,7 @@ impl Default for Settings {
             translation_base: TranslationPreset::Stable,
             translation_env: BTreeMap::new(),
             force_ssbs: Tristate::Auto,
+            exclusive_screen: true,
             wine: String::new(),
             dxvk: String::new(),
             vkd3d: String::new(),

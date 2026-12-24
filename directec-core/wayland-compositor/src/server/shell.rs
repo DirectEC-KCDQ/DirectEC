@@ -21,7 +21,7 @@ pub(super) struct Window {
     kind: Kind,
     configured: bool,
     maximised: bool,
-    fullscreen: bool,
+    pub(super) fullscreen: bool,
 }
 
 enum Kind {
@@ -298,6 +298,7 @@ impl<P: Presenter> Dispatch<XdgSurface, SurfaceId> for Compositor<P> {
                     window.kind = Kind::Toplevel(toplevel);
                 }
                 state.scene.set_toplevel(id);
+                state.respect_the_game(id, false);
             }
             xdg_surface::Request::GetPopup {
                 id: popup,
@@ -318,6 +319,7 @@ impl<P: Presenter> Dispatch<XdgSurface, SurfaceId> for Compositor<P> {
                     window.kind = Kind::Popup(popup, rect);
                 }
                 state.scene.set_popup(id, parent, rect.x, rect.y);
+                state.respect_the_game(id, true);
             }
             xdg_surface::Request::SetWindowGeometry {
                 x,

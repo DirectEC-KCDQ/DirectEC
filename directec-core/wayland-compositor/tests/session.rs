@@ -772,6 +772,98 @@ fn a_program_draws_in_the_window_of_another_one() {
     assert_eq!(targets(&mut session), [around]);
 }
 
+impl Program {
+    fn window(
+        &mut self,
+        session: &mut Session,
+        (width, height): (i32, i32),
+    ) -> (wl_surface::WlSurface, xdg_toplevel::XdgToplevel) {
+        let handle = self.queue.handle();
+        let compositor: wl_compositor::WlCompositor =
+            self.globals.bind(&handle, 4..=4, ()).unwrap();
+        let shell: xdg_wm_base::XdgWmBase = self.globals.bind(&handle, 1..=3, ()).unwrap();
+        let shm: wl_shm::WlShm = self.globals.bind(&handle, 1..=1, ()).unwrap();
+        let surface = compositor.create_surface(&handle, ());
+        let toplevel = shell
+            .get_xdg_surface(&surface, &handle, ())
+            .get_toplevel(&handle, ());
+        surface.commit();
+        self.pump(session);
+        let bytes = width * height * 4;
+        let file = tempfile::tempfile().unwrap();
+        file.set_len(bytes as u64).unwrap();
+        let pool = shm.create_pool(file.as_fd(), bytes, &handle, ());
+        let format = wl_shm::Format::Xrgb8888;
+        let buffer = pool.create_buffer(0, width, height, width * 4, format, &handle, ());
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        self.pump(session);
+        (surface, toplevel)
+    }
+}
+
+#[test]
+fn a_game_with_the_whole_screen_keeps_it() {
+    let whole = Rect::new(0, 0, 1920, 1080);
+    let small = Rect::new(760, 440, 400, 200);
+    let targets = |session: &mut Session| {
+        let layers = session.recorder().layers.iter();
+        layers.map(|layer| layer.target).collect::<Vec<_>>()
+    };
+    for is_exclusive in [false, true] {
+        let mut session = Session::new();
+        session.server.set_exclusive(is_exclusive);
+        let handle = session.queue.handle();
+        let _keyboard = session.seat.get_keyboard(&handle, ());
+        let mut other = Program::new(&mut session);
+
+        let (game, toplevel) = session.window(1920, 1080);
+        game.attach(Some(&session.hardware_image(7)), 0, 0);
+        game.commit();
+        session.pump();
+        let (_first, first) = other.window(&mut session, (400, 200));
+        assert_eq!(targets(&mut session), [whole, small]);
+        first.destroy();
+        other.pump(&mut session);
+        assert_eq!(targets(&mut session), [whole]);
+
+        toplevel.set_fullscreen(None);
+        session.log();
+        let (_updater, updater) = other.window(&mut session, (400, 200));
+        let has_left = session.app.take().iter().any(|line| line == "blur");
+        assert_eq!(has_left, !is_exclusive);
+        if !is_exclusive {
+            assert_eq!(targets(&mut session), [whole, small]);
+            continue;
+        }
+        assert_eq!(targets(&mut session), [whole]);
+
+        let (_question, question) = session.window(400, 200);
+        assert_eq!(targets(&mut session), [whole, small]);
+        question.destroy();
+        session.pump();
+
+        session.server.let_one_window_in();
+        let (_manager, manager) = other.window(&mut session, (400, 200));
+        assert_eq!(targets(&mut session), [whole, small]);
+        manager.destroy();
+        other.pump(&mut session);
+
+        let (_next, next) = other.window(&mut session, (1920, 1080));
+        assert_eq!(targets(&mut session), [whole]);
+        next.set_fullscreen(None);
+        other.pump(&mut session);
+        assert_eq!(targets(&mut session).len(), 2);
+        next.destroy();
+        other.pump(&mut session);
+        assert_eq!(targets(&mut session), [whole]);
+        toplevel.destroy();
+        session.pump();
+        assert_eq!(targets(&mut session), [small]);
+        updater.destroy();
+    }
+}
+
 #[test]
 fn a_truncated_file_is_not_shown_and_harms_nobody() {
     let mut session = Session::new();
