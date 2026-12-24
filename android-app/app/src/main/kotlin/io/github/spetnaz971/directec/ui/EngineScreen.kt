@@ -19,8 +19,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -113,8 +115,13 @@ private fun SettingRow(
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 when (setting) {
-                    is Setting.Toggle ->
-                        SwitchRow(setting.label, resolved.value(key) == setting.on, { set(if (it) setting.on else setting.off) }, setting.help)
+                    is Setting.Toggle -> {
+                        var asked by remember(resolved) { mutableStateOf<Boolean?>(null) }
+                        SwitchRow(setting.label, asked ?: (resolved.value(key) == setting.on), {
+                            asked = it
+                            set(if (it) setting.on else setting.off)
+                        }, setting.help)
+                    }
                     is Setting.Component -> PickRow(
                         setting.label, setting.help, versions(setting.kind, installed, fresh), resolved.value(key)?.contentOrNull,
                         { set(JsonPrimitive(it)) }, isNew = { "${setting.kind}/$it" in fresh },
@@ -144,7 +151,7 @@ private fun SettingRow(
             }
             is Setting.Volume -> VolumeChoice(model, resolved.value(key)?.contentOrNull.orEmpty()) { set(JsonPrimitive(it)) }
             is Setting.Text -> TextSetting(resolved.value(key)?.contentOrNull.orEmpty()) { set(JsonPrimitive(it)) }
-            is Setting.Variables -> VariableList(variablesOf(resolved.settings[key]), setting.format) { lines ->
+            is Setting.Variables -> VariableList(variablesOf(game.player[key]), setting.format) { lines ->
                 change(mapOf(key to lines.takeIf { it.isNotEmpty() }?.let(::jsonOf)))
             }
             is Setting.Toggle, is Setting.Component, is Setting.Custom -> Unit

@@ -139,6 +139,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.KeyGenerator
 import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
@@ -458,6 +459,31 @@ class ScreensTest {
         waitUntil { player()["ubwc"] == JsonPrimitive("off") }
         click("Compression UBWC (Adreno)")
         waitUntil { player().isEmpty() }
+    }
+
+    @Test
+    fun `a switch touched twice at once is back where it was`() {
+        val ready = FakeCore.ready()
+        val isStuck = AtomicBoolean()
+        val slow = object : Backend by ready {
+            override fun call(method: String, request: String): String {
+                while (isStuck.get() && method == "games/resolve") Thread.sleep(20)
+                return ready.call(method, request)
+            }
+        }
+        val model = show(slow, Theme.Day, games)
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        val player = { model.library.games.value.first { it.id == dmc.id }.player }
+        isStuck.set(true)
+        try {
+            click("Direct Shaders Delivery")
+            waitUntil { player()["shader_delivery"].toString() == "false" }
+            click("Direct Shaders Delivery")
+            waitUntil { player().isEmpty() }
+        } finally {
+            isStuck.set(false)
+        }
     }
 
     @Test
