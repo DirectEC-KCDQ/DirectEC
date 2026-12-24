@@ -7,6 +7,35 @@ pub const QUESTION: &str = ".saves";
 pub const ANSWER: &str = ".keep";
 pub const STOP: &str = ".stop";
 
+const SAME: i32 = 2;
+const IN_PROGRESS: i32 = 3;
+const CHANGED_HERE: i32 = 5;
+pub const DIFFERING: i32 = 7;
+
+pub fn may_be_sent(state: i32) -> bool {
+    matches!(state, SAME | CHANGED_HERE)
+}
+
+#[derive(Debug, Default)]
+pub struct Calm {
+    since: Option<u64>,
+}
+
+impl Calm {
+    const KNOWN: u64 = 500;
+    const UNKNOWN: u64 = 5_000;
+
+    pub fn is_over(&mut self, now: u64, is_syncing: bool, state: i32) -> bool {
+        if is_syncing || state == IN_PROGRESS {
+            self.since = None;
+            return false;
+        }
+        let is_known = may_be_sent(state) || state == DIFFERING;
+        let enough = if is_known { Self::KNOWN } else { Self::UNKNOWN };
+        now - *self.since.get_or_insert(now) >= enough
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Differing {
     pub here: u32,
@@ -68,6 +97,28 @@ mod tests {
         }
         assert_eq!(Differing::read(b"1 2 3\n"), None);
         assert_eq!(Differing::read(b"1 -2\n"), None);
+    }
+
+    #[test]
+    fn newer_saves_of_the_cloud_are_never_replaced() {
+        let sent: Vec<i32> = (-1..=9).filter(|&state| may_be_sent(state)).collect();
+        assert_eq!(sent, [SAME, CHANGED_HERE]);
+    }
+
+    #[test]
+    fn the_client_is_done_once_it_stays_calm() {
+        let mut calm = Calm::default();
+        assert!(!calm.is_over(0, false, SAME));
+        assert!(!calm.is_over(100, true, IN_PROGRESS));
+        assert!(!calm.is_over(9_000, false, IN_PROGRESS));
+        assert!(!calm.is_over(9_050, false, SAME));
+        assert!(!calm.is_over(9_500, false, SAME));
+        assert!(calm.is_over(9_550, false, SAME));
+
+        let mut calm = Calm::default();
+        assert!(!calm.is_over(0, false, 4));
+        assert!(!calm.is_over(4_999, false, 4));
+        assert!(calm.is_over(5_000, false, 4));
     }
 
     #[test]

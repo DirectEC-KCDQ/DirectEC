@@ -3,7 +3,7 @@
 
 use crate::launch::{Host, Launch, LaunchError, Phase, STEAM_GAMES, TICK};
 use crate::process::Exit;
-use directec_runtime::{steam_words, Target, STEAM_REQUEST};
+use directec_runtime::{steam_request, steam_words, Target};
 use directec_steam_agent::end::End;
 use directec_steam_agent::request::Request;
 use directec_steam_agent::saves::{Differing, Keep, ANSWER, QUESTION, STOP};
@@ -33,8 +33,7 @@ struct Files {
 
 impl Files {
     fn write(prefix: &Path, request: &[u8]) -> io::Result<Self> {
-        let path = STEAM_REQUEST.replacen("C:", "drive_c", 1);
-        let path = prefix.join(path.replace('\\', "/"));
+        let path = steam_request(prefix);
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }

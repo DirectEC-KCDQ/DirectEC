@@ -174,7 +174,12 @@ const LINKER: &str = "/system/bin/linker64";
 const PAGEFILE_THRESHOLD: u32 = 25;
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
 const STEAM_AGENT: &str = "C:\\Program Files (x86)\\Steam\\directec\\steam.exe";
-pub const STEAM_REQUEST: &str = "C:\\windows\\temp\\directec.request";
+const STEAM_REQUEST: &str = "C:\\windows\\temp\\directec.request";
+
+pub fn steam_request(prefix: &Path) -> PathBuf {
+    let path = STEAM_REQUEST.replacen("C:", "drive_c", 1);
+    prefix.join(path.replace('\\', "/"))
+}
 const EPIC: &str =
     "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
 

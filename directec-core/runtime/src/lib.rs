@@ -23,8 +23,8 @@ pub use dlss::{take_back, Refusal, Replacement};
 pub use environment::{power, Tuning};
 pub use layout::Layout;
 pub use plan::{
-    plan, play_safe_if_asked, split_arguments, steam_words, EpicGame, LaunchPlan, Stack, SteamPage,
-    Target, STEAM_REQUEST,
+    plan, play_safe_if_asked, split_arguments, steam_request, steam_words, EpicGame, LaunchPlan,
+    Stack, SteamPage, Target,
 };
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};
 pub use registry::{RegistryFile, Value};

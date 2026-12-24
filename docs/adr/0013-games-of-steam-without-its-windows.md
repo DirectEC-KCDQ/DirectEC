@@ -15,10 +15,13 @@ of their own. The player who touches « Jouer » wants the game.
 - It reads its request in a file of the private folder of the application, which it deletes at once. The token is in no
   command line and in no log.
 - The functions of the library are found by their names, in the library itself, and their objects by the name of their class.
-  A version where one of them is missing is refused before anything is called: the official client then opens as before.
+  A version where one of them is missing is refused before the player is signed in: the official client then opens as before.
+  The few calls that lead to these objects rely on the version of the interface that Valve gives. A client that kept that
+  version and changed the order of its functions would not be noticed there: it is the risk that remains.
 - A refused sign-in is not tried again, and is not sent to the official client either: an account is not worth a second refusal.
 - The saves of the cloud come before the game and leave after it. When those of the phone changed too, the player
-  chooses, with both dates, and nothing is touched until then.
+  chooses, with both dates, and nothing is touched until then. When those of the cloud could not come, the game starts with
+  those of the phone and nothing is sent at the end: the next start brings them, or asks.
 - The overlay of Steam and its layouts of controllers stay out of a game started this way: without the windows of Steam
   nobody could use them, and they kept the controller for themselves. The choices of the player are put back after the game.
 - Without network, or if the player asks for it, the library signs in offline. It only knows a game that it started once with

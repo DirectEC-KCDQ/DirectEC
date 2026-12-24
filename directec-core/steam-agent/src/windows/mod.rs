@@ -9,7 +9,7 @@ use alloc::format;
 use client::{Client, Start};
 use directec_steam_agent::end::End;
 use directec_steam_agent::request::{argument, Request};
-use directec_steam_agent::saves::{Keep, ANSWER, QUESTION, STOP};
+use directec_steam_agent::saves::{may_be_sent, Calm, Keep, ANSWER, QUESTION, STOP};
 use system::{Place, Value};
 
 const FOLDER: &str = r"C:\Program Files (x86)\Steam";
@@ -27,6 +27,7 @@ const START: u64 = 180_000;
 const APPEAR: u64 = 60_000;
 const GONE: u64 = 4_000;
 const SAVES: u64 = 60_000;
+const LAST_SAVES: u64 = 35_000;
 
 const SIGNED_IN: i32 = 101;
 const NOT_SIGNED_IN: i32 = 102;
@@ -70,7 +71,7 @@ fn run() -> End {
         question: &question,
         answer: &answer,
         app: request.app,
-        uses_cloud: false,
+        is_up_to_date: false,
     };
     let end = match host.play(request) {
         Ok(()) => End::Good,
@@ -119,7 +120,7 @@ struct Host<'a> {
     question: &'a str,
     answer: &'a str,
     app: u32,
-    uses_cloud: bool,
+    is_up_to_date: bool,
 }
 
 impl Host<'_> {
@@ -143,24 +144,35 @@ impl Host<'_> {
 
     fn bring_saves(&mut self) -> Result<(), End> {
         let client = self.client;
-        self.uses_cloud = client.uses_cloud(self.app);
-        if !self.uses_cloud {
+        if !client.uses_cloud(self.app) {
             system::say("saves only here");
             return Ok(());
         }
         let is_asked = client.bring_saves(self.app);
-        self.wait(SAVES, |client, app| !client.is_syncing(app));
+        self.wait_for_saves();
         if let Some(differing) = client.differing_saves(self.app) {
             system::say("saves differ");
             let is_kept = client.keep(self.app, self.ask(&differing.write())?);
-            self.wait(SAVES, |client, app| !client.is_syncing(app));
+            self.wait_for_saves();
             if !is_kept {
                 system::say("saves not kept");
             }
         }
         let state = client.saves_state(self.app);
         system::say(&format!("saves {state} asked {is_asked}"));
+        self.is_up_to_date = may_be_sent(state);
         self.is_leaving().map_or(Ok(()), Err)
+    }
+
+    fn wait_for_saves(&self) {
+        let mut calm = Calm::default();
+        self.wait(SAVES, |client, app| {
+            calm.is_over(
+                system::now(),
+                client.is_syncing(app),
+                client.saves_state(app),
+            )
+        });
     }
 
     fn ask(&self, question: &str) -> Result<Keep, End> {
@@ -183,7 +195,7 @@ impl Host<'_> {
         system::exists(self.stop).then_some(End::Start(0))
     }
 
-    fn wait(&self, limit: u64, is_done: impl Fn(&Client, u32) -> bool) -> bool {
+    fn wait(&self, limit: u64, mut is_done: impl FnMut(&Client, u32) -> bool) -> bool {
         let start = system::now();
         loop {
             self.listen();
@@ -317,15 +329,27 @@ impl Host<'_> {
             system::sleep(CALM_TICK);
         }
         system::say("ended");
-        if self.uses_cloud && self.client.differing_saves(self.app).is_none() {
-            let is_asked = self.client.send_saves(self.app);
-            self.wait_without_stop(SAVES, |client, app| !client.is_syncing(app));
-            let state = self.client.saves_state(self.app);
-            system::say(&format!("saves {state} asked {is_asked}"));
+        let state = self.client.saves_state(self.app);
+        if !self.is_up_to_date || !may_be_sent(state) {
+            system::say(&format!("saves {state} not sent"));
+            return;
         }
+        let is_asked = self.client.send_saves(self.app);
+        let is_hurried = system::exists(self.stop);
+        let limit = if is_hurried { LAST_SAVES } else { SAVES };
+        let mut calm = Calm::default();
+        self.wait_without_stop(limit, |client, app| {
+            calm.is_over(
+                system::now(),
+                client.is_syncing(app),
+                client.saves_state(app),
+            )
+        });
+        let state = self.client.saves_state(self.app);
+        system::say(&format!("saves {state} asked {is_asked}"));
     }
 
-    fn wait_without_stop(&self, limit: u64, is_done: impl Fn(&Client, u32) -> bool) {
+    fn wait_without_stop(&self, limit: u64, mut is_done: impl FnMut(&Client, u32) -> bool) {
         let start = system::now();
         while system::now() - start < limit && !is_done(self.client, self.app) {
             self.listen();

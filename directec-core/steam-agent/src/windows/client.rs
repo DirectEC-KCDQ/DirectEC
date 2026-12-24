@@ -11,7 +11,7 @@ use core::ffi::{c_char, c_void, CStr};
 use core::mem::{size_of, transmute_copy};
 use core::ptr::null_mut;
 use directec_steam_agent::names::{is_a, Functions, Library};
-use directec_steam_agent::saves::{Differing, Keep};
+use directec_steam_agent::saves::{Differing, Keep, DIFFERING};
 
 const ENGINE: &CStr = c"CLIENTENGINE_INTERFACE_VERSION005";
 const USER: usize = 8;
@@ -28,7 +28,6 @@ const RUNNING: u32 = 1 << 13;
 
 const FROM_CLOUD: (i32, u64) = (1, 2);
 const TO_CLOUD: (i32, u64) = (2, 4);
-const DIFFERING: i32 = 7;
 
 type Object = *mut c_void;
 

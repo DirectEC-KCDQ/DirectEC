@@ -130,6 +130,9 @@ impl Servers {
     }
 
     pub fn get(&self, path: &str, attempt: u32, received: &AtomicU64) -> Result<Vec<u8>> {
+        if self.list.is_empty() {
+            return Err(Error::Network("no server".into()));
+        }
         let at = self.ranking.choose(attempt);
         let address = &self.list[at];
         let start = Instant::now();
