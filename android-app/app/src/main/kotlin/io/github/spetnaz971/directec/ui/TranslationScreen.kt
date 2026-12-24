@@ -3,9 +3,7 @@
 package io.github.spetnaz971.directec.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +19,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,16 +47,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.core.TranslationTuning
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.CustomTranslation
+import io.github.spetnaz971.directec.data.LineFormat
 import io.github.spetnaz971.directec.data.TranslationOption
 import io.github.spetnaz971.directec.data.TranslationSection
 import io.github.spetnaz971.directec.data.Translator
-import io.github.spetnaz971.directec.data.textToVariables
+import io.github.spetnaz971.directec.data.isVariable
 import io.github.spetnaz971.directec.data.translationPresets
 import io.github.spetnaz971.directec.data.translatorOf
-import io.github.spetnaz971.directec.data.variablesToText
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 private class Page(val title: String, val note: String?, val changes: Int, val content: @Composable () -> Unit)
 
@@ -136,15 +133,21 @@ private fun pages(
                 Rule()
                 Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                     Text(tr("Autres variables"), style = MaterialTheme.typography.titleMedium)
-                    Help(tr("Une par ligne, d'après la documentation de {0} : {1}NOM=valeur", translator.title, translator.prefix))
+                    Help(tr("D'après la documentation de {0}.", translator.title))
                     key(translator) {
-                        TextSetting(variablesToText(JsonObject(others.mapValues { JsonPrimitive(it.value) })), false) {
-                            change(custom.withOthers(translator, textToVariables(it)))
-                        }
+                        VariableList(others, formatOf(translator)) { change(custom.withOthers(translator, it)) }
                     }
                 }
             }
         }
+    }
+}
+
+private fun formatOf(translator: Translator): LineFormat {
+    val known = translator.options.map { it.variable }
+    val example = tr("{0}NOM=valeur", translator.prefix)
+    return LineFormat(example, tr("Écris {0}. Les réglages déjà présents se changent dans leur section.", example)) { name, value ->
+        isVariable(name, value) && name.length > translator.prefix.length && name.startsWith(translator.prefix) && name !in known
     }
 }
 
@@ -196,6 +199,7 @@ private fun PresetCard(name: String, note: String, isSelected: Boolean, modifier
     Column(
         modifier
             .focusFrame(source, shape, growth = 1f)
+            .hinted(source, shape)
             .background(if (isSelected) colors.secondaryContainer else colors.surfaceContainerHigh, shape)
             .selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick)
             .padding(14.dp),
@@ -210,7 +214,6 @@ private fun PresetCard(name: String, note: String, isSelected: Boolean, modifier
 @Composable
 private fun PageRow(page: Page, isSelected: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val isFocused by source.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
     Row(
@@ -218,7 +221,8 @@ private fun PageRow(page: Page, isSelected: Boolean, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .background(if (isSelected) colors.secondaryContainer else Color.Transparent, shape)
-            .border(2.dp, if (isFocused) colors.primary else Color.Transparent, shape)
+            .focusFrame(source, shape, growth = 1f)
+            .hinted(source, shape)
             .selectable(isSelected, source, null, role = Role.Tab, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         Arrangement.spacedBy(8.dp),
@@ -243,7 +247,8 @@ private fun PageRow(page: Page, isSelected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun NumberRow(option: TranslationOption, saved: String, range: IntRange, onSave: (String) -> Unit) {
-    var text by remember(saved) { mutableStateOf(saved) }
+    val state = remember(saved) { TextFieldState(saved) }
+    val text = state.content
     val number = text.toIntOrNull()?.takeIf { it in range }
     val save = { if (number != null) onSave("$number") }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -254,7 +259,7 @@ private fun NumberRow(option: TranslationOption, saved: String, range: IntRange,
             )
         }
         Field(
-            text, { written -> text = written.filter { it in '0'..'9' } }, Modifier.width(112.dp).semantics { contentDescription = option.label },
+            state, Modifier.width(112.dp).semantics { contentDescription = option.label }, accepts = { it in '0'..'9' },
             keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), onDone = save,
         )
         if (number != null && text != saved) ActionButton("OK", save, isMain = true)
@@ -264,16 +269,11 @@ private fun NumberRow(option: TranslationOption, saved: String, range: IntRange,
 @Composable
 private fun OptionLine(option: TranslationOption, custom: CustomTranslation, change: (Map<String, JsonElement?>) -> Unit) {
     val value = custom.value(option)
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            if (option.isSwitch) {
-                SwitchRow(option.label, value == "1", { change(custom.with(option, if (it) "1" else "0")) }, option.help, option.officialName)
-            } else if (option.range != null) {
-                NumberRow(option, value, option.range) { change(custom.with(option, it)) }
-            } else {
-                PickRow(option.label, option.help, option.values, value, { change(custom.with(option, it)) }, isValueApart = true, officialName = option.officialName)
-            }
-        }
-        if (custom.isChanged(option)) ActionButton(tr("Auto"), { change(custom.with(option, null)) })
+    if (option.isSwitch) {
+        SwitchRow(option.label, value == "1", { change(custom.with(option, if (it) "1" else "0")) }, option.help, option.officialName)
+    } else if (option.range != null) {
+        NumberRow(option, value, option.range) { change(custom.with(option, it)) }
+    } else {
+        PickRow(option.label, option.help, option.values, value, { change(custom.with(option, it)) }, isValueApart = true, officialName = option.officialName)
     }
 }

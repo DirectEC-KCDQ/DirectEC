@@ -1,4 +1,4 @@
-Version du 23 décembre 2026.
+Version du 24 décembre 2026.
 
 # En bref
 DirectEC ne demande aucun compte, n'affiche aucune publicité, et ne contient aucun outil de mesure d'audience ni de rapport de plantage automatique. Son auteur ne reçoit rien, sauf ce que tu lui envoies toi-même.
@@ -9,11 +9,14 @@ Ta bibliothèque, tes réglages, tes sauvegardes, les shaders appris par tes jeu
 # Quand DirectEC se connecte
 Chaque serveur contacté voit ton adresse IP, comme n'importe quel site, et applique sa propre politique.
 •  GitHub : catalogue et mises à jour à l'ouverture de DirectEC (désactivable dans « À propos ») ou quand tu les demandes, composants que tu installes, et shaders de la bibliothèque DSD si tu as accepté de les recevoir.
-•  Valve : le nom des jeux sans pochette, si tu as accepté les pochettes en ligne ou quand tu cherches une pochette. L'installeur de Steam, si tu l'installes.
+•  Valve : le nom des jeux sans pochette, si tu as accepté les pochettes en ligne ou quand tu cherches une pochette. L'installeur et le client de Steam, si tu les installes. Si tu te connectes : ton compte, ta bibliothèque et les fichiers de tes jeux.
 •  Microsoft : les modules Windows que tu ajoutes à un jeu.
 
 # Ce que font les jeux
-Un jeu, ou le client Steam, se connecte comme il le ferait sur un PC. DirectEC ne lit pas ces échanges et ne garde pas tes identifiants. Reporte-toi à la politique de l'éditeur.
+Un jeu, ou le client Steam, se connecte comme il le ferait sur un PC. DirectEC ne lit pas ces échanges. Reporte-toi à la politique de l'éditeur.
+
+# Ton compte Steam
+Ton mot de passe est chiffré pour Steam puis oublié. DirectEC garde sur ce téléphone le nom du compte, la liste de tes jeux et une autorisation chiffrée, effacés quand tu te déconnectes. Tu peux aussi annuler cette autorisation depuis ton compte Steam.
 
 # Ce que tu envoies toi-même
 •  Un commentaire : il est public sur GitHub, avec le nom de ton compte GitHub, le texte, les coordonnées que tu as écrites et, si tu les joins, les infos de l'appareil et les captures. Tu vois tout avant l'envoi.

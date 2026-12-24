@@ -101,24 +101,25 @@ fun TipHost(model: AppModel, anchors: TipAnchors) {
     val tip = nextTip(anchors.places.keys, seen) ?: return
     val place = anchors.places[tip] ?: return
     val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
+    val sounds = LocalSounds.current
     val hide = { names: Collection<String> -> model.preferences.changeSeenTips(seen + names) }
     Popup(
         remember(place, gap) { Beside(place, gap) },
         onDismissRequest = { hide(listOf(tip.name)) },
         properties = PopupProperties(focusable = true, dismissOnClickOutside = false),
     ) {
-        Bubble(tip, { hide(listOf(tip.name)) }, { hide(Tip.entries.map { it.name }) })
+        Heard(sounds) { Bubble(tip, { hide(listOf(tip.name)) }, { hide(Tip.entries.map { it.name }) }, Modifier.listened(sounds)) }
     }
 }
 
 @Composable
-private fun Bubble(tip: Tip, onRead: () -> Unit, onSkip: () -> Unit) {
+private fun Bubble(tip: Tip, onRead: () -> Unit, onSkip: () -> Unit, modifier: Modifier) {
     val first = remember { FocusRequester() }
     LaunchedEffect(tip) { first.requestFocus() }
     val steps = Tip.entries.filter { it.lesson == tip.lesson }
     val colors = MaterialTheme.colorScheme
     Surface(
-        Modifier.widthIn(max = 360.dp),
+        modifier.widthIn(max = 360.dp),
         MaterialTheme.shapes.large,
         colors.surfaceContainerHigh,
         border = BorderStroke(2.dp, colors.primary),

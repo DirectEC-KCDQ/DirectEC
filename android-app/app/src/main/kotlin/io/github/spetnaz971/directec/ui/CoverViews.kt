@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -132,7 +132,7 @@ fun CoverDialog(model: AppModel, game: Game, onClose: () -> Unit) {
         if (it != null) model.chooseCover(game, it)
         onClose()
     }
-    AlertDialog(
+    Window(
         onDismissRequest = onClose,
         title = { Text(tr("Pochette")) },
         text = {
@@ -170,14 +170,15 @@ private sealed interface Search {
 @Composable
 private fun StoreDialog(model: AppModel, game: Game, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(game.name) }
+    val typed = rememberTextFieldState(game.name)
+    val name = typed.content
     var search by remember { mutableStateOf<Search>(Search.Ready) }
-    AlertDialog(
+    Window(
         onDismissRequest = onClose,
         title = { Text(tr("Chercher sur Steam")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                Field(name, { name = it }, label = tr("Nom du jeu"))
+                Field(typed, label = tr("Nom du jeu"))
                 Help(tr("Seul ce nom est envoyé à la boutique Steam, sans compte."))
                 when (val state = search) {
                     Search.Ready -> Unit

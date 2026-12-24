@@ -12,16 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,14 +39,14 @@ import io.github.spetnaz971.directec.data.Setting
 import io.github.spetnaz971.directec.data.Translator
 import io.github.spetnaz971.directec.data.Volume
 import io.github.spetnaz971.directec.data.engineSettings
+import io.github.spetnaz971.directec.data.jsonOf
 import io.github.spetnaz971.directec.data.presetChange
 import io.github.spetnaz971.directec.data.text
-import io.github.spetnaz971.directec.data.textToVariables
 import io.github.spetnaz971.directec.data.translationPresets
-import io.github.spetnaz971.directec.data.variablesToText
+import io.github.spetnaz971.directec.data.variablesOf
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 private const val COMPONENTS = "Composants"
@@ -58,8 +57,10 @@ fun EngineScreen(model: AppModel, id: String) {
     val installed by model.setup.installed.collectAsStateWithLifecycle()
     val game = games.find { it.id == id } ?: return
     val resolved = resolvedSettings(model, game)
+    val usual = resolvedSettings(model, game, JsonObject(emptyMap()))
     val fresh by model.setup.fresh.collectAsStateWithLifecycle()
-    var search by rememberSaveable { mutableStateOf("") }
+    val searched = rememberTextFieldState()
+    val search = searched.content
     val modules = arrayOf(tr("Modules Windows"), tr("DirectX, Visual C++ et XAudio de Microsoft."))
     val isCustom = resolved?.settings?.text(PRESET) == CUSTOM
     val groups = engineSettings.mapNotNull { group ->
@@ -70,15 +71,17 @@ fun EngineScreen(model: AppModel, id: String) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Moteur PC"), model::back) }
-        item { Help(tr("{0}. Appliqué au prochain lancement. « Auto » rétablit le réglage de DirectEC.", game.name)) }
-        item(key = "search") { SearchField(search) { search = it } }
+        item { Help(tr("{0}. Appliqué au prochain lancement.", game.name)) }
+        item(key = "search") { SearchField(searched) }
         if (groups.isEmpty()) item(key = "nothing") { NothingFound(search) }
-        if (resolved != null) {
+        if (resolved != null && usual != null) {
             items(groups, key = { it.first }) { (title, settings, hasModules) ->
                 Panel(Modifier.fillMaxWidth(), title) {
                     Ruled(settings) { setting ->
                         key(setting.label) {
-                            SettingRow(model, setting, game, resolved, installed.orEmpty(), fresh) { model.change(game, it) }
+                            SettingRow(model, setting, game, resolved, installed.orEmpty(), fresh) { changes ->
+                                model.change(game, changes.mapValues { (key, value) -> value.takeIf { key !in setting.keys || it != usual.settings[key] } })
+                            }
                         }
                     }
                     if (hasModules) {
@@ -111,7 +114,7 @@ private fun SettingRow(
             Column(Modifier.weight(1f)) {
                 when (setting) {
                     is Setting.Toggle ->
-                        SwitchRow(setting.label, resolved.value(key)?.booleanOrNull == true, { set(JsonPrimitive(it)) }, setting.help)
+                        SwitchRow(setting.label, resolved.value(key) == setting.on, { set(if (it) setting.on else setting.off) }, setting.help)
                     is Setting.Component -> PickRow(
                         setting.label, setting.help, versions(setting.kind, installed, fresh), resolved.value(key)?.contentOrNull,
                         { set(JsonPrimitive(it)) }, isNew = { "${setting.kind}/$it" in fresh },
@@ -123,17 +126,27 @@ private fun SettingRow(
                     }
                 }
             }
-            if (setting !is Setting.Custom && setting.keys.any { it in game.player }) {
-                ActionButton(tr("Auto"), { change(setting.keys.associateWith { null }) })
-            }
+            if (key == PRESET && key in game.player) ActionButton(tr("Auto"), { change(mapOf(key to null)) })
         }
         when (setting) {
-            is Setting.Choice -> Choice(setting.options, setting.keys.map { resolved.value(it) }, { values ->
-                change(if (key == PRESET) presetChange(resolved.settings, values.single()?.content.orEmpty()) else setting.keys.zip(values).toMap())
-            })
+            is Setting.Choice -> {
+                val automatic = setting.options.first().first.takeIf { setting.isAutomatic }
+                val selected = automatic?.takeIf { key !in game.player } ?: setting.keys.map { resolved.value(it) }
+                Choice(setting.options, selected, { values ->
+                    change(
+                        when {
+                            key == PRESET -> presetChange(resolved.settings, values.single()?.content.orEmpty())
+                            values == automatic -> setting.keys.associateWith { null }
+                            else -> setting.keys.zip(values).toMap()
+                        },
+                    )
+                })
+            }
             is Setting.Volume -> VolumeChoice(model, resolved.value(key)?.contentOrNull.orEmpty()) { set(JsonPrimitive(it)) }
-            is Setting.Text -> TextSetting(resolved.value(key)?.contentOrNull.orEmpty(), true) { set(JsonPrimitive(it)) }
-            is Setting.Variables -> TextSetting(variablesToText(resolved.settings[key]), false) { set(textToVariables(it)) }
+            is Setting.Text -> TextSetting(resolved.value(key)?.contentOrNull.orEmpty()) { set(JsonPrimitive(it)) }
+            is Setting.Variables -> VariableList(variablesOf(resolved.settings[key]), setting.format) { lines ->
+                change(mapOf(key to lines.takeIf { it.isNotEmpty() }?.let(::jsonOf)))
+            }
             is Setting.Toggle, is Setting.Component, is Setting.Custom -> Unit
         }
     }
@@ -187,10 +200,11 @@ private fun VolumeChoice(model: AppModel, selected: String, onSelect: (String) -
 }
 
 @Composable
-internal fun TextSetting(saved: String, isSingleLine: Boolean, onSave: (String) -> Unit) {
-    var text by remember(saved) { mutableStateOf(saved) }
+private fun TextSetting(saved: String, onSave: (String) -> Unit) {
+    val state = remember(saved) { TextFieldState(saved) }
+    val text = state.content
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Field(text, { text = it }, Modifier.weight(1f), isSingleLine = isSingleLine)
+        Field(state, Modifier.weight(1f))
         if (text != saved) ActionButton("OK", { onSave(text) }, isMain = true)
     }
 }

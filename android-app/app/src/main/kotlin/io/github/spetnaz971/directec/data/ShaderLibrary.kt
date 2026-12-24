@@ -142,6 +142,6 @@ class ShaderLibrary(
     }
 
     companion object {
-        const val SOURCE = "https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/dsd/"
+        const val SOURCE = "https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC-API/dsd/"
     }
 }

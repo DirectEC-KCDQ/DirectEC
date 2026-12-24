@@ -38,6 +38,7 @@ PERMISSIONS = {
     "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
     "REQUEST_INSTALL_PACKAGES",
     "VIBRATE",
+    "WAKE_LOCK",
 }
 TRACKERS = [
     "com/umeng", "com/google/firebase", "com/google/android/gms", "com/crashlytics", "cn/jpush", "cn/jiguang",

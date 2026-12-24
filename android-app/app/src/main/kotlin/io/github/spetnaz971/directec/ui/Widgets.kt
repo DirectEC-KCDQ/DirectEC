@@ -15,9 +15,15 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,28 +45,35 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +81,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -83,9 +97,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -98,6 +117,8 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -119,22 +140,25 @@ fun Modifier.laid(shape: Shape): Modifier {
 }
 
 @Composable
-fun Modifier.focusFrame(source: MutableInteractionSource, shape: Shape, growth: Float = 1.02f): Modifier {
+fun Modifier.focusFrame(source: MutableInteractionSource, shape: Shape, growth: Float = 1.02f, isStart: Boolean = false): Modifier {
     val isFocused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (isFocused) growth else 1f, label = "focus")
     val color = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
-    return scale(scale).border(2.dp, color, shape)
+    return kept(source, isStart).scale(scale).border(2.dp, color, shape)
 }
 
 @Composable
 fun Modifier.lineFrame(source: MutableInteractionSource): Modifier {
     val isFocused by source.collectIsFocusedAsState()
-    val color = MaterialTheme.colorScheme.primary
-    return drawBehind {
-        if (!isFocused) return@drawBehind
+    val isHovered by source.collectIsHoveredAsState()
+    val colors = MaterialTheme.colorScheme
+    return kept(source).drawBehind {
         val room = LINE_ROOM.toPx()
         val place = Offset(-room, 0f)
-        drawRoundRect(color, place, Size(size.width + 2 * room, size.height), CornerRadius(12.dp.toPx()), Stroke(2.dp.toPx()))
+        val whole = Size(size.width + 2 * room, size.height)
+        val round = CornerRadius(12.dp.toPx())
+        if (isHovered) drawRoundRect(colors.onSurface, place, whole, round, alpha = HINT)
+        if (isFocused) drawRoundRect(colors.primary, place, whole, round, Stroke(2.dp.toPx()))
     }
 }
 
@@ -148,6 +172,7 @@ fun ActionButton(
     isMain: Boolean = false,
     isEnabled: Boolean = true,
     icon: Int? = null,
+    isStart: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
@@ -160,7 +185,7 @@ fun ActionButton(
         disabledContainerColor = scheme.surfaceContainerHigh,
     )
     Button(
-        onClick, modifier.heightIn(min = 48.dp).scale(scale), isEnabled, CircleShape, colors,
+        onClick, modifier.kept(source, isStart).heightIn(min = 48.dp).scale(scale), isEnabled, CircleShape, colors,
         border = frame, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp), interactionSource = source,
     ) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.padding(end = 8.dp).size(20.dp))
@@ -293,28 +318,91 @@ fun <T> Ruled(lines: Iterable<T>, line: @Composable (T) -> Unit) {
 }
 
 @Composable
+fun Window(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable (() -> Unit)? = null,
+    title: @Composable (() -> Unit)? = null,
+    isStartInside: Boolean = false,
+    text: @Composable (() -> Unit)? = null,
+) {
+    val sounds = LocalSounds.current
+    val harmless = remember { FocusRequester() }
+    val heard = { part: @Composable () -> Unit ->
+        @Composable { CompositionLocalProvider(LocalPlace provides null) { Heard(sounds, part) } }
+    }
+    val first = { part: @Composable () -> Unit ->
+        heard {
+            val input = LocalInputModeManager.current
+            Box(Modifier.focusRequester(harmless).focusGroup()) { part() }
+            LaunchedEffect(Unit) {
+                withFrameNanos {}
+                if (input.inputMode == InputMode.Keyboard && !isStartInside) harmless.requestFocus()
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest, if (dismissButton == null) first(confirmButton) else heard(confirmButton),
+        Modifier.listened(sounds), dismissButton?.let(first),
+        title = title, text = text?.let(heard), containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    )
+}
+
+val TextFieldState.content get() = text.toString()
+
+@Composable
 fun Field(
-    value: String,
-    onChange: (String) -> Unit,
+    state: TextFieldState,
     modifier: Modifier = Modifier,
     label: String? = null,
     minLines: Int = 1,
     isSingleLine: Boolean = minLines == 1,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
+    accepts: ((Char) -> Boolean)? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
-    val isFocused by source.collectIsFocusedAsState()
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
+    var isAsked by remember { mutableStateOf(false) }
     TextField(
-        value, onChange, modifier.border(2.dp, if (isFocused) colors.primary else Color.Transparent, shape),
-        keyboardOptions = keyboard, keyboardActions = KeyboardActions(onDone = onDone?.let { { it() } }),
-        label = label?.let { { Text(it) } }, singleLine = isSingleLine, minLines = minLines, shape = shape, interactionSource = source,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+        state, modifier.kept(source).crossed(state.takeIf { !isSingleLine }) { isAsked = it }.fieldFrame(source),
+        inputTransformation = accepts?.let { InputTransformation { if (!asCharSequence().all(it)) replace(0, length, asCharSequence().filter(it)) } },
+        keyboardOptions = keyboard.copy(showKeyboardOnFocus = isAsked || isTouched()),
+        onKeyboardAction = onDone?.let { KeyboardActionHandler { _ -> it() } },
+        lineLimits = if (isSingleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minLines),
+        label = label?.let { { Text(it) } }, shape = FIELD_SHAPE, interactionSource = source,
+        colors = fieldColors(),
+    )
+}
+
+@Composable
+fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modifier, onDone: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    var isAsked by remember { mutableStateOf(false) }
+    SecureTextField(
+        state, modifier.kept(source).crossed { isAsked = it }.fieldFrame(source),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
+            showKeyboardOnFocus = isAsked || isTouched(),
         ),
+        onKeyboardAction = { onDone() }, label = { Text(label) }, shape = FIELD_SHAPE, interactionSource = source,
+        colors = fieldColors(),
+    )
+}
+
+private val FIELD_SHAPE = RoundedCornerShape(16.dp)
+
+@Composable
+fun Modifier.fieldFrame(source: MutableInteractionSource, shape: Shape = FIELD_SHAPE): Modifier {
+    val isFocused by source.collectIsFocusedAsState()
+    return border(2.dp, if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent, shape)
+}
+
+@Composable
+private fun fieldColors(): TextFieldColors {
+    val container = MaterialTheme.colorScheme.surfaceContainerHighest
+    return TextFieldDefaults.colors(
+        focusedContainerColor = container, unfocusedContainerColor = container,
+        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
     )
 }
 
@@ -351,9 +439,10 @@ fun <T> PickRow(
         Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (!isOpen) return
-    AlertDialog(
+    Window(
         onDismissRequest = { isOpen = false },
         title = { Text(label, style = MaterialTheme.typography.titleLarge) },
+        isStartInside = options.any { it.first == selected },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 Help(help, Modifier.padding(bottom = 8.dp))
@@ -366,7 +455,6 @@ fun <T> PickRow(
             }
         },
         confirmButton = { ActionButton(tr("Fermer"), { isOpen = false }) },
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     )
 }
 
@@ -385,6 +473,7 @@ private fun OptionRow(name: String, isSelected: Boolean, isNew: Boolean, onClick
             .focusRequester(first)
             .background(if (isSelected) colors.secondaryContainer else Color.Transparent, shape)
             .border(2.dp, if (isFocused) colors.primary else Color.Transparent, shape)
+            .hinted(source, shape)
             .selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         Arrangement.spacedBy(10.dp),
@@ -437,7 +526,7 @@ fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (
             slider.value = it
             onChange(it.roundToInt())
         },
-        Modifier.semantics { contentDescription = description },
+        Modifier.kept(source).semantics { contentDescription = description },
         interactionSource = source,
         thumb = {
             val frame = if (isFocused) Modifier.border(3.dp, colors.onSurface, CircleShape) else Modifier
@@ -476,6 +565,7 @@ fun <T> Choice(
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .fadingEnds(scroll)
             .horizontalScroll(scroll)
+            .pulled(scroll)
             .padding(3.dp),
         Arrangement.spacedBy(2.dp),
         Alignment.CenterVertically,
@@ -487,6 +577,18 @@ fun <T> Choice(
                 if (isSelected) chosen = start..start + it.size.width
             }
             Chip(label, isSelected, { onSelect(value) }, isNew(value), place)
+        }
+    }
+}
+
+private fun Modifier.pulled(scroll: ScrollState) = pointerInput(scroll) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.type != PointerType.Mouse) return@awaitEachGesture
+        val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+        horizontalDrag(start.id) {
+            scroll.dispatchRawDelta(-it.positionChange().x)
+            it.consume()
         }
     }
 }
@@ -517,6 +619,7 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
         Modifier
             .size(HALF * 2, 48.dp)
             .focusFrame(source, CircleShape)
+            .hinted(source, CircleShape)
             .background(colors.surfaceContainerHigh, CircleShape)
             .toggleable(isSecond, source, null, role = Role.Switch, onValueChange = onChange)
             .semantics { stateDescription = chosen },
@@ -550,7 +653,7 @@ private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew:
     val shape = MaterialTheme.shapes.small
     val isFocused by source.collectIsFocusedAsState()
     Surface(
-        modifier.height(42.dp).selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick),
+        modifier.kept(source).height(42.dp).hinted(source, shape).selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick),
         shape,
         if (isSelected) LocalLight.current.chosen else Color.Transparent,
         if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
@@ -575,8 +678,10 @@ fun ScreenTitle(
     isHome: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
+    val place = LocalPlace.current
+    val entered = if (onBack == null) Modifier else Modifier.enteredBy(FocusDirection.Up) { place?.hasFocus == true }
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 48.dp),
+        entered.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 48.dp),
         Arrangement.spacedBy(12.dp),
         Alignment.CenterVertically,
     ) {
@@ -591,14 +696,15 @@ fun ScreenTitle(
 }
 
 @Composable
-fun IconAction(icon: Int, label: String, onClick: () -> Unit) {
+fun IconAction(icon: Int, label: String, onClick: () -> Unit, isEnabled: Boolean = true) {
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick,
         Modifier.size(48.dp).focusFrame(source, CircleShape),
+        isEnabled,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isEnabled) 1f else 0.38f),
         interactionSource = source,
     ) {
         Icon(painterResource(icon), label, Modifier.padding(13.dp))

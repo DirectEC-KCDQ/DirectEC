@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +17,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,7 +34,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -48,12 +50,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,6 +84,9 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
+    private val steering by lazy {
+        Steering(window.decorView, model::turnTab) { if (onBackPressedDispatcher.hasEnabledCallbacks()) onBackPressedDispatcher.onBackPressed() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,13 +123,27 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        model.sounds.soundOf(event)?.let {
-            model.sounds.play(it)
-            if (it == Sound.Press && model.preferences.options.value.playsPadSounds) {
-                window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            }
+        if (model.sounds.hear(event) == Sound.Press && model.preferences.options.value.playsPadSounds) {
+            window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = steering.press(event) || super.onKeyDown(keyCode, event)
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        steering.lean(event)
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun onPause() {
+        steering.stop()
+        super.onPause()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        model.sounds.touched()
+        return super.dispatchTouchEvent(event)
     }
 }
 
@@ -130,7 +156,7 @@ private val Tab.icon: Int get() = when (this) {
 }
 
 @Composable
-fun App(model: AppModel, isCovered: Boolean = false) {
+fun App(model: AppModel, isCovered: Boolean = false) = Heard(model.sounds) {
     val screens by model.screens.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
     val session = rememberLauncherForActivityResult(PlayGame()) { model.ended(it) }
@@ -138,9 +164,14 @@ fun App(model: AppModel, isCovered: Boolean = false) {
     val anchors = remember { TipAnchors() }
     val screen = screens.last()
 
-    BackHandler(screens.size > 1) {
+    BackHandler(screens.size > 1 || screen != Screen.Main(Tab.Games)) {
         if (screen == Screen.AddGame) model.cancelImport()
         model.back()
+    }
+    val view = LocalView.current
+    LaunchedEffect(Unit) {
+        model.sounds.prepare()
+        view.isSoundEffectsEnabled = false
     }
     LaunchedEffect(notice) { if (notice != null) model.sounds.play(Sound.Alert) }
     val states = rememberSaveableStateHolder()
@@ -153,18 +184,26 @@ fun App(model: AppModel, isCovered: Boolean = false) {
     } else {
         WallpaperView(options.wallpaper, isMenuInFront(screen) || notice != null, options.movesWallpaper, motion)
     }
+    val keys = rememberSaveable(saver = Keys.saver) { Keys() }
+    val margin = with(LocalDensity.current) { remember(this) { Margin(56.dp.toPx()) } }
+    LaunchedEffect(screens) { keys.keep((screens + Tab.entries.map { Screen.Main(it) }).map { it.toString() }) }
     val panes = if (isPlain) light else light.copy(cover = if (light.isDay) 0.82f else 0.80f)
-    CompositionLocalProvider(LocalTipAnchors provides anchors, LocalLight provides panes) {
+    CompositionLocalProvider(LocalTipAnchors provides anchors, LocalLight provides panes, LocalBringIntoViewSpec provides margin) {
         BoxWithConstraints(Modifier.fillMaxSize().followed(motion).safeDrawingPadding()) {
             val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
-            states.SaveableStateProvider(screen.toString()) {
-                if (screen is Screen.Main) {
-                    Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }) {
-                        Content(model, screen, isWide, play, session::launch)
-                    }
-                } else {
-                    Content(model, screen, isWide, play, session::launch)
+            val content = @Composable {
+                states.SaveableStateProvider(screen.toString()) {
+                    Keyed(screen.toString(), isCovered, keys) { Content(model, screen, isWide, play, session::launch) }
                 }
+            }
+            if (screen is Screen.Main) {
+                val direction = if (isWide) FocusDirection.Left else FocusDirection.Down
+                val chosen = remember { FocusRequester() }
+                val watched = Modifier.onFocusChanged { keys.isOnTabs = it.hasFocus }.enteredBy(direction, chosen) { keys.isOnPage }
+                LaunchedEffect(screen.tab) { if (keys.isOnTabs) chosen.requestFocus() }
+                Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }, watched, chosen, content)
+            } else {
+                content()
             }
         }
         if (notice == null && !isCovered) TipHost(model, anchors)
@@ -205,6 +244,7 @@ private fun Content(
         Screen.Feedback -> FeedbackScreen(model)
         Screen.Personalize -> PersonalizeScreen(model)
         Screen.Updates -> UpdatesScreen(model)
+        Screen.SteamSignIn -> SteamSignInScreen(model, isWide)
         is Screen.Legal -> LegalScreen(model, screen.text)
     }
 }
@@ -229,14 +269,30 @@ private fun Modifier.barrier(): Modifier {
 }
 
 @Composable
-private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
+private fun Tabs(
+    current: Tab,
+    isWide: Boolean,
+    onSelect: (Tab) -> Unit,
+    modifier: Modifier,
+    chosen: FocusRequester,
+    content: @Composable () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    val framed = @Composable { tab: Tab, source: MutableInteractionSource ->
+        (if (tab == current) Modifier.focusRequester(chosen) else Modifier).focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+    }
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
-            NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp).tip(Tip.Navigate), containerColor = Color.Transparent) {
+            NavigationRail(
+                modifier.fillMaxHeight().padding(start = 8.dp).tip(Tip.Navigate),
+                containerColor = Color.Transparent,
+            ) {
                 Column(Modifier.fillMaxHeight(), Arrangement.Center) {
                     for (tab in Tab.entries) {
+                        val source = remember { MutableInteractionSource() }
                         NavigationRailItem(
+                            modifier = framed(tab, source),
+                            interactionSource = source,
                             selected = tab == current,
                             onClick = { onSelect(tab) },
                             icon = { TabIcon(tab) },
@@ -256,9 +312,12 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f)) { content() }
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.surfaceContainerHigh))
-            NavigationBar(Modifier.tip(Tip.Navigate).barrier(), containerColor = Color.Transparent) {
+            NavigationBar(modifier.tip(Tip.Navigate).barrier(), containerColor = Color.Transparent) {
                 for (tab in Tab.entries) {
+                    val source = remember { MutableInteractionSource() }
                     NavigationBarItem(
+                        modifier = framed(tab, source),
+                        interactionSource = source,
                         selected = tab == current,
                         onClick = { onSelect(tab) },
                         icon = { TabIcon(tab) },
@@ -277,7 +336,7 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
 @Composable
 private fun NoticeDialog(notice: Notice, model: AppModel) {
     val action = AppModel.actionOf(notice.remedy)
-    AlertDialog(
+    Window(
         onDismissRequest = model::dismissNotice,
         title = { Text(notice.title) },
         text = { Text(notice.text) },

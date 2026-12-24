@@ -224,15 +224,13 @@ class CustomTranslation(settings: JsonObject, private val presets: Map<String, T
     fun with(option: TranslationOption, value: String?): Map<String, JsonElement?> =
         store(if (value == null || value == usual(option)) variables - option.variable else variables + (option.variable to value))
 
-    fun withOthers(translator: Translator, others: JsonObject): Map<String, JsonElement?> {
-        val written = others.mapValues { (_, value) -> (value as JsonPrimitive).content }.filterKeys { it.startsWith(translator.prefix) }
-        return store(variables - this.others(translator).keys + written)
-    }
+    fun withOthers(translator: Translator, others: Map<String, String>): Map<String, JsonElement?> =
+        store(variables - this.others(translator).keys + others.filterKeys { it.startsWith(translator.prefix) })
 
     fun without(translator: Translator): Map<String, JsonElement?> = store(variables.filterKeys { !it.startsWith(translator.prefix) })
 
     private fun store(variables: Map<String, String>): Map<String, JsonElement?> =
-        mapOf(VARIABLES to variables.takeIf { it.isNotEmpty() }?.let { JsonObject(it.mapValues { (_, value) -> JsonPrimitive(value) }) })
+        mapOf(VARIABLES to variables.takeIf { it.isNotEmpty() }?.let(::jsonOf))
 
     companion object {
         val KEYS = listOf(BASE, VARIABLES)

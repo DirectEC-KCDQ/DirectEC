@@ -19,16 +19,14 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,7 +61,8 @@ fun GamesScreen(model: AppModel) {
     val missing = missingComponents(model)
     val wantsCovers = options.looksForCovers == null && games.any { it.cover == null || it.isCoverIcon }
     val isLying = isLyingDown()
-    var search by rememberSaveable { mutableStateOf("") }
+    val searched = rememberTextFieldState()
+    val search = searched.content
     val found = if (games.size < LONG_LIST) games else games.filter { isFound(search, it.name) }
     LazyVerticalGrid(
         GridCells.Adaptive(140.dp),
@@ -87,9 +86,9 @@ fun GamesScreen(model: AppModel) {
         if (!missing.isNullOrEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { SetupPanel(model, missing) }
         if (games.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Welcome() }
         if (wantsCovers) item(span = { GridItemSpan(maxLineSpan) }) { CoverQuestion(model) }
-        if (games.size >= LONG_LIST) item(key = "search", span = { GridItemSpan(maxLineSpan) }) { SearchField(search) { search = it } }
+        if (games.size >= LONG_LIST) item(key = "search", span = { GridItemSpan(maxLineSpan) }) { SearchField(searched) }
         if (found.size < games.size && found.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { NothingFound(search) }
-        items(found, key = Game::id) { game -> GameCard(model.covers, game) { model.open(Screen.GamePage(game.id)) } }
+        items(found, key = Game::id) { game -> GameCard(model.covers, game, isFirst = game == found[0]) { model.open(Screen.GamePage(game.id)) } }
     }
 }
 
@@ -138,12 +137,12 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
 }
 
 @Composable
-private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
+private fun GameCard(covers: Covers, game: Game, isFirst: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(20.dp)
     Surface(
         onClick,
-        Modifier.fillMaxWidth().aspectRatio(COVER_RATIO).focusFrame(source, shape, growth = 1.05f),
+        Modifier.fillMaxWidth().aspectRatio(COVER_RATIO).focusFrame(source, shape, growth = 1.05f, isStart = isFirst),
         shape = shape,
         color = Color.Transparent,
         interactionSource = source,

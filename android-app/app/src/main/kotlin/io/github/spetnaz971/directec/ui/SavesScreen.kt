@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.SaveCopy
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.fileNameOf
 import java.time.Instant
 
 private fun reasonOf(copy: SaveCopy): String = when (copy.reason) {
@@ -95,7 +95,7 @@ fun SavesScreen(model: AppModel, id: String) {
                     ActionButton(tr("Revenir à cet état"), { chosen = copy })
                     ActionButton(tr("Exporter"), {
                         exported = copy
-                        export.launch("${game.name}.directec-saves.zip")
+                        export.launch("${fileNameOf(game.name)}.directec-saves.zip")
                     })
                 }
             }
@@ -103,7 +103,7 @@ fun SavesScreen(model: AppModel, id: String) {
     }
     chosen?.let { copy ->
         val newest = copies.orEmpty().maxOf { it.modified }
-        AlertDialog(
+        Window(
             onDismissRequest = { chosen = null },
             title = { Text(tr("Revenir à cet état ?")) },
             text = {

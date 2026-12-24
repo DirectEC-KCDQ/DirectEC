@@ -1,4 +1,4 @@
-Versión del 23 de diciembre de 2026. Traducción: si hay diferencias, prevalece el texto en francés.
+Versión del 24 de diciembre de 2026. Traducción: si hay diferencias, prevalece el texto en francés.
 
 # En resumen
 DirectEC no pide ninguna cuenta, no muestra publicidad y no contiene herramientas de medición de audiencia ni informes de fallos automáticos. Su autor no recibe nada, salvo lo que tú mismo le envías.
@@ -9,11 +9,14 @@ Tu biblioteca, tus ajustes, tus partidas guardadas, los shaders aprendidos por t
 # Cuándo se conecta DirectEC
 Cada servidor contactado ve tu dirección IP, como cualquier sitio web, y aplica su propia política.
 •  GitHub: catálogo y actualizaciones al abrir DirectEC (se puede desactivar en «Acerca de») o cuando los pides, componentes que instalas y shaders de la biblioteca DSD si has aceptado recibirlos.
-•  Valve: el nombre de los juegos sin carátula, si has aceptado las carátulas en línea o cuando buscas una. El instalador de Steam, si lo instalas.
+•  Valve: el nombre de los juegos sin carátula, si has aceptado las carátulas en línea o cuando buscas una. El instalador y el cliente de Steam, si los instalas. Si inicias sesión: tu cuenta, tu biblioteca y los archivos de tus juegos.
 •  Microsoft: los módulos de Windows que añades a un juego.
 
 # Lo que hacen los juegos
-Un juego, o el cliente de Steam, se conecta como lo haría en un PC. DirectEC no lee esos intercambios ni guarda tus credenciales. Consulta la política del editor.
+Un juego, o el cliente de Steam, se conecta como lo haría en un PC. DirectEC no lee esos intercambios. Consulta la política del editor.
+
+# Tu cuenta de Steam
+Tu contraseña se cifra para Steam y luego se olvida. DirectEC guarda en este teléfono el nombre de la cuenta, la lista de tus juegos y una autorización cifrada, que se borran al cerrar sesión. También puedes anular esa autorización desde tu cuenta de Steam.
 
 # Lo que envías tú
 •  Un comentario: es público en GitHub, con el nombre de tu cuenta de GitHub, el texto, los datos de contacto que hayas escrito y, si los adjuntas, la información del dispositivo y las capturas. Lo ves todo antes de enviarlo.

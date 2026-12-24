@@ -17,6 +17,7 @@ import io.github.spetnaz971.directec.data.CustomTranslation
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
 import io.github.spetnaz971.directec.data.LoadMeter
+import io.github.spetnaz971.directec.data.Setting
 import io.github.spetnaz971.directec.data.TaskOrder
 import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.data.Translator
@@ -25,15 +26,16 @@ import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.gameId
 import io.github.spetnaz971.directec.data.isPlainName
+import io.github.spetnaz971.directec.data.jsonOf
+import io.github.spetnaz971.directec.data.linesOf
 import io.github.spetnaz971.directec.data.needs
 import io.github.spetnaz971.directec.data.renewals
 import io.github.spetnaz971.directec.data.pathOfDocument
 import io.github.spetnaz971.directec.data.presetChange
 import io.github.spetnaz971.directec.data.readableName
-import io.github.spetnaz971.directec.data.textToVariables
 import io.github.spetnaz971.directec.data.translatorOf
 import io.github.spetnaz971.directec.data.valueOf
-import io.github.spetnaz971.directec.data.variablesToText
+import io.github.spetnaz971.directec.data.variablesOf
 import io.github.spetnaz971.directec.ui.usersOf
 import java.io.File
 import java.io.IOException
@@ -72,9 +74,10 @@ class CoreTest {
             .filter { it.extension == "rs" }
             .flatMap { file -> Regex("""(?:Failure|Self)::new\(\s*"([a-z-]+)"""").findAll(file.readText()) }
             .map { it.groupValues[1] }
+            .plus(Regex("""=> "([a-z-]+)"""").findAll(File(repository, "directec-core/steam-network/src/lib.rs").readText()).map { it.groupValues[1] })
             .filter { it !in setOf("bad-request", "unknown-method", "internal", "bad-profile") }
             .toSet()
-        assertTrue("$codes", codes.size >= 5)
+        assertTrue("$codes", codes.size >= 5 && "wrong-code" in codes)
         for (code in codes + setOf("nothing-to-share", "bad-signature", "bad-shaders")) assertFalse(code, messageOf(Failure(code)).startsWith("Erreur interne"))
     }
 }
@@ -148,9 +151,16 @@ class SettingsTest {
 
     @Test
     fun `variables survive a round trip`() {
-        val value = textToVariables("FEX_TSO=1\n\n  A = b=c \nnothing\n=x")
-        assertEquals(mapOf("FEX_TSO" to JsonPrimitive("1"), "A" to JsonPrimitive("b=c")), value.toMap())
-        assertEquals("FEX_TSO=1\nA=b=c", variablesToText(value))
+        val formats = engineSettings.flatMap { it.settings }.filterIsInstance<Setting.Variables>().associate { it.keys.single() to it.format }
+        val any = formats.getValue("env")
+        val lines = linesOf("FEX_TSO=1\n\n  A = b=c \nEMPTY=", any)
+        assertEquals(mapOf("FEX_TSO" to "1", "A" to "b=c", "EMPTY" to ""), lines)
+        assertEquals(lines, variablesOf(jsonOf(lines!!)))
+        for (wrong in listOf("", " \n", "nothing", "=x", "A B=1", "A=1\nnothing")) assertNull(wrong, linesOf(wrong, any))
+        val libraries = formats.getValue("dll_overrides")
+        assertEquals(mapOf("d3d9" to "n,b", "dinput8.dll" to "native"), linesOf("d3d9=n,b\ndinput8.dll=native", libraries))
+        assertNull(linesOf("d3d9=yes", libraries))
+        for (format in formats.values) assertEquals(format.example, 1, linesOf(format.example, format)?.size)
     }
 
     @Test
@@ -175,8 +185,8 @@ class SettingsTest {
         assertEquals(mapOf("FEX_TSOENABLED" to "1", "FEX_MAXINST" to "750"), custom().variables)
         settings = after(settings, custom().with(order, "0"))
         assertFalse(custom().isChanged(order))
-        settings = after(settings, custom().withOthers(Translator.Fex, textToVariables("FEX_O0=1\nBOX64_LOG=1")))
-        settings = after(settings, custom().withOthers(Translator.Box64, textToVariables("BOX64_LOG=1")))
+        settings = after(settings, custom().withOthers(Translator.Fex, mapOf("FEX_O0" to "1", "BOX64_LOG" to "1")))
+        settings = after(settings, custom().withOthers(Translator.Box64, mapOf("BOX64_LOG" to "1")))
         assertEquals(mapOf("FEX_O0" to "1"), custom().others(Translator.Fex))
         assertEquals(2, custom().changesOf(Translator.Fex))
         settings = after(settings, custom().without(Translator.Fex))

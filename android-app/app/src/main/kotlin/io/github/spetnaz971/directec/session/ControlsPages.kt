@@ -109,12 +109,7 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
         }
         if (controls.rumble != RumbleTarget.Off) {
             SliderRow(tr("Force des vibrations"), controls.rumbleStrength, 10..100, 10, { change(controls.copy(rumbleStrength = it)) })
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (pad in pads.filter { it.vibrates }) {
-                    ActionButton(tr("Tester la manette {0}", pad.player), { actions.controls.testRumble(pad.id) })
-                }
-                ActionButton(tr("Tester le téléphone"), { actions.controls.testRumble(null) })
-            }
+            RumbleTest(controls.rumble, pads, actions.controls.testRumble)
         }
     }
     Section(layout, Part.Keyboard) {
@@ -124,6 +119,20 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
             for ((name, keys) in keys) ActionButton(name, { actions.press(keys) })
         }
     }
+}
+
+@Composable
+private fun RumbleTest(target: RumbleTarget, pads: List<Peripheral>, test: () -> Unit) {
+    val onController = target.usesController && pads.any { it.vibrates }
+    val onPhone = if (pads.isEmpty()) target.usesPhone(false) else pads.any { target.usesPhone(it.vibrates) }
+    val text = when {
+        onController && onPhone -> tr("Tester la manette et le téléphone")
+        onPhone -> tr("Tester le téléphone")
+        else -> tr("Tester la manette")
+    }
+    ActionButton(text, test, isEnabled = onController || onPhone)
+    if (onController || target != RumbleTarget.Controller && target != RumbleTarget.Both) return
+    Help(if (pads.isEmpty()) tr("Aucune manette connectée.") else tr("Cette manette ne propose pas de vibrations à Android."))
 }
 
 private fun describe(device: Peripheral): String = listOfNotNull(

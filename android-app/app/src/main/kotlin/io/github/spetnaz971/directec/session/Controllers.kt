@@ -68,7 +68,7 @@ class Controllers(
 
     fun seatOf(slot: Int): Seat? = players.values.find { it.slot == slot }?.let { Seat(it.motor) }
 
-    fun motorOf(id: Int): Motor? = players[id]?.motor
+    val seats: List<Seat> get() = players.filterKeys { it != TOUCH }.values.map { Seat(it.motor) }
 
     private val physicalCount: Int get() = players.keys.count { it != TOUCH }
 

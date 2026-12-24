@@ -436,6 +436,26 @@ class VibrationsTest {
     }
 
     @Test
+    fun `the test vibrates where the game would`() {
+        fun tested(target: RumbleTarget, vararg seats: Seat): List<String> {
+            log.clear()
+            vibrations.target = target
+            vibrations.test(seats.toList())
+            return log.toList()
+        }
+        val second = FakeMotor("second", log)
+        val (onPad, onPhone) = "pad 255/255" to "phone 255/255"
+        assertEquals(listOf(onPad), tested(RumbleTarget.Auto, Seat(pad)))
+        assertEquals(listOf(onPhone), tested(RumbleTarget.Auto, Seat(null)))
+        assertEquals(listOf(onPhone), tested(RumbleTarget.Auto))
+        assertEquals(listOf(onPad, "second 255/255"), tested(RumbleTarget.Controller, Seat(pad), Seat(second)))
+        assertEquals(emptyList<String>(), tested(RumbleTarget.Controller, Seat(null)))
+        assertEquals(listOf(onPhone), tested(RumbleTarget.Phone, Seat(pad)))
+        assertEquals(listOf(onPad, onPhone, "second 255/255"), tested(RumbleTarget.Both, Seat(pad), Seat(second)))
+        assertEquals(emptyList<String>(), tested(RumbleTarget.Off, Seat(pad)))
+    }
+
+    @Test
     fun `players who share the phone do not cut each other off`() {
         seats[1] = Seat(null)
         assertEquals(listOf("phone 255/255"), after({ orders = mapOf(0 to Rumble(0xFFFF, 0), 1 to Rumble(0, 0xFFFF)) }))

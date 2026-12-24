@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -50,32 +51,27 @@ fun FeedbackScreen(model: AppModel) {
     val links = LocalUriHandler.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    var contact by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
+    val contact = rememberTextFieldState()
+    val description = rememberTextFieldState()
     var tellsDevice by rememberSaveable { mutableStateOf(true) }
-    var isCopied by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf<String?>(null) }
     val captures = remember { mutableStateListOf<Capture>() }
     val pick = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_CAPTURES)) { pictures ->
         for (picture in pictures) model.importCapture(picture) { if (captures.size < MOST_CAPTURES) captures += it }
     }
     val report = hardware?.let { known -> probe?.let { deviceReport(known, it) } }
-    val feedback = Feedback(contact, description, report.takeIf { tellsDevice }, captures.size)
-    val isReady = description.isNotBlank()
+    val feedback = Feedback(contact.content, description.content, report.takeIf { tellsDevice }, captures.size)
+    val isReady = description.text.isNotBlank()
+    val isCopied = copied == feedback.text
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(screenPadding),
         Arrangement.spacedBy(16.dp),
     ) {
         ScreenTitle(tr("Aide"), model::back)
         Panel(Modifier.fillMaxWidth(), tr("Commentaires")) {
-            Field(contact, { contact = it }, Modifier.fillMaxWidth(), tr("Coordonnées (facultatif)"))
+            Field(contact, Modifier.fillMaxWidth(), tr("Coordonnées (facultatif)"))
             Help(tr("Le message sera public : un pseudo suffit. N'écris ni adresse, ni téléphone, ni mot de passe."))
-            Field(
-                description, {
-                    description = it
-                    isCopied = false
-                },
-                Modifier.fillMaxWidth(), label = tr("Description du problème"), minLines = 4,
-            )
+            Field(description, Modifier.fillMaxWidth(), tr("Description du problème"), minLines = 4)
             Help(tr("Quel jeu, que s'est-il passé, et à quel moment ?"))
             SwitchRow(
                 tr("Joindre les infos de l'appareil"), tellsDevice, { tellsDevice = it },
@@ -97,7 +93,7 @@ fun FeedbackScreen(model: AppModel) {
                 ActionButton(if (isCopied) tr("Message copié") else tr("Copier le message"), {
                     scope.launch {
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("DirectEC", feedback.text)))
-                        isCopied = true
+                        copied = feedback.text
                     }
                 }, isEnabled = isReady)
                 ActionButton(tr("Continuer sur GitHub"), { links.openUri(feedback.address) }, isMain = true, isEnabled = isReady)

@@ -62,7 +62,7 @@ class ControlActions(
     val change: (Controls) -> Unit = {},
     val arrange: (String?) -> Unit = {},
     val await: (Int?) -> Unit = {},
-    val testRumble: (Int?) -> Unit = {},
+    val testRumble: () -> Unit = {},
 )
 
 class Arranging(

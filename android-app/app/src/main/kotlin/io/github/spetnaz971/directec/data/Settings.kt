@@ -19,9 +19,16 @@ sealed interface Setting {
         override val label: String,
         override val help: String,
         val options: List<Pair<List<JsonPrimitive>, String>>,
+        val isAutomatic: Boolean = false,
     ) : Setting
 
-    class Toggle(key: String, override val label: String, override val help: String) : Setting {
+    class Toggle(
+        key: String,
+        override val label: String,
+        override val help: String,
+        val on: JsonPrimitive = JsonPrimitive(true),
+        val off: JsonPrimitive = JsonPrimitive(false),
+    ) : Setting {
         override val keys = listOf(key)
     }
 
@@ -42,10 +49,12 @@ sealed interface Setting {
         override val help = ""
     }
 
-    class Variables(key: String, override val label: String, override val help: String) : Setting {
+    class Variables(key: String, override val label: String, override val help: String, val format: LineFormat) : Setting {
         override val keys = listOf(key)
     }
 }
+
+class LineFormat(val example: String, val rule: String, val isRight: (String, String) -> Boolean)
 
 class SettingGroup(val title: String, val settings: List<Setting>)
 
@@ -54,6 +63,14 @@ private fun choice(key: String, label: String, help: String, vararg options: Pai
     label,
     help,
     options.map { (value, name) -> listOf(primitive(value)) to name },
+)
+
+private fun automatic(key: String, label: String, help: String, automatic: Any, vararg options: Pair<Any, String>) = Setting.Choice(
+    listOf(key),
+    label,
+    help,
+    listOf(listOf(primitive(automatic)) to tr("Automatique")) + options.map { (value, name) -> listOf(primitive(value)) to name },
+    isAutomatic = true,
 )
 
 private fun primitive(value: Any): JsonPrimitive = when (value) {
@@ -175,17 +192,17 @@ val engineSettings get() = listOf(
                 tr("Remplace le DLSS par le FSR d'AMD ; le jeu détecte une GeForce RTX 2060. Nécessite OptiScaler et les versions « officiel, x86 » de DXVK et VKD3D-Proton. FSR 4 est plus net, mais plus lourd. Indisponible avec un anti-triche."),
                 "off" to tr("Désactivé"), "fsr31" to "FSR 3.1", "fsr4" to "FSR 4 Lite",
             ),
-            choice(
+            automatic(
                 "vram_limit_mb",
                 tr("Mémoire vidéo annoncée"),
                 tr("Quantité de mémoire vidéo visible par le jeu. Une valeur trop basse peut empêcher son démarrage."),
-                0 to tr("Automatique"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 12288 to tr("12 Go"),
+                0, 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 12288 to tr("12 Go"),
             ),
-            choice(
+            Setting.Toggle(
                 "ubwc",
                 tr("Compression UBWC (Adreno)"),
                 tr("Réduit l'usage de la mémoire et de la batterie. À désactiver si l'image est corrompue. Pilotes Turnip uniquement."),
-                "auto" to tr("Automatique"), "off" to tr("Désactivée"),
+                on = JsonPrimitive("auto"), off = JsonPrimitive("off"),
             ),
             Setting.Toggle(
                 "hdr",
@@ -219,34 +236,34 @@ val engineSettings get() = listOf(
                 *translationPresets.toTypedArray(), CUSTOM to tr("Personnalisé"),
             ),
             Setting.Custom(tr("Réglages personnalisés")),
-            choice(
+            automatic(
                 "translator32",
                 tr("Moteur 32 bits"),
                 tr("Traduit les jeux 32 bits (x86)."),
-                "auto" to tr("Automatique"), "fex" to "FEX", "box64" to "WowBox64",
+                "auto", "fex" to "FEX", "box64" to "WowBox64",
             ),
-            choice(
+            automatic(
                 "translator64",
                 tr("Moteur 64 bits"),
                 tr("Traduit les jeux 64 bits (x86-64)."),
-                "auto" to tr("Automatique"), "fex" to "FEX", "box64" to "Box64EC",
+                "auto", "fex" to "FEX", "box64" to "Box64EC",
             ),
         ),
     ),
     SettingGroup(
         tr("Son"),
         listOf(
-            choice(
+            automatic(
                 "audio",
                 tr("Sortie audio"),
                 tr("AAudio : latence la plus faible. OpenSL ES : à essayer si le son grésille. DirectAudio : pilote fourni avec Proton."),
-                "auto" to tr("Automatique"), "alsa-bridge" to "AAudio", "open-sl" to "OpenSL ES", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
+                "auto", "alsa-bridge" to "AAudio", "open-sl" to "OpenSL ES", "direct-audio" to "DirectAudio", "disabled" to tr("Aucune"),
             ),
-            choice(
+            automatic(
                 "audio_buffer_ms",
                 tr("Tampon audio"),
                 tr("À augmenter si le son craque."),
-                0 to tr("Automatique"), 10 to "10 ms", 20 to "20 ms", 40 to "40 ms", 80 to "80 ms",
+                0, 10 to "10 ms", 20 to "20 ms", 40 to "40 ms", 80 to "80 ms",
             ),
         ),
     ),
@@ -279,8 +296,16 @@ val engineSettings get() = listOf(
             ),
             Setting.Toggle("media_codecs", tr("Vidéos des jeux"), tr("Lit les vidéos et les cinématiques. À désactiver si un jeu se bloque pendant leur lecture.")),
             Setting.Text("arguments", tr("Arguments du jeu"), tr("Par exemple : -windowed -nointro")),
-            Setting.Variables("env", tr("Variables d'environnement"), tr("Une par ligne : NOM=valeur")),
-            Setting.Variables("dll_overrides", tr("Bibliothèques remplacées"), tr("Une par ligne : d3d9=n,b")),
+            Setting.Variables(
+                "env", tr("Variables d'environnement"), tr("Par exemple : {0}", "DXVK_HUD=fps"),
+                LineFormat(tr("NOM=valeur"), tr("Écris NOM=valeur, sans espace dans le nom."), ::isVariable),
+            ),
+            Setting.Variables(
+                "dll_overrides", tr("Bibliothèques remplacées"), tr("n : celle du jeu, b : celle de Wine, n,b : dans cet ordre, d : aucune."),
+                LineFormat("d3d9=n,b", tr("Écris le nom, puis n, b, n,b, b,n ou d : {0}", "d3d9=n,b")) { name, order ->
+                    isVariable(name, order) && order in LIBRARY_ORDERS
+                },
+            ),
             Setting.Toggle(
                 "direct_debug",
                 tr("Direct Debug détaillé"),
@@ -290,15 +315,20 @@ val engineSettings get() = listOf(
     ),
 )
 
-fun variablesToText(value: JsonElement?): String =
-    (value as? JsonObject)?.entries?.joinToString("\n") { (name, text) -> "$name=${text.jsonPrimitive.content}" }.orEmpty()
+fun variablesOf(value: JsonElement?): Map<String, String> =
+    (value as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }.orEmpty()
 
-fun textToVariables(text: String): JsonObject = JsonObject(
-    text.lines().mapNotNull { line ->
-        val (name, value) = line.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
-        name.trim().takeIf(String::isNotEmpty)?.let { it to JsonPrimitive(value.trim()) }
-    }.toMap(),
-)
+fun jsonOf(variables: Map<String, String>) = JsonObject(variables.mapValues { JsonPrimitive(it.value) })
+
+fun linesOf(text: String, format: LineFormat): Map<String, String>? = text.lines().filter { it.isNotBlank() }.associate { line ->
+    val (name, value) = (line.split('=', limit = 2).takeIf { it.size == 2 } ?: return null).map(String::trim)
+    if (!format.isRight(name, value)) return null
+    name to value
+}.ifEmpty { null }
+
+fun isVariable(name: String, @Suppress("UNUSED_PARAMETER") value: String): Boolean = name.isNotEmpty() && name.none { it.isWhitespace() }
+
+private val LIBRARY_ORDERS = setOf("n", "b", "n,b", "b,n", "d", "", "native", "builtin", "native,builtin", "builtin,native", "disabled")
 
 fun valueOf(text: String): JsonPrimitive =
     text.toBooleanStrictOrNull()?.let(::JsonPrimitive) ?: text.toLongOrNull()?.let(::JsonPrimitive) ?: JsonPrimitive(text)

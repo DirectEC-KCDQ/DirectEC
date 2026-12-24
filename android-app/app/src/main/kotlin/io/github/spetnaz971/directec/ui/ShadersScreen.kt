@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,10 +34,11 @@ import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.ShaderSummary
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.fileNameOf
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
-private const val SHARING = "https://github.com/DirectEC-KCDQ/DirectEC/issues/new?template=dsd.yml&title="
+private const val SHARING = "https://github.com/DirectEC-KCDQ/DirectEC-API/issues/new?template=dsd.yml&title="
 
 @Composable
 private fun shadersOf(model: AppModel, game: Game, refresh: Int): ShaderStatus? {
@@ -120,7 +120,7 @@ fun ShadersScreen(model: AppModel, id: String) {
         }
     }
     if (isDeleting) {
-        AlertDialog(
+        Window(
             onDismissRequest = { isDeleting = false },
             title = { Text(tr("Supprimer les shaders ?")) },
             text = { Text(tr("Des saccades peuvent réapparaître pendant les prochaines parties. Les sauvegardes sont conservées.")) },
@@ -193,7 +193,7 @@ private fun Sharing(model: AppModel, game: Game, isPossible: Boolean) {
     }
     val write = { sends: Boolean ->
         isSending = sends
-        export.launch("${game.name}.directec-shaders.zip")
+        export.launch("${fileNameOf(game.name)}.directec-shaders.zip")
     }
     Panel(Modifier.fillMaxWidth(), tr("Partager")) {
         Text(tr("Réduit les saccades des autres joueurs. Un shader est publié après trois envois identiques de joueurs différents."))
@@ -206,7 +206,7 @@ private fun Sharing(model: AppModel, game: Game, isPossible: Boolean) {
         answer?.let { Help(it) }
     }
     if (isExplaining) {
-        AlertDialog(
+        Window(
             onDismissRequest = { isExplaining = false },
             title = { Text(tr("Envoyer en deux étapes")) },
             text = {

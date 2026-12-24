@@ -118,7 +118,7 @@ class Shelf(
         return status
     }
 
-    private fun steamId(app: SteamApp) = "steam-${app.id}"
+    private fun steamId(app: SteamApp) = steamKey(app.id)
 
     suspend fun syncEpic(): EpicStatus {
         val status = core.epic()
