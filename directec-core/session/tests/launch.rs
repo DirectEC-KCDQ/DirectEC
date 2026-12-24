@@ -448,7 +448,7 @@ fn steam_sends_the_saves_once_the_game_ended() {
     host.windows.set(u32::MAX);
     steam(root.path(), Some(329050)).run(&host).unwrap();
     let exit = format!("{STEAM} -shutdown");
-    let first = format!("{STEAM} -applaunch 329050");
+    let first = format!("{STEAM} -no-cef-sandbox -applaunch 329050");
     assert_eq!(after_running(&host), [&first, "Closing", &exit, "stop"]);
     assert_eq!((host.game.get(), host.steam.get()), (0, 0));
 }
@@ -492,11 +492,12 @@ fn steam_ends_properly_when_the_player_leaves() {
     host.steam.set(u32::MAX);
     assert_eq!(steam(root.path(), None).run(&host).unwrap(), None);
     let exit = format!("{STEAM} -shutdown");
-    assert_eq!(after_running(&host), [STEAM, "Closing", &exit, "stop"]);
+    let first = format!("{STEAM} -no-cef-sandbox");
+    assert_eq!(after_running(&host), [&first, "Closing", &exit, "stop"]);
 
     let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
     host.steam.set(2);
     let exit = steam(root.path(), None).run(&host).unwrap();
     assert_eq!(exit, Some(Exit::Code(0)));
-    assert_eq!(after_running(&host), [STEAM, "stop"]);
+    assert_eq!(after_running(&host), [&first, "stop"]);
 }
