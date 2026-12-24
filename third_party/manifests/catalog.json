@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 15,
+  "revision": 16,
   "components": [
     {
       "id": "proton-11.0-3-directec5",
@@ -19,12 +19,12 @@
       "required": true
     },
     {
-      "id": "fex-2612-directec1",
+      "id": "fex-2612-directec2",
       "kind": "fex",
       "name": "FEX 2612 DirectEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/fex-2612-directec1.wcp",
-      "sha256": "e79da58d151428bddb5d2103947e0b87d6c03c00677dba662504e4b9e4ae3e25",
-      "bytes": 1300822,
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/fex-2612-directec2.wcp",
+      "sha256": "81f26413dde0b4b12f07703584c66c798d9f1940d51507bb129566324250a56a",
+      "bytes": 1891980,
       "license": "MIT",
       "homepage": "https://github.com/FEX-Emu/FEX",
       "source": {

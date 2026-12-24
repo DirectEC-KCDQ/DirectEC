@@ -1,0 +1,24 @@
+From: DirectEC
+Subject: The offline compiler ignores the options of the game
+
+Licence: MIT, like FEX.
+
+The code cache is compiled with the default options, whatever the environment says: a game that
+runs without the memory order of x86 would get code that keeps it. The environment is read, as
+FEX does for the game itself.
+
+--- a/Source/Tools/FEXOfflineCompiler/Main.cpp
++++ b/Source/Tools/FEXOfflineCompiler/Main.cpp
+@@ -607,8 +607,12 @@
+   std::filesystem::create_directories(OutDir);
+ 
+   const auto PortableInfo = FEX::ReadPortabilityInformation();
++#ifdef _WIN32
++  char** envp = _environ;
++#else
+   char* envp[] = {nullptr};
++#endif
+   FEXCore::Config::Shutdown();
+   FEX::Config::LoadConfig("", envp, PortableInfo);
+ 
+   auto NumBlocks = Data.at(ProgramName).size();

@@ -268,7 +268,7 @@
         }
       ]
     },
-    "fex-2612-directec1": {
+    "fex-2612-directec2": {
       "files": [
         "patches/fex",
         "third_party/manifests/fex.json",

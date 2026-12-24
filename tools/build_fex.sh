@@ -46,11 +46,12 @@ library() {
         -DENABLE_LTO=False -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DBUILD_TESTING=False \
         -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF -DHAS_CLANG_PRESERVE_ALL=OFF -DENABLE_CCACHE=OFF \
         -DOVERRIDE_VERSION=FEX-2612 -DOVERRIDE_HASH=0 > "$build.log" 2>&1 || { tail -40 "$build.log"; exit 1; }
-    cmake --build "$build" --target "$2" >> "$build.log" 2>&1 || { grep -E 'error|FAILED' "$build.log" | head -40; exit 1; }
+    cmake --build "$build" --target "$2" FEXOfflineCompiler >> "$build.log" 2>&1 || { grep -E 'error|FAILED' "$build.log" | head -40; exit 1; }
     llvm-strip -o "$work/package/wine/aarch64-windows/lib$2.dll" "$build/Bin/lib$2.dll"
+    llvm-strip -o "$work/package/wine/aarch64-windows/FEXOfflineCompiler$3.exe" "$build/Bin/FEXOfflineCompiler$3.exe"
 }
-library arm64ec arm64ecfex
-library aarch64 wow64fex
+library arm64ec arm64ecfex 64
+library aarch64 wow64fex 32
 
 echo "== Package"
 for folder in . $(value submodules) External/zydis/dependencies/zycore; do
@@ -64,7 +65,7 @@ for folder in . $(value submodules) External/zydis/dependencies/zycore; do
 done
 python3 - "$(value version)" "$(value source commit)" > "$work/package/profile.json" <<'PYTHON'
 import json, sys
-names = ("libarm64ecfex.dll", "libwow64fex.dll")
+names = ("libarm64ecfex.dll", "libwow64fex.dll", "FEXOfflineCompiler64.exe", "FEXOfflineCompiler32.exe")
 print(json.dumps({
     "type": "FEXCore",
     "versionName": sys.argv[1],
