@@ -47,8 +47,10 @@ fn suits(driver: &Component, gpu: GpuFamily) -> bool {
 }
 
 fn is_ours(id: &str) -> bool {
-    id.rsplit_once("-dec")
-        .is_some_and(|(_, revision)| revision.chars().all(|c| c.is_ascii_digit()))
+    id.rsplit_once("direct-ec").is_some_and(|(_, revision)| {
+        let revision = revision.strip_prefix("-v").unwrap_or(revision);
+        revision.chars().all(|c| c.is_ascii_digit())
+    })
 }
 
 fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Component> {
@@ -192,6 +194,7 @@ mod tests {
             },
             sha256: String::new(),
             unpacked_bytes: 0,
+            traits: None,
             imported,
             path: id.into(),
         }
@@ -263,16 +266,16 @@ mod tests {
     fn what_directec_built_comes_first() {
         let installed = [
             component(Kind::Wine, "proton-11.0-3-directec8", false),
-            component(Kind::Wine, "proton_11.0.3-dec", false),
-            component(Kind::Dxvk, "dxvk_3.2.1-dec2", false),
-            component(Kind::Dxvk, "dxvk_3.2.1-dec", false),
+            component(Kind::Wine, "proton-11.0-3_direct-ec-v8", false),
+            component(Kind::Dxvk, "dxvk-3.2.1-direct-ec-v22", false),
+            component(Kind::Dxvk, "dxvk-3.2.1-direct-ec-v2", false),
             component(Kind::Dxvk, "dxvk-3.3-arm64ec", false),
-            component(Kind::Fex, "fex_2612-dec", true),
+            component(Kind::Fex, "fex-2612-direct-ec", true),
             component(Kind::Fex, "fex-2611", false),
         ];
         let stack = select(&installed, &Settings::default()).unwrap();
-        assert_eq!(stack.wine.id, "proton_11.0.3-dec");
-        assert_eq!(stack.dxvk.unwrap().id, "dxvk_3.2.1-dec2");
+        assert_eq!(stack.wine.id, "proton-11.0-3_direct-ec-v8");
+        assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-direct-ec-v22");
         assert_eq!(stack.fex.unwrap().id, "fex-2611");
         assert!(!is_ours("proton-11.0-3-directec8") && !is_ours("my-decoder"));
     }
@@ -291,9 +294,9 @@ mod tests {
         let mut installed = vec![component(Kind::Wine, "11", false)];
         installed.extend(["dxvk", "vkd3d", "fex"].into_iter().flat_map(ids));
         let stack = select(&installed, &Settings::default()).unwrap();
-        assert_eq!(stack.dxvk.unwrap().id, "dxvk_3.2.1-dec");
+        assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-direct-ec-v2");
         assert_eq!(stack.vkd3d.unwrap().id, "vkd3d-proton-3.2-arm64ec");
-        assert_eq!(stack.fex.unwrap().id, "fex_2612-dec");
+        assert_eq!(stack.fex.unwrap().id, "fex-2612-direct-ec");
     }
 
     #[test]

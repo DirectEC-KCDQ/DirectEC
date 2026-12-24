@@ -1,6 +1,7 @@
 {
   "schema": 1,
-  "version": "RuntimeLibs_1.0-DEC",
+  "version": "RuntimeLibs-1.0-DirectEC",
+  "name": "RuntimeLibs 1.0 Direct'EC",
   "roots": [
     "libffi.so",
     "libandroid-support.so",

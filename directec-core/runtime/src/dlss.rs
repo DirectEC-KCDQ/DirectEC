@@ -305,6 +305,7 @@ mod tests {
             info,
             sha256: String::new(),
             unpacked_bytes: 0,
+            traits: None,
             imported: false,
             path: at("opti"),
         };

@@ -92,26 +92,6 @@ impl SteamPage {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EpicGame {
-    pub id: String,
-    pub folder: String,
-}
-
-impl EpicGame {
-    fn address(&self) -> String {
-        let mut id = String::new();
-        for byte in self.id.bytes() {
-            if byte.is_ascii_alphanumeric() || b"-_.".contains(&byte) {
-                id.push(byte.into());
-            } else {
-                id.push_str(&format!("%{byte:02X}"));
-            }
-        }
-        format!("com.epicgames.launcher://apps/{id}?action=launch&silent=true")
-    }
-}
-
 pub fn play_safe_if_asked(settings: &mut Settings, target: &Target) {
     let has_none = matches!(
         target,
@@ -146,10 +126,6 @@ pub enum Target {
     },
     SteamAgent,
     SteamExit,
-    Epic {
-        #[serde(default)]
-        game: Option<EpicGame>,
-    },
     CodeCompiler,
     TaskManager,
     Boot,
@@ -180,8 +156,6 @@ pub fn steam_request(prefix: &Path) -> PathBuf {
     let path = STEAM_REQUEST.replacen("C:", "drive_c", 1);
     prefix.join(path.replace('\\', "/"))
 }
-const EPIC: &str =
-    "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
 
 pub fn split_arguments(text: &str) -> Vec<String> {
     let mut arguments = Vec::new();
@@ -419,7 +393,7 @@ pub fn plan(
         CodeCache::quieten(&mut env);
     }
     let client_options = match target {
-        Target::Steam { .. } | Target::SteamAgent | Target::SteamExit | Target::Epic { .. } => {
+        Target::Steam { .. } | Target::SteamAgent | Target::SteamExit => {
             ClientOptions::split(&mut env, &prefix.join(HOME))
         }
         _ => None,
@@ -516,13 +490,6 @@ fn target_arguments(
             arguments.extend([STEAM.into(), "-shutdown".into()]);
             drive_c.join("Program Files (x86)/Steam")
         }
-        Target::Epic { game } => {
-            arguments.push(EPIC.into());
-            arguments.push("-SkipBuildPatchPrereq".into());
-            arguments.extend(split_arguments(&settings.arguments));
-            arguments.extend(game.as_ref().map(EpicGame::address));
-            drive_c.join("Program Files/Epic Games/Launcher/Portal/Binaries/Win64")
-        }
         Target::CodeCompiler => {
             arguments.extend(CodeCache::command());
             drive_c
@@ -602,6 +569,7 @@ mod tests {
             },
             sha256: String::new(),
             unpacked_bytes: 0,
+            traits: None,
             imported: false,
             path: PathBuf::from("/data/c").join(kind.slug()).join(id),
         }
@@ -1095,17 +1063,6 @@ mod tests {
             plan.environment["DXVK_CONFIG"],
             "dxvk.tilerMode = False;dxgi.maxDeviceMemory=8192;d3d9.maxAvailableMemory=4096"
         );
-    }
-
-    #[test]
-    fn games_of_epic_are_started_by_its_launcher() {
-        let client = launch(&Settings::default(), &Target::Epic { game: None });
-        assert_eq!(client.arguments[1..], [EPIC, "-SkipBuildPatchPrereq"]);
-        let asked = r#"{"type":"epic","game":{"id":"a1:b2:Otter & Co","folder":"C:\\Otter"}}"#;
-        let game = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
-        let address =
-            "com.epicgames.launcher://apps/a1%3Ab2%3AOtter%20%26%20Co?action=launch&silent=true";
-        assert_eq!(game.arguments[2..], ["-SkipBuildPatchPrereq", address]);
     }
 
     #[test]

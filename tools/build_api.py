@@ -22,6 +22,7 @@ SCHEMA = 1
 LONGEST_NEWS = 30
 PACKAGES = (".zip", ".wcp", ".tar.zst", ".tzst", ".tar.xz", ".txz", ".tar.gz", ".tgz", ".7z", ".so")
 KINDS = {"wine", "fex", "wowbox64", "box64ec", "dxvk", "vkd3d", "d7vk", "gpu-driver", "windows-modules", "mono", "upscaler", "opengl"}
+TRAITS = {"async", "gplasync", "gpl", "binary-semaphore", "binary-semaphore-option", "timeline-semaphore", "low-latency"}
 HOSTED_TAG = "components"
 UPDATE_TAG = "update"
 LANGUAGES = ("es", "pt", "ru")
@@ -136,6 +137,12 @@ def check_catalog(catalog: dict) -> None:
         require(entry["url"].startswith(PUBLISHERS), f"{name}: not from its publisher: {entry['url']}")
         require(SHA256.fullmatch(entry["sha256"]) is not None and entry["bytes"] > 0, f"{name}: not pinned")
         check_hosting(entry)
+        traits = entry.get("traits", [])
+        require(set(traits) <= TRAITS, f"{name}: unknown trait")
+        require(bool(traits) == (entry["kind"] in ("dxvk", "vkd3d")), f"{name}: which build it is has to be told")
+        renames = entry.get("renames", {})
+        require(set(renames) <= set(entry.get("replaces", [])), f"{name}: renames what it does not replace")
+        require(all(SHA256.fullmatch(old) for old in renames.values()), f"{name}: renames an unknown file")
         require(name == name.lower(), f"{name}: an identifier has no capital")
     ids = [entry["id"] for entry in catalog["components"]]
     replaced = [old for entry in catalog["components"] for old in entry.get("replaces", [])]

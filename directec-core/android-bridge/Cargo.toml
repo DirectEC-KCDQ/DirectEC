@@ -19,7 +19,6 @@ directec-direct-doctor = { path = "../direct-doctor" }
 directec-runtime = { path = "../runtime" }
 directec-saves = { path = "../saves" }
 directec-shader-delivery = { path = "../shader-delivery" }
-directec-epic = { path = "../epic" }
 directec-epic-network = { path = "../epic-network" }
 directec-steam = { path = "../steam" }
 directec-steam-agent = { path = "../steam-agent" }

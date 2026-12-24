@@ -12,8 +12,8 @@ of their own. The player who touches « Jouer » wants the game.
 - A small Windows program, `steam-agent`, loads the library of the official client, `steamclient64.dll`, unmodified and
   downloaded by the phone from Valve. It signs in with the player's own token, asks that library to start the game, and waits
   for its end. Whether the account may play it is decided by Valve, and the protections of the game run as they are.
-- It reads its request in a file of the private folder of the application, which it deletes at once. The token is in no
-  command line and in no log.
+- It reads its request in a file of the private folder of the application, which it deletes at once. If it is stopped before
+  that, DirectEC deletes the file at the end of the session, or when it opens again. The token is in no command line and in no log.
 - The functions of the library are found by their names, in the library itself, and their objects by the name of their class.
   A version where one of them is missing is refused before the player is signed in: the official client then opens as before.
   The few calls that lead to these objects rely on the version of the interface that Valve gives. A client that kept that

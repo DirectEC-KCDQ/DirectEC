@@ -63,7 +63,7 @@ for folder in . $(value submodules) External/zydis/dependencies/zycore; do
         cp "$file" "$work/package/licenses/$name/"
     done
 done
-python3 - "$(value version)" "$(value source commit)" > "$work/package/profile.json" <<'PYTHON'
+python3 - "$(value name)" "$(value source commit)" > "$work/package/profile.json" <<'PYTHON'
 import json, sys
 names = ("libarm64ecfex.dll", "libwow64fex.dll", "FEXOfflineCompiler64.exe", "FEXOfflineCompiler32.exe")
 print(json.dumps({

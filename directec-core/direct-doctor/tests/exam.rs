@@ -358,13 +358,13 @@ fn answer(session: &Session) -> Option<(String, Certainty, String)> {
         .unwrap()
         .clone(),
         used: BTreeMap::from([
-            ("dxvk".to_owned(), "dxvk_3.2.1-dec".to_owned()),
+            ("dxvk".to_owned(), "dxvk-3.2.1-direct-ec-v2".to_owned()),
             ("vkd3d".to_owned(), "vkd3d-proton-3.2-arm64ec".to_owned()),
         ]),
         offered: BTreeMap::from([
             (
                 "dxvk".to_owned(),
-                list(&["dxvk_3.2.1-dec", "dxvk-3.1.1-arm64ec"]),
+                list(&["dxvk-3.2.1-direct-ec-v2", "dxvk-3.1.1-arm64ec"]),
             ),
             ("wowbox64".to_owned(), list(&["wowbox64-0.4.2"])),
             ("gpu-driver".to_owned(), list(&["turnip-26.0.0-r8"])),

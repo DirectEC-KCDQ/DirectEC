@@ -51,6 +51,10 @@
           "repository": "https://github.com/doitsujin/dxvk",
           "commit": "0123456789abcdef0123456789abcdef01234567"
         },
+        "traits": [
+          "gpl",
+          "timeline-semaphore"
+        ],
         "required": true
       }
     ]

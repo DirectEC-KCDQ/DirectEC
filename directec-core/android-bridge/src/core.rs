@@ -9,7 +9,6 @@ use directec_auto_profiler::{
 use directec_components::{
     Component, Error as ComponentError, InstallRequest, Kind, Progress, Store,
 };
-use directec_epic::Epic;
 use directec_runtime::{
     plan, steam_request, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement,
     Stack, Target, Tuning,
@@ -223,7 +222,7 @@ pub(crate) fn check_name(name: &str) -> Result<&str, Failure> {
 
 const REQUEST_READ: Duration = Duration::from_secs(300);
 
-fn forget_requests(layout: &Layout, age: Duration) {
+pub(crate) fn forget_requests(layout: &Layout, age: Duration) {
     let prefixes = std::fs::read_dir(layout.prefixes());
     for prefix in prefixes.into_iter().flatten().flatten() {
         let request = steam_request(&prefix.path());
@@ -292,6 +291,13 @@ impl Core {
             id: String,
         }
         #[derive(Deserialize)]
+        struct Renaming {
+            kind: Kind,
+            id: String,
+            label: String,
+            sha256: String,
+        }
+        #[derive(Deserialize)]
         struct JobName {
             job: String,
         }
@@ -337,6 +343,15 @@ impl Core {
                     .map(|preset| json!({ "preset": preset, "tuning": Tuning::of(preset) })),
             ),
             "modules/list" => answer(directec_components::modules()),
+            "components/rename" => {
+                let Renaming {
+                    kind,
+                    id,
+                    label,
+                    sha256,
+                } = read(request)?;
+                answer(self.store.rename(kind, &id, &label, &sha256)?)
+            }
             "components/remove" => {
                 let ComponentId { kind, id } = read(request)?;
                 answer(self.store.remove(kind, &id)?)
@@ -406,7 +421,6 @@ impl Core {
                 self.artwork(&game.folder, &game.executable, &game.icon)
             }
             "steam/status" => Ok(self.steam_status()),
-            "epic/status" => Ok(self.epic_status()),
             "steam/speed" => {
                 let choice: SteamSpeed = read(request)?;
                 if let Some(steam) = Steam::open(self.steam_folder()) {
@@ -603,16 +617,6 @@ impl Core {
         })
     }
 
-    fn epic_status(&self) -> Value {
-        let prefix = self.layout.prefixes().join(EPIC_PREFIX);
-        let Some(epic) = Epic::open(prefix.join("drive_c")) else {
-            return json!({ "is_installed": false, "apps": [] });
-        };
-        let prefix = Prefix::new(prefix);
-        let apps = epic.apps(&|path| prefix.locate(path));
-        json!({ "is_installed": true, "program": epic.program(), "apps": apps })
-    }
-
     fn steam_achievements(&self, question: &SteamGame) -> Value {
         let Some(steam) = Steam::open(self.steam_folder()) else {
             return Value::Null;
@@ -736,7 +740,6 @@ struct TaskPriority {
 }
 
 const STEAM_PREFIX: &str = "steam";
-const EPIC_PREFIX: &str = "epic";
 const STEAM_LANGUAGE: &str = "french";
 
 #[derive(Deserialize)]
@@ -1002,6 +1005,15 @@ mod tests {
         let progress = f.call("jobs/progress", json!({ "job": "1" }));
         assert_eq!(progress.unwrap(), Value::Null);
 
+        let renaming = json!({
+            "kind": "dxvk",
+            "id": installed["id"],
+            "label": "DXVK 3.2.1 Direct'EC-v2",
+            "sha256": "0".repeat(64),
+        });
+        let installed = f.call("components/rename", renaming).unwrap();
+        assert_eq!(installed["version"], "DXVK 3.2.1 Direct'EC-v2");
+
         let id = json!({ "kind": "dxvk", "id": installed["id"] });
         f.call("components/remove", id.clone()).unwrap();
         assert_eq!(
@@ -1200,32 +1212,6 @@ mod tests {
             f.call("saves/import", request).unwrap_err(),
             "bad-save-archive"
         );
-    }
-
-    #[test]
-    fn a_game_of_epic_is_found() {
-        let f = Fixture::new();
-        let status = f.call("epic/status", json!({})).unwrap();
-        assert_eq!(status, json!({ "is_installed": false, "apps": [] }));
-        let drive = f.directory.path().join("files/prefixes/epic/drive_c");
-        let games = drive.join("Program Files/Epic Games");
-        write(
-            games.join("Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe"),
-            "",
-        );
-        write(games.join("Otter/Otter.exe"), "");
-        let manifest = r#"{"AppName":"Otter","DisplayName":"Otter","LaunchExecutable":"Otter.exe",
-            "InstallLocation":"C:\\Program Files\\Epic Games\\otter","bIsIncompleteInstall":false,
-            "CatalogNamespace":"a","CatalogItemId":"b","AppCategories":["games"],"InstallSize":7}"#;
-        write(
-            drive.join("ProgramData/Epic/EpicGamesLauncher/Data/Manifests/1.item"),
-            manifest,
-        );
-        let status = f.call("epic/status", json!({})).unwrap();
-        assert_eq!(status["apps"][0]["id"], "a:b:Otter");
-        assert_eq!(status["apps"][0]["bytes"], 7);
-        let folder = PathBuf::from(status["apps"][0]["folder"].as_str().unwrap());
-        assert!(folder.join("Otter.exe").is_file());
     }
 
     #[test]

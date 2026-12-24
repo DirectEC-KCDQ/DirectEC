@@ -282,6 +282,7 @@ impl<S: System> Engine<S> {
         let before = std::mem::replace(&mut self.worked, now);
         (self.worked.iter())
             .filter_map(|(thread, now)| Some(now - before.get(thread)?))
+            .filter(|&time| time >= 0)
             .max()
     }
 
@@ -490,7 +491,7 @@ fn read_stat(stat: &str) -> Option<Task> {
 mod tests {
     use super::*;
     use crate::threads::Role;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::io::Write;
     use std::os::unix::net::UnixStream;
 
@@ -727,6 +728,37 @@ mod tests {
         }
         assert!(!engine.is_held_back());
         assert!(fake.take().iter().all(|told| told.starts_with("report ")));
+    }
+
+    #[test]
+    fn a_game_that_waits_for_its_own_processor_is_not_slowed_down() {
+        thread_local!(static TIME: Cell<Nanos> = const { Cell::new(0) });
+        let fake = Fake::default();
+        let mut engine = engine(&fake);
+        engine.clock = |_| {
+            TIME.set(TIME.get() + 35);
+            Some(TIME.get())
+        };
+        for number in 0..100 {
+            let end = 100 + number * 38;
+            engine.report(&image(end - 38, end, 16), Some(end + 20));
+        }
+        assert!(!engine.is_held_back());
+        assert!(fake.take().iter().all(|told| told.starts_with("report ")));
+    }
+
+    #[test]
+    fn a_new_thread_with_an_old_number_did_not_work_backwards() {
+        thread_local!(static AGE: Cell<Nanos> = const { Cell::new(0) });
+        let fake = Fake::default();
+        let mut engine = engine(&fake);
+        engine.followed = vec![1];
+        engine.clock = |_| Some([90, 95, 10][AGE.get() as usize]);
+        assert_eq!(engine.work(), None);
+        AGE.set(1);
+        assert_eq!(engine.work(), Some(5));
+        AGE.set(2);
+        assert_eq!(engine.work(), None);
     }
 
     #[test]

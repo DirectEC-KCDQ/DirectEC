@@ -114,6 +114,7 @@ mod tests {
             },
             sha256: String::new(),
             unpacked_bytes: 0,
+            traits: None,
             imported: false,
             path: PathBuf::new(),
         }

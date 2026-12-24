@@ -103,7 +103,7 @@ fn patient(core: &Core, visit: &Visit) -> Result<Patient, Failure> {
         engine: text(visit.found("engine")),
         store: match session.target {
             Target::Steam { .. } => "steam",
-            Target::Epic { .. } => "epic",
+            _ if session.epic.is_some() => "epic",
             _ => "",
         }
         .to_owned(),

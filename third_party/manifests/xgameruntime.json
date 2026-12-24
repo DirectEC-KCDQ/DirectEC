@@ -1,6 +1,7 @@
 {
   "schema": 1,
-  "version": "XGameRuntime_10002.7874-DEC",
+  "version": "XGameRuntime-10002.7874-DirectEC",
+  "name": "XGameRuntime 10002.7874 Direct'EC",
   "product": "10002.7874",
   "source": {
     "url": "https://github.com/xodus-gaming/xgameruntime.git",

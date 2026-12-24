@@ -31,7 +31,7 @@ impl Clinic {
         fs::write(game.join("bin/game.exe"), "game").unwrap();
         let offered = [
             ("dxvk", vec!["dxvk-3.2.1-arm64ec", "dxvk-3.1.1-arm64ec"]),
-            ("fex", vec!["fex_2612-dec", "fex-2612"]),
+            ("fex", vec!["fex-2612-direct-ec", "fex-2612"]),
             ("wowbox64", vec!["wowbox64-0.4.2"]),
             ("gpu-driver", vec!["turnip-26.0.0-a8xx", "turnip-26.0.0-r8"]),
         ];
@@ -49,7 +49,7 @@ impl Clinic {
                 settings: map(json!({ "translation_preset": "stable", "gpu_turbo": false })),
                 used: BTreeMap::from([
                     ("dxvk".into(), "dxvk-3.2.1-arm64ec".into()),
-                    ("fex".into(), "fex_2612-dec".into()),
+                    ("fex".into(), "fex-2612-direct-ec".into()),
                 ]),
                 offered: offered.map(|(kind, list)| (kind.into(), of(list))).into(),
                 device: Device {

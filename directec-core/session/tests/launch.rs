@@ -5,7 +5,7 @@
 use directec_auto_profiler::{Dlss, GpuFamily, Settings, TranslationPreset};
 use directec_components::{Component, FileMapping, Kind, PackageInfo};
 use directec_direct_debug::Capture;
-use directec_runtime::{EpicGame, LaunchPlan, Layout, Stack, Target};
+use directec_runtime::{LaunchPlan, Layout, Stack, Target};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
 use directec_session::process::{Exit, Program};
 use directec_session::steam::Player;
@@ -151,6 +151,7 @@ fn launch(root: &Path) -> Launch {
         },
         sha256: String::new(),
         unpacked_bytes: 0,
+        traits: None,
         imported: false,
         path: root.join("wine"),
     };
@@ -733,37 +734,6 @@ while [ ! -e directec.request.stop ]; do /bin/sleep 0.05; done; exit 9"#;
     let host = FakeHost::new(BOOT, WAIT);
     host.cancelled_after.set(10);
     assert_eq!(launch.run(&host).unwrap(), None);
-}
-
-const BOOT_WITH_EPIC: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"
-/bin/mkdir -p \"$WINEPREFIX/drive_c/Program Files/Epic Games/Launcher/Portal/Binaries/Win64\"";
-
-#[test]
-fn epic_keeps_time_to_send_the_saves() {
-    let root = tempfile::tempdir().unwrap();
-    let game = EpicGame {
-        id: "a:b:c".into(),
-        folder: "D:\\games/otter\\".into(),
-    };
-    let epic = |game| Launch {
-        target: Target::Epic { game },
-        ..launch(root.path())
-    };
-    let host = FakeHost::new(BOOT_WITH_EPIC, "exit 0");
-    host.game.set(3);
-    host.steam.set(3);
-    host.windows.set(u32::MAX);
-    epic(Some(game)).run(&host).unwrap();
-    let log = after_running(&host);
-    assert!(log[0].ends_with("apps/a%3Ab%3Ac?action=launch&silent=true"));
-    assert_eq!(log[1..], ["Closing", "stop"]);
-    assert_eq!((host.game.get(), host.steam.get()), (0, 0));
-
-    let host = FakeHost::new(BOOT_WITH_EPIC, WAIT);
-    host.cancelled_after.set(30);
-    host.steam.set(u32::MAX);
-    assert_eq!(epic(None).run(&host).unwrap(), None);
-    assert_eq!(after_running(&host)[1..], ["stop"]);
 }
 
 #[test]

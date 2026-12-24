@@ -1,23 +1,24 @@
 {
   "schema": 1,
-  "revision": 19,
+  "revision": 20,
   "components": [
     {
-      "id": "proton_11.0.3-dec",
+      "id": "proton-11.0-3_direct-ec-v8",
       "kind": "wine",
-      "name": "Proton_11.0.3-DEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/Proton_11.0.3-DEC.wcp",
-      "sha256": "abba5203174567a0f9fa538d8043b28fb3a6d69f2e1a54a2edcad2459488cb9e",
-      "bytes": 90791915,
+      "name": "Proton-11.0-3_Direct'EC-v8",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/Proton-11.0-3_DirectEC-v8.wcp",
+      "sha256": "496033f2ea37d382230555b9840b43323d949efd84205d597bf956dcedd31b55",
+      "bytes": 90791874,
       "license": "LGPL-2.1-or-later",
       "homepage": "https://github.com/ValveSoftware/wine",
       "source": {
-        "name": "Proton_11.0.3-DEC",
+        "name": "Proton-11.0-3_DirectEC-v8",
         "repository": "https://github.com/ValveSoftware/wine",
         "commit": "957ac7cfa4f533fe995b3cccdddf9646b25f16f0"
       },
       "required": true,
       "replaces": [
+        "proton-11.0-3-directec1",
         "proton-11.0-3-directec2",
         "proton-11.0-3-directec3",
         "proton-11.0-3-directec4",
@@ -25,19 +26,22 @@
         "proton-11.0-3-directec6",
         "proton-11.0-3-directec7",
         "proton-11.0-3-directec8"
-      ]
+      ],
+      "renames": {
+        "proton-11.0-3-directec8": "6ffcf339d10081480e8c33d9f551eb0f8554fea40393012face3aaea26b15b37"
+      }
     },
     {
-      "id": "fex_2612-dec",
+      "id": "fex-2612-direct-ec",
       "kind": "fex",
-      "name": "FEX_2612-DEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/FEX_2612-DEC.wcp",
-      "sha256": "0cea03315c8d94e4c97bd4a350f6bf9e320f7fa8834f8adc1b69bc772623da88",
-      "bytes": 1889434,
+      "name": "FEX 2612-Direct'EC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/FEX-2612-DirectEC.wcp",
+      "sha256": "730fd4663bfceb6afd0a536cf73fb181789c69419646f277a7ce39c5bf850ff1",
+      "bytes": 1889439,
       "license": "MIT",
       "homepage": "https://github.com/FEX-Emu/FEX",
       "source": {
-        "name": "FEX_2612-DEC",
+        "name": "FEX-2612-DirectEC",
         "repository": "https://github.com/FEX-Emu/FEX",
         "commit": "76adaa0f69d5534cd4d6978983d3a165ae39242c"
       },
@@ -46,7 +50,10 @@
         "fex-2612-directec1",
         "fex-2612-directec2",
         "fex-2612-directec3"
-      ]
+      ],
+      "renames": {
+        "fex-2612-directec3": "3f0ab19384d54bdb14a48fc696baa3ac69d998865a34763b85a462b6c3f9ab2b"
+      }
     },
     {
       "id": "fex-2612",
@@ -100,12 +107,12 @@
       "required": false
     },
     {
-      "id": "dxvk_3.2.1-dec",
+      "id": "dxvk-3.2.1-direct-ec-v2",
       "kind": "dxvk",
-      "name": "DXVK_3.2.1-DEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/DXVK_3.2.1-DEC.wcp",
-      "sha256": "b874c21349b5dc3b5a4eb7315d6becc6cada839016ab2e91af1709cf5608510a",
-      "bytes": 10191074,
+      "name": "DXVK 3.2.1 Direct'EC-v2",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/DXVK-3.2.1-DirectEC-v2.wcp",
+      "sha256": "501f562da145c6f1bd0949c17a1a844f780d587a7bb3104528b6da88d494b609",
+      "bytes": 10191041,
       "license": "Zlib",
       "homepage": "https://github.com/doitsujin/dxvk",
       "source": {
@@ -114,10 +121,20 @@
         "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e"
       },
       "required": true,
+      "traits": [
+        "gpl",
+        "timeline-semaphore"
+      ],
       "replaces": [
         "dxvk-3.2.1-directec1",
-        "dxvk-3.2.1-directec2"
-      ]
+        "dxvk-3.2.1-directec2",
+        "dxvk-3.2.1-copies",
+        "dxvk-3.2.1-diag",
+        "dxvk-3.2.1-known"
+      ],
+      "renames": {
+        "dxvk-3.2.1-directec2": "8cebee621a71d0dd775824dec148fb7011b9245d620883644afcc36f8728a137"
+      }
     },
     {
       "id": "dxvk-3.2.1-arm64ec",
@@ -134,7 +151,11 @@
         "repository": "https://github.com/doitsujin/dxvk",
         "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e"
       },
-      "required": false
+      "required": false,
+      "traits": [
+        "gpl",
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "dxvk-gplasync-3.2.1-1-arm64ec",
@@ -146,7 +167,11 @@
       "license": "Zlib",
       "homepage": "https://gitlab.com/Ph42oN/dxvk-gplasync",
       "required": false,
-      "note": "Moins de saccades pendant la compilation des effets, au prix de quelques défauts d'affichage passagers."
+      "note": "Moins de saccades pendant la compilation des effets, au prix de quelques défauts d'affichage passagers.",
+      "traits": [
+        "gplasync",
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "dxvk-3.1.1-arm64ec",
@@ -163,7 +188,11 @@
         "repository": "https://github.com/doitsujin/dxvk",
         "commit": "b1a1c99ab52b687cf950d62c88bc2fa316b41663"
       },
-      "required": false
+      "required": false,
+      "traits": [
+        "gpl",
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "dxvk-2.7.1-arm64ec",
@@ -180,7 +209,11 @@
         "repository": "https://github.com/doitsujin/dxvk",
         "commit": "c3dd74be6baec53786d4e064a572185b70347a17"
       },
-      "required": false
+      "required": false,
+      "traits": [
+        "gpl",
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "dxvk-2.4.1-arm64ec",
@@ -198,7 +231,11 @@
         "commit": "0cf05780abd7250c2cd713b7749cf32180157cf5"
       },
       "required": false,
-      "note": "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu."
+      "note": "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu.",
+      "traits": [
+        "gpl",
+        "binary-semaphore"
+      ]
     },
     {
       "id": "dxvk-3.2.1",
@@ -216,7 +253,11 @@
         "commit": "83247ae03db742faee609d31619a86dcdbfe0a3e"
       },
       "required": false,
-      "note": "Fichiers des auteurs, traduits pendant le jeu : plus lents que la version ARM64EC."
+      "note": "Fichiers des auteurs, traduits pendant le jeu : plus lents que la version ARM64EC.",
+      "traits": [
+        "gpl",
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "vkd3d-proton-3.2-arm64ec",
@@ -233,7 +274,10 @@
         "repository": "https://github.com/HansKristian-Work/vkd3d-proton",
         "commit": "16ff748bd71a8662ac993fdf66f79370357608c4"
       },
-      "required": true
+      "required": true,
+      "traits": [
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "vkd3d-proton-3.1-arm64ec",
@@ -250,7 +294,10 @@
         "repository": "https://github.com/HansKristian-Work/vkd3d-proton",
         "commit": "4522cc1a8b1347f1ab1b0f7b14a23ed9444d95d1"
       },
-      "required": false
+      "required": false,
+      "traits": [
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "vkd3d-proton-2.14.1-arm64ec",
@@ -268,7 +315,10 @@
         "commit": "0d66699b1b1e250ef19d793f2649d9288b0808ff"
       },
       "required": false,
-      "note": "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu."
+      "note": "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu.",
+      "traits": [
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "vkd3d-proton-3.2",
@@ -286,7 +336,10 @@
         "commit": "16ff748bd71a8662ac993fdf66f79370357608c4"
       },
       "required": false,
-      "note": "Fichiers des auteurs, traduits pendant le jeu : plus lents que la version ARM64EC."
+      "note": "Fichiers des auteurs, traduits pendant le jeu : plus lents que la version ARM64EC.",
+      "traits": [
+        "timeline-semaphore"
+      ]
     },
     {
       "id": "d7vk-2.5",
@@ -1043,14 +1096,14 @@
     {
       "id": "xgameruntime-x64",
       "kind": "windows-modules",
-      "name": "Xbox Game Runtime",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/XGameRuntime_10002.7874-DEC.zip",
+      "name": "XGameRuntime 10002.7874 Direct'EC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/XGameRuntime-10002.7874-DirectEC.zip",
       "sha256": "4c72bc9299072289e612f86581e86e9afd1dd73fddbc7b5b10313cec144d79d0",
       "bytes": 187658,
       "license": "LGPL-2.1-or-later",
       "homepage": "https://github.com/xodus-gaming/xgameruntime",
       "source": {
-        "name": "XGameRuntime_10002.7874-DEC",
+        "name": "XGameRuntime-10002.7874-DirectEC",
         "repository": "https://github.com/xodus-gaming/xgameruntime",
         "commit": "be461f11f0602a8659e33efe7e2e098a1dda4d42"
       },

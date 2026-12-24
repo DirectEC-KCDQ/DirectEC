@@ -20,9 +20,7 @@ const BOOT_LIMIT: Duration = Duration::from_secs(300);
 pub(crate) const TICK: Duration = Duration::from_millis(100);
 const STEAM: &str = "\\steam.exe";
 pub(crate) const STEAM_GAMES: &str = "\\steamapps\\common\\";
-const EPIC: &str = "\\epicgameslauncher.exe";
 const TRANSLATION_LIMIT: Duration = Duration::from_secs(300);
-const EPIC_FAREWELL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -136,7 +134,6 @@ impl Launch {
             Target::Steam { .. }
             | Target::SteamAgent
             | Target::SteamExit
-            | Target::Epic { .. }
             | Target::CodeCompiler
             | Target::TaskManager
             | Target::Boot => None,
@@ -246,12 +243,6 @@ impl Launch {
             self.close_steam(host);
             return Ok(exit);
         }
-        if let Target::Epic { game } = &self.target {
-            let folder = game.as_ref().map(|game| marker(&game.folder));
-            let exit = follow_client(&program, host, EPIC, folder.as_deref(), || false);
-            close_epic(host);
-            return Ok(exit);
-        }
         let exit = wait(&program, host, Duration::MAX);
         let mut quiet_since = Instant::now();
         while !host.is_cancelled() && quiet_since.elapsed() < host.patience() {
@@ -328,25 +319,6 @@ impl Launch {
         while host.is_running(STEAM) && start.elapsed() < host.farewell() {
             std::thread::sleep(TICK);
         }
-    }
-}
-
-fn marker(folder: &str) -> String {
-    let path = folder.split_once(':').map_or(folder, |(_, path)| path);
-    let parts = path.split(['\\', '/']).filter(|part| !part.is_empty());
-    let parts: Vec<&str> = parts.collect();
-    format!("\\{}\\", parts.join("\\"))
-}
-
-fn close_epic(host: &impl Host) {
-    if host.is_cancelled() || !host.is_running(EPIC) {
-        return;
-    }
-    host.enter(Phase::Closing);
-    let start = Instant::now();
-    let limit = EPIC_FAREWELL.min(host.farewell());
-    while !host.is_cancelled() && host.is_running(EPIC) && start.elapsed() < limit {
-        std::thread::sleep(TICK);
     }
 }
 

@@ -311,7 +311,7 @@ impl Installed {
             .filter_map(|entry| serde_json::from_slice(&fs::read(entry.path()).ok()?).ok())
             .filter_map(|mut one: Self| {
                 one.folder = root.join(one.folder.file_name()?);
-                one.folder.join(&one.executable).is_file().then_some(one)
+                Some(one)
             })
             .collect();
         all.sort_by_key(|one| one.game.name.to_lowercase());
@@ -508,6 +508,9 @@ mod tests {
         let updated = build.install(root.path(), PACE, false, &progress).unwrap();
         assert_eq!(updated.version, "1.1.0");
         assert_eq!(read("bin/otter.exe"), b"newer");
+        assert_eq!(Installed::all(root.path()), std::slice::from_ref(&updated));
+        let program = updated.folder.join(&updated.executable);
+        fs::remove_file(&program).unwrap();
         assert_eq!(Installed::all(root.path()), [updated]);
 
         let place = Place::new(root.path(), "Fish", "Fish").unwrap();
