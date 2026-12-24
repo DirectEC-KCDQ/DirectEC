@@ -143,7 +143,7 @@ private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
 }
 
 @Composable
-internal fun InstallStore(title: @Composable () -> Unit, text: String, received: Long?, install: () -> Unit, help: String, isMain: Boolean = true) =
+private fun InstallStore(title: @Composable () -> Unit, text: String, received: Long?, install: () -> Unit, help: String) =
     Panel(Modifier.fillMaxWidth()) {
         title()
         Text(text)
@@ -153,7 +153,7 @@ internal fun InstallStore(title: @Composable () -> Unit, text: String, received:
         }
         ActionButton(
             if (received == null) tr("Installer") else tr("Téléchargement…"),
-            install, isMain = isMain, isEnabled = received == null,
+            install, isMain = true, isEnabled = received == null,
         )
         Help(help)
     }

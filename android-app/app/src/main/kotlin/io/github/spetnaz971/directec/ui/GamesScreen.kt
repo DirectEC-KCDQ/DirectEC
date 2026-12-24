@@ -72,7 +72,7 @@ fun GamesScreen(model: AppModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            ScreenTitle("DirectEC", onBack = null, isHome = true) {
+            ScreenTitle(BRAND, onBack = null, onTwice = model::showDiscord) {
                 if (isLying) RotationToggle(model)
                 ActionButton(tr("Ajouter un jeu"), model::startImport, Modifier.tip(Tip.AddGame), isMain = true, icon = R.drawable.ic_add)
             }

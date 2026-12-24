@@ -20,11 +20,11 @@ private enum class Store(val label: String) {
 fun StoresScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
     var store by rememberSaveable { mutableStateOf(Store.Steam) }
     val header: LazyListScope.() -> Unit = {
-        item { ScreenTitle(tr("Boutiques"), onBack = null) }
+        item { ScreenTitle(tr("Plateformes"), onBack = null) }
         item { Choice(Store.entries.map { it to it.label }, store, { store = it }) }
     }
     when (store) {
         Store.Steam -> SteamList(model, start, header)
-        Store.Epic -> EpicList(model, start, header)
+        Store.Epic -> EpicList(model, header)
     }
 }

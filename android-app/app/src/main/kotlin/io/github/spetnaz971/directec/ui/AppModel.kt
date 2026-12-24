@@ -21,7 +21,6 @@ import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.EpicInstall
 import io.github.spetnaz971.directec.core.EpicProduct
 import io.github.spetnaz971.directec.core.EpicStart
-import io.github.spetnaz971.directec.core.EpicStatus
 import io.github.spetnaz971.directec.core.Executable
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Hardware
@@ -52,8 +51,6 @@ import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Doctor
-import io.github.spetnaz971.directec.data.EPIC_PREFIX
-import io.github.spetnaz971.directec.data.EpicGame
 import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
@@ -123,7 +120,7 @@ import kotlinx.serialization.json.put
 
 enum class Tab(private val french: String) {
     Games("Jeux"),
-    Stores("Boutiques"),
+    Stores("Plateformes"),
     Components("Composants"),
     Doctor("Direct'Doctor"),
     Options("Paramètres"),
@@ -136,12 +133,6 @@ private const val STEAM_SETUP = "https://cdn.akamai.steamstatic.com/client/insta
 private const val STEAM_CLIENT = "steam-client"
 
 private const val PICTURES_AT_ONCE = 4
-
-private const val EPIC_SETUP =
-    "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
-private const val EPIC_CLIENT = "epic-client"
-
-private const val EPIC_OPTIONS = "/qn SKIP_AUTOLAUNCH=1 SKIP_DIRECTX=1"
 
 sealed interface Screen {
     data class Main(val tab: Tab) : Screen
@@ -238,11 +229,10 @@ class AppModel @JvmOverloads constructor(
     private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
     private val mutableHardware = MutableStateFlow<Hardware?>(null)
     private val mutableNotice = MutableStateFlow<Notice?>(null)
+    private val mutableDiscord = MutableStateFlow(false)
     private val mutableImport = MutableStateFlow<Import>(Import.Picking)
     private val mutableSteam = MutableStateFlow<SteamStatus?>(null)
     private val mutableSteamDownload = MutableStateFlow<Long?>(null)
-    private val mutableEpic = MutableStateFlow<EpicStatus?>(null)
-    private val mutableEpicDownload = MutableStateFlow<Long?>(null)
     private val mutableEpicInstalls = MutableStateFlow<List<EpicInstall>>(emptyList())
     private var importJob: Job? = null
     private var signInJob: Job? = null
@@ -257,9 +247,6 @@ class AppModel @JvmOverloads constructor(
 
     val steamDownload: StateFlow<Long?> = mutableSteamDownload.asStateFlow()
 
-    val epic: StateFlow<EpicStatus?> = mutableEpic.asStateFlow()
-    val epicDownload: StateFlow<Long?> = mutableEpicDownload.asStateFlow()
-
     val epicInstalls: StateFlow<List<EpicInstall>> = mutableEpicInstalls.asStateFlow()
 
     val dropFolder: File? = application.getExternalFilesDir("Jeux")
@@ -268,6 +255,7 @@ class AppModel @JvmOverloads constructor(
         setup.offer(news.catalog)
         attempt {
             mutableHardware.value = describePhone(context, core)
+            withContext(Dispatchers.IO) { File(context.cacheDir, "epic").deleteRecursively() }
             setup.installRuntimeLibraries()
             leaveReplaced()
             refreshSteam().join()
@@ -294,6 +282,25 @@ class AppModel @JvmOverloads constructor(
     fun turnTab(step: Int) {
         val tab = (screens.value.last() as? Screen.Main)?.tab ?: return
         open(Screen.Main(Tab.entries[(tab.ordinal + step).mod(Tab.entries.size)]))
+        sounds.answer(if (step > 0) Sound.TabRight else Sound.TabLeft)
+    }
+
+    fun choose(tab: Tab) {
+        val before = (screens.value.last() as? Screen.Main)?.tab
+        open(Screen.Main(tab))
+        sounds.answer(if (before == null || tab == before) Sound.Touch else if (tab > before) Sound.TabRight else Sound.TabLeft)
+    }
+
+    val isDiscordOpen: StateFlow<Boolean> = mutableDiscord.asStateFlow()
+
+    fun showDiscord() {
+        mutableDiscord.value = true
+        sounds.answer(Sound.Open)
+    }
+
+    fun closeDiscord() {
+        mutableDiscord.value = false
+        sounds.answer(Sound.Close)
     }
 
     private fun move(change: (List<Screen>) -> List<Screen>) {
@@ -325,11 +332,10 @@ class AppModel @JvmOverloads constructor(
     }
 
     private suspend fun leaveReplaced() {
-        for ((old, new) in setup.replaced()) {
-            if (SessionService.isRunning(context)) return
-            library.replace(old, new)
-            setup.remove(old)
-        }
+        if (SessionService.isRunning(context)) return
+        setup.rename()
+        for (new in setup.arrived()) library.replace(new)
+        setup.removeReplaced()
     }
 
     fun importComponent(uri: Uri) = attempt { setup.import(uri, nameOf(uri) ?: "composant") }
@@ -460,7 +466,7 @@ class AppModel @JvmOverloads constructor(
                 api = inspection.mainApi,
                 impossibleAntiCheats = inspection.impossibleAntiCheats,
                 isCopied = false,
-                installer = game.folder.takeIf { game.isCopied },
+                installer = game.installer ?: game.folder.takeIf { game.isCopied },
                 isCoverSearched = false,
             )
         }
@@ -530,11 +536,6 @@ class AppModel @JvmOverloads constructor(
                     put("big_picture", false)
                     put("app_id", game.steamApp)
                     put("safe_mode", steamAccount.games.value.find { it.id == game.steamApp }?.safeMode)
-                }
-
-                game.epic != null -> {
-                    put("type", "epic")
-                    put("game", json.encodeToJsonElement(EpicGame.serializer(), game.epic))
                 }
 
                 else -> {
@@ -731,8 +732,7 @@ class AppModel @JvmOverloads constructor(
     }
 
     fun refreshEpic() = attempt {
-        mutableEpic.value = shelf.syncEpic()
-        mutableEpicInstalls.value = shelf.syncOwnEpic()
+        mutableEpicInstalls.value = shelf.syncEpic()
     }
 
     fun signInToEpic(code: String) = attempt(tr("Connexion impossible")) {
@@ -758,16 +758,6 @@ class AppModel @JvmOverloads constructor(
         core.removeEpicGame(folder.parent.orEmpty(), one.game.app, folder.name)
         game?.let { core.forget(it.prefix, it.fingerprint) }
         refreshEpic()
-    }
-
-    fun installEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Epic Games non installé")) {
-        val installer = fetchInstaller(EPIC_SETUP, "epic/EpicInstaller.msi", mutableEpicDownload)
-        startClient(EPIC_CLIENT, EPIC_PREFIX, tr("Installation d'Epic Games"), installing(installer), installer.path, arguments(EPIC_OPTIONS), start)
-    }
-
-    fun openEpic(start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
-        val program = mutableEpic.value?.program ?: return@attempt
-        startClient(EPIC_CLIENT, EPIC_PREFIX, "Epic Games", buildJsonObject { put("type", "epic") }, program, emptyMap(), start)
     }
 
     private suspend fun startClient(
@@ -900,9 +890,9 @@ class AppModel @JvmOverloads constructor(
         downloads.release()
         setup.ended(outcome?.hasRun == true)
         val played = library.games.value.let { games -> games.find { it.id == outcome?.gameId } ?: games.firstOrNull() }
-        if (outcome?.gameId != STEAM_CLIENT && outcome?.gameId != EPIC_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
+        if (outcome?.gameId != STEAM_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
         if (played?.isFromSteam == true || outcome?.gameId == STEAM_CLIENT) refreshSteam()
-        if (played?.isFromEpic == true || outcome?.gameId == EPIC_CLIENT) refreshEpic()
+        if (played?.isFromEpic == true) refreshEpic()
         if (outcome == null) {
             alert(Notice(tr("Arrêt inattendu du jeu"), tr("Consulte le journal Direct Debug pour plus de détails."), isAlert = true))
             return@attempt

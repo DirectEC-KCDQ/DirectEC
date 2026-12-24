@@ -88,7 +88,7 @@ private fun Timbres(chosen: Timbre, sounds: Sounds, onChoose: (Timbre) -> Unit) 
         Unit
     }
     Choice(Timbre.entries.map { it to it.label }, chosen, choose)
-    Help(tr("Cristal : clair et aérien. Croisé : plus rond, avec une pointe claire."))
+    Help(tr("Prisme : clair et lumineux. Velours : doux et feutré."))
 }
 
 private const val SILENCE_MS = 220L

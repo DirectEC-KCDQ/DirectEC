@@ -88,6 +88,7 @@ import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
+import io.github.spetnaz971.directec.ui.answering
 import io.github.spetnaz971.directec.ui.focusFrame
 
 data class SidebarState(
@@ -256,7 +257,7 @@ private fun Bar(state: SidebarState, actions: SessionActions, width: Dp) {
                     }
                 }
             }
-            ActionButton(tr("Reprendre"), actions.resume, Modifier.fillMaxWidth().focusRequester(first), isMain = true)
+            ActionButton(tr("Reprendre"), actions.resume, Modifier.fillMaxWidth().answering().focusRequester(first), isMain = true)
             Menus(layout.page) { layout.page = it }
             when (layout.page) {
                 Page.Commands -> CommandsPage(state, actions)

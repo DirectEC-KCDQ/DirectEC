@@ -41,7 +41,6 @@ data class Game(
     val isCoverSearched: Boolean = false,
     val steamApp: Int? = null,
     val isFromSteam: Boolean = false,
-    val epic: EpicGame? = null,
     val ownEpic: EpicInstall? = null,
 ) {
     val hasAntiCheat: Boolean get() = !(inspection["anti_cheats"] as? JsonArray).isNullOrEmpty()
@@ -52,24 +51,16 @@ data class Game(
 
     val isFromStore: Boolean get() = isFromSteam || isFromEpic
 
-    val isFromEpic: Boolean get() = epic != null || ownEpic != null
+    val isFromEpic: Boolean get() = ownEpic != null
 
-    val prefix: String get() = when {
-        isFromSteam -> STEAM_PREFIX
-        epic != null -> EPIC_PREFIX
-        else -> id
-    }
+    val prefix: String get() = if (isFromSteam) STEAM_PREFIX else id
 
-    val ownFolder: String? get() = folder.takeUnless { isFromSteam || epic != null }
+    val ownFolder: String? get() = folder.takeUnless { isFromSteam }
 }
-
-@Serializable
-data class EpicGame(val id: String, val folder: String)
 
 private val INSTALLERS = listOf("setup", "install")
 
 const val STEAM_PREFIX = "steam"
-const val EPIC_PREFIX = "epic"
 
 class Library(private val file: File) {
     private val mutex = Mutex()
@@ -85,9 +76,9 @@ class Library(private val file: File) {
         games.map { if (it.id == id) transform(it) else it }
     }
 
-    suspend fun replace(old: Component, new: Component) {
-        val setting = old.kind.replace('-', '_')
-        val isUsed = { game: Game -> (game.player[setting] as? JsonPrimitive)?.content == old.id }
+    suspend fun replace(new: CatalogEntry) {
+        val setting = new.kind.replace('-', '_')
+        val isUsed = { game: Game -> (game.player[setting] as? JsonPrimitive)?.content in new.replaces }
         if (games.value.none(isUsed)) return
         change { games ->
             games.map { if (isUsed(it)) it.copy(player = JsonObject(it.player + (setting to JsonPrimitive(new.id)))) else it }

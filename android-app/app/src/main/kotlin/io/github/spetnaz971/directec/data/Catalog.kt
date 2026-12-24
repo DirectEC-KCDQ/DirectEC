@@ -23,10 +23,12 @@ data class CatalogEntry(
     val note: String? = null,
     val origin: String? = null,
     val replaces: List<String> = emptyList(),
+    val renames: Map<String, String> = emptyMap(),
+    val traits: List<String> = emptyList(),
 ) {
     val urls: List<String> get() = listOfNotNull(url, origin)
 
-    val label: String get() = name.takeIf { it.equals(id, ignoreCase = true) } ?: id
+    val label: String get() = name.takeIf { identifierOf(it) == id } ?: id
 
     fun replaces(component: Component): Boolean = component.kind == kind && component.id in replaces
 
@@ -71,9 +73,15 @@ fun Catalog.renewals(installed: List<Component>, gpu: String): List<CatalogEntry
     }
 }
 
-fun Catalog.replaced(installed: List<Component>): List<Pair<Component, Component>> = installed.mapNotNull { old ->
-    val new = components.firstOrNull { it.replaces(old) } ?: return@mapNotNull null
-    installed.firstOrNull { it.kind == new.kind && it.id == new.id }?.let { old to it }
+fun identifierOf(name: String): String =
+    name.lowercase().replace(Regex("[^a-z0-9._+]+"), "-").trim('-', '.')
+
+fun Catalog.arrived(installed: List<Component>): List<CatalogEntry> =
+    components.filter { new -> new.replaces.isNotEmpty() && installed.any { it.kind == new.kind && it.id == new.id } }
+
+fun Catalog.renamed(installed: List<Component>): List<Pair<Component, CatalogEntry>> = components.mapNotNull { new ->
+    if (installed.any { it.kind == new.kind && it.id == new.id }) return@mapNotNull null
+    installed.firstOrNull { it.kind == new.kind && new.renames[it.id] == it.sha256 }?.let { it to new }
 }
 
 val componentKinds get() = linkedMapOf(

@@ -21,6 +21,7 @@ data class Component(
     val sha256: String = "",
     val imported: Boolean = false,
     @SerialName("unpacked_bytes") val unpackedBytes: Long = 0,
+    val traits: List<String> = emptyList(),
 ) {
     val key: String get() = "$kind/$id"
 }
@@ -176,24 +177,6 @@ data class SteamApp(
     val cloud: String = "unknown",
     val build: Long = 0,
     val achievements: AchievementProgress? = null,
-)
-
-@Serializable
-data class EpicStatus(
-    @SerialName("is_installed") val isInstalled: Boolean,
-    val program: String? = null,
-    val apps: List<EpicApp> = emptyList(),
-)
-
-@Serializable
-data class EpicApp(
-    val id: String,
-    val name: String,
-    val folder: String,
-    @SerialName("windows_folder") val windowsFolder: String,
-    val executable: String,
-    @SerialName("is_installed") val isInstalled: Boolean,
-    val bytes: Long = 0,
 )
 
 @Serializable

@@ -104,6 +104,14 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         request("jobs/cancel", buildJsonObject { put("job", job) })
     }
 
+    suspend fun rename(component: Component, label: String, sha256: String): Component =
+        ask("components/rename") {
+            put("kind", component.kind)
+            put("id", component.id)
+            put("label", label)
+            put("sha256", sha256)
+        }
+
     suspend fun remove(component: Component) {
         request(
             "components/remove",
@@ -133,8 +141,6 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
     }
 
     suspend fun steam(): SteamStatus = ask("steam/status")
-
-    suspend fun epic(): EpicStatus = ask("epic/status")
 
     suspend fun setSteamSpeed(speed: SteamSpeed) {
         request("steam/speed", buildJsonObject { put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed)) })

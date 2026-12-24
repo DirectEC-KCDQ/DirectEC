@@ -113,6 +113,7 @@ class EpicAccount(private val core: Core, private val vault: Vault, private val 
 
     suspend fun refresh(language: Language) {
         val games = signedIn { core.epicGames(it, language) }
+        if (mutableState.value !is SignIn.In) return
         mutableGames.value = games
         withContext(Dispatchers.IO) { memory.writeText(json.encodeToString(games)) }
     }
@@ -141,8 +142,7 @@ class EpicAccount(private val core: Core, private val vault: Vault, private val 
     }
 
     suspend fun leave() {
-        val session = vault.epicPlayer()
-        forget()
+        val session = renewing.withLock { vault.epicPlayer().also { forget() } }
         try {
             session?.let { core.signOutOfEpic(it) }
         } catch (_: CoreException) {

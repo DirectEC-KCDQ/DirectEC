@@ -32,8 +32,8 @@ enum class KeyboardLayout(val code: String, private val french: String) {
 }
 
 enum class Timbre(private val french: String) {
-    Crystal("Cristal"),
-    Crossed("Croisé"),
+    Prism("Prisme"),
+    Velvet("Velours"),
     ;
 
     val label: String get() = tr(french)
@@ -73,7 +73,7 @@ data class Options(
     val playsSounds: Boolean = true,
     val playsPadSounds: Boolean = true,
     val playsDownloadSound: Boolean = true,
-    val timbre: Timbre = Timbre.Crystal,
+    val timbre: Timbre = Timbre.Prism,
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
     val bigPictureLines: Int = 0,
     val announcesAchievements: Boolean = true,

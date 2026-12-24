@@ -28,10 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
-import io.github.spetnaz971.directec.core.EpicApp
 import io.github.spetnaz971.directec.core.EpicInstall
 import io.github.spetnaz971.directec.core.EpicProduct
 import io.github.spetnaz971.directec.core.tr
@@ -39,11 +39,9 @@ import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.epicKey
-import io.github.spetnaz971.directec.session.SessionLaunch
 
 @Composable
-internal fun EpicList(model: AppModel, start: (SessionLaunch) -> Unit, header: LazyListScope.() -> Unit) {
-    val epic by model.epic.collectAsStateWithLifecycle()
+internal fun EpicList(model: AppModel, header: LazyListScope.() -> Unit) {
     val installed by model.epicInstalls.collectAsStateWithLifecycle()
     val owned by model.epicAccount.games.collectAsStateWithLifecycle()
     val games by model.library.games.collectAsStateWithLifecycle()
@@ -53,7 +51,6 @@ internal fun EpicList(model: AppModel, start: (SessionLaunch) -> Unit, header: L
     LaunchedEffect(Unit) { model.refreshEpic() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         header()
-        val status = epic ?: return@LazyColumn
         val byKey = downloads.associateBy { it.order.key }
         item(key = "account") { EpicAccountPanel(model) }
         items(installed, key = { epicKey(it.game.app) }) { one ->
@@ -67,8 +64,6 @@ internal fun EpicList(model: AppModel, start: (SessionLaunch) -> Unit, header: L
         if (others.size >= LONG_LIST) item(key = "search") { SearchField(searched) }
         if (others.isNotEmpty() && found.isEmpty()) item(key = "nothing") { NothingFound(search) }
         items(found, key = { epicKey(it.app) }) { game -> ProductRow(model, game, byKey[epicKey(game.app)]) }
-        item(key = "launcher") { Launcher(model, status.isInstalled, start) }
-        items(status.apps, key = { it.id }) { app -> LauncherRow(model, app, games.find { it.epic?.id == app.id }) }
     }
 }
 
@@ -76,37 +71,72 @@ internal fun EpicList(model: AppModel, start: (SessionLaunch) -> Unit, header: L
 private fun EpicAccountPanel(model: AppModel) {
     val state by model.epicAccount.state.collectAsStateWithLifecycle()
     val account = (state as? SignIn.In)?.account
-    Panel(Modifier.fillMaxWidth(), tr("Ton compte Epic Games")) {
-        if (account == null) {
-            Text(tr("Retrouve ta bibliothèque et installe tes jeux sans quitter DirectEC."))
-            ActionButton(tr("Se connecter"), { model.open(Screen.EpicSignIn) }, isMain = true, isEnabled = state == SignIn.Out)
-            if (state == SignIn.Asking) ProgressLine(null)
-            Help(tr("La connexion se fait sur la page officielle d'Epic Games : DirectEC ne voit jamais ton mot de passe. Il garde une autorisation, chiffrée sur ce téléphone."))
-        } else {
-            FactRow(tr("Connecté"), account)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton(tr("Actualiser la bibliothèque"), { model.refreshEpicGames() })
-                ActionButton(tr("Se déconnecter"), { model.leaveEpic() })
+    val signIn = { model.open(Screen.EpicSignIn) }
+    Panel(Modifier.fillMaxWidth()) {
+        BoxWithConstraints {
+            val isNarrow = maxWidth < NARROW
+            when {
+                account != null -> EpicAccountOf(model, account, isNarrow)
+                isNarrow -> Column(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
+                ) {
+                    EpicLogo(124.dp, Modifier.padding(bottom = 14.dp))
+                    EpicWelcome(state, TextAlign.Center) { ActionButton(tr("Se connecter"), signIn, Modifier.fillMaxWidth(), isMain = true, isEnabled = it) }
+                }
+                else -> Row(
+                    Modifier.fillMaxWidth().padding(start = 28.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    Arrangement.spacedBy(48.dp), Alignment.CenterVertically,
+                ) {
+                    EpicLogo(132.dp)
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
+                        EpicWelcome(state, TextAlign.Start) { ActionButton(tr("Se connecter"), signIn, isMain = true, isEnabled = it) }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Launcher(model: AppModel, isInstalled: Boolean, start: (SessionLaunch) -> Unit) {
-    val received by model.epicDownload.collectAsStateWithLifecycle()
-    if (!isInstalled) {
-        InstallStore(
-            { Text(tr("Lanceur officiel"), style = MaterialTheme.typography.titleLarge) },
-            tr("Téléchargé chez Epic : environ 265 Mo, puis ses mises à jour."),
-            received, { model.installEpic(start) },
-            tr("Facultatif. Tes jeux s'installent et se lancent sans lui."),
-            isMain = false,
-        )
+private fun EpicWelcome(state: SignIn, align: TextAlign, button: @Composable (isEnabled: Boolean) -> Unit) {
+    Text(tr("Ton compte Epic Games"), textAlign = align, style = MaterialTheme.typography.titleLarge)
+    Text(tr("Retrouve ta bibliothèque et installe tes jeux sans quitter DirectEC."), textAlign = align)
+    button(state == SignIn.Out)
+    if (state == SignIn.Asking) ProgressLine(null)
+    val help = tr("La connexion se fait sur la page officielle d'Epic Games.") + "\n" + tr("DirectEC n'est ni édité ni approuvé par Epic Games.")
+    Text(help, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun EpicAccountOf(model: AppModel, account: String, isNarrow: Boolean) {
+    val name = @Composable {
+        Column {
+            Text(account, style = MaterialTheme.typography.titleLarge)
+            Help(tr("Connecté"))
+        }
+    }
+    val actions = @Composable {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(tr("Actualiser la bibliothèque"), { model.refreshEpicGames() })
+            ActionButton(tr("Se déconnecter"), { model.leaveEpic() })
+        }
+    }
+    if (isNarrow) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.padding(start = 6.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+                EpicLogo(72.dp)
+                name()
+            }
+            actions()
+        }
     } else {
-        Panel(Modifier.fillMaxWidth(), tr("Lanceur officiel")) {
-            ActionButton(tr("Ouvrir Epic Games"), { model.openEpic(start) }, icon = R.drawable.ic_play)
-            Help(tr("Il demande sa propre connexion."))
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
+            EpicLogo(84.dp)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(14.dp)) {
+                name()
+                actions()
+            }
         }
     }
 }
@@ -164,19 +194,6 @@ private fun ProductRow(model: AppModel, game: EpicProduct, download: Download?) 
             download != null -> DownloadActions(model, download)
             game.otherLauncher == null -> ActionButton(tr("Installer"), { model.download(game) })
         }
-    }
-}
-
-@Composable
-private fun LauncherRow(model: AppModel, app: EpicApp, game: Game?) = Panel(Modifier.fillMaxWidth()) {
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        val shape = Modifier.width(56.dp).aspectRatio(COVER_RATIO).clip(MaterialTheme.shapes.small)
-        if (game != null) GameCover(model.covers, game, shape) else FileCover(model.covers, app.name, null, shape)
-        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-            Text(app.name, style = MaterialTheme.typography.titleMedium)
-            Help(if (app.isInstalled) readableSize(app.bytes) else tr("À finir d'installer dans Epic Games"))
-        }
-        if (game != null) ActionButton(tr("Ouvrir"), { model.open(Screen.GamePage(game.id)) })
     }
 }
 

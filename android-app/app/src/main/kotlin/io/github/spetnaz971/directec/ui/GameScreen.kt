@@ -241,7 +241,7 @@ private fun Management(model: AppModel, game: Game) {
     }
     if (isRemoving) {
         var keepsSaves by remember { mutableStateOf(true) }
-        val files = if (game.isCopied) tr("Les fichiers copiés dans DirectEC seront supprimés.") else tr("Le dossier du jeu ne sera pas touché.")
+        val files = if (game.isCopied || game.installer != null) tr("Les fichiers copiés dans DirectEC seront supprimés.") else tr("Le dossier du jeu ne sera pas touché.")
         Window(
             onDismissRequest = { isRemoving = false },
             title = { Text(tr("Retirer {0} ?", game.name)) },

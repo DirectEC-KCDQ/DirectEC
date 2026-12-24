@@ -48,7 +48,7 @@ enum class Lesson(private val french: String) {
 enum class Tip(val lesson: Lesson, private val french: String) {
     Navigate(
         Lesson.Discover,
-        "Jeux, boutiques, composants, Direct'Doctor et paramètres. À la manette : la croix pour naviguer, A pour valider, B pour revenir.",
+        "Jeux, plateformes, composants, Direct'Doctor et paramètres. À la manette : la croix pour naviguer, A pour valider, B pour revenir.",
     ),
     AddGame(Lesson.Launch, "Ajoute ici un jeu Windows avec son fichier .exe."),
     Browse(
@@ -72,6 +72,8 @@ enum class Tip(val lesson: Lesson, private val french: String) {
         Lesson.Discover,
         "Direct'Doctor analyse et corrige les problèmes d'un jeu. Sauvegarde tes parties avant toute modification de ses fichiers.",
     ),
+
+    Discord(Lesson.Discover, "Touche deux fois le logo pour rejoindre notre Discord."),
     ;
 
     val text: String get() = tr(french)
@@ -93,7 +95,10 @@ fun Modifier.tip(tip: Tip): Modifier {
     }
 }
 
-fun nextTip(present: Set<Tip>, seen: Set<String>): Tip? = Tip.entries.find { it in present && it.name !in seen }
+fun nextTip(present: Set<Tip>, seen: Set<String>): Tip? {
+    val left = Tip.entries.filter { it.name !in seen }
+    return left.find { it in present && (it != Tip.Discord || left.size == 1) }
+}
 
 @Composable
 fun TipHost(model: AppModel, anchors: TipAnchors) {
@@ -104,7 +109,7 @@ fun TipHost(model: AppModel, anchors: TipAnchors) {
     val sounds = LocalSounds.current
     val hide = { names: Collection<String> -> model.preferences.changeSeenTips(seen + names) }
     Popup(
-        remember(place, gap) { Beside(place, gap) },
+        remember(tip, place, gap) { if (tip == Tip.Discord) Under(place, gap) else Beside(place, gap) },
         onDismissRequest = { hide(listOf(tip.name)) },
         properties = PopupProperties(focusable = true, dismissOnClickOutside = false),
     ) {
@@ -134,7 +139,7 @@ private fun Bubble(tip: Tip, onRead: () -> Unit, onSkip: () -> Unit, modifier: M
             Text(tip.text, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionButton(tr("Compris"), onRead, Modifier.focusRequester(first), isMain = true)
-                ActionButton(tr("Tout passer"), onSkip)
+                if (tip != Tip.Discord) ActionButton(tr("Tout passer"), onSkip)
             }
         }
     }

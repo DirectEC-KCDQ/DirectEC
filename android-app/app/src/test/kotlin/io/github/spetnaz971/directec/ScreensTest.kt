@@ -45,6 +45,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -57,6 +60,7 @@ import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -73,6 +77,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -90,6 +96,7 @@ import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.data.ADAPTIVE
 import io.github.spetnaz971.directec.data.AchievementNews
+import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
@@ -100,6 +107,7 @@ import io.github.spetnaz971.directec.data.HudDesign
 import io.github.spetnaz971.directec.data.HudPlace
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
+import io.github.spetnaz971.directec.data.Options
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.Place
 import io.github.spetnaz971.directec.data.Preferences
@@ -109,14 +117,15 @@ import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
-import io.github.spetnaz971.directec.data.epicRoots
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.Timbre
 import io.github.spetnaz971.directec.data.Wallpaper
+import io.github.spetnaz971.directec.data.epicRoots
 import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.gameSpaces
+import io.github.spetnaz971.directec.data.titleOf
 import io.github.spetnaz971.directec.session.Arranging
 import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.ControlActions
@@ -125,6 +134,7 @@ import io.github.spetnaz971.directec.session.HudState
 import io.github.spetnaz971.directec.session.HudView
 import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.Peripheral
+import io.github.spetnaz971.directec.session.Platform
 import io.github.spetnaz971.directec.session.SessionActions
 import io.github.spetnaz971.directec.session.SessionLaunch
 import io.github.spetnaz971.directec.session.SessionOutcome
@@ -137,6 +147,7 @@ import io.github.spetnaz971.directec.session.TouchPadView
 import io.github.spetnaz971.directec.ui.App
 import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
+import io.github.spetnaz971.directec.ui.Heard
 import io.github.spetnaz971.directec.ui.LegalText
 import io.github.spetnaz971.directec.ui.Screen
 import io.github.spetnaz971.directec.ui.Sound
@@ -165,6 +176,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -311,17 +323,17 @@ class ScreensTest {
         val model = show(FakeCore.ready(), Theme.Night, games)
         model.open(Screen.Personalize)
         waitFor("Fond d'écran")
-        scrollTo("Croisé")
+        scrollTo("Velours")
         picture("personalize-sounds-night")
         val pool = poolOf(model.sounds, Timbre.entries)
-        fun samples(timbre: Timbre) = pool.getResourcePlaybacks(Sound.Press.resource(timbre)).size
-        for ((timbre, count) in listOf(Timbre.Crossed to 1, Timbre.Crystal to 1, Timbre.Crossed to 2)) {
+        fun samples(timbre: Timbre) = pool.count(Sound.Press, listOf(timbre))
+        for ((timbre, count) in listOf(Timbre.Velvet to 1, Timbre.Prism to 1, Timbre.Velvet to 2)) {
             press(timbre.label)
             waitUntil { model.preferences.options.value.timbre == timbre && samples(timbre) == count }
         }
-        assertEquals(Timbre.Crossed, Preferences(ApplicationProvider.getApplicationContext()).options.value.timbre)
+        assertEquals(Timbre.Velvet, Preferences(ApplicationProvider.getApplicationContext()).options.value.timbre)
         model.sounds.play(Sound.Move)
-        assertEquals(1, pool.getResourcePlaybacks(Sound.Move.resource(Timbre.Crossed)).size)
+        assertEquals(1, pool.count(Sound.Move, listOf(Timbre.Velvet)))
     }
 
     @Test
@@ -794,11 +806,44 @@ class ScreensTest {
         picture("components-night")
         type("turnip")
         waitUntil { compose.onAllNodes(hasText("Windows (Proton)")).fetchSemanticsNodes().isEmpty() }
-        waitFor("turnip-27.0.0-20261220")
+        waitFor("Turnip 27.0.0-20261220")
+        type("semaphore")
+        waitFor("DXVK 3.2.1")
+        waitFor("Légende")
+        picture("components-legend-night")
         type("rien de tel")
         waitFor("Aucun résultat pour « rien de tel ».")
         compose.onNodeWithContentDescription("Effacer la recherche").performClick()
         waitFor("Windows (Proton)")
+    }
+
+    @Test
+    fun `the former versions of DirectEC leave by themselves`() {
+        val same = { id: String, kind: String, sha256: String -> JsonObject(FakeCore.component(id, kind) + ("sha256" to JsonPrimitive(sha256))) }
+        val core = FakeCore.ready()
+        val catalog = Catalog.load(ApplicationProvider.getApplicationContext())
+        fun entry(old: String) = catalog.components.first { old in it.renames }
+        val (proton, dxvk) = entry("proton-11.0-3-directec8") to entry("dxvk-3.2.1-directec2")
+        core.parts += listOf(
+            same("proton-11.0-3-directec8", "wine", proton.renames.getValue("proton-11.0-3-directec8")), FakeCore.component("proton-11.0-3-directec4", "wine"),
+            same("dxvk-3.2.1-directec2", "dxvk", dxvk.renames.getValue("dxvk-3.2.1-directec2")), FakeCore.component("dxvk-3.2.1-diag", "dxvk"),
+            FakeCore.component("fex-2612-directec2", "fex"),
+        )
+        val chosen = mapOf("wine" to "proton-11.0-3-directec4", "dxvk" to "dxvk-3.2.1-directec2", "fex" to "fex-2612-directec2")
+        val model = show(core, Theme.Night, listOf(dmc.copy(player = JsonObject(chosen.mapValues { JsonPrimitive(it.value) }))))
+        fun ids(kind: String) = model.setup.installed.value.orEmpty().filter { it.kind == kind }.map { it.id }.toSet()
+        waitUntil { ids("dxvk") == setOf("dxvk-3.2.1", dxvk.id) && ids("wine") == setOf("proton-11.0-3-arm64ec", proton.id) }
+        assertEquals(setOf("fex-2612", "fex-2612-directec2"), ids("fex"))
+        val player = model.library.games.value.single().player
+        assertEquals(chosen + mapOf("wine" to proton.id, "dxvk" to dxvk.id), player.mapValues { it.value.jsonPrimitive.content })
+        model.open(Screen.Main(Tab.Components))
+        waitFor("Proton-11.0-3_Direct'EC-v8")
+        picture("components-names-night")
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        type("fex")
+        waitFor("FEX 2612-Direct'EC-v2")
+        picture("engine-names-night")
     }
 
     private fun type(text: String) = compose.onNode(hasSetTextAction()).performTextReplacement(text)
@@ -821,9 +866,12 @@ class ScreensTest {
         waitUntil { compose.onAllNodes(hasText("Direct Shaders Delivery")).fetchSemanticsNodes().isEmpty() }
         picture("engine-new-night")
         click("DXVK")
-        waitFor(added)
+        val name = model.setup.catalog.value.titleOf(model.setup.installed.value!!.first { it.id == added })
+        assertEquals("DXVK Test", name)
+        waitFor(name)
+        waitFor("GPL · Timeline Semaphore")
         compose.onAllNodes(isDialog())[0].captureRoboImage(File(System.getProperty("directec.pictures"), "engine-list-night.png").path)
-        click(added)
+        click(name)
         waitUntil { model.library.games.value.first { it.id == dmc.id }.player["dxvk"] == JsonPrimitive(added) }
         model.open(Screen.Main(Tab.Components))
         waitFor("Nouveau : utilisé au prochain lancement de ${dmc.name}.")
@@ -1065,12 +1113,48 @@ class ScreensTest {
         waitUntil { !game().isCoverChosen }
     }
 
-    private fun ShadowSoundPool.count(sound: Sound) = Timbre.entries.sumOf { getResourcePlaybacks(sound.resource(it)).size }
+    @Test
+    fun `a cover looked for never takes the place of the one the player chose`() {
+        val isAsked = CountDownLatch(1)
+        val mayAnswer = CountDownLatch(1)
+        val found = drawn("found.png", 460, 215).readBytes()
+        val store = SteamStore { url ->
+            when {
+                "storesearch" !in url && "GetItems" !in url -> found
+                "Devil" !in url && "GetItems" !in url -> throw IOException("offline")
+                "GetItems" in url -> (
+                    """{"response":{"store_items":[{"assets":{"asset_url_format":""" +
+                        """"steam/apps/329050/${'$'}{FILENAME}?t=1","header":"header.jpg"}}]}}"""
+                    ).toByteArray()
+                else -> {
+                    isAsked.countDown()
+                    mayAnswer.await(5, TimeUnit.SECONDS)
+                    """{"items":[{"type":"app","name":"${dmc.name}","id":329050}]}""".toByteArray()
+                }
+            }
+        }
+        val model = show(FakeCore.ready(), Theme.Night, games, store = store)
+        model.lookForCovers(true)
+        waitUntil { isAsked.count == 0L }
+        model.chooseCover(dmc, Uri.fromFile(drawn("mine.png", 400, 600)))
+        val game = { model.library.games.value.first { it.id == dmc.id } }
+        waitUntil { game().isCoverChosen }
+        val mine = game().cover
+        mayAnswer.countDown()
+        waitUntil { game().isCoverSearched }
+        assertTrue(game().isCoverChosen)
+        assertEquals(mine, game().cover)
+        val folder = File(ApplicationProvider.getApplicationContext<Application>().filesDir, "covers")
+        waitUntil { folder.list().orEmpty().filter { it.startsWith(dmc.id) } == listOf(mine) }
+    }
 
-    private fun poolOf(sounds: Sounds, timbres: List<Timbre> = listOf(Timbre.Crystal)): ShadowSoundPool {
+    private fun ShadowSoundPool.count(sound: Sound, timbres: List<Timbre> = Timbre.entries) =
+        timbres.flatMap { sound.resources(it) }.sumOf { getResourcePlaybacks(it).size }
+
+    private fun poolOf(sounds: Sounds, timbres: List<Timbre> = listOf(Timbre.Prism)): ShadowSoundPool {
         val made = Sounds::class.java.getDeclaredField("made").apply { isAccessible = true }.get(sounds) as Lazy<*>
         return Shadow.extract<ShadowSoundPool>(made.value).also { pool ->
-            for (timbre in timbres) Sound.entries.forEach { pool.notifyResourceLoaded(it.resource(timbre), true) }
+            for (timbre in timbres) Sound.entries.flatMap { it.resources(timbre) }.forEach { pool.notifyResourceLoaded(it, true) }
         }
     }
 
@@ -1084,19 +1168,97 @@ class ScreensTest {
         val button = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_A, 0, 0, 1, 0, 0, InputDevice.SOURCE_GAMEPAD)
         assertEquals(Sound.Press, model.sounds.hear(button))
         model.sounds.playClickSound()
+        compose.waitForIdle()
         assertEquals(1 to 1, pool.count(Sound.Touch) to pool.count(Sound.Press))
         model.sounds.touched()
         model.sounds.playClickSound()
+        compose.waitForIdle()
         assertEquals(2, pool.count(Sound.Touch))
         val escape = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE, 0, 0, 1, 0, 0, InputDevice.SOURCE_KEYBOARD)
         model.sounds.hear(escape)
         assertEquals(1, pool.count(Sound.Back))
         model.preferences.change { it.copy(playsSounds = false) }
         model.sounds.playClickSound()
+        compose.waitForIdle()
         model.sounds.hear(escape)
         assertEquals(2 to 1, pool.count(Sound.Touch) to pool.count(Sound.Back))
         model.sounds.hear(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B, 0, 0, 1, 0, 0, InputDevice.SOURCE_GAMEPAD))
         assertEquals(2, pool.count(Sound.Back))
+    }
+
+    @Test
+    fun `what is switched or turned is heard instead of the touch`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        waitFor("Ajouter des pochettes ?")
+        val pool = poolOf(model.sounds)
+        compose.onNode(hasText("Plateformes") and isSelectable()).performClick()
+        waitUntil { pool.count(Sound.TabRight) == 1 }
+        compose.onNode(hasText("Jeux") and isSelectable()).performClick()
+        waitUntil { pool.count(Sound.TabLeft) == 1 }
+        model.sounds.isByPad = true
+        model.turnTab(1)
+        assertEquals(2, pool.count(Sound.TabRight))
+        model.open(Screen.Personalize)
+        model.turnTab(1)
+        assertEquals(2, pool.count(Sound.TabRight))
+        model.sounds.touched()
+        waitFor("Fond d'écran")
+        for ((isOn, sound) in listOf(false to Sound.Off, true to Sound.On)) {
+            scrollTo("Fond animé")
+            click("Fond animé")
+            waitUntil { model.preferences.options.value.movesWallpaper == isOn && pool.count(sound) == 1 }
+        }
+        assertEquals(0, pool.count(Sound.Touch))
+    }
+
+    @Test
+    fun `arrows are heard on their side, never twice the same`() {
+        val sounds = Sounds(ApplicationProvider.getApplicationContext()) { Options() }
+        sounds.prepare()
+        val pool = poolOf(sounds)
+        fun arrow(code: Int) = sounds.hear(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, 0, 1, 0, 0, InputDevice.SOURCE_GAMEPAD))
+        val variants = Sound.Move.resources(Timbre.Prism)
+        var before = variants.map { 0 }
+        var last = -1
+        repeat(12) {
+            arrow(if (it % 2 == 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
+            val now = variants.map { variant -> pool.getResourcePlaybacks(variant).size }
+            val played = now.indices.single { index -> now[index] != before[index] }
+            assertNotEquals(last, played)
+            val playback = pool.getResourcePlaybacks(variants[played]).last()
+            assertEquals(it % 2 == 0, playback.leftVolume > playback.rightVolume)
+            before = now
+            last = played
+        }
+    }
+
+    @Test
+    fun `the bar of a game is heard on its side, and says itself that it closes`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val sounds = Sounds(ApplicationProvider.getApplicationContext(), 0.15f) { Options() }
+        sounds.prepare()
+        val pool = poolOf(sounds)
+        val actions = SessionActions({ sounds.answer(Sound.Close) }, {}, {}, {}, {}, {})
+        val state = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "", isHot = false, hud = Hud(), readings = readings,
+            showsTouchPad = true, limits = frameLimits(listOf(60f), 0), limit = 60, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+            peripherals = listOf(Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1)),
+        )
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { Heard(sounds) { SessionOverlay(dmc.name, SessionState.Active("running"), false, state, actions) } }
+        }
+        waitFor("Reprendre")
+        fun button(code: Int) = sounds.hear(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, 0, 1, 0, 0, InputDevice.SOURCE_GAMEPAD))
+        compose.onNode(hasText("Reprendre") and isFocused()).assertExists()
+        button(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(0, pool.count(Sound.Press))
+        press("Reprendre")
+        waitUntil { pool.count(Sound.Close) == 1 }
+        val close = pool.getResourcePlaybacks(Sound.Close.resources(Timbre.Prism).single()).single()
+        assertTrue(close.rightVolume > close.leftVolume)
+        compose.onNode(hasText("Performances") and isSelectable()).requestFocus()
+        button(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(1, pool.count(Sound.Press))
     }
 
     @Test
@@ -1385,45 +1547,6 @@ class ScreensTest {
 
     @Test
     @Config(qualifiers = PORTRAIT)
-    fun `Epic Games is offered, then shows its games`() {
-        val core = FakeCore.ready()
-        val model = show(core, Theme.Night)
-        model.open(Screen.Main(Tab.Stores))
-        click("Epic Games")
-        waitFor("Lanceur officiel")
-        waitFor("Ton compte Epic Games")
-        picture("epic-install-night")
-        core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[
-            {"id":"a:b:Kestrel","name":"Alan Wake 2","folder":"/epic/aw2","windows_folder":"C:\\Program Files\\Epic Games\\aw2",
-                "executable":"AlanWake2.exe","is_installed":true,"bytes":92000000000},
-            {"id":"c:d:Otter","name":"Hades","folder":"/epic/hades","windows_folder":"C:\\Hades",
-                "executable":"x64/Hades.exe","is_installed":false}]}"""
-        model.refreshEpic()
-        waitFor("Alan Wake 2")
-        waitFor("À finir d'installer dans Epic Games")
-        waitUntil { model.library.games.value.size == 1 }
-        val game = model.library.games.value.single()
-        assertEquals("epic", game.prefix)
-        assertNull(game.ownFolder)
-        waitFor("Ouvrir")
-        picture("epic-launcher-night")
-        val launches = mutableListOf<SessionLaunch>()
-        model.play(game) { launches += it }
-        waitUntil { launches.isNotEmpty() }
-        val target = launches.single().request.target
-        assertEquals("epic", target["type"]?.jsonPrimitive?.content)
-        assertEquals("a:b:Kestrel", target.getValue("game").jsonObject["id"]?.jsonPrimitive?.content)
-        assertEquals("C:\\Program Files\\Epic Games\\aw2", target.getValue("game").jsonObject["folder"]?.jsonPrimitive?.content)
-        model.open(Screen.GamePage(game.id))
-        waitFor("Direct Debug")
-        compose.onAllNodes(hasText("Retirer")).assertCountEquals(0)
-        core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[]}"""
-        model.refreshEpic()
-        waitUntil { model.library.games.value.isEmpty() }
-    }
-
-    @Test
-    @Config(qualifiers = PORTRAIT)
     fun `the player may sign in to Epic with a browser`() {
         val model = show(FakeCore.ready(), Theme.Night)
         model.open(Screen.EpicSignIn)
@@ -1613,7 +1736,7 @@ class ScreensTest {
         val yesterday = now.minus(1, ChronoUnit.DAYS).epochSecond
         var state by mutableStateOf(SessionState.Active("connecting"))
         compose.setContent {
-            DirectEcTheme(Theme.Night) { SessionOverlay("Black Myth: Wukong", state, false, null, actions, isFromSteam = true) }
+            DirectEcTheme(Theme.Night) { SessionOverlay("Black Myth: Wukong", state, false, null, actions, platform = Platform.Steam) }
         }
         waitFor("Connexion à Steam")
         compose.onNode(hasContentDescription("Steam")).assertExists()
@@ -1649,7 +1772,7 @@ class ScreensTest {
         val saves = DifferingSaves(Instant.now().epochSecond, 0)
         compose.setContent {
             DirectEcTheme(Theme.Night) {
-                SessionOverlay("Black Myth: Wukong", SessionState.Active("saves", saves = saves), false, null, actions, isFromSteam = true)
+                SessionOverlay("Black Myth: Wukong", SessionState.Active("saves", saves = saves), false, null, actions, platform = Platform.Steam)
             }
         }
         waitFor("Date inconnue")
@@ -2130,7 +2253,7 @@ class ScreensTest {
     @Test
     fun `tips guide the first launch`() {
         val model = show(FakeCore.ready(), Theme.Night, showsTips = true)
-        waitFor("Découvrir DirectEC  1/5")
+        waitFor("Découvrir DirectEC  1/6")
         whole("tip-navigation-night")
         press("Compris")
         waitFor("Lancer un jeu  1/3")
@@ -2142,6 +2265,67 @@ class ScreensTest {
         press("Tout passer")
         waitUntil { model.preferences.seenTips.value.size == Tip.entries.size }
         compose.onAllNodes(hasText("Compris")).assertCountEquals(0)
+    }
+
+    @Test
+    fun `two touches on the logo lead to Discord, one does nothing`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val model = show(FakeCore.ready(), Theme.Night, games, showsTips = true)
+        model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet() - "Discord")
+        waitFor("Découvrir DirectEC  6/6")
+        waitFor("Touche deux fois le logo pour rejoindre notre Discord.")
+        compose.onAllNodes(hasText("Tout passer")).assertCountEquals(0)
+        whole("tip-discord-night")
+        press("Compris")
+        waitUntil { "Discord" in model.preferences.seenTips.value }
+
+        val logo = compose.onNode(hasText("DirectEC"))
+        logo.performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onAllNodes(hasText("Rejoindre")).assertCountEquals(0)
+        logo.performTouchInput { doubleClick() }
+        waitFor("KCDQ - Android Community")
+        val card = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Discord"))
+        card.assertWidthIsEqualTo(244.dp)
+        val height = with(compose.density) { card.fetchSemanticsNode().size.height.toDp() }
+        assertTrue("$height", height in 126.dp..142.dp)
+        whole("discord-night")
+        press("Fermer")
+        waitUntil { !model.isDiscordOpen.value }
+        assertNull(shadowOf(application).nextStartedActivity)
+
+        logo.performTouchInput { doubleClick() }
+        waitFor("Rejoindre")
+        press("Rejoindre")
+        waitUntil { !model.isDiscordOpen.value }
+        val asked = shadowOf(application).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, asked.action)
+        assertEquals("https://discord.gg/XXbu2WUKPa", asked.dataString)
+    }
+
+    @Test
+    fun `the card of Discord is clear by day`() {
+        show(FakeCore.ready(), Theme.Day, games).showDiscord()
+        waitFor("KCDQ - Android Community")
+        whole("discord-day")
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `Discord is one line away for a controller`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        model.showDiscord()
+        waitFor("KCDQ - Android Community")
+        whole("discord-portrait-night")
+        press("Fermer")
+        model.open(Screen.About)
+        click("Discord")
+        waitFor("KCDQ - Android Community")
+        whole("discord-about-night")
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).checkActivities(true)
+        press("Rejoindre")
+        waitFor("Aucune application ne peut ouvrir ce lien.")
+        assertTrue(model.isDiscordOpen.value)
     }
 
     private fun press(text: String) = compose.onAllNodes(hasText(text))[0].performClick()
@@ -2237,10 +2421,10 @@ class ScreensTest {
         waitFor("Supprime aussi les shaders")
         compose.onAllNodes(hasText("Vider le cache"))[1].performClick()
         waitUntil { core.caches == 0L && !File(folder.parentFile, "leftover.zip").exists() }
-        scrollTo("dxvk-3.2.1")
+        scrollTo("DXVK 3.2.1 (officiel, x86)")
         picture("storage-components-night")
-        compose.onNodeWithContentDescription("Supprimer dxvk-3.2.1").performClick()
-        waitFor("Supprimer dxvk-3.2.1 ?")
+        compose.onNodeWithContentDescription("Supprimer DXVK 3.2.1 (officiel, x86)").performClick()
+        waitFor("Supprimer DXVK 3.2.1 (officiel, x86) ?")
         compose.onNode(hasText("Supprimer")).performClick()
         waitUntil { "components/remove" in core.calls }
     }

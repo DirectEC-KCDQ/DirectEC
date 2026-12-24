@@ -66,6 +66,9 @@ import io.github.spetnaz971.directec.data.refreshRatesOf
 import io.github.spetnaz971.directec.data.vaultOf
 import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.ui.DirectEcTheme
+import io.github.spetnaz971.directec.ui.Heard
+import io.github.spetnaz971.directec.ui.Sound
+import io.github.spetnaz971.directec.ui.Sounds
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -110,6 +113,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var isMenuOpen by mutableStateOf(false)
     private lateinit var tasks: TaskSource
     private lateinit var layout: SidebarLayout
+    private val sounds by lazy { Sounds(this, BESIDE) { launch.options } }
     private var hasController by mutableStateOf(false)
     private var hud by mutableStateOf(Hud())
     private var rates by mutableStateOf(emptyList<Float>())
@@ -178,7 +182,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             setContent { DirectEcTheme(launch.options.theme) { Figures() } }
         }
         overlay = ComposeView(this).apply {
-            setContent { DirectEcTheme(launch.options.theme) { Overlay() } }
+            setContent { DirectEcTheme(launch.options.theme) { Heard(sounds) { Overlay() } } }
+            isSoundEffectsEnabled = false
         }
         val root = FrameLayout(this)
         root.addView(game)
@@ -196,7 +201,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 updateTouchPad()
                 usbPads.look()
             },
-            onMenu = { setMenu(true) },
+            onMenu = {
+                sounds.isByPad = true
+                setMenu(true)
+            },
             onLeave = SessionHost::forgetRumble,
         )
         usbPads = UsbPads(this, controllers, padListener)
@@ -455,6 +463,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun setMenu(isOpen: Boolean) {
         if (isOpen == isMenuOpen) return
         isMenuOpen = isOpen
+        sounds.answer(if (isOpen) Sound.Open else Sound.Close)
         awaited = null
         if (isOpen) {
             isArranging = false
@@ -588,7 +597,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             name = launch.name,
             state = state,
             isLaunching = isLaunching,
-            isFromSteam = launch.request.target["type"]?.jsonPrimitive?.contentOrNull == "steam",
+            platform = when {
+                launch.request.target["type"]?.jsonPrimitive?.contentOrNull == "steam" -> Platform.Steam
+                launch.request.epic != null -> Platform.Epic
+                else -> null
+            },
             sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
                 resume = { setMenu(false) },
@@ -705,6 +718,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (isTold) tell(event)
+        sounds.touched()
         return super.dispatchTouchEvent(event)
     }
 
@@ -728,6 +742,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         if (answers(event)) return true
         val isForGame = isAttached && !isMenuOpen && !isArranging && !isPreparing
+        if (isMenuOpen && sounds.soundOf(event) != Sound.Back) sounds.hear(event)
         return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)
     }
 
@@ -813,6 +828,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         super.onDestroy()
+        sounds.release()
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(screenListener)
         if (!::vibrations.isInitialized) return
         gyroscope.isOn = false
@@ -832,6 +848,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private companion object {
+        const val BESIDE = 0.15f
         const val STARTED_AT = "started-at"
         const val LIMIT = "limit"
     }

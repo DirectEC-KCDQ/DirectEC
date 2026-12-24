@@ -44,6 +44,7 @@ import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.ui.ActionButton
+import io.github.spetnaz971.directec.ui.EpicLogo
 import io.github.spetnaz971.directec.ui.NightColors
 import io.github.spetnaz971.directec.ui.SteamLogo
 import io.github.spetnaz971.directec.ui.grouped
@@ -91,7 +92,7 @@ fun SessionOverlay(
     actions: SessionActions,
     arranging: Arranging? = null,
     achievement: Achievement? = null,
-    isFromSteam: Boolean = false,
+    platform: Platform? = null,
 ) {
     Box(Modifier.fillMaxSize()) {
         val message = messageOf(state)
@@ -104,12 +105,12 @@ fun SessionOverlay(
                 saves != null -> Dawn.Reaching(0.5f)
                 else -> Dawn.Travelling
             }
-            Starting(name, message, dawn, Night, isFromSteam) {
+            Starting(name, message, dawn, Night, platform) {
                 if (isPreparing) Shaders(progress, sidebar != null, actions.skipShaders)
                 if (saves != null) Saves(saves, actions.keepSaves)
             }
         }
-        if (isLaunching && message == null && sidebar == null) Starting(name, tr("Lancement imminent…"), Dawn.Risen, Veil, isFromSteam)
+        if (isLaunching && message == null && sidebar == null) Starting(name, tr("Lancement imminent…"), Dawn.Risen, Veil, platform)
         if (achievement != null && message == null) AchievementBanner(achievement, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (sidebar != null) SessionSidebar(sidebar, actions)
         if (arranging != null) ArrangeBar(arranging, Modifier.align(Alignment.TopCenter).padding(top = 90.dp))
@@ -131,13 +132,15 @@ internal fun messageOf(state: SessionState): String? = when {
     else -> null
 }
 
+enum class Platform { Steam, Epic }
+
 @Composable
 private fun Starting(
     name: String,
     message: String,
     dawn: Dawn,
     sky: Color,
-    isFromSteam: Boolean,
+    platform: Platform?,
     more: @Composable () -> Unit = {},
 ) = Horizon(dawn, sky) { top ->
     val isWide = maxWidth > maxHeight
@@ -146,7 +149,11 @@ private fun Starting(
         Arrangement.spacedBy(10.dp, Alignment.Bottom),
         Alignment.CenterHorizontally,
     ) {
-        if (isFromSteam) SteamLogo(if (isWide) 26.dp else 30.dp, Modifier.padding(bottom = if (isWide) 14.dp else 22.dp), Color.White)
+        when (platform) {
+            Platform.Steam -> SteamLogo(if (isWide) 26.dp else 30.dp, Modifier.padding(bottom = if (isWide) 14.dp else 22.dp), Color.White)
+            Platform.Epic -> EpicLogo(64.dp, Modifier.padding(bottom = if (isWide) 2.dp else 10.dp), isOnDark = true)
+            null -> {}
+        }
         Text(
             name, color = Color.White, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading, lineHeight = 1.12.em),

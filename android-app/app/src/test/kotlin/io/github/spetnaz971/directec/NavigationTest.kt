@@ -165,6 +165,23 @@ class NavigationTest {
         compose.onAllNodes(isRoot())[0].captureRoboImage(File(System.getProperty("directec.pictures"), "$name.png").path)
     }
 
+    @Test
+    fun `the card of Discord is used with a controller`() {
+        show()
+        useKeys()
+        open(Screen.About)
+        waitUntil {
+            if (!isOn("Entraide, nouveautés et idées pour DirectEC")) press(Key.DirectionDown)
+            isOn("Entraide, nouveautés et idées pour DirectEC")
+        }
+        press(Key.DirectionCenter)
+        waitUntil { isOn("Rejoindre") }
+        press(Key.DirectionRight)
+        waitUntil { isOn("Fermer") }
+        press(Key.DirectionCenter)
+        waitUntil { !model.isDiscordOpen.value && isOn("Entraide") }
+    }
+
     private fun nameOf(node: SemanticsNode): String = node.config.run {
         val texts = getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
         val described = getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
@@ -303,11 +320,11 @@ class NavigationTest {
         press(Key.DirectionDown)
         press(Key.DirectionCenter)
         waitUntil { model.screens.value.last() == Screen.Main(Tab.Stores) }
-        assertTrue(isOn("Boutiques"))
+        assertTrue(isOn("Plateformes"))
         press(Key.DirectionRight)
-        waitUntil { !isOn("Boutiques") }
+        waitUntil { !isOn("Plateformes") }
         press(Key.DirectionLeft)
-        waitUntil { isOn("Boutiques") }
+        waitUntil { isOn("Plateformes") }
         assertTrue(steer(KeyEvent.KEYCODE_BUTTON_R1))
         assertEquals(Screen.Main(Tab.Components), model.screens.value.last())
         waitUntil { isOn("Composants") }

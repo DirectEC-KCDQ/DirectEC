@@ -56,6 +56,7 @@ fun EpicSignInScreen(model: AppModel) = Column(Modifier.fillMaxSize()) {
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
         IconAction(R.drawable.ic_back, tr("Retour"), model::back)
+        EpicLogo(44.dp)
         Column(Modifier.weight(1f)) {
             Text("Epic Games", style = MaterialTheme.typography.titleLarge)
             if (!isOutside) Help(host.orEmpty())

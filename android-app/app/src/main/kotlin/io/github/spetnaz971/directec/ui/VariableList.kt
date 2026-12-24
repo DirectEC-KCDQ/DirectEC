@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -112,7 +111,7 @@ private fun Mark(label: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
         Modifier
             .focusFrame(source, CircleShape, growth = 1f)
             .hinted(source, CircleShape)
-            .toggleable(isOn, source, null, role = Role.Checkbox, onValueChange = onChange)
+            .switched(isOn, source, Role.Checkbox, onChange = onChange)
             .semantics { contentDescription = label },
     ) {
         CheckMark(isOn, Modifier.size(48.dp))

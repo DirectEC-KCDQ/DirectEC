@@ -169,12 +169,15 @@ class ParametersTest {
     @Test
     fun `buttons and moves are heard, letters are not`() {
         val sounds = Sounds(context) { Options() }
-        fun key(code: Int, source: Int, action: Int = KeyEvent.ACTION_DOWN, repeat: Int = 0) =
-            sounds.soundOf(KeyEvent(0, 0, action, code, repeat, 0, 1, 0, 0, source))
+        fun key(code: Int, source: Int, action: Int = KeyEvent.ACTION_DOWN, repeat: Int = 0, flags: Int = 0) =
+            sounds.soundOf(KeyEvent(0, 0, action, code, repeat, 0, 1, 0, flags, source))
         assertEquals(Sound.Press, key(KeyEvent.KEYCODE_BUTTON_A, InputDevice.SOURCE_GAMEPAD))
         assertEquals(Sound.Press, key(KeyEvent.KEYCODE_BUTTON_THUMBL, InputDevice.SOURCE_GAMEPAD))
         assertEquals(Sound.Back, key(KeyEvent.KEYCODE_BUTTON_B, InputDevice.SOURCE_GAMEPAD))
         assertEquals(Sound.Back, key(KeyEvent.KEYCODE_ESCAPE, InputDevice.SOURCE_KEYBOARD))
+        assertEquals(Sound.Press, key(KeyEvent.KEYCODE_DPAD_CENTER, InputDevice.SOURCE_GAMEPAD))
+        assertNull(key(KeyEvent.KEYCODE_DPAD_CENTER, InputDevice.SOURCE_GAMEPAD, flags = KeyEvent.FLAG_FALLBACK))
+        assertNull(key(KeyEvent.KEYCODE_BUTTON_R1, InputDevice.SOURCE_GAMEPAD))
         assertEquals(Sound.Move, key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_JOYSTICK))
         assertEquals(Sound.Move, key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_KEYBOARD))
         assertNull(key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_KEYBOARD, repeat = 1))
@@ -186,12 +189,14 @@ class ParametersTest {
     @Test
     fun `the keys of the menus do not last`() {
         val keys = Sound.entries.filter { it.isKey }
-        assertEquals(listOf(Sound.Move, Sound.Touch, Sound.Press, Sound.Back), keys)
+        assertEquals(Sound.entries - setOf(Sound.Open, Sound.Alert, Sound.Done), keys)
         for ((sound, timbre) in keys.flatMap { sound -> Timbre.entries.map { sound to it } }) {
-            val file = ByteBuffer.wrap(context.resources.openRawResource(sound.resource(timbre)).use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
-            val longest = if (sound == Sound.Press || sound == Sound.Back) 6_500 else 4_800
-            val page = (file.limit() - 27 downTo 0).first { file.getInt(it) == 0x5367674F }
-            assertTrue("$sound $timbre", file.getLong(page + 6) in 1..longest)
+            assertEquals(if (sound == Sound.Move) 4 else 1, sound.resources(timbre).distinct().size)
+            for (resource in sound.resources(timbre)) {
+                val file = ByteBuffer.wrap(context.resources.openRawResource(resource).use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
+                val page = (file.limit() - 27 downTo 0).first { file.getInt(it) == 0x5367674F }
+                assertTrue("$sound $timbre", file.getLong(page + 6) in 1..24_000)
+            }
         }
     }
 }

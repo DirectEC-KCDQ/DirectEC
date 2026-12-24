@@ -10,6 +10,12 @@
   "kind": "dxvk",
   "id": "dxvk-3.2.1"
  },
+ "components/rename": {
+  "kind": "dxvk",
+  "id": "dxvk-3.2.1-directec2",
+  "label": "DXVK 3.2.1 Direct'EC-v2",
+  "sha256": "00"
+ },
  "doctor/conclude": {
   "id": 1,
   "has_worked": true,
@@ -157,7 +163,6 @@
    "refresh_ends": 99999999999
   }
  },
- "epic/status": {},
  "games/artwork": {
   "folder": "/games/dmc4",
   "executable": "a.exe",

@@ -38,6 +38,7 @@ import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.InstallState
 import io.github.spetnaz971.directec.data.Storage
+import io.github.spetnaz971.directec.data.titleOf
 import kotlinx.coroutines.delay
 
 private const val REFRESH_MS = 2_000L
@@ -46,6 +47,7 @@ private const val REFRESH_MS = 2_000L
 fun StorageScreen(model: AppModel) {
     val games by model.library.games.collectAsStateWithLifecycle()
     val installed by model.setup.installed.collectAsStateWithLifecycle()
+    val catalog by model.setup.catalog.collectAsStateWithLifecycle()
     val states by model.setup.states.collectAsStateWithLifecycle()
     var refresh by remember { mutableIntStateOf(0) }
     var storage by remember { mutableStateOf<Storage?>(null) }
@@ -112,9 +114,9 @@ fun StorageScreen(model: AppModel) {
                 if (removable.isEmpty()) Text(tr("Aucun."))
                 Ruled(removable) { component ->
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Text(tr(component.version), Modifier.weight(1f))
+                        Text(catalog.titleOf(component), Modifier.weight(1f))
                         Help(readableSize(component.unpackedBytes))
-                        IconAction(R.drawable.ic_delete, tr("Supprimer {0}", tr(component.version)), { removed = component })
+                        IconAction(R.drawable.ic_delete, tr("Supprimer {0}", catalog.titleOf(component)), { removed = component })
                     }
                 }
             }
@@ -122,7 +124,7 @@ fun StorageScreen(model: AppModel) {
     }
     removed?.let { component ->
         Question(
-            tr("Supprimer {0} ?", tr(component.version)),
+            tr("Supprimer {0} ?", catalog.titleOf(component)),
             tr("Les jeux concernés nécessiteront un autre composant. Réinstallation possible depuis « Composants »."),
             tr("Supprimer"), { removed = null },
         ) { model.remove(component) }

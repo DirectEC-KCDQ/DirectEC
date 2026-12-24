@@ -66,7 +66,18 @@ class Setup(private val context: Context, private val core: Core, catalog: Catal
 
     suspend fun renewals(gpu: String): List<CatalogEntry> = catalog.value.renewals(core.components(), gpu)
 
-    suspend fun replaced(): List<Pair<Component, Component>> = catalog.value.replaced(core.components())
+    suspend fun rename() {
+        val renamed = catalog.value.renamed(core.components())
+        for ((old, new) in renamed) core.rename(old, new.label, new.sha256)
+        if (renamed.isNotEmpty()) refresh()
+    }
+
+    suspend fun arrived(): List<CatalogEntry> = catalog.value.arrived(core.components())
+
+    suspend fun removeReplaced() {
+        val arrived = arrived()
+        for (old in core.components()) if (arrived.any { it.replaces(old) }) remove(old)
+    }
 
     suspend fun installRuntimeLibraries() {
         val digest = MessageDigest.getInstance("SHA-256")

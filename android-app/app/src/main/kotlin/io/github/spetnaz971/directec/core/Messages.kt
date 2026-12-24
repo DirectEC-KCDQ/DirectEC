@@ -45,7 +45,7 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "epic-refused" -> tr("Refusé par Epic Games. Vérifie que ce jeu appartient à ton compte.")
     "epic-asks" -> tr("Epic Games demande une action sur ton compte. Ouvre epicgames.com, puis réessaie.")
     "steam-refused" -> tr("Refusé par Steam. Vérifie que ce jeu appartient à ton compte.")
-    "steam-game-missing" -> tr("Ce jeu n'est plus installé. Télécharge-le de nouveau dans Boutiques.")
+    "steam-game-missing" -> tr("Ce jeu n'est plus installé. Télécharge-le de nouveau dans Plateformes.")
     "steam-offline-first" -> tr("Hors ligne impossible pour l'instant. Lance d'abord ce jeu une fois avec Internet.")
     "steam-missing" -> tr("Installe d'abord Steam pour jouer aux jeux de ton compte.")
     "store-changed" -> tr("Réponse inattendue de la boutique. Mets DirectEC à jour.")

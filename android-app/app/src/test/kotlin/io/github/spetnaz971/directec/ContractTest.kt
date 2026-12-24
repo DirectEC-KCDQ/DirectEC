@@ -88,6 +88,10 @@ class ContractTest {
         { install("1", "/tmp/a.wcp", "00", "dxvk-3.2.1") },
         { progress("1") },
         { cancel("1") },
+        {
+            val old = json.decodeFromString<Component>("""{"id":"dxvk-3.2.1-directec2","kind":"dxvk","version":"3.2.1"}""")
+            rename(old, "DXVK 3.2.1 Direct'EC-v2", "00")
+        },
         { remove(json.decodeFromString<Component>("""{"id":"dxvk-3.2.1","kind":"dxvk","version":"3.2.1"}""")) },
         { executables("/games/dmc4") },
         { installed("dmc4") },
@@ -95,7 +99,6 @@ class ContractTest {
         { resolve(game, hardware, none) },
         { artwork("/games/dmc4", "a.exe", "/tmp/icon.png") },
         { steam() },
-        { epic() },
         { signInToEpic("0123abcd") },
         { renewEpic(epicAccount) },
         { signOutOfEpic(epicAccount) },

@@ -57,7 +57,7 @@ fun DownloadsScreen(model: AppModel, start: (SessionLaunch) -> Unit) {
         if (downloads.isEmpty() && others.isEmpty()) {
             item(key = "nothing") {
                 Panel(Modifier.fillMaxWidth(), tr("Aucun téléchargement")) {
-                    Text(tr("Installe un jeu depuis « Boutiques » : sa progression s'affiche ici."))
+                    Text(tr("Installe un jeu depuis « Plateformes » : sa progression s'affiche ici."))
                 }
             }
         }

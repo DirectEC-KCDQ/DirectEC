@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec
 
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.json
+import io.github.spetnaz971.directec.data.identifierOf
 import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,7 +25,6 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     var picture: File? = null
     var installed = """{"folder":"/prefixes/otter/drive_c","executables":[]}"""
     var steam = """{"is_installed":false,"apps":[]}"""
-    var epic = """{"is_installed":false,"apps":[]}"""
     var epicGames = "[]"
     var epicInstalled = "[]"
 
@@ -107,7 +107,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         )
         "components/install" -> {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
-            component(label ?: "runtimelibs_1.0-dec", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
+            component(label ?: "runtimelibs-1.0-direct-ec", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
         }
         "session/components" -> {
             val settings = body.getValue("settings").jsonObject
@@ -116,6 +116,12 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
                 if (id.isEmpty()) all.first() else all.find { it.getValue("id").jsonPrimitive.content == id }
             }
             JsonArray(chosen)
+        }
+        "components/rename" -> {
+            val label = body.getValue("label").jsonPrimitive.content
+            parts.removeAll { it["id"] == body["id"] }
+            JsonObject(component(identifierOf(label), body.getValue("kind").jsonPrimitive.content) + ("version" to JsonPrimitive(label)))
+                .also { parts += it }
         }
         "components/remove" -> parts.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
         "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
@@ -165,7 +171,6 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             """{"name":null,"steam_app":null,"picture":${picture?.let { JsonPrimitive(it.path) }},"has_icon":false}""",
         )
         "steam/status" -> parse(steam)
-        "epic/status" -> parse(epic)
         "epic/sign-in" -> parse("""{"session":${epicSession("refresh-one")}}""")
         "epic/renew" -> parse("""{"session":$renewal}""").also { renewal = null }
         "epic/games" -> parse(epicGames)
@@ -289,20 +294,21 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
         fun parse(text: String): JsonElement = json.parseToJsonElement(text)
 
-        fun component(id: String, kind: String): JsonObject = buildJsonObject {
+        fun component(id: String, kind: String, vararg traits: String): JsonObject = buildJsonObject {
             put("id", id)
             put("kind", kind)
             put("version", id)
             put("unpacked_bytes", 12_900_000)
+            put("traits", JsonArray(traits.map(::JsonPrimitive)))
         }
 
         fun ready() = FakeCore(
             mutableListOf(
-                component("runtimelibs_1.0-dec", "runtime-libs"),
+                component("runtimelibs-1.0-direct-ec", "runtime-libs"),
                 component("proton-11.0-3-arm64ec", "wine"),
                 component("fex-2612", "fex"),
-                component("dxvk-3.2.1", "dxvk"),
-                component("vkd3d-proton-3.2", "vkd3d"),
+                component("dxvk-3.2.1", "dxvk", "gpl", "timeline-semaphore"),
+                component("vkd3d-proton-3.2", "vkd3d", "timeline-semaphore"),
                 component("turnip-27.0.0-20261220", "gpu-driver"),
                 component("wine-mono-10.4.1", "mono"),
             ),

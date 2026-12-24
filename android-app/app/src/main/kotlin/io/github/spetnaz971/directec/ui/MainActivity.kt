@@ -129,8 +129,9 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val sound = model.sounds.hear(event)
-        if ((sound == Sound.Press || sound == Sound.Back) && isOfPad(event) && model.preferences.options.value.playsPadSounds) {
+        model.sounds.hear(event)
+        val isPressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && KeyEvent.isGamepadButton(event.keyCode)
+        if (isPressed && isOfPad(event) && model.preferences.options.value.playsPadSounds) {
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
         return super.dispatchKeyEvent(event)
@@ -164,7 +165,7 @@ class MainActivity : ComponentActivity() {
 
 private val Tab.icon: Int get() = when (this) {
     Tab.Games -> R.drawable.ic_games
-    Tab.Stores -> R.drawable.ic_store
+    Tab.Stores -> R.drawable.ic_platforms
     Tab.Components -> R.drawable.ic_components
     Tab.Doctor -> R.drawable.ic_doctor
     Tab.Options -> R.drawable.ic_options
@@ -217,12 +218,13 @@ fun App(model: AppModel, isCovered: Boolean = false) = Heard(model.sounds) {
                 val chosen = remember { FocusRequester() }
                 val watched = Modifier.onFocusChanged { keys.isOnTabs = it.hasFocus }.enteredBy(direction, chosen) { keys.isOnPage }
                 LaunchedEffect(screen.tab) { if (keys.isOnTabs) chosen.requestFocus() }
-                Tabs(screen.tab, isWide, { model.open(Screen.Main(it)) }, watched, chosen, content)
+                Tabs(screen.tab, isWide, model::choose, watched, chosen, content)
             } else {
                 content()
             }
         }
-        if (notice == null && !isCovered) TipHost(model, anchors)
+        val isDiscordOpen by model.isDiscordOpen.collectAsStateWithLifecycle()
+        if (notice == null && !isCovered) if (isDiscordOpen) DiscordHost(model, anchors) else TipHost(model, anchors)
     }
     if (!isCovered) notice?.let { NoticeDialog(it, model) }
 }
@@ -297,7 +299,7 @@ private fun Tabs(
 ) {
     val colors = MaterialTheme.colorScheme
     val framed = @Composable { tab: Tab, source: MutableInteractionSource ->
-        (if (tab == current) Modifier.focusRequester(chosen) else Modifier).focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+        (if (tab == current) Modifier.focusRequester(chosen) else Modifier).answering().focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
     }
     if (isWide) {
         Row(Modifier.fillMaxSize()) {

@@ -6,7 +6,6 @@ import android.content.Context
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.EpicInstall
-import io.github.spetnaz971.directec.core.EpicStatus
 import io.github.spetnaz971.directec.core.SteamApp
 import io.github.spetnaz971.directec.core.SteamStatus
 import java.io.File
@@ -67,15 +66,17 @@ class Shelf(
                 null
             }
         val small = if (picture == null && artwork.hasIcon) tryStore(game) { read(icon) } else null
+        val found = picture ?: small
         replace(game) {
-            it.copy(
-                cover = picture ?: small,
+            if (it.isCoverChosen && !insists) it.copy(isCoverSearched = isSearched, steamApp = app) else it.copy(
+                cover = found,
                 isCoverIcon = small != null,
                 isCoverChosen = false,
                 isCoverSearched = isSearched,
                 steamApp = app,
             )
         }
+        found?.takeIf { name -> library.games.value.none { it.cover == name } }?.let { covers.remove(it) }
     }
 
     suspend fun choose(game: Game, picture: ByteArray) {
@@ -122,15 +123,7 @@ class Shelf(
 
     private fun steamId(app: SteamApp) = steamKey(app.id)
 
-    suspend fun syncEpic(): EpicStatus {
-        val status = core.epic()
-        follow(library.games.value.filter { it.epic != null }, status.apps.map { epicKey(it.id) }, status.apps.filter { it.isInstalled }.map { app ->
-            epicKey(app.id) to { describe(epicKey(app.id), app.name, app.folder, app.executable).copy(epic = EpicGame(app.id, app.windowsFolder)) }
-        })
-        return status
-    }
-
-    suspend fun syncOwnEpic(): List<EpicInstall> {
+    suspend fun syncEpic(): List<EpicInstall> {
         val roots = epicRoots(context)
         val installed = core.installedEpicGames(roots)
         val byId = installed.associateBy { epicKey(it.game.app) }

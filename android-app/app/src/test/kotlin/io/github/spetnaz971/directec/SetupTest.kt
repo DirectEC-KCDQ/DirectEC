@@ -41,7 +41,7 @@ class SetupTest {
         val core = Core(application, backend)
         val setup = Setup(application, core, Catalog.load(application))
         setup.installRuntimeLibraries()
-        assertEquals(listOf("dxvk-3.2.1", "runtimelibs_1.0-dec"), core.components().map { it.id }.sorted())
+        assertEquals(listOf("dxvk-3.2.1", "runtimelibs-1.0-direct-ec"), core.components().map { it.id }.sorted())
         setup.installRuntimeLibraries()
         assertEquals(1, backend.calls.count { it == "components/install" })
         assertEquals(emptySet<String>(), setup.fresh.value)
