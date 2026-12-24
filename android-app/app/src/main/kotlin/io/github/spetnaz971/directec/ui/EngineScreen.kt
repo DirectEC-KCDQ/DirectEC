@@ -32,11 +32,18 @@ import androidx.lifecycle.compose.currentStateAsState
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.data.CUSTOM
+import io.github.spetnaz971.directec.data.CustomTranslation
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.PRESET
 import io.github.spetnaz971.directec.data.Setting
+import io.github.spetnaz971.directec.data.Translator
 import io.github.spetnaz971.directec.data.Volume
 import io.github.spetnaz971.directec.data.engineSettings
+import io.github.spetnaz971.directec.data.presetChange
+import io.github.spetnaz971.directec.data.text
 import io.github.spetnaz971.directec.data.textToVariables
+import io.github.spetnaz971.directec.data.translationPresets
 import io.github.spetnaz971.directec.data.variablesToText
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -54,8 +61,10 @@ fun EngineScreen(model: AppModel, id: String) {
     val fresh by model.setup.fresh.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
     val modules = arrayOf(tr("Modules Windows"), tr("DirectX, Visual C++ et XAudio de Microsoft."))
+    val isCustom = resolved?.settings?.text(PRESET) == CUSTOM
     val groups = engineSettings.mapNotNull { group ->
-        val found = group.settings.filter { isFound(search, group.title, it.label, it.help, *choices(it)) }
+        val visible = group.settings.filter { it !is Setting.Custom || isCustom || search.isNotBlank() }
+        val found = visible.filter { isFound(search, group.title, it.label, it.help, *choices(it)) }
         val hasModules = group.title == tr(COMPONENTS) && isFound(search, group.title, *modules)
         if (found.isEmpty() && !hasModules) null else Triple(group.title, found, hasModules)
     }
@@ -107,30 +116,44 @@ private fun SettingRow(
                         setting.label, setting.help, versions(setting.kind, installed, fresh), resolved.value(key)?.contentOrNull,
                         { set(JsonPrimitive(it)) }, isNew = { "${setting.kind}/$it" in fresh },
                     )
+                    is Setting.Custom -> CustomRow(model, setting, game, resolved, change)
                     else -> {
                         Text(setting.label, style = MaterialTheme.typography.titleMedium)
                         Help(setting.help)
                     }
                 }
             }
-            if (setting.keys.any { it in game.player }) {
+            if (setting !is Setting.Custom && setting.keys.any { it in game.player }) {
                 ActionButton(tr("Auto"), { change(setting.keys.associateWith { null }) })
             }
         }
         when (setting) {
             is Setting.Choice -> Choice(setting.options, setting.keys.map { resolved.value(it) }, { values ->
-                change(setting.keys.zip(values).toMap())
+                change(if (key == PRESET) presetChange(resolved.settings, values.single()?.content.orEmpty()) else setting.keys.zip(values).toMap())
             })
             is Setting.Volume -> VolumeChoice(model, resolved.value(key)?.contentOrNull.orEmpty()) { set(JsonPrimitive(it)) }
             is Setting.Text -> TextSetting(resolved.value(key)?.contentOrNull.orEmpty(), true) { set(JsonPrimitive(it)) }
             is Setting.Variables -> TextSetting(variablesToText(resolved.settings[key]), false) { set(textToVariables(it)) }
-            is Setting.Toggle, is Setting.Component -> Unit
+            is Setting.Toggle, is Setting.Component, is Setting.Custom -> Unit
         }
     }
 }
 
-private fun choices(setting: Setting): Array<String> =
-    (setting as? Setting.Choice)?.options.orEmpty().map { it.second }.toTypedArray()
+@Composable
+private fun CustomRow(model: AppModel, setting: Setting, game: Game, resolved: Resolved, change: (Map<String, JsonElement?>) -> Unit) {
+    val custom = CustomTranslation(resolved.settings)
+    val base = translationPresets.find { it.first == custom.base }?.second.orEmpty()
+    LinkRow(setting.label, tr("D'après « {0} ». Réglages modifiés : {1}.", base, custom.variables.size), {
+        if (resolved.settings.text(PRESET) != CUSTOM) change(presetChange(resolved.settings, CUSTOM))
+        model.open(Screen.Translation(game.id))
+    })
+}
+
+private fun choices(setting: Setting): Array<String> = when (setting) {
+    is Setting.Choice -> setting.options.map { it.second }
+    is Setting.Custom -> Translator.entries.flatMap { it.options }.flatMap { listOf(it.label, it.variable) }
+    else -> emptyList()
+}.toTypedArray()
 
 private fun versions(kind: String, installed: List<Component>, fresh: Set<String>): List<Pair<String, String>> = buildList {
     add("" to tr("Automatique"))
@@ -164,7 +187,7 @@ private fun VolumeChoice(model: AppModel, selected: String, onSelect: (String) -
 }
 
 @Composable
-private fun TextSetting(saved: String, isSingleLine: Boolean, onSave: (String) -> Unit) {
+internal fun TextSetting(saved: String, isSingleLine: Boolean, onSave: (String) -> Unit) {
     var text by remember(saved) { mutableStateOf(saved) }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Field(text, { text = it }, Modifier.weight(1f), isSingleLine = isSingleLine)

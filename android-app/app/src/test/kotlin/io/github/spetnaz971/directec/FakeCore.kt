@@ -63,6 +63,12 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     private fun answer(method: String, body: JsonObject): JsonElement? = when (method) {
         "components/list" -> JsonArray(parts.toList())
         "modules/list" -> parse(File("../../third_party/manifests/windows-modules.json").readText()).jsonObject["modules"]
+        "translation/presets" -> parse(
+            """[{"preset":"extreme","tuning":{"fex":{"FEX_TSOENABLED":"0"},"box64":{"BOX64_DYNAREC_BIGBLOCK":"3"}}},
+                {"preset":"performance","tuning":{"fex":{"FEX_TSOENABLED":"1"},"box64":{}}},
+                {"preset":"stable","tuning":{"fex":{"FEX_TSOENABLED":"1","FEX_DISKCACHE":"1"},"box64":{"BOX64_DYNAREC_BIGBLOCK":"1"}}},
+                {"preset":"compatible","tuning":{"fex":{"FEX_MULTIBLOCK":"0"},"box64":{}}}]""",
+        )
         "components/install" -> {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
             component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
@@ -190,7 +196,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         val chosen = parse(
             """{"power_mode":"balanced","fps_cap":0,"width":0,"height":0,"render_scale":100,"vram_limit_mb":8192,
                 "ubwc":"auto","bcn_mode":"auto","shader_delivery":true,"shader_cache_mb":512,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
-                "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_env":{},"gpu_driver":"",
+                "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_base":"stable","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
                 "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",
         ).jsonObject

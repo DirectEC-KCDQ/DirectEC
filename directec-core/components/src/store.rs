@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-use crate::archive::{extract, sha256_file, Limits};
-use crate::{authors, modules, Error, Kind, PackageInfo, Result};
+use crate::archive::{sha256_file, Limits};
+use crate::opening::{open, Opened};
+use crate::{Error, Kind, PackageInfo, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const RECEIPT: &str = "directec.json";
 const STAGING: &str = ".staging";
-const BARE_DRIVER: &str = "vulkan.so";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Component {
@@ -26,6 +25,7 @@ pub struct Component {
 pub struct InstallRequest<'a> {
     pub archive: &'a Path,
     pub expected_sha256: Option<&'a str>,
+    pub name: Option<&'a str>,
     pub label: Option<&'a str>,
     pub kind_hint: Option<Kind>,
 }
@@ -84,9 +84,7 @@ impl Store {
         }
         fs::create_dir_all(&staging)?;
         let result = self.unpack_and_register(request, &sha256, &staging, progress);
-        if staging.exists() {
-            fs::remove_dir_all(&staging)?;
-        }
+        fs::remove_dir_all(&staging)?;
         result
     }
 
@@ -94,49 +92,22 @@ impl Store {
         &self,
         request: &InstallRequest<'_>,
         sha256: &str,
-        staging: &Path,
+        work: &Path,
         progress: &mut dyn FnMut(Progress) -> bool,
     ) -> Result<Component> {
-        let mut unpacked = 0;
-        let mut reported = 0;
-        let mut on_bytes = |bytes| {
-            unpacked = bytes;
-            if bytes - reported >= 4 << 20 {
-                reported = bytes;
-                progress(Progress::Unpacking { bytes })
-            } else {
-                true
-            }
-        };
-        let info = match magic(request.archive)? {
-            [0x7F, b'E', b'L', b'F'] => {
-                unpacked = fs::copy(request.archive, staging.join(BARE_DRIVER))?;
-                Some(bare_driver(&staging.join(BARE_DRIVER), sha256)?)
-            }
-            [b'M', b'Z', ..] => {
-                let info = modules::unpack(request.archive, staging, self.limits, &mut on_bytes)?;
-                unpacked = info.files.iter().try_fold(0, |sum, file| {
-                    fs::metadata(staging.join(&file.source)).map(|m| sum + m.len())
-                })?;
-                Some(info)
-            }
-            _ => {
-                extract(request.archive, staging, self.limits, &mut on_bytes)?;
-                None
-            }
-        };
+        let opened = open(request, sha256, work, self.limits, progress)?;
         if !progress(Progress::Finishing) {
             return Err(Error::Cancelled);
         }
-
-        let mut info = match info {
-            Some(info) => info,
-            None => read_metadata(staging, request.kind_hint)?,
-        };
+        let Opened {
+            folder,
+            mut info,
+            bytes,
+        } = opened;
         if let Some(label) = request.label {
             info.version = label.to_owned();
         }
-        check_files(staging, &info)?;
+        check_files(&folder, &info)?;
 
         let id = slugify(&info.version);
         let destination = self.root.join(info.kind.slug()).join(&id);
@@ -144,13 +115,13 @@ impl Store {
             id,
             info,
             sha256: sha256.to_owned(),
-            unpacked_bytes: unpacked,
+            unpacked_bytes: bytes,
             imported: request.expected_sha256.is_none(),
             path: destination.clone(),
         };
         let receipt =
             serde_json::to_vec_pretty(&component).map_err(|e| Error::BadMetadata(e.to_string()))?;
-        fs::write(staging.join(RECEIPT), receipt)?;
+        fs::write(folder.join(RECEIPT), receipt)?;
 
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)?;
@@ -158,7 +129,7 @@ impl Store {
         if destination.exists() {
             fs::remove_dir_all(&destination)?;
         }
-        fs::rename(staging, &destination)?;
+        fs::rename(folder, &destination)?;
         Ok(component)
     }
 
@@ -198,63 +169,6 @@ fn read_receipt(directory: &Path) -> Option<Component> {
     let mut component: Component = serde_json::from_slice(&bytes).ok()?;
     component.path = directory.to_path_buf();
     Some(component)
-}
-
-fn magic(path: &Path) -> Result<[u8; 4]> {
-    let mut magic = Vec::new();
-    fs::File::open(path)?.take(4).read_to_end(&mut magic)?;
-    magic.resize(4, 0);
-    Ok([magic[0], magic[1], magic[2], magic[3]])
-}
-
-fn bare_driver(library: &Path, sha256: &str) -> Result<PackageInfo> {
-    const HEADER: [u8; 6] = *b"\x7fELF\x02\x01";
-    const AARCH64: [u8; 2] = 183u16.to_le_bytes();
-    let bytes = fs::read(library)?;
-    let is_arm64 = bytes.starts_with(&HEADER) && bytes.get(18..20) == Some(&AARCH64[..]);
-    let has = |name: &[u8]| bytes.windows(name.len()).any(|part| part == name);
-    if !is_arm64 || !has(b"\0HMI\0") || !has(b"vulkan") {
-        return Err(Error::UnsupportedKind("shared library".into()));
-    }
-    Ok(PackageInfo {
-        kind: Kind::GpuDriver,
-        version: format!("driver-{}", &sha256[..8]),
-        description: String::new(),
-        files: Vec::new(),
-        wine: None,
-        library: Some(BARE_DRIVER.into()),
-        min_api: None,
-    })
-}
-
-fn read_metadata(directory: &Path, hint: Option<Kind>) -> Result<PackageInfo> {
-    let read = |name: &str| -> Result<Option<String>> {
-        match fs::read(directory.join(name)) {
-            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.into()),
-        }
-    };
-    if let Some(json) = read("profile.json")? {
-        return PackageInfo::from_wcp_profile(&json);
-    }
-    if let Some(json) = read("meta.json")? {
-        return PackageInfo::from_driver_meta(&json);
-    }
-    match hint {
-        Some(Kind::RuntimeLibs) => Ok(PackageInfo {
-            kind: Kind::RuntimeLibs,
-            version: "runtime-libs".into(),
-            description: String::new(),
-            files: Vec::new(),
-            wine: None,
-            library: None,
-            min_api: None,
-        }),
-        _ => authors::read(directory)?.ok_or_else(|| {
-            Error::BadMetadata("neither metadata nor a layout known to DirectEC".into())
-        }),
-    }
 }
 
 const EGL: &str = "lib/libEGL.so.1";
@@ -315,12 +229,17 @@ mod tests {
     use std::io::Write;
 
     fn package(dir: &Path, name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let files: Vec<_> = files.iter().map(|(n, c)| (*n, c.as_bytes())).collect();
+        package_of(dir, name, &files)
+    }
+
+    fn package_of(dir: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
         let path = dir.join(name);
         let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
         for (file, content) in files {
             zip.start_file(*file, zip::write::SimpleFileOptions::default())
                 .unwrap();
-            zip.write_all(content.as_bytes()).unwrap();
+            zip.write_all(content).unwrap();
         }
         zip.finish().unwrap();
         path
@@ -333,6 +252,7 @@ mod tests {
         InstallRequest {
             archive,
             expected_sha256: None,
+            name: archive.file_name().and_then(|name| name.to_str()),
             label: None,
             kind_hint: None,
         }
@@ -413,6 +333,70 @@ mod tests {
             let result = install("unknown.zip", &unknown);
             assert!(matches!(result, Err(Error::BadMetadata(_))), "{result:?}");
         }
+    }
+
+    #[test]
+    fn a_component_is_found_whatever_is_around_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let install = |name: &str, files: &[(&str, &[u8])]| {
+            let archive = package_of(dir.path(), name, files);
+            let component = store.install(&request(&archive), &mut |_| true)?;
+            for file in &component.info.files {
+                assert!(component.path.join(&file.source).is_file(), "{file:?}");
+            }
+            Ok::<_, Error>((
+                component.info.kind,
+                component.id,
+                component.info.files.len(),
+            ))
+        };
+
+        let windows: [(&str, &[u8]); 3] = [
+            ("system32/d3d11.dll", b"MZ64"),
+            ("system32/DXGI.dll", b"MZ64"),
+            ("syswow64/d3d11.dll", b"MZ32"),
+        ];
+        let expected = (Kind::Dxvk, "dxvk-gplasync-pre-reg-2.4.1-1".to_owned(), 3);
+        let found = install("dxvk-gplasync-pre-reg-2.4.1-1.zip", &windows).unwrap();
+        assert_eq!(found, expected);
+
+        let in_a_folder: [(&str, &[u8]); 4] = [
+            ("DXVK/profile.json", DXVK.as_bytes()),
+            ("DXVK/system32/d3d11.dll", b"MZ"),
+            ("__MACOSX/DXVK/._profile.json", b""),
+            ("read me.txt", b"hello"),
+        ];
+        let found = install("a.zip", &in_a_folder).unwrap();
+        assert_eq!(found, (Kind::Dxvk, "3.2.1-arm64ec".to_owned(), 1));
+
+        let inner = package_of(dir.path(), "inner", &in_a_folder);
+        let inner = fs::read(inner).unwrap();
+        let found = install("b.zip", &[("release/dxvk.wcp", &inner)]).unwrap();
+        assert_eq!(found, (Kind::Dxvk, "3.2.1-arm64ec".to_owned(), 1));
+
+        let fex: [(&str, &[u8]); 3] = [
+            ("libarm64ecfex.dll", b"MZ"),
+            ("libwow64fex.dll", b"MZ"),
+            ("other.dll", b"MZ"),
+        ];
+        let found = install("Fex-20260103.zip", &fex).unwrap();
+        assert_eq!(found, (Kind::Fex, "fex-20260103".to_owned(), 2));
+
+        let driver = [
+            &b"\x7fELF\x02\x01"[..],
+            &[0; 12],
+            &[183, 0],
+            b"\0HMI\0vulkan",
+        ]
+        .concat();
+        let found = install("Turnip 9.zip", &[("lib/vulkan.adreno.so", &driver)]).unwrap();
+        assert_eq!(found, (Kind::GpuDriver, "turnip-9".to_owned(), 0));
+
+        let two: [(&str, &[u8]); 2] = [("a.wcp", &inner), ("b.wcp", &inner)];
+        let result = install("two.zip", &two);
+        assert!(matches!(result, Err(Error::BadMetadata(_))), "{result:?}");
+        assert!(!store.root().join(STAGING).read_dir().unwrap().any(|_| true));
     }
 
     #[test]

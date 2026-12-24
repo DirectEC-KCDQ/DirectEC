@@ -321,6 +321,12 @@ data class AppliedTreatment(
 )
 
 @Serializable
+data class TranslationTuning(val fex: Map<String, String>, val box64: Map<String, String>)
+
+@Serializable
+data class TranslationPreset(val preset: String, val tuning: TranslationTuning)
+
+@Serializable
 data class WindowsModule(
     val id: String,
     val name: String,

@@ -47,7 +47,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `android-bridge` | seen on a phone | unit tests of the JSON requests; the JNI functions start and follow whole sessions on a Redmagic 11 Pro |
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account while that repository is public. It is private for as long as the tests on a phone last, since 2026-12-24. Its example is checked by VERIFY and read by the tests of the application |
 | Wine | tested on the bench | Proton 11 with eighteen patches, built by `wine.yml`; starts the test programs of the bench. `directec7` runs on a phone and is not published yet: the catalogue and the hosted source code are those of `directec5` |
-| FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
+| FEX | hosted | built by `fex.yml` from FEX 2612 with two patches: a division by zero raises its exception, and the compiler of the code cache follows the options of the game. The overflow of a quotient still raises nothing, as in FEX. `fex-2612-directec2` adds that compiler and is not published yet |
 | Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, through its whole performance test |
 
 ## Known gaps
@@ -539,3 +539,16 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-24: OpenGL starts to be prepared: Mesa 26.3.3 with Zink, its OpenGL on Vulkan, compiled for Android and
   changed to use the Vulkan loader of DirectEC and to do without a DRM device. The core and the application know this new kind of
   component. No package yet, and nothing has run on a phone.
+- 2026-12-24: a component is found whatever is around it: a zip that holds a folder, another archive or a driver alone,
+  and packages without a description whose folders are `system32` and `syswow64`, or that only hold the libraries of FEX or
+  Box64. Tried on the PC with the real files of FEX-20260103, Turnip 27 R4 and DXVK GPLAsync 2.4.1, not on the phone yet.
+- 2026-12-24: « Personnalisé », in the translation of the processor, now opens a screen: the options of FEX and Box64
+  by section, over one of the four presets. What the preset already does is not kept. The name of each option was checked in the
+  sources of FEX 2612 and Box64 0.4.2. Those that do nothing for Windows programs are left out: `BOX64_DYNACACHE`,
+  `BOX64_LD_LIBRARY_PATH` and `BOX64_EMULATED_LIBS` among them. They can still be written by hand.
+- 2026-12-24: `FEX_HIDEHYPERVISORBIT` is never applied to a game with an anti-cheat, whatever the player writes.
+- 2026-12-24: the experimental code cache of FEX can be chosen. A game writes which code it met, and the next start of
+  the game translates it first, with the program of FEX for that. It replaces the usual cache, which hides that code from it.
+  The two libraries of `fex-2612-directec2` only differ from those of `directec1` by their date. Unit tests, and a whole session on
+  Linux with a script in the place of FEX: its gain is unknown, and it has not run on a phone.
+- 2026-12-24: the side bar takes 32 % of the screen instead of 30.

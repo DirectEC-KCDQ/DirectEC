@@ -31,6 +31,7 @@ import io.github.spetnaz971.directec.core.ShaderExport
 import io.github.spetnaz971.directec.core.ShaderStatus
 import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.TranslationTuning
 import io.github.spetnaz971.directec.core.Treatment
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.WindowsModule
@@ -126,6 +127,8 @@ sealed interface Screen {
     data class GamePage(val id: String) : Screen
 
     data class Engine(val id: String) : Screen
+
+    data class Translation(val id: String) : Screen
 
     data class Modules(val id: String) : Screen
 
@@ -354,6 +357,10 @@ class AppModel @JvmOverloads constructor(
         open(Screen.GamePage(game.id))
         shelf.dress(game)
     }
+
+    private val presets = viewModelScope.async(start = CoroutineStart.LAZY) { core.translationPresets() }
+
+    suspend fun translationPresets(): Map<String, TranslationTuning> = presets.await()
 
     private val modules = viewModelScope.async(start = CoroutineStart.LAZY) { core.modules() }
 

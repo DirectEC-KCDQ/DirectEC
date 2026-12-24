@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let request = InstallRequest {
             archive: &archive,
             expected_sha256: None,
+            name: archive.file_name().and_then(|name| name.to_str()),
             label: None,
             kind_hint: None,
         };

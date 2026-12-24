@@ -65,6 +65,7 @@ class ContractTest {
     private val questions: List<suspend Core.() -> Unit> = listOf(
         { components() },
         { modules() },
+        { translationPresets() },
         { install("1", "/tmp/a.wcp", "00", "dxvk-3.2.1") },
         { progress("1") },
         { cancel("1") },

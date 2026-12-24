@@ -127,6 +127,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -469,6 +470,92 @@ class ScreensTest {
         waitUntil { compose.onAllNodes(hasText("DirectX 9 (D3DX9)") and isOn()).fetchSemanticsNodes().isNotEmpty() }
         click("DirectX 9 (D3DX9)")
         waitUntil { chosen() == """{"d3dx9":false,"xact":true}""" }
+    }
+
+    @Test
+    fun `the translation of the processor is adjusted option by option`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        fun kept(key: String) = model.library.games.value.first { it.id == dmc.id }.player[key]
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Préréglage"))
+        compose.onAllNodes(hasText("Réglages personnalisés")).assertCountEquals(0)
+        click("Personnalisé")
+        waitUntil { kept("translation_base") == JsonPrimitive("stable") }
+        waitFor("D'après « Stable ». Réglages modifiés : 0.")
+        picture("engine-custom-night")
+        click("Réglages personnalisés")
+        waitFor("FEX traduit ce jeu.")
+        picture("translation-base-night")
+        click("Extrême")
+        waitUntil { kept("translation_base") == JsonPrimitive("extreme") }
+        click("Mémoire")
+        click("Ordre de la mémoire x86")
+        waitUntil { kept("translation_env").toString() == """{"FEX_TSOENABLED":"1"}""" }
+        picture("translation-memory-night")
+        click("Auto")
+        waitUntil { kept("translation_env") == null }
+        click("Blocs de code")
+        waitFor("Taille des blocs")
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement("0")
+        waitFor("Entre 1 et 65536.")
+        compose.onAllNodes(hasText("OK")).assertCountEquals(0)
+        field.performTextReplacement("2500")
+        click("OK")
+        waitUntil { kept("translation_env").toString() == """{"FEX_MAXINST":"2500"}""" }
+        click("Code modifié en cours de jeu")
+        waitFor("Complète (full)")
+        picture("translation-list-night")
+        compose.onAllNodes(hasText("Complète (full)"))[0].performClick()
+        waitUntil { kept("translation_env").toString() == """{"FEX_MAXINST":"2500","FEX_SMCCHECKS":"full"}""" }
+        picture("translation-blocks-night")
+        click("Cache de code")
+        picture("translation-cache-night")
+        click("Processeur")
+        waitFor("Masquer la machine virtuelle")
+        picture("translation-processor-night")
+        click("Avancé")
+        waitFor("Autres variables")
+        picture("translation-advanced-night")
+        compose.onNode(hasText("Box64")).performClick()
+        waitFor("Box64 n'est pas utilisé par ce jeu.")
+        click("Base")
+        waitFor("Réglages modifiés : 0")
+        compose.onNode(hasText("FEX")).performClick()
+        waitFor("Réglages modifiés : 2")
+        click("Tout rétablir")
+        waitUntil { kept("translation_env") == null }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the translation of the processor fits a phone held upright`() {
+        val player = JsonObject(
+            mapOf(
+                "translation_preset" to JsonPrimitive("custom"),
+                "translation_env" to JsonObject(mapOf("FEX_MULTIBLOCK" to JsonPrimitive("0"), "FEX_O0" to JsonPrimitive("1"))),
+            ),
+        )
+        val watched = JsonObject(mapOf("anti_cheats" to JsonArray(listOf(JsonPrimitive("easy-anti-cheat")))))
+        val model = show(FakeCore.ready(), Theme.Day, listOf(dmc.copy(player = player, inspection = watched)))
+        model.open(Screen.Translation(dmc.id))
+        waitFor("Réglages modifiés : 2")
+        picture("translation-base-portrait-day")
+        click("Blocs de code · 1")
+        waitFor("Blocs multiples")
+        picture("translation-blocks-portrait-day")
+        click("Processeur")
+        waitFor("Horloge ajustée")
+        compose.onAllNodes(hasText("Masquer la machine virtuelle")).assertCountEquals(0)
+        click("Avancé · 1")
+        waitFor("FEX_O0=1")
+        click("Box64")
+        waitFor("Partir de")
+        click("Calcul")
+        waitFor("Précision x87")
+        picture("translation-box64-portrait-day")
     }
 
     @Test
@@ -1121,7 +1208,7 @@ class ScreensTest {
         waitFor("Reprendre")
         val bar = compose.onNodeWithTag("sidebar").fetchSemanticsNode().boundsInRoot
         val screen = compose.onNode(isRoot()).fetchSemanticsNode().boundsInRoot
-        assertTrue("${bar.width / screen.width}", bar.width <= screen.width * 0.301f)
+        assertTrue("${bar.width / screen.width}", bar.width in screen.width * 0.32f..screen.width * 0.322f)
         click("Performances")
         picture("sidebar-night")
         show("Protection contre la surchauffe")

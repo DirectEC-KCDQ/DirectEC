@@ -24,6 +24,15 @@ pub enum TranslationPreset {
     Custom,
 }
 
+impl TranslationPreset {
+    pub const NAMED: [Self; 4] = [
+        Self::Extreme,
+        Self::Performance,
+        Self::Stable,
+        Self::Compatible,
+    ];
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PowerMode {
@@ -104,6 +113,7 @@ pub struct Settings {
     pub translator32: Translator,
     pub translator64: Translator,
     pub translation_preset: TranslationPreset,
+    pub translation_base: TranslationPreset,
     pub translation_env: BTreeMap<String, String>,
     pub force_ssbs: Tristate,
 
@@ -148,6 +158,16 @@ pub struct Settings {
     pub language: String,
 }
 
+impl Settings {
+    pub fn translation_start(&self) -> TranslationPreset {
+        match (self.translation_preset, self.translation_base) {
+            (TranslationPreset::Custom, TranslationPreset::Custom) => TranslationPreset::Stable,
+            (TranslationPreset::Custom, base) => base,
+            (preset, _) => preset,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -158,6 +178,7 @@ impl Default for Settings {
             translator32: Translator::Auto,
             translator64: Translator::Auto,
             translation_preset: TranslationPreset::Stable,
+            translation_base: TranslationPreset::Stable,
             translation_env: BTreeMap::new(),
             force_ssbs: Tristate::Auto,
             wine: String::new(),

@@ -37,6 +37,11 @@ sealed interface Setting {
         override val keys = listOf(key)
     }
 
+    class Custom(override val label: String) : Setting {
+        override val keys = CustomTranslation.KEYS
+        override val help = ""
+    }
+
     class Variables(key: String, override val label: String, override val help: String) : Setting {
         override val keys = listOf(key)
     }
@@ -208,12 +213,12 @@ val engineSettings get() = listOf(
         tr("Traduction du processeur"),
         listOf(
             choice(
-                "translation_preset",
+                PRESET,
                 tr("Préréglage"),
                 tr("« Extrême » est le plus rapide, « Compatible » le plus stable."),
-                "extreme" to tr("Extrême"), "performance" to tr("Performance"), "stable" to tr("Stable"),
-                "compatible" to tr("Compatible"), "custom" to tr("Personnalisé"),
+                *translationPresets.toTypedArray(), CUSTOM to tr("Personnalisé"),
             ),
+            Setting.Custom(tr("Réglages personnalisés")),
             choice(
                 "translator32",
                 tr("Moteur 32 bits"),
@@ -225,11 +230,6 @@ val engineSettings get() = listOf(
                 tr("Moteur 64 bits"),
                 tr("Traduit les jeux 64 bits (x86-64)."),
                 "auto" to tr("Automatique"), "fex" to "FEX", "box64" to "Box64EC",
-            ),
-            Setting.Variables(
-                "translation_env",
-                tr("Variables du moteur"),
-                tr("Options de FEX ou de Box64, utilisées par le préréglage Personnalisé."),
             ),
         ),
     ),

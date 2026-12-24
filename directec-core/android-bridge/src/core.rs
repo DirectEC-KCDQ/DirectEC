@@ -4,7 +4,7 @@
 use crate::{doctor, shaders};
 use directec_auto_profiler::{
     find_background, find_cover, find_executables, icon, inspect, product_name, GameReport,
-    Hardware, PeError, ProfileDb, ProfileError, Settings,
+    Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
 };
 use directec_components::{
     Component, Error as ComponentError, InstallRequest, Kind, Progress, Store,
@@ -12,6 +12,7 @@ use directec_components::{
 use directec_epic::Epic;
 use directec_runtime::{
     plan, take_back, LaunchPlan, Layout, Missing, Prefix, Refusal, Replacement, Stack, Target,
+    Tuning,
 };
 use directec_saves::{Error as SaveError, Place, Reason, Vault};
 #[cfg(target_os = "android")]
@@ -299,6 +300,10 @@ impl Core {
         match method {
             "components/list" => answer(self.store.list()?),
             "components/install" => self.install(read(request)?),
+            "translation/presets" => answer(
+                TranslationPreset::NAMED
+                    .map(|preset| json!({ "preset": preset, "tuning": Tuning::of(preset) })),
+            ),
             "modules/list" => answer(directec_components::modules()),
             "components/remove" => {
                 let ComponentId { kind, id } = read(request)?;
@@ -473,6 +478,7 @@ impl Core {
             &InstallRequest {
                 archive: &request.archive,
                 expected_sha256: request.sha256.as_deref(),
+                name: Some(&request.job),
                 label: request.label.as_deref(),
                 kind_hint: request.kind,
             },
@@ -850,6 +856,25 @@ mod tests {
         drop(disk);
         check_page_file(&mut settings);
         assert_eq!(settings.pagefile_folder, "");
+    }
+
+    #[test]
+    fn the_presets_of_the_translation_are_told() {
+        let presets = Fixture::new()
+            .call("translation/presets", json!({}))
+            .unwrap();
+        let names: Vec<_> = presets
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| one["preset"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["extreme", "performance", "stable", "compatible"]);
+        assert_eq!(presets[0]["tuning"]["fex"]["FEX_TSOENABLED"], "0");
+        assert_eq!(
+            presets[3]["tuning"]["box64"]["BOX64_DYNAREC_STRONGMEM"],
+            "3"
+        );
     }
 
     #[test]

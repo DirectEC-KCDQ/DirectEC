@@ -86,7 +86,7 @@ fun SessionOverlay(
 ) {
     Box(Modifier.fillMaxSize()) {
         val message = messageOf(state)
-        val isPreparing = state is SessionState.Active && state.phase == "shaders" && !state.isClosing
+        val isPreparing = state is SessionState.Active && state.phase in setOf("translating", "shaders") && !state.isClosing
         if (message != null) {
             val progress = (state as? SessionState.Active)?.shaders?.takeIf { isPreparing && it.total > 0 }
             val dawn = progress?.let { Dawn.Reaching(it.done / it.total.toFloat()) } ?: Dawn.Travelling
@@ -107,6 +107,7 @@ internal fun messageOf(state: SessionState): String? = when {
     state.isClosing -> tr("Fermeture du jeu…")
     state.phase == "preparing" -> tr("Préparation des composants…")
     state.phase == "booting" -> tr("Premier démarrage de Windows…\nUne seule fois par jeu.")
+    state.phase == "translating" -> tr("Traduction du code du jeu…\nPour une partie plus fluide.")
     state.phase == "shaders" -> tr("Préparation des shaders…\nPour une partie plus fluide.")
     else -> null
 }

@@ -267,7 +267,7 @@ mod tests {
         let stack = select(&installed, &Settings::default()).unwrap();
         assert_eq!(stack.dxvk.unwrap().id, "dxvk-3.2.1-arm64ec");
         assert_eq!(stack.vkd3d.unwrap().id, "vkd3d-proton-3.2-arm64ec");
-        assert_eq!(stack.fex.unwrap().id, "fex-2612-directec1");
+        assert_eq!(stack.fex.unwrap().id, "fex-2612-directec2");
     }
 
     #[test]

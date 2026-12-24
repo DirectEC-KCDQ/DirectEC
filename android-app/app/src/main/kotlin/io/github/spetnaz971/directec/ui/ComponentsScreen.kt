@@ -89,7 +89,7 @@ fun ComponentsScreen(model: AppModel) {
             ScreenTitle(tr("Composants"), onBack = null) {
                 ActionButton(tr("Importer"), { picker.launch(arrayOf("*/*")) }, Modifier.tip(Tip.Components), icon = R.drawable.ic_add)
             }
-            Help(tr("Fichiers acceptés : .wcp, .zip (AdrenoTools), .so pour un pilote graphique, et les archives officielles de DXVK, VKD3D-Proton, D7VK et OptiScaler (.7z)."))
+            Help(tr("Fichiers acceptés : .zip, .wcp, .7z ou .tar pour tous les composants, .so pour un pilote graphique."))
         }
         if (!missing.isNullOrEmpty()) item { SetupPanel(model, missing) }
         item(key = "search") { SearchField(search) { search = it } }

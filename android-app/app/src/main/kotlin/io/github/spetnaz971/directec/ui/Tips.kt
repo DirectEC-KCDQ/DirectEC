@@ -66,7 +66,7 @@ enum class Tip(val lesson: Lesson, private val french: String) {
     ),
     Components(
         Lesson.Discover,
-        "Pilotes, traducteurs et DirectX, en plusieurs versions. Import possible en .zip, .wcp, .tar.zst ou .so.",
+        "Pilotes, traducteurs et DirectX, en plusieurs versions. Import possible en .zip, .wcp, .7z, .tar.zst ou .so.",
     ),
     Doctor(
         Lesson.Discover,

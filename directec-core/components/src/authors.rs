@@ -6,16 +6,25 @@ use crate::{Kind, PackageInfo, Result};
 use std::fs;
 use std::path::Path;
 
-const ARCHITECTURES: [(&str, Target); 3] = [
+const FOLDERS: [(&str, Target); 5] = [
     ("x64", Target::System32),
+    ("system32", Target::System32),
     ("x32", Target::Syswow64),
     ("x86", Target::Syswow64),
+    ("syswow64", Target::Syswow64),
 ];
 
 const SIGNATURES: [(&str, Kind); 3] = [
     ("d3d12.dll", Kind::Vkd3d),
     ("d3d11.dll", Kind::Dxvk),
     ("ddraw.dll", Kind::D7vk),
+];
+
+const TRANSLATORS: [(&str, Kind); 4] = [
+    ("libarm64ecfex.dll", Kind::Fex),
+    ("libwow64fex.dll", Kind::Fex),
+    ("wowbox64.dll", Kind::Wowbox64),
+    ("box64ec.dll", Kind::Box64ec),
 ];
 
 const MONO: [&str; 2] = ["bin/libmono-2.0-x86_64.dll", "support/winemono-support.msi"];
@@ -35,56 +44,52 @@ fn names(folder: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-pub(crate) fn read(directory: &Path) -> Result<Option<PackageInfo>> {
-    if OPTISCALER.iter().all(|f| directory.join(f).is_file()) {
-        return Ok(Some(PackageInfo {
-            kind: Kind::Upscaler,
-            version: "optiscaler".into(),
-            description: String::new(),
-            files: Vec::new(),
-            wine: None,
-            library: Some(OPTISCALER[0].into()),
-            min_api: None,
-        }));
-    }
-    let top = names(directory)?;
-    let [version] = top.as_slice() else {
-        return Ok(None);
-    };
-    let has = |file: &&str| directory.join(version).join(file).is_file();
-    if MONO.iter().all(has) {
-        return Ok(Some(PackageInfo {
-            kind: Kind::Mono,
-            version: version.clone(),
-            description: String::new(),
-            files: Vec::new(),
-            wine: None,
-            library: Some(format!("{version}/{}", MONO[0])),
-            min_api: None,
-        }));
-    }
-    let mut files = Vec::new();
-    for (folder, target) in ARCHITECTURES {
-        let path = directory.join(version).join(folder);
-        if !path.is_dir() {
-            continue;
-        }
-        let libraries = names(&path)?.into_iter().filter(|n| n.ends_with(".dll"));
-        files.extend(libraries.map(|name| FileMapping {
-            source: format!("{version}/{folder}/{name}"),
-            target,
-            name,
-        }));
-    }
-    let has = |library: &str| files.iter().any(|file| file.name == library);
-    let known = SIGNATURES.into_iter().find(|(library, _)| has(library));
-    Ok(known.map(|(_, kind)| PackageInfo {
+pub(crate) fn read(directory: &Path, name: &str) -> Result<Option<PackageInfo>> {
+    let info = |kind, files, library: Option<&str>| PackageInfo {
         kind,
-        version: version.clone(),
+        version: name.to_owned(),
         description: String::new(),
         files,
         wine: None,
-        library: None,
+        library: library.map(str::to_owned),
         min_api: None,
-    }))
+    };
+    let has_all = |files: &[&str]| files.iter().all(|file| directory.join(file).is_file());
+    if has_all(&OPTISCALER) {
+        return Ok(Some(info(Kind::Upscaler, Vec::new(), Some(OPTISCALER[0]))));
+    }
+    if has_all(&MONO) {
+        return Ok(Some(info(Kind::Mono, Vec::new(), Some(MONO[0]))));
+    }
+    let mut files = Vec::new();
+    let mut add = |folder: &str, target, is_wanted: &dyn Fn(&str) -> bool| -> Result<()> {
+        let path = directory.join(folder);
+        if !path.is_dir() {
+            return Ok(());
+        }
+        for found in names(&path)? {
+            let name = found.to_ascii_lowercase();
+            if name.ends_with(".dll") && is_wanted(&name) {
+                let source = format!("{folder}/{found}");
+                files.push(FileMapping {
+                    source: source.trim_start_matches('/').to_owned(),
+                    target,
+                    name,
+                });
+            }
+        }
+        Ok(())
+    };
+    for (folder, target) in FOLDERS {
+        add(folder, target, &|_| true)?;
+    }
+    add("", Target::System32, &|name| {
+        TRANSLATORS.iter().any(|(one, _)| *one == name)
+    })?;
+    let has = |library: &str| files.iter().any(|file| file.name == library);
+    let mut known = SIGNATURES.into_iter().chain(TRANSLATORS);
+    let kind = known
+        .find(|(library, _)| has(library))
+        .map(|(_, kind)| kind);
+    Ok(kind.map(|kind| info(kind, files, None)))
 }

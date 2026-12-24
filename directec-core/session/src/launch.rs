@@ -16,12 +16,14 @@ const TICK: Duration = Duration::from_millis(100);
 const STEAM: &str = "\\steam.exe";
 const STEAM_GAMES: &str = "\\steamapps\\common\\";
 const EPIC: &str = "\\epicgameslauncher.exe";
+const TRANSLATION_LIMIT: Duration = Duration::from_secs(300);
 const EPIC_FAREWELL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Preparing,
     Booting,
+    Translating,
     Shaders,
     Running,
     Closing,
@@ -114,6 +116,7 @@ impl Launch {
             Target::Steam { .. }
             | Target::SteamExit
             | Target::Epic { .. }
+            | Target::CodeCompiler
             | Target::TaskManager
             | Target::Boot => None,
         }
@@ -176,6 +179,10 @@ impl Launch {
         if host.is_cancelled() {
             return Ok(None);
         }
+        self.translate(&plan, host);
+        if host.is_cancelled() {
+            return Ok(None);
+        }
         let _shaders = crate::shaders::prepare(self, &plan, host);
         if host.is_cancelled() {
             return Ok(None);
@@ -206,6 +213,39 @@ impl Launch {
             }
         }
         Ok(exit)
+    }
+
+    fn translate(&self, plan: &LaunchPlan, host: &impl Host) {
+        let Some(cache) = &plan.code_cache else {
+            return;
+        };
+        if let Err(error) = cache.prepare() {
+            host.note(&format!("code cache not ready: {error}"));
+            return;
+        }
+        if !cache.has_news() {
+            return;
+        }
+        host.enter(Phase::Translating);
+        let compiler = match host.start(&self.plan(&Target::CodeCompiler)) {
+            Ok(compiler) => compiler,
+            Err(error) => {
+                host.note(&format!("code not translated: {error}"));
+                return;
+            }
+        };
+        let start = Instant::now();
+        while !host.is_cancelled() && !host.is_impatient() && start.elapsed() < TRANSLATION_LIMIT {
+            if let Some(exit) = compiler.wait(TICK) {
+                host.note(&format!(
+                    "code translated in {} s: {exit:?}",
+                    start.elapsed().as_secs()
+                ));
+                return;
+            }
+        }
+        host.note("code translated in part");
+        host.stop_all();
     }
 
     fn close_steam(&self, host: &impl Host) {

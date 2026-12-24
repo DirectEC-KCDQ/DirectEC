@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,6 +39,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -195,7 +198,7 @@ fun EmojiRow(emoji: Emoji, content: @Composable ColumnScope.() -> Unit) = Row(
 }
 
 @Composable
-fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: String? = null) {
+fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: String? = null, officialName: String? = null) {
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier
@@ -207,11 +210,19 @@ fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: S
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(label, style = MaterialTheme.typography.titleMedium)
+            Label(label, officialName)
             if (help != null) Help(help)
         }
         Toggle(isOn)
     }
+}
+
+@Composable
+fun Label(text: String, officialName: String? = null) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
+) {
+    Text(text, style = MaterialTheme.typography.titleMedium)
+    if (officialName != null) Text(officialName, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable
@@ -282,13 +293,23 @@ fun <T> Ruled(lines: Iterable<T>, line: @Composable (T) -> Unit) {
 }
 
 @Composable
-fun Field(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, minLines: Int = 1, isSingleLine: Boolean = minLines == 1) {
+fun Field(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    minLines: Int = 1,
+    isSingleLine: Boolean = minLines == 1,
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
+    onDone: (() -> Unit)? = null,
+) {
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
     TextField(
         value, onChange, modifier.border(2.dp, if (isFocused) colors.primary else Color.Transparent, shape),
+        keyboardOptions = keyboard, keyboardActions = KeyboardActions(onDone = onDone?.let { { it() } }),
         label = label?.let { { Text(it) } }, singleLine = isSingleLine, minLines = minLines, shape = shape, interactionSource = source,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,
@@ -305,9 +326,13 @@ fun <T> PickRow(
     selected: T?,
     onSelect: (T) -> Unit,
     isNew: (T) -> Boolean = { false },
+    isValueApart: Boolean = false,
+    officialName: String? = null,
 ) {
     var isOpen by remember { mutableStateOf(false) }
     val source = remember { MutableInteractionSource() }
+    val colors = MaterialTheme.colorScheme
+    val value = options.find { it.first == selected }?.second
     Row(
         Modifier
             .fillMaxWidth()
@@ -318,9 +343,10 @@ fun <T> PickRow(
         Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(label, style = MaterialTheme.typography.titleMedium)
-            Help(options.find { it.first == selected }?.second ?: help)
+            Label(label, officialName)
+            Help(if (isValueApart) help else value ?: help)
         }
+        if (isValueApart && value != null) Text(value, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
         if (options.any { isNew(it.first) }) EmojiView(Emoji.New, size = 24.dp)
         Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

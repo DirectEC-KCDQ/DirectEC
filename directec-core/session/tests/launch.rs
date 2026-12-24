@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 #![cfg(target_os = "linux")]
 
-use directec_auto_profiler::{Dlss, GpuFamily, Settings};
+use directec_auto_profiler::{Dlss, GpuFamily, Settings, TranslationPreset};
 use directec_components::{Component, FileMapping, Kind, PackageInfo};
 use directec_direct_debug::Capture;
 use directec_runtime::{EpicGame, LaunchPlan, Layout, Stack, Target};
@@ -265,6 +265,64 @@ fn what_answers_for_dlss_is_only_there_while_the_game_runs() {
     std::fs::write(&files[0], "a mod").unwrap();
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(1)));
     assert_eq!(std::fs::read(&files[0]).unwrap(), b"a mod");
+}
+
+fn with_code_cache(root: &Path) -> Launch {
+    let mut launch = launch(root);
+    let files = ["FEXOfflineCompiler64.exe", "FEXOfflineCompiler32.exe"];
+    let mut fex = launch.stack.wine.clone();
+    fex.id = "fex".into();
+    fex.info.kind = Kind::Fex;
+    fex.path = root.join("fex");
+    std::fs::create_dir_all(&fex.path).unwrap();
+    fex.info.files = files
+        .iter()
+        .map(|name| {
+            std::fs::write(fex.path.join(name), name).unwrap();
+            FileMapping {
+                source: (*name).into(),
+                target: directec_components::Target::System32,
+                name: (*name).into(),
+            }
+        })
+        .collect();
+    launch.stack.fex = Some(fex);
+    launch.settings.translation_preset = TranslationPreset::Custom;
+    launch.settings.translation_env =
+        [("FEX_ENABLECODECACHINGWIP".to_owned(), "1".to_owned())].into();
+    launch
+}
+
+const MEET_CODE: &str = r#"folder=$(printf %s "${FEX_APP_CACHE_LOCATION#Z:}" | /usr/bin/tr '\\' /)
+[ "$FEX_ENABLECODECACHINGWIP" = 1 ] && echo code > "${folder}codemap/new/game.exe.1.bin""#;
+
+#[test]
+fn the_code_met_by_a_game_is_translated_before_the_next_one() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_code_cache(root.path());
+    let host = FakeHost::new(BOOT, MEET_CODE);
+    launch.run(&host).unwrap();
+    let log = host.log();
+    assert!(!log.contains(&"Translating".to_owned()), "{log:?}");
+
+    let host = FakeHost::new(BOOT, MEET_CODE);
+    launch.run(&host).unwrap();
+    let log = host.log();
+    let start = log.iter().position(|line| line == "Translating").unwrap();
+    assert_eq!(log[start + 1], "FEXOfflineCompiler64.exe process-all");
+    assert!(log[start + 2].starts_with("note: code translated in 0 s"));
+    assert_eq!(log[start + 3..start + 5], ["Running", "G:\\game.exe"]);
+
+    let mut host = FakeHost::new(BOOT, WAIT);
+    host.is_impatient = true;
+    host.cancelled_after.set(20);
+    launch.run(&host).unwrap();
+    let log = host.log();
+    let start = log.iter().position(|line| line == "Translating").unwrap();
+    assert_eq!(
+        log[start + 2..start + 5],
+        ["note: code translated in part", "stop", "Running"]
+    );
 }
 
 fn with_shaders(root: &Path, script: &str) -> Launch {

@@ -83,6 +83,9 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun modules(): List<WindowsModule> = ask("modules/list")
 
+    suspend fun translationPresets(): Map<String, TranslationTuning> =
+        ask<List<TranslationPreset>>("translation/presets").associate { it.preset to it.tuning }
+
     suspend fun install(job: String, archive: String, sha256: String?, label: String?): Component =
         ask("components/install") {
             put("job", job)
