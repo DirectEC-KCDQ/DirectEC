@@ -98,7 +98,7 @@ fun recentDate(seconds: Long, now: Instant = Instant.now(), zone: ZoneId = ZoneI
     if (seconds == 0L) return tr("Date inconnue")
     val moment = Instant.ofEpochSecond(seconds)
     val time = clock.format(moment.atZone(zone))
-    return when (ChronoUnit.DAYS.between(LocalDate.ofInstant(moment, zone), LocalDate.ofInstant(now, zone))) {
+    return when (ChronoUnit.DAYS.between(moment.atZone(zone).toLocalDate(), now.atZone(zone).toLocalDate())) {
         0L -> tr("Aujourd'hui, {0}", time)
         1L -> tr("Hier, {0}", time)
         else -> readableDate(moment, zone)
