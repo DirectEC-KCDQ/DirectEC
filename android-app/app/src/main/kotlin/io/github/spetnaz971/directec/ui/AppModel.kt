@@ -29,8 +29,12 @@ import io.github.spetnaz971.directec.core.SaveCopy
 import io.github.spetnaz971.directec.core.SessionRequest
 import io.github.spetnaz971.directec.core.ShaderExport
 import io.github.spetnaz971.directec.core.ShaderStatus
+import io.github.spetnaz971.directec.core.SignInGuard
+import io.github.spetnaz971.directec.core.SteamApp
+import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.SteamStatus
 import io.github.spetnaz971.directec.core.Texts
+import io.github.spetnaz971.directec.core.TranslationTuning
 import io.github.spetnaz971.directec.core.Treatment
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.WindowsModule
@@ -49,6 +53,7 @@ import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
 import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.News
+import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.STEAM_PREFIX
 import io.github.spetnaz971.directec.data.Setup
@@ -58,6 +63,7 @@ import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Storage
 import io.github.spetnaz971.directec.data.StoreGame
+import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Update
 import io.github.spetnaz971.directec.data.Updates
 import io.github.spetnaz971.directec.data.Volume
@@ -65,6 +71,7 @@ import io.github.spetnaz971.directec.data.changedBy
 import io.github.spetnaz971.directec.data.clearCaches
 import io.github.spetnaz971.directec.data.copyTree
 import io.github.spetnaz971.directec.data.decodePicture
+import io.github.spetnaz971.directec.data.deliver
 import io.github.spetnaz971.directec.data.describePhone
 import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.gameId
@@ -75,6 +82,7 @@ import io.github.spetnaz971.directec.data.pathOfTree
 import io.github.spetnaz971.directec.data.readPicture
 import io.github.spetnaz971.directec.data.readableName
 import io.github.spetnaz971.directec.data.roomOf
+import io.github.spetnaz971.directec.data.steamKey
 import io.github.spetnaz971.directec.data.valueOf
 import io.github.spetnaz971.directec.data.volumesOf
 import io.github.spetnaz971.directec.session.SessionLaunch
@@ -92,6 +100,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -114,6 +124,8 @@ enum class Tab(private val french: String) {
 private const val STEAM_SETUP = "https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe"
 private const val STEAM_CLIENT = "steam-client"
 
+private const val PICTURES_AT_ONCE = 4
+
 private const val EPIC_SETUP =
     "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi"
 private const val EPIC_CLIENT = "epic-client"
@@ -126,6 +138,8 @@ sealed interface Screen {
     data class GamePage(val id: String) : Screen
 
     data class Engine(val id: String) : Screen
+
+    data class Translation(val id: String) : Screen
 
     data class Modules(val id: String) : Screen
 
@@ -155,6 +169,8 @@ sealed interface Screen {
 
     data object Updates : Screen
 
+    data object SteamSignIn : Screen
+
     data class Legal(val text: LegalText) : Screen
 }
 
@@ -178,10 +194,13 @@ class AppModel @JvmOverloads constructor(
     private val store: SteamStore = SteamStore(),
     shaderSource: String = ShaderLibrary.SOURCE,
     feedSource: String = FEED,
+    private val stores: Stores = Stores.of(application),
     decode: (ByteArray) -> Bitmap = ::decodePicture,
 ) : AndroidViewModel(application) {
     private val context get() = getApplication<Application>()
     private val core = Core(application, backend)
+    val steamAccount get() = stores.steam
+    val downloads get() = stores.downloads
     val preferences = Preferences(application)
     val library = Library(File(application.filesDir, "library.json"))
     val setup = Setup(application, core, Catalog.load(application))
@@ -202,6 +221,7 @@ class AppModel @JvmOverloads constructor(
     private val mutableEpic = MutableStateFlow<EpicStatus?>(null)
     private val mutableEpicDownload = MutableStateFlow<Long?>(null)
     private var importJob: Job? = null
+    private var signInJob: Job? = null
 
     val screens: StateFlow<List<Screen>> = mutableScreens.asStateFlow()
     val hardware: StateFlow<Hardware?> = mutableHardware.asStateFlow()
@@ -226,11 +246,28 @@ class AppModel @JvmOverloads constructor(
             refreshEpic().join()
             shelf.dressAll()
         }
+        attempt { steamAccount.open() }
+        viewModelScope.launch {
+            downloads.done.collect {
+                sounds.play(Sound.Done)
+                refreshSteam()
+            }
+        }
     }
 
-    fun open(screen: Screen) = mutableScreens.update { if (screen is Screen.Main) listOf(screen) else it + screen }
+    fun open(screen: Screen) = move { if (screen is Screen.Main) listOf(screen) else it + screen }
 
-    fun back() = mutableScreens.update { if (it.size > 1) it.dropLast(1) else it }
+    fun back() = move { if (it.size > 1) it.dropLast(1) else listOf(Screen.Main(Tab.Games)) }
+
+    fun turnTab(step: Int) {
+        val tab = (screens.value.last() as? Screen.Main)?.tab ?: return
+        open(Screen.Main(Tab.entries[(tab.ordinal + step).mod(Tab.entries.size)]))
+    }
+
+    private fun move(change: (List<Screen>) -> List<Screen>) {
+        mutableScreens.update(change)
+        if (Screen.SteamSignIn !in screens.value) signInJob?.cancel()
+    }
 
     fun dismissNotice() {
         mutableNotice.value = null
@@ -355,6 +392,10 @@ class AppModel @JvmOverloads constructor(
         shelf.dress(game)
     }
 
+    private val presets = viewModelScope.async(start = CoroutineStart.LAZY) { core.translationPresets() }
+
+    suspend fun translationPresets(): Map<String, TranslationTuning> = presets.await()
+
     private val modules = viewModelScope.async(start = CoroutineStart.LAZY) { core.modules() }
 
     suspend fun modules(): List<WindowsModule> = modules.await()
@@ -444,6 +485,7 @@ class AppModel @JvmOverloads constructor(
             return
         }
         setup.starting(core.componentsOf(launch.request))
+        downloads.hold()
         start(launch)
     }
 
@@ -463,7 +505,63 @@ class AppModel @JvmOverloads constructor(
         if (doctorJob?.isActive != true) doctorJob = attempt(work = work)
     }
 
-    fun refreshSteam() = attempt { mutableSteam.value = shelf.syncSteam() }
+    fun refreshSteam() = attempt {
+        val status = shelf.syncSteam()
+        mutableSteam.value = status
+        val isExpected = downloads.list.value.any { it.order == Order.SteamClient }
+        if (status.isInstalled && !status.isComplete && !isExpected) downloads.start(Order.SteamClient)
+    }
+
+    fun signInToSteam(account: String? = null, password: String = "") {
+        val former = signInJob
+        signInJob = attempt(tr("Connexion impossible")) {
+            former?.cancelAndJoin()
+            if (account == null) steamAccount.signIn() else steamAccount.signIn(account, password)
+            signInJob = null
+            if (screens.value.last() == Screen.SteamSignIn) back()
+            refreshSteamGames()
+        }
+    }
+
+    fun confirmSteam(guard: SignInGuard, code: String) = attempt(tr("Connexion impossible")) { steamAccount.confirm(guard, code) }
+
+    fun leaveSteam() = attempt { steamAccount.leave() }
+
+    fun refreshSteamGames() = attempt(tr("Bibliothèque non actualisée")) { steamAccount.refresh(Texts.language) }
+
+    fun download(game: SteamGame, isRepair: Boolean = false) = downloads.start(Order.SteamFiles(game, isRepair))
+
+    fun abandon(order: Order) = attempt(tr("Suppression incomplète")) {
+        downloads.forget(order.key)
+        val isInstalled = mutableSteam.value?.apps.orEmpty().any { steamKey(it.app.id) == order.key }
+        if (order is Order.SteamFiles && !isInstalled) core.removeSteamGame(order.game.id, order.game.folder)
+    }
+
+    fun uninstall(app: SteamApp) = attempt(tr("Suppression incomplète")) {
+        downloads.forget(steamKey(app.id))
+        core.removeSteamGame(app.id, File(app.folder).name)
+        refreshSteam()
+    }
+
+    private val pictures = Semaphore(PICTURES_AT_ONCE)
+
+    suspend fun coverOf(game: SteamGame): File? {
+        val path = game.cover ?: return null
+        val file = File(context.cacheDir, "steam-covers/${game.id}")
+        return pictures.withPermit {
+            if (file.exists()) return@withPermit file
+            try {
+                val bytes = store.picture("steam/apps/${game.id}/$path") ?: return@withPermit null
+                withContext(Dispatchers.IO) {
+                    file.parentFile?.mkdirs()
+                    file.writeBytes(bytes)
+                }
+                file
+            } catch (_: IOException) {
+                null
+            }
+        }
+    }
 
     fun installSteam(start: (SessionLaunch) -> Unit) = attempt(tr("Steam non installé")) {
         val installer = fetchInstaller(STEAM_SETUP, "steam/SteamSetup.exe", mutableSteamDownload)
@@ -578,10 +676,7 @@ class AppModel @JvmOverloads constructor(
     fun exportSaves(game: Game, copy: SaveCopy, target: Uri) = attempt(tr("Export impossible")) {
         withArchive { archive ->
             core.exportSaves(game.prefix, copy.id, archive.path)
-            withContext(Dispatchers.IO) {
-                val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
-                output.use { archive.inputStream().use { input -> input.copyTo(it) } }
-            }
+            withContext(Dispatchers.IO) { context.contentResolver.deliver(target, archive::inputStream) }
         }
     }
 
@@ -634,10 +729,7 @@ class AppModel @JvmOverloads constructor(
             val exported = core.exportShaders(
                 sessionOf(game), game.name, "Android ${Build.VERSION.RELEASE}", work.path, archive.path,
             )
-            withContext(Dispatchers.IO) {
-                val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
-                output.use { archive.inputStream().use { input -> input.copyTo(it) } }
-            }
+            withContext(Dispatchers.IO) { context.contentResolver.deliver(target, archive::inputStream) }
             then(exported)
         }
     }
@@ -658,6 +750,7 @@ class AppModel @JvmOverloads constructor(
     }
 
     fun ended(outcome: SessionOutcome?) = attempt {
+        downloads.release()
         setup.ended(outcome?.hasRun == true)
         val played = library.games.value.let { games -> games.find { it.id == outcome?.gameId } ?: games.firstOrNull() }
         if (outcome?.gameId != STEAM_CLIENT && outcome?.gameId != EPIC_CLIENT) played?.let { core.keepSaves(it.prefix, it.ownFolder) }
@@ -732,10 +825,7 @@ class AppModel @JvmOverloads constructor(
     fun importCapture(picture: Uri, then: (Capture) -> Unit) = attempt(tr("Image refusée")) { then(importCapture(context, picture)) }
 
     fun export(text: String, target: Uri) = attempt(tr("Export impossible")) {
-        withContext(Dispatchers.IO) {
-            val output = context.contentResolver.openOutputStream(target) ?: throw IOException("unwritable file")
-            output.bufferedWriter().use { it.write(text) }
-        }
+        withContext(Dispatchers.IO) { context.contentResolver.deliver(target) { text.byteInputStream() } }
     }
 
     override fun onCleared() = sounds.release()

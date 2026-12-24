@@ -4,31 +4,42 @@ package io.github.spetnaz971.directec.ui
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.core.SteamApp
 import io.github.spetnaz971.directec.core.SteamEntry
+import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.SteamSpeed
+import io.github.spetnaz971.directec.data.steamKey
 import io.github.spetnaz971.directec.session.SessionLaunch
 
 fun cloudLabel(state: String): Pair<String, Boolean>? = when (state) {
@@ -45,15 +56,17 @@ fun cloudLabel(state: String): Pair<String, Boolean>? = when (state) {
 internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: LazyListScope.() -> Unit) {
     val steam by model.steam.collectAsStateWithLifecycle()
     val games by model.library.games.collectAsStateWithLifecycle()
+    val owned by model.steamAccount.games.collectAsStateWithLifecycle()
+    val downloads by model.downloads.list.collectAsStateWithLifecycle()
+    val searched = rememberTextFieldState()
+    val search = searched.content
     LaunchedEffect(Unit) { model.refreshSteam() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         header()
         val status = steam ?: return@LazyColumn
-        if (!status.isInstalled) {
-            item { InstallSteam(model, start) }
-            return@LazyColumn
-        }
-        item {
+        val byKey = downloads.associateBy { it.order.key }
+        if (!status.isInstalled) item { InstallSteam(model, start) }
+        if (status.isInstalled) item {
             Panel(Modifier.fillMaxWidth()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Big Picture", { model.openSteam(true, start = start) }, isMain = true, icon = R.drawable.ic_play)
@@ -61,14 +74,33 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
                     ActionButton(tr("Téléchargements"), { model.openSteam(false, "downloads", start) })
                     ActionButton(tr("Boutique"), { model.openSteam(false, "store", start) })
                 }
-                Help(tr("Connexion gérée par Steam. DirectEC n'accède ni au compte, ni au mot de passe."))
+                byKey[Order.SteamClient.key]?.let {
+                    Rule()
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                            Text(tr("Préparation de Steam"), style = MaterialTheme.typography.titleMedium)
+                            DownloadProgress(it.state)
+                        }
+                        DownloadActions(model, it)
+                    }
+                }
+                Help(tr("Au premier lancement, Steam demande aussi ta connexion dans sa fenêtre."))
             }
         }
-        item { SteamOptions(model) }
-        if (status.apps.isEmpty()) item { Text(tr("Les jeux installés depuis Big Picture apparaissent ici et dans « Jeux ».")) }
+        if (status.isInstalled) item { SteamOptions(model) }
+        if (status.isInstalled && status.apps.isEmpty()) item { Text(tr("Les jeux installés apparaissent ici et dans « Jeux ».")) }
         items(status.apps, key = { it.app.id }) { entry ->
-            SteamRow(model, entry, games.find { it.isFromSteam && it.steamApp == entry.app.id })
+            val app = entry.app
+            SteamRow(model, entry, games.find { it.isFromSteam && it.steamApp == app.id }, owned.find { it.id == app.id }, byKey[steamKey(app.id)])
         }
+        item(key = "account") { SteamAccountPanel(model) }
+        val present = status.apps.map { it.app.id }.toSet()
+        val others = owned.filter { it.id !in present && it.folder.isNotEmpty() }
+        val found = others.filter { isFound(search, it.name) }.sortedBy { steamKey(it.id) !in byKey }
+        if (others.isNotEmpty()) item(key = "library") { Text(tr("Bibliothèque"), style = MaterialTheme.typography.titleLarge) }
+        if (others.size >= LONG_LIST) item(key = "search") { SearchField(searched) }
+        if (others.isNotEmpty() && found.isEmpty()) item(key = "nothing") { NothingFound(search) }
+        items(found, key = { steamKey(it.id) }) { game -> OwnedRow(model, game, byKey[steamKey(game.id)]) }
     }
 }
 
@@ -113,26 +145,47 @@ internal fun InstallStore(title: String, text: String, received: Long?, @Drawabl
         Help(help)
     }
 
+private val NARROW = 440.dp
+
 @Composable
-private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?) = Panel(Modifier.fillMaxWidth()) {
+private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?, owned: SteamGame?, download: Download?) = Panel(Modifier.fillMaxWidth()) {
     val app = entry.app
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        FileCover(model.covers, app.name, entry.picture, Modifier.width(56.dp).aspectRatio(COVER_RATIO).clip(MaterialTheme.shapes.small))
-        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-            Text(app.name, style = MaterialTheme.typography.titleMedium)
-            if (app.isInstalled) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    cloudLabel(app.cloud)?.let { (label, isWarning) -> Badge(label, isWarning) }
-                    app.achievements?.let { Badge(tr("{0}/{1} succès", it.unlocked, it.total)) }
-                }
-                Help(readableSize(app.bytes))
-            } else if (app.bytesToDownload > 0) {
-                Help(tr("{0} sur {1}, à finir dans Steam", readableSize(app.bytesDownloaded), readableSize(app.bytesToDownload)))
-                ProgressLine(app.bytesDownloaded.toFloat() / app.bytesToDownload)
-            } else {
-                Help(tr("À finir d'installer dans Steam"))
+    var isManaged by rememberSaveable { mutableStateOf(false) }
+    if (isManaged) SteamGameDialog(model, app, owned) { isManaged = false }
+    val actions = @Composable {
+        if (game != null) ActionButton(tr("Ouvrir"), { model.open(Screen.GamePage(game.id)) })
+        if (app.isInstalled) IconAction(R.drawable.ic_options, tr("Gérer {0}", app.name), { isManaged = true })
+    }
+    BoxWithConstraints {
+        val isNarrow = maxWidth < NARROW
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            FileCover(model.covers, app.name, entry.picture, Modifier.width(56.dp).aspectRatio(COVER_RATIO).clip(MaterialTheme.shapes.small))
+            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                Text(app.name, style = MaterialTheme.typography.titleMedium)
+                if (download != null) DownloadProgress(download.state) else SteamFacts(app, owned)
+                if (download == null && isNarrow) Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(12.dp)) { actions() }
+            }
+            when {
+                download != null -> DownloadActions(model, download)
+                !isNarrow -> actions()
             }
         }
-        if (game != null) ActionButton(tr("Ouvrir"), { model.open(Screen.GamePage(game.id)) })
+    }
+}
+
+@Composable
+private fun SteamFacts(app: SteamApp, owned: SteamGame?) {
+    if (app.isInstalled) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            cloudLabel(app.cloud)?.let { (label, isWarning) -> Badge(label, isWarning) }
+            app.achievements?.let { Badge(tr("{0}/{1} succès", it.unlocked, it.total)) }
+            if (hasUpdate(app, owned)) Badge(tr("Mise à jour disponible"))
+        }
+        Help(readableSize(app.bytes))
+    } else if (app.bytesToDownload > 0) {
+        Help(tr("{0} sur {1}, à finir dans Steam", readableSize(app.bytesDownloaded), readableSize(app.bytesToDownload)))
+        ProgressLine(app.bytesDownloaded.toFloat() / app.bytesToDownload)
+    } else {
+        Help(tr("À finir d'installer dans Steam"))
     }
 }

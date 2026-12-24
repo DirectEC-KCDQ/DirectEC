@@ -24,6 +24,14 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     var achievements = "null"
 
     var steamSpeed: String? = null
+
+    val signInSteps = ArrayDeque<String>()
+    var steamGames = "[]"
+
+    var download: (JsonObject) -> String? = { null }
+    var progress = "null"
+
+    val refusals = mutableMapOf<String, String>()
     var hasNewSaves = false
     var caches = 1_350_000_000L
     val saves = mutableListOf<JsonElement>()
@@ -51,10 +59,25 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     var others: String? = null
     var fit = "same"
 
-    @Synchronized
     override fun call(method: String, request: String): String {
-        calls += method
         val body = json.parseToJsonElement(request).jsonObject
+        if (method == "steam/install" || method == "steam/client") {
+            val refusal = synchronized(this) {
+                calls += method
+                refusals[method]
+            }
+            return when (val code = refusal ?: download(body)) {
+                null -> """{"ok":null}"""
+                else -> """{"error":{"code":"$code","detail":""}}"""
+            }
+        }
+        return call(method, body)
+    }
+
+    @Synchronized
+    private fun call(method: String, body: JsonObject): String {
+        calls += method
+        refusals[method]?.let { return """{"error":{"code":"$it","detail":""}}""" }
         val answer = answer(method, body)
             ?: return """{"error":{"code":"unknown-method","detail":"$method"}}"""
         return buildJsonObject { put("ok", answer) }.toString()
@@ -63,6 +86,12 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     private fun answer(method: String, body: JsonObject): JsonElement? = when (method) {
         "components/list" -> JsonArray(parts.toList())
         "modules/list" -> parse(File("../../third_party/manifests/windows-modules.json").readText()).jsonObject["modules"]
+        "translation/presets" -> parse(
+            """[{"preset":"extreme","tuning":{"fex":{"FEX_TSOENABLED":"0"},"box64":{"BOX64_DYNAREC_BIGBLOCK":"3"}}},
+                {"preset":"performance","tuning":{"fex":{"FEX_TSOENABLED":"1"},"box64":{}}},
+                {"preset":"stable","tuning":{"fex":{"FEX_TSOENABLED":"1","FEX_DISKCACHE":"1"},"box64":{"BOX64_DYNAREC_BIGBLOCK":"1"}}},
+                {"preset":"compatible","tuning":{"fex":{"FEX_MULTIBLOCK":"0"},"box64":{}}}]""",
+        )
         "components/install" -> {
             val label = body["label"]?.takeIf { it is JsonPrimitive && it.isString }?.jsonPrimitive?.content
             component(label ?: "runtime-libs-1", if (label == null) "runtime-libs" else "dxvk").also { parts += it }
@@ -76,7 +105,8 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             JsonArray(chosen)
         }
         "components/remove" -> parts.removeAll { it.jsonObject["id"] == body["id"] }.let { JsonNull }
-        "jobs/progress", "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
+        "jobs/cancel", "games/forget", "games/clear-cache" -> JsonPrimitive(null as String?)
+        "jobs/progress" -> parse(progress)
         "hardware/probe" -> parse(
             """{"page_size":4096,"cpu_features":["asimd"],"gpu":"Adreno (TM) 840","vulkan":"1.4.295","bc_textures":true,"driver":"Qualcomm Technologies Inc. Adreno Vulkan Driver 0.842.44",
                 "direct3d":[{"version":"10","works":true,"level":"10_1","missing":[]},{"version":"11","works":true,"level":"11_1","missing":[]},
@@ -122,6 +152,13 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         )
         "steam/status" -> parse(steam)
         "epic/status" -> parse(epic)
+        "steam/sign-in" -> {
+            val isPassword = body.getValue("way").jsonPrimitive.content == "password"
+            parse(if (isPassword) """{"address":null,"code":null,"guards":$GUARDS,"interval":1}""" else """{"address":"$ADDRESS","code":$CODE,"guards":[],"interval":1}""")
+        }
+        "steam/sign-in-state" -> parse(signInSteps.removeFirstOrNull() ?: """{"address":"$ADDRESS","code":$CODE,"is_seen":false}""")
+        "steam/sign-in-code", "steam/sign-in-end", "steam/remove" -> JsonNull
+        "steam/games" -> parse(steamGames)
         "steam/speed" -> JsonNull.also { steamSpeed = body["speed"]?.jsonPrimitive?.content }
         "steam/achievements" -> parse(achievements)
         "saves/list" -> JsonArray(saves.toList())
@@ -190,7 +227,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         val chosen = parse(
             """{"power_mode":"balanced","fps_cap":0,"width":0,"height":0,"render_scale":100,"vram_limit_mb":8192,
                 "ubwc":"auto","bcn_mode":"auto","shader_delivery":true,"shader_cache_mb":512,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
-                "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_env":{},"gpu_driver":"",
+                "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_base":"stable","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
                 "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",
         ).jsonObject
@@ -213,6 +250,23 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     }
 
     companion object {
+        private const val ADDRESS = "https://s.team/q/1/1234567890"
+        private const val GUARDS = """[{"kind":"email","detail":"example.com"},{"kind":"approval","detail":""}]"""
+
+        private val CODE = JsonArray(
+            List(33) { y -> JsonPrimitive(String(CharArray(33) { x -> if (isDark(x, y)) '1' else '0' })) },
+        )
+
+        private fun isDark(x: Int, y: Int): Boolean {
+            for ((left, top) in listOf(0 to 0, 26 to 0, 0 to 26)) {
+                val (a, b) = x - left to y - top
+                if (a in -1..7 && b in -1..7) {
+                    return a in 0..6 && b in 0..6 && (a == 0 || a == 6 || b == 0 || b == 6 || (a in 2..4 && b in 2..4))
+                }
+            }
+            return (x * 7 + y * 13 + x * y) % 5 < 2
+        }
+
         fun parse(text: String): JsonElement = json.parseToJsonElement(text)
 
         fun component(id: String, kind: String): JsonObject = buildJsonObject {

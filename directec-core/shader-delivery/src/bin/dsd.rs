@@ -7,8 +7,10 @@ use directec_shader_delivery::keyring::Keyring;
 use directec_shader_delivery::manifest::unhex;
 use directec_shader_delivery::pool::Pool;
 use directec_shader_delivery::recipes::shader_code;
+use directec_shader_delivery::Error as DsdError;
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use std::error::Error;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: dsd check <zip> <folder> | dsd add <zip> <library> <contributor> | \
@@ -41,7 +43,26 @@ impl Drop for Work {
     }
 }
 
-fn check(path: &Path, folder: &Path) -> Result<(), Box<dyn Error>> {
+fn fault(error: &DsdError) -> Option<&'static str> {
+    match error {
+        DsdError::UnknownFormat
+        | DsdError::Damaged(_)
+        | DsdError::Missing(_)
+        | DsdError::BadManifest(_)
+        | DsdError::BadArchive(_) => Some("damaged"),
+        DsdError::OtherVersion => Some("version"),
+        DsdError::TooLarge(_) => Some("too-large"),
+        DsdError::Io(error) => match error.kind() {
+            ErrorKind::UnexpectedEof | ErrorKind::InvalidData | ErrorKind::InvalidInput => {
+                Some("damaged")
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn check(path: &Path, folder: &Path) -> Result<(), DsdError> {
     let work = Work::new()?;
     let mut contribution = Contribution::open(path, &work.0)?;
     std::fs::create_dir_all(folder)?;
@@ -49,7 +70,8 @@ fn check(path: &Path, folder: &Path) -> Result<(), Box<dyn Error>> {
     for (index, recipes) in contribution.recipes.iter_mut().enumerate() {
         let keys: Vec<Key> = recipes.keys().collect();
         for key in keys.into_iter().filter(|key| key.kind == Kind::Shader) {
-            let code = shader_code(&recipes.content(key)?).ok_or("unreadable shader")?;
+            let code = shader_code(&recipes.content(key)?)
+                .ok_or_else(|| DsdError::Damaged(key.to_string()))?;
             let bytes: Vec<u8> = code.into_iter().flat_map(u32::to_le_bytes).collect();
             let name = format!("{index}-{:016x}.spv", key.hash);
             std::fs::write(folder.join(name), bytes)?;
@@ -67,7 +89,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments[..] {
-        ["check", path, folder] => check(path.as_ref(), folder.as_ref()),
+        ["check", path, folder] => check(path.as_ref(), folder.as_ref()).map_err(|error| {
+            if let Some(word) = fault(&error) {
+                println!("{word}");
+            }
+            error.into()
+        }),
         ["add", path, library, contributor] => {
             let work = Work::new()?;
             let mut contribution = Contribution::open(path.as_ref(), &work.0.join("in"))?;

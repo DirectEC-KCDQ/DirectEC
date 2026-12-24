@@ -72,6 +72,10 @@ class SteamStore(private val fetch: (String) -> ByteArray = ::fetchPublic) {
         val assets = items.response.items.firstOrNull()?.assets ?: return null
         val name = assets.largeCapsule ?: assets.capsule ?: assets.header ?: return null
         val path = assets.format.replace("\${FILENAME}", name)
+        return picture(path)
+    }
+
+    suspend fun picture(path: String): ByteArray? {
         if (!path.startsWith("steam/apps/") || ".." in path) return null
         return withContext(Dispatchers.IO) { fetch(PICTURES + path) }
     }

@@ -21,6 +21,7 @@ fn plan(program: &Path, arguments: &[&str]) -> LaunchPlan {
         translator32: String::new(),
         translator64: String::new(),
         power: PowerMode::Balanced,
+        code_cache: None,
     }
 }
 

@@ -607,7 +607,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     change = ::change,
                     arrange = ::arrange,
                     await = { awaited = it },
-                    testRumble = { id -> (if (id == null) phoneMotor else controllers.motorOf(id))?.let(vibrations::test) },
+                    testRumble = { vibrations.test(controllers.seats) },
                 ),
             ),
             arranging = if (isArranging) arranging() else null,

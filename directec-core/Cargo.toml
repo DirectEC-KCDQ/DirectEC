@@ -9,6 +9,7 @@ members = [
     "bcn",
     "buffer-protocol",
     "components",
+    "content",
     "cores",
     "direct-debug",
     "direct-doctor",
@@ -26,13 +27,14 @@ members = [
     "shader-delivery",
     "shader-engine",
     "steam",
+    "steam-network",
     "surface-presenter",
     "trampoline",
     "wayland-compositor",
 ]
 
 [workspace.package]
-version = "1.7.0"
+version = "1.8.1"
 edition = "2021"
 rust-version = "1.85"
 license-file = "../LICENSE"

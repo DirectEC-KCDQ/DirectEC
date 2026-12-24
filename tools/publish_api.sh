@@ -23,7 +23,19 @@ fi
 gh api "repos/$repository/releases?per_page=30" > "$work/releases.json"
 rm -rf "$work/api"
 "$python" -B tools/build_api.py --releases "$work/releases.json" "$work/api"
-cp api/README.md "$work/api/README.md"
+cp -R api/repository/. "$work/api"
+mkdir "$work/api/tools"
+cp tools/{dsd_intake.py,fetch_dsd.sh,publish_dsd.sh,build_spirv_val.sh} "$work/api/tools"
+
+field() { "$python" -c 'import json, sys; print(json.load(open("api/repository/dsd.json"))[sys.argv[1]])' "$1" | tr -d '\r'; }
+dsd=$(field file)
+gh release view tools --repo "$repository" > /dev/null 2>&1 ||
+    gh release create tools --repo "$repository" --latest=false --title "Outils" \
+        --notes "Le programme qui vérifie et signe les shaders partagés de DirectEC."
+if ! gh release view tools --repo "$repository" --json assets --jq '.assets[].name' | tr -d '\r' | grep -qxF "$dsd"; then
+    echo "$(field sha256)  $work/tools/$dsd" | sha256sum --check --quiet
+    gh release upload tools "$work/tools/$dsd" --repo "$repository"
+fi
 
 index=$(mktemp -u)
 trap 'rm -f "$index"' EXIT

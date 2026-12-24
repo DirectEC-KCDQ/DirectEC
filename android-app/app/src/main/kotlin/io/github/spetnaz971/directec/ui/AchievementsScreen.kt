@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,7 +86,8 @@ fun AchievementsScreen(model: AppModel, id: String) {
     val game = games.find { it.id == id } ?: return
     val achievements = achievementsOf(model, game)
     var shown by remember { mutableStateOf(Shown.All) }
-    var search by rememberSaveable { mutableStateOf("") }
+    val searched = rememberTextFieldState()
+    val search = searched.content
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle(tr("Succès Steam"), model::back) }
         if (achievements.isNullOrEmpty()) return@LazyColumn
@@ -96,7 +97,7 @@ fun AchievementsScreen(model: AppModel, id: String) {
                 Choice(Shown.entries.map { it to it.label }, shown, { shown = it })
             }
         }
-        if (achievements.size >= LONG_LIST) item(key = "search") { SearchField(search) { search = it } }
+        if (achievements.size >= LONG_LIST) item(key = "search") { SearchField(searched) }
         val found = achievements.filter(shown.holds).filter { it.answers(search) }
         if (found.isEmpty() && search.isNotBlank()) item(key = "nothing") { NothingFound(search) }
         items(found, key = { it.id }) { Panel(Modifier.fillMaxWidth()) { AchievementRow(it) } }

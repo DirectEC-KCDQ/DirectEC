@@ -310,6 +310,59 @@
   ],
   "after": 1
  },
+ "steam/client": {
+  "job": "1"
+ },
+ "steam/games": {
+  "session": {
+   "account": "otter",
+   "token": "token"
+  },
+  "language": "french"
+ },
+ "steam/install": {
+  "job": "1",
+  "session": {
+   "account": "otter",
+   "token": "token"
+  },
+  "language": "french",
+  "game": {
+   "id": 45700,
+   "name": "Devil May Cry 4",
+   "folder": "Devil May Cry 4",
+   "build": 18446744073709,
+   "bought": 1700000000,
+   "cover": "library_600x900.jpg",
+   "depots": [
+    {
+     "id": 45701,
+     "app": 45700,
+     "manifest": 18446744073709551615,
+     "size": 10,
+     "download": 5
+    }
+   ],
+   "bytes": 10
+  },
+  "speed": "slow",
+  "is_repair": true
+ },
+ "steam/remove": {
+  "id": 45700,
+  "folder": "Devil May Cry 4"
+ },
+ "steam/sign-in": {
+  "way": "password",
+  "account": "otter",
+  "password": "secret"
+ },
+ "steam/sign-in-code": {
+  "kind": "email",
+  "code": "ABCDE"
+ },
+ "steam/sign-in-end": {},
+ "steam/sign-in-state": {},
  "steam/speed": {
   "speed": "slow"
  },
@@ -330,5 +383,6 @@
  },
  "tasks/threads": {
   "id": 1
- }
+ },
+ "translation/presets": {}
 }

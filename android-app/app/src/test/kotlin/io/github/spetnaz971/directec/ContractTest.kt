@@ -11,6 +11,8 @@ import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.SessionRequest
+import io.github.spetnaz971.directec.core.SteamGame
+import io.github.spetnaz971.directec.core.StoreSession
 import io.github.spetnaz971.directec.core.Visit
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.data.SteamSpeed
@@ -62,9 +64,16 @@ class ContractTest {
             "apis":["d3d9"],"engine":"unknown","anti_cheats":[],"uses_steam":false,"uses_wmv":false,"redistributables":[]}""",
     ).jsonObject
 
+    private val account = StoreSession("otter", "token")
+    private val owned = json.decodeFromString<SteamGame>(
+        """{"id":45700,"name":"Devil May Cry 4","is_shared":false,"folder":"Devil May Cry 4","build":18446744073709,"bought":1700000000,
+            "cover":"library_600x900.jpg","banner":null,"depots":[{"id":45701,"app":45700,"manifest":18446744073709551615,"size":10,"download":5}],"bytes":10}""",
+    )
+
     private val questions: List<suspend Core.() -> Unit> = listOf(
         { components() },
         { modules() },
+        { translationPresets() },
         { install("1", "/tmp/a.wcp", "00", "dxvk-3.2.1") },
         { progress("1") },
         { cancel("1") },
@@ -76,6 +85,14 @@ class ContractTest {
         { steam() },
         { epic() },
         { setSteamSpeed(SteamSpeed.entries.first()) },
+        { signInToSteam("otter", "secret") },
+        { confirmSteam("email", "ABCDE") },
+        { steamSignIn() },
+        { endSteamSignIn() },
+        { steamGames(account, Language.entries.first()) },
+        { installSteamGame("1", account, owned, Language.entries.first(), SteamSpeed.entries.first(), isRepair = true) },
+        { removeSteamGame(45_700, "Devil May Cry 4") },
+        { installSteamClient("1") },
         { achievements(45_700, Language.entries.first(), 1) },
         { tasks() },
         { threads(1) },

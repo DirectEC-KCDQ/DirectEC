@@ -444,6 +444,7 @@ mod tests {
                 &InstallRequest {
                     archive,
                     expected_sha256: None,
+                    name: None,
                     label: None,
                     kind_hint: None,
                 },
@@ -955,7 +956,12 @@ mod tests {
         f.stack.mono = Some(install(&store, &archive));
         let now = update(&f, &Settings::default());
         assert!(now.needs_boot && !now.is_new);
-        assert!(user(&f).contains(r"\\mono\\wine-mono-10\\wine-mono-10"));
+        let registry = user(&f);
+        let (_, folder) = registry.split_once("\"RuntimePath\"=\"Z:").unwrap();
+        let folder = folder.split_once('"').unwrap().0.replace("\\\\", "/");
+        assert!(folder.contains("/mono/wine-mono-10"), "{folder}");
+        let mono = Path::new(&folder).join("bin/libmono-2.0-x86_64.dll");
+        assert_eq!(fs::read(mono).unwrap(), b"mono");
         boot(&f);
         assert!(!update(&f, &Settings::default()).needs_boot);
 

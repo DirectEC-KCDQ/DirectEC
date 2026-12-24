@@ -5,24 +5,38 @@ package io.github.spetnaz971.directec.ui
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
-import android.view.InputDevice
 import android.view.KeyEvent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoundEffect
+import androidx.compose.ui.platform.SoundEffect
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.Options
+import kotlin.random.Random
 
-enum class Sound(val resource: Int) {
-    Move(R.raw.sound_move),
-    Press(R.raw.sound_press),
+enum class Sound(val resource: Int, val isKey: Boolean = false) {
+    Move(R.raw.sound_move, isKey = true),
+    Touch(R.raw.sound_touch, isKey = true),
+    Press(R.raw.sound_press, isKey = true),
     Alert(R.raw.sound_alert),
     Done(R.raw.sound_done),
 }
 
-private val directions = setOf(
-    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+private val moves = setOf(
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_TAB,
 )
 
-class Sounds(private val context: Context, private val options: () -> Options) {
+private const val VARIATION = 0.04f
+
+class Sounds(private val context: Context, private val options: () -> Options) : SoundEffect {
     private val loaded = mutableSetOf<Int>()
+
+    private var isByPad = false
 
     private val waiting = mutableSetOf<Int>()
     private val made = lazy {
@@ -40,30 +54,70 @@ class Sounds(private val context: Context, private val options: () -> Options) {
     private val pool by made
     private val identifiers by lazy { Sound.entries.associateWith { pool.load(context, it.resource, 1) } }
 
+    fun prepare() {
+        identifiers
+    }
+
+    override fun playClickSound() {
+        if (!isByPad) play(Sound.Touch)
+    }
+
     fun play(sound: Sound) {
         val isOn = options().run {
             when (sound) {
-                Sound.Move, Sound.Alert -> playsSounds
+                Sound.Move, Sound.Touch, Sound.Alert -> playsSounds
                 Sound.Press -> playsPadSounds
                 Sound.Done -> playsDownloadSound
             }
         }
         if (!isOn) return
         val id = identifiers.getValue(sound)
-        if (id in loaded) pool.play(id, 1f, 1f, 1, 0, 1f) else waiting += id
+        when {
+            id in loaded -> pool.play(id, 1f, 1f, 1, 0, if (sound.isKey) 1 + VARIATION * (2 * Random.nextFloat() - 1) else 1f)
+            !sound.isKey -> waiting += id
+        }
     }
 
-    fun soundOf(event: KeyEvent): Sound? {
-        val isPad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
-        return when {
-            event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 -> null
-            KeyEvent.isGamepadButton(event.keyCode) -> Sound.Press
-            isPad && event.keyCode in directions -> Sound.Move
-            else -> null
-        }
+    fun touched() {
+        isByPad = false
+    }
+
+    fun hear(event: KeyEvent): Sound? {
+        isByPad = isOfPad(event)
+        return soundOf(event)?.also(::play)
+    }
+
+    fun soundOf(event: KeyEvent): Sound? = when {
+        event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 -> null
+        KeyEvent.isGamepadButton(event.keyCode) -> Sound.Press
+        event.keyCode in moves -> Sound.Move
+        else -> null
     }
 
     fun release() {
         if (made.isInitialized()) pool.release()
+    }
+}
+
+val LocalSounds = staticCompositionLocalOf<Sounds?> { null }
+
+@Composable
+fun Heard(sounds: Sounds?, content: @Composable () -> Unit) {
+    if (sounds == null) return content()
+    CompositionLocalProvider(LocalSounds provides sounds, LocalSoundEffect provides sounds, content = content)
+}
+
+fun Modifier.listened(sounds: Sounds?): Modifier {
+    if (sounds == null) return this
+    return onPreviewKeyEvent {
+        sounds.hear(it.nativeKeyEvent)
+        false
+    }.pointerInput(sounds) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial)
+                sounds.touched()
+            }
+        }
     }
 }

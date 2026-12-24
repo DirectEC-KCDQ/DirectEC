@@ -59,6 +59,9 @@ def crates() -> list[dict]:
 def crate_text(crate: dict) -> str:
     folder = Path(crate["manifest_path"]).parent
     files = [path for path in sorted(folder.iterdir()) if path.is_file() and path.name.lower().startswith(NAMES)]
+    if not files:
+        copy = f"{crate['license']}-{crate['name']}"
+        return own_text(copy) if (ROOT / "licenses" / f"{copy}.txt").exists() else ""
     mit = [path for path in files if "MIT" in path.name]
     if mit and " AND " not in crate["license"]:
         files = mit

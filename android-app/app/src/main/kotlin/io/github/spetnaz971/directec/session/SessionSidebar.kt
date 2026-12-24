@@ -240,7 +240,7 @@ fun SessionSidebar(state: SidebarState, actions: SessionActions) {
     }
 }
 
-internal const val BAR_SHARE = 0.3f
+internal const val BAR_SHARE = 0.321f
 private const val UPRIGHT_SHARE = 0.75f
 private const val COMFORTABLE_WIDTH = 350f
 private const val SMALLEST_SCALE = 0.7f

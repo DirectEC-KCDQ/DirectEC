@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
+use crate::code_cache::CodeCache;
 use crate::environment::{self, Env};
 use crate::layout::Layout;
 use crate::prefix::HOME;
@@ -130,6 +131,7 @@ pub enum Target {
         #[serde(default)]
         game: Option<EpicGame>,
     },
+    CodeCompiler,
     TaskManager,
     Boot,
 }
@@ -143,6 +145,8 @@ pub struct LaunchPlan {
     pub translator32: String,
     pub translator64: String,
     pub power: PowerMode,
+    #[serde(skip)]
+    pub code_cache: Option<CodeCache>,
 }
 
 const LINKER: &str = "/system/bin/linker64";
@@ -296,14 +300,14 @@ pub fn plan(
     let translated = cache.join("cpu");
     if box32 || box64 {
         environment::box64(
-            settings.translation_preset,
+            settings.translation_start(),
             &text(&translated.join("box64")),
             &mut env,
         );
     }
     if !(box32 && box64) {
         environment::fex(
-            settings.translation_preset,
+            settings.translation_start(),
             &text(&translated.join("fex")),
             &mut env,
         );
@@ -373,6 +377,12 @@ pub fn plan(
         }
     }
 
+    let fex = stack.fex.as_ref().filter(|_| !(box32 && box64));
+    let code_cache = CodeCache::choose(fex, &translated.join("code"), &mut env);
+    if *target == Target::CodeCompiler {
+        CodeCache::quieten(&mut env);
+    }
+
     let mut arguments = vec![text(&wine_unix.join("wine"))];
     let working_directory = target_arguments(target, settings, prefix, &mut arguments);
     LaunchPlan {
@@ -383,6 +393,7 @@ pub fn plan(
         translator32: translator32.into(),
         translator64: translator64.into(),
         power: settings.power_mode,
+        code_cache,
     }
 }
 
@@ -421,7 +432,7 @@ fn target_arguments(
             app_id,
             page,
         } => {
-            arguments.push(STEAM.into());
+            arguments.extend([STEAM.into(), "-no-cef-sandbox".into()]);
             if *big_picture {
                 arguments.push("-gamepadui".into());
             }
@@ -442,6 +453,10 @@ fn target_arguments(
             arguments.extend(split_arguments(&settings.arguments));
             arguments.extend(game.as_ref().map(EpicGame::address));
             drive_c.join("Program Files/Epic Games/Launcher/Portal/Binaries/Win64")
+        }
+        Target::CodeCompiler => {
+            arguments.extend(CodeCache::command());
+            drive_c
         }
         Target::TaskManager => {
             arguments.push("taskmgr.exe".into());
@@ -763,6 +778,27 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_translation_changes_a_preset() {
+        let mut settings = Settings {
+            translation_preset: TranslationPreset::Custom,
+            translation_base: TranslationPreset::Extreme,
+            translation_env: [("FEX_MAXINST".to_owned(), "500".to_owned())].into(),
+            ..Default::default()
+        };
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["FEX_TSOENABLED"], "0");
+        assert_eq!(plan.environment["FEX_MAXINST"], "500");
+
+        settings.translation_env = [("FEX_TSOENABLED".to_owned(), "1".to_owned())].into();
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["FEX_TSOENABLED"], "1");
+
+        settings.translation_preset = TranslationPreset::Extreme;
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.environment["FEX_TSOENABLED"], "0");
+    }
+
+    #[test]
     fn translated_code_is_kept_with_the_caches_of_the_game() {
         let plan = launch(&Settings::default(), &dmc4());
         let folder = &plan.environment["FEX_DISKCACHEPATH"];
@@ -941,10 +977,16 @@ mod tests {
                 page: None,
             },
         );
-        assert_eq!(steam.arguments[2..], ["-gamepadui", "-applaunch", "329050"]);
+        assert_eq!(
+            steam.arguments[2..],
+            ["-no-cef-sandbox", "-gamepadui", "-applaunch", "329050"]
+        );
         let asked = r#"{"type":"steam","big_picture":false,"page":"downloads"}"#;
         let downloads = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
-        assert_eq!(downloads.arguments[2..], ["steam://open/downloads"]);
+        assert_eq!(
+            downloads.arguments[2..],
+            ["-no-cef-sandbox", "steam://open/downloads"]
+        );
         let manager = launch(&Settings::default(), &Target::TaskManager);
         assert_eq!(manager.arguments[1..], ["taskmgr.exe"]);
         let exit = launch(&Settings::default(), &Target::SteamExit);

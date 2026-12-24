@@ -35,8 +35,9 @@ recognised, and everything is then compiled again.
 
 ## The shared library
 
-It is the branch `dsd` of this repository, read without an account from
-`https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC/dsd/`:
+It is the branch `dsd` of [DirectEC-API](https://github.com/DirectEC-KCDQ/DirectEC-API), which is
+public even when this repository is not. It is read without an account from
+`https://raw.githubusercontent.com/DirectEC-KCDQ/DirectEC-API/dsd/`:
 
 - `keys.json`: the keys that may sign the manifests, signed by the root key.
 - `<game>/<version>/<translator>.json`: the signed manifest. Its first line is
@@ -61,24 +62,30 @@ The version of Android is only informative: what counts is the driver, which cha
 it. A manifest older than the last one that was taken is refused.
 
 The application asks once a day for each game whose page is opened, on a network that is
-not metered, and only after the player agreed. It only answers while the repository is
-public.
+not metered, and only after the player agreed.
 
 ## From a player to the library
 
-1. "Envoyer à la bibliothèque" writes a `.zip` and opens the form of a new issue. It holds
-   `dsd.json` (game, chip, driver, version of Android) and the packs.
-2. The workflow `DSD` takes the file. The job `check` has no secret: it refuses accounts
-   younger than 30 days, checks every byte of the archive, and validates each shader with
-   the `spirv-val` of Khronos.
+1. "Envoyer à la bibliothèque" writes a `.zip` and opens the form of a new issue of DirectEC-API.
+   It holds `dsd.json` (game, chip, driver, version of Android) and the packs of the versions of
+   DXVK and VKD3D-Proton in use: those of former versions would only take the room.
+2. The workflow `DSD` takes the last `.zip` of the issue, whatever is written around it. The job
+   `check` has no secret: it refuses accounts younger than 30 days, checks every byte of the
+   archive, and validates each shader with the `spirv-val` of Khronos.
 3. The job `publish` counts the votes, publishes what has three of them, signs, checks the
-   whole library again and replaces the branch. Then it answers in the issue.
+   whole library again and replaces the branch.
+4. The job `answer` explains the result. When the file is missing, damaged, or was not given by
+   GitHub, the issue stays open: its author attaches another one, in an answer or by editing
+   the message, and the workflow starts again.
 
-Issues start workflows of the default branch only: this works once `dsd.yml` is in `main`.
+GitHub does not give workflows the files attached to the issues of a private repository: this
+is why everything happens in the public one. It holds no source code: `api/repository/` and four
+scripts of `tools/`, copied by `tools/publish_api.sh`, and the program `dsd`, which
+`tools/build_dsd.sh` builds. `dsd.json` pins its fingerprint.
 
 ## For the maintainer
 
-- The key is the secret `DSD_SIGNING_KEY` of the repository. Keep a copy elsewhere: GitHub
+- The key is the secret `DSD_SIGNING_KEY` of DirectEC-API. Keep a copy elsewhere: GitHub
   never shows it again.
 - The **root key** never goes on a server: it only signs `keys.json`. The application knows
   its public half, `ROOT` in `shader-delivery/src/keyring.rs`. Without the root, no key can
@@ -89,6 +96,8 @@ Issues start workflows of the default branch only: this works once `dsd.yml` is 
   key in `DSD_SIGNING_KEY`. Push both at once, and change the secret. Applications take the
   list before they use a manifest, a day later at most, and never go back to an older one.
   Votes start again.
+- After a change of the crate `shader-delivery`, run `tools/build_dsd.sh <work folder>/tools`,
+  commit `api/repository/dsd.json`, then publish.
 - `cargo run -p directec-shader-delivery --bin dsd -- verify <folder>` checks a copy of the
   branch.
 - **To remove a game**, for instance when its publisher asks for it: delete its folder and

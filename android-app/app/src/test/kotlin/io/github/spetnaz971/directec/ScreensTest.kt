@@ -20,6 +20,8 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.storage.StorageManager
 import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,11 +36,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -53,6 +59,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -70,6 +77,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.sun.net.httpserver.HttpServer
 import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.data.AchievementNews
@@ -89,9 +97,11 @@ import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.RumbleTarget
+import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
+import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.frameLimits
@@ -117,6 +127,8 @@ import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import io.github.spetnaz971.directec.ui.LegalText
 import io.github.spetnaz971.directec.ui.Screen
+import io.github.spetnaz971.directec.ui.Sound
+import io.github.spetnaz971.directec.ui.Sounds
 import io.github.spetnaz971.directec.ui.Tab
 import io.github.spetnaz971.directec.ui.Tip
 import io.github.spetnaz971.directec.ui.antiCheatNotice
@@ -125,8 +137,13 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.KeyGenerator
 import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -142,10 +159,16 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSoundPool
 import org.robolectric.shadows.StorageVolumeBuilder
 
 private const val LANDSCAPE = "w896dp-h405dp-land-xxhdpi"
 private const val PORTRAIT = "w405dp-h896dp-port-xxhdpi"
+private const val OWNED = """[
+    {"id":367520,"name":"Hollow Knight","folder":"Hollow Knight","build":2,"bytes":7500000000},
+    {"id":504230,"name":"Celeste","folder":"Celeste","build":1,"bytes":27000000000},
+    {"id":1245620,"name":"Elden Ring","folder":"ELDEN RING","build":1,"bytes":50000000000,"is_shared":true}]"""
 
 private const val NOWHERE = "http://127.0.0.1:1/feed.json"
 
@@ -182,7 +205,9 @@ class ScreensTest {
     ): AppModel {
         val application = ApplicationProvider.getApplicationContext<Application>()
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
-        val model = AppModel(application, backend, store, feedSource = feed) {
+        val key = KeyGenerator.getInstance("AES").generateKey()
+        val stores = Stores(application, Core(application, backend), { key })
+        val model = AppModel(application, backend, store, feedSource = feed, stores = stores) {
             BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")
         }
         if (!showsTips) model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
@@ -337,10 +362,10 @@ class ScreensTest {
         model.open(Screen.Engine(dmc.id))
         waitFor("Direct Shaders Delivery")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Échelle de rendu"))
-        for ((name, width, height) in listOf(Triple("1280 × 720", 1280, 720), Triple("Écran", 0, 0))) {
-            click(name)
-            waitUntil { kept() == JsonPrimitive(width) to JsonPrimitive(height) }
-        }
+        click("1280 × 720")
+        waitUntil { kept() == JsonPrimitive(1280) to JsonPrimitive(720) }
+        click("Écran")
+        waitUntil { kept() == null to null }
     }
 
     @Test
@@ -411,21 +436,74 @@ class ScreensTest {
         val list = compose.onNode(hasScrollToNodeAction())
         list.performScrollToNode(hasText("Direct Shaders Delivery"))
         click("Direct Shaders Delivery")
-        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["shader_delivery"].toString() == "false" }
-        waitFor("Auto")
-        click("Auto")
-        waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
+        val player = { model.library.games.value.first { it.id == dmc.id }.player }
+        fun hasNoAuto() = compose.onAllNodes(hasText("Auto")).assertCountEquals(0)
+        waitUntil { player()["shader_delivery"].toString() == "false" }
+        hasNoAuto()
+        click("Direct Shaders Delivery")
+        waitUntil { player().isEmpty() }
         list.performScrollToNode(hasText("Taille du cache de shaders"))
         click("1G")
-        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["shader_cache_mb"].toString() == "1024" }
-        waitFor("Auto")
-        click("Auto")
-        waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
+        waitUntil { player()["shader_cache_mb"].toString() == "1024" }
+        hasNoAuto()
+        click("512M")
+        waitUntil { player().isEmpty() }
         list.performScrollToNode(hasText("Agrandissement de l'image"))
         click("75 %")
-        waitFor("Auto")
-        val player = { model.library.games.value.first { it.id == dmc.id }.player }
         waitUntil { player()["render_scale"].toString() == "75" }
+        hasNoAuto()
+        click("100 %")
+        waitUntil { player().isEmpty() }
+        list.performScrollToNode(hasText("Compression UBWC (Adreno)"))
+        click("Compression UBWC (Adreno)")
+        waitUntil { player()["ubwc"] == JsonPrimitive("off") }
+        click("Compression UBWC (Adreno)")
+        waitUntil { player().isEmpty() }
+    }
+
+    @Test
+    fun `a switch touched twice at once is back where it was`() {
+        val ready = FakeCore.ready()
+        val isStuck = AtomicBoolean()
+        val slow = object : Backend by ready {
+            override fun call(method: String, request: String): String {
+                while (isStuck.get() && method == "games/resolve") Thread.sleep(20)
+                return ready.call(method, request)
+            }
+        }
+        val model = show(slow, Theme.Day, games)
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        val player = { model.library.games.value.first { it.id == dmc.id }.player }
+        isStuck.set(true)
+        try {
+            click("Direct Shaders Delivery")
+            waitUntil { player()["shader_delivery"].toString() == "false" }
+            click("Direct Shaders Delivery")
+            waitUntil { player().isEmpty() }
+        } finally {
+            isStuck.set(false)
+        }
+    }
+
+    @Test
+    fun `DirectEC chooses what depends on the game or on the phone`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        val player = { model.library.games.value.first { it.id == dmc.id }.player }
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Compression UBWC (Adreno)"))
+        click("4 Go")
+        waitUntil { player()["vram_limit_mb"].toString() == "4096" }
+        picture("engine-automatic-night")
+        click("Automatique")
+        waitUntil { player().isEmpty() }
+        list.performScrollToNode(hasText("Moteur 32 bits"))
+        click("Extrême")
+        waitUntil { player()["translation_preset"] == JsonPrimitive("extreme") }
+        waitFor("Auto")
+        picture("engine-preset-night")
         click("Auto")
         waitUntil { player().isEmpty() }
     }
@@ -469,6 +547,139 @@ class ScreensTest {
         waitUntil { compose.onAllNodes(hasText("DirectX 9 (D3DX9)") and isOn()).fetchSemanticsNodes().isNotEmpty() }
         click("DirectX 9 (D3DX9)")
         waitUntil { chosen() == """{"d3dx9":false,"xact":true}""" }
+    }
+
+    @Test
+    fun `variables are added one after the other and removed together`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        fun kept(key: String) = model.library.games.value.first { it.id == dmc.id }.player[key]?.toString()
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        type("variables d'environnement")
+        waitFor("DXVK_HUD=fps")
+        val empty = compose.onNode(hasSetTextAction() and hasText("NOM=valeur"))
+        empty.performTextInput("DXVK_HUD=fps")
+        press("Ajouter")
+        waitUntil { kept("env") == """{"DXVK_HUD":"fps"}""" }
+        empty.performTextInput("WINEDEBUG")
+        empty.performImeAction()
+        waitFor("sans espace dans le nom")
+        empty.performTextInput("=-all")
+        empty.performImeAction()
+        empty.performTextInput("MESA_GLTHREAD=true\nFEX_O0=1\n")
+        empty.performImeAction()
+        val three = """"DXVK_HUD":"fps","WINEDEBUG":"-all","MESA_GLTHREAD":"true""""
+        waitUntil { kept("env") == "{$three,\"FEX_O0\":\"1\"}" }
+        waitFor("Coche les lignes")
+        compose.onNodeWithContentDescription("Supprimer la sélection").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Sélectionner FEX_O0").performClick()
+        waitFor("1 ligne sélectionnée")
+        picture("variables-night")
+        compose.onNodeWithContentDescription("Supprimer la sélection").performClick()
+        waitUntil { kept("env") == "{$three}" }
+        compose.onNode(hasText("DXVK_HUD=fps") and hasSetTextAction()).performTextReplacement("DXVK_HUD=full")
+        press("OK")
+        waitUntil { kept("env") == "{$three}".replace("fps", "full") }
+        for (name in listOf("DXVK_HUD", "WINEDEBUG", "MESA_GLTHREAD")) compose.onNodeWithContentDescription("Sélectionner $name").performClick()
+        waitFor("3 lignes sélectionnées")
+        compose.onNodeWithContentDescription("Supprimer la sélection").performClick()
+        waitUntil { kept("env") == null }
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("bibliothèques")
+        waitFor("celle de Wine")
+        for ((index, line) in listOf("d3d9=n,b", "dinput8=n").withIndex()) {
+            val library = compose.onAllNodes(hasSetTextAction())[index + 1]
+            library.performTextInput(line)
+            library.performImeAction()
+            waitUntil { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == index + 3 }
+        }
+        waitUntil { kept("dll_overrides") == """{"d3d9":"n,b","dinput8":"n"}""" }
+        picture("libraries-night")
+    }
+
+    @Test
+    fun `the translation of the processor is adjusted option by option`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        fun kept(key: String) = model.library.games.value.first { it.id == dmc.id }.player[key]
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        val list = compose.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Préréglage"))
+        compose.onAllNodes(hasText("Réglages personnalisés")).assertCountEquals(0)
+        click("Personnalisé")
+        waitUntil { kept("translation_base") == JsonPrimitive("stable") }
+        waitFor("D'après « Stable ». Réglages modifiés : 0.")
+        picture("engine-custom-night")
+        click("Réglages personnalisés")
+        waitFor("FEX traduit ce jeu.")
+        picture("translation-base-night")
+        click("Extrême")
+        waitUntil { kept("translation_base") == JsonPrimitive("extreme") }
+        click("Mémoire")
+        click("Ordre de la mémoire x86")
+        waitUntil { kept("translation_env").toString() == """{"FEX_TSOENABLED":"1"}""" }
+        picture("translation-memory-night")
+        click("Ordre de la mémoire x86")
+        waitUntil { kept("translation_env") == null }
+        click("Blocs de code")
+        waitFor("Taille des blocs")
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement("0")
+        waitFor("Entre 1 et 65536.")
+        compose.onAllNodes(hasText("OK")).assertCountEquals(0)
+        field.performTextReplacement("2500")
+        click("OK")
+        waitUntil { kept("translation_env").toString() == """{"FEX_MAXINST":"2500"}""" }
+        click("Code modifié en cours de jeu")
+        waitFor("Complète (full)")
+        picture("translation-list-night")
+        compose.onAllNodes(hasText("Complète (full)"))[0].performClick()
+        waitUntil { kept("translation_env").toString() == """{"FEX_MAXINST":"2500","FEX_SMCCHECKS":"full"}""" }
+        picture("translation-blocks-night")
+        click("Cache de code")
+        picture("translation-cache-night")
+        click("Processeur")
+        waitFor("Masquer la machine virtuelle")
+        picture("translation-processor-night")
+        click("Avancé")
+        waitFor("Autres variables")
+        picture("translation-advanced-night")
+        compose.onNode(hasText("Box64")).performClick()
+        waitFor("Box64 n'est pas utilisé par ce jeu.")
+        click("Base")
+        waitFor("Réglages modifiés : 0")
+        compose.onNode(hasText("FEX")).performClick()
+        waitFor("Réglages modifiés : 2")
+        click("Tout rétablir")
+        waitUntil { kept("translation_env") == null }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the translation of the processor fits a phone held upright`() {
+        val player = JsonObject(
+            mapOf(
+                "translation_preset" to JsonPrimitive("custom"),
+                "translation_env" to JsonObject(mapOf("FEX_MULTIBLOCK" to JsonPrimitive("0"), "FEX_O0" to JsonPrimitive("1"))),
+            ),
+        )
+        val watched = JsonObject(mapOf("anti_cheats" to JsonArray(listOf(JsonPrimitive("easy-anti-cheat")))))
+        val model = show(FakeCore.ready(), Theme.Day, listOf(dmc.copy(player = player, inspection = watched)))
+        model.open(Screen.Translation(dmc.id))
+        waitFor("Réglages modifiés : 2")
+        picture("translation-base-portrait-day")
+        click("Blocs de code · 1")
+        waitFor("Blocs multiples")
+        picture("translation-blocks-portrait-day")
+        click("Processeur")
+        waitFor("Horloge ajustée")
+        compose.onAllNodes(hasText("Masquer la machine virtuelle")).assertCountEquals(0)
+        click("Avancé · 1")
+        waitFor("FEX_O0=1")
+        click("Box64")
+        waitFor("Partir de")
+        click("Calcul")
+        waitFor("Précision x87")
+        picture("translation-box64-portrait-day")
     }
 
     @Test
@@ -767,6 +978,139 @@ class ScreensTest {
         waitUntil { !game().isCoverChosen }
     }
 
+    private fun ShadowSoundPool.count(sound: Sound) = getResourcePlaybacks(sound.resource).size
+
+    private fun poolOf(sounds: Sounds): ShadowSoundPool {
+        val made = Sounds::class.java.getDeclaredField("made").apply { isAccessible = true }.get(sounds) as Lazy<*>
+        return Shadow.extract<ShadowSoundPool>(made.value).also { pool ->
+            Sound.entries.forEach { pool.notifyResourceLoaded(it.resource, true) }
+        }
+    }
+
+    @Test
+    fun `each touch in the menus sounds like a key, windows included`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        waitFor("Ajouter des pochettes ?")
+        val pool = poolOf(model.sounds)
+        click("Hollow Knight")
+        waitUntil { pool.count(Sound.Touch) == 1 }
+        val button = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_A, 0, 0, 1, 0, 0, InputDevice.SOURCE_GAMEPAD)
+        assertEquals(Sound.Press, model.sounds.hear(button))
+        model.sounds.playClickSound()
+        assertEquals(1 to 1, pool.count(Sound.Touch) to pool.count(Sound.Press))
+        model.sounds.touched()
+        model.sounds.playClickSound()
+        assertEquals(2, pool.count(Sound.Touch))
+        model.preferences.change { it.copy(playsSounds = false) }
+        model.sounds.playClickSound()
+        assertEquals(2, pool.count(Sound.Touch))
+    }
+
+    @Test
+    fun `the buttons of a window sound too`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.Storage)
+        waitFor("DirectEC et ses jeux")
+        waitUntil { compose.onAllNodes(hasText("Mesure en cours…")).fetchSemanticsNodes().isEmpty() }
+        val pool = poolOf(model.sounds)
+        click("Vider le cache")
+        waitUntil { pool.count(Sound.Touch) == 1 }
+        press("Annuler")
+        waitUntil { pool.count(Sound.Touch) == 2 }
+    }
+
+    @Test
+    fun `the player signs in to Steam with a code or a password`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night)
+        model.open(Screen.SteamSignIn)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Code à scanner"), 5_000)
+        waitFor("jamais gardé")
+        picture("steam-sign-in-night")
+        compose.onNodeWithText("Nom de compte").performTextInput("otter")
+        compose.onNodeWithText("Mot de passe").performTextInput("secret")
+        compose.onNodeWithText("secret").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsPasswordObfuscated, true))
+        click("Se connecter")
+        waitFor("Écris le code reçu par e-mail à example.com.")
+        compose.onNodeWithText("Code").performTextInput("ABCDE")
+        picture("steam-code-night")
+        click("Valider")
+        waitUntil { "steam/sign-in-code" in core.calls }
+        core.steamGames = OWNED
+        core.signInSteps += """{"session":{"account":"otter","token":"token"}}"""
+        waitUntil { model.screens.value.last() != Screen.SteamSignIn }
+        waitUntil { model.steamAccount.games.value.size == 3 }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `leaving the sign-in forgets it`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Day)
+        model.open(Screen.SteamSignIn)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Code à scanner"), 5_000)
+        picture("steam-sign-in-day")
+        model.back()
+        waitUntil { "steam/sign-in-end" in core.calls }
+        assertEquals(SignIn.Out, model.steamAccount.state.value)
+        assertNull(model.notice.value)
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `games of the account are installed, updated and removed`() {
+        val core = FakeCore.ready()
+        core.steam = """{"is_installed":true,"is_complete":true,"program":"/steam/steam.exe","apps":[
+            {"app":{"id":367520,"name":"Hollow Knight","folder":"/steam/Hollow Knight","is_installed":true,"bytes":7500000000,"build":1}}]}"""
+        core.steamGames = OWNED
+        core.signInSteps += """{"session":{"account":"otter","token":"token"}}"""
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Stores))
+        model.signInToSteam()
+        waitUntil { model.steamAccount.games.value.size == 3 }
+        scrollTo("otter")
+
+        val end = CountDownLatch(1)
+        core.download = { end.await(20, TimeUnit.SECONDS).let { null } }
+        core.progress = """{"stage":"downloading","bytes":9000000000,"total":27000000000}"""
+        scrollTo("Celeste")
+        click("Installer")
+        waitFor("sur 27")
+        scrollTo("Bibliothèque")
+        picture("steam-library-night")
+        compose.onNodeWithContentDescription("Pause").performClick()
+        waitFor("En pause")
+        waitUntil { "jobs/cancel" in core.calls }
+        end.countDown()
+        model.abandon(model.downloads.list.value.single().order)
+        waitUntil { "steam/remove" in core.calls && model.downloads.list.value.isEmpty() }
+
+        scrollTo("Mise à jour disponible")
+        compose.onNodeWithContentDescription("Gérer Hollow Knight").performClick()
+        waitFor("Mettre à jour")
+        whole("steam-manage-night")
+        core.download = { null }
+        val installs = core.calls.count { it == "steam/install" }
+        press("Vérifier les fichiers")
+        waitUntil { core.calls.count { it == "steam/install" } == installs + 1 && model.downloads.list.value.isEmpty() }
+    }
+
+    @Test
+    fun `the client of Valve is completed by itself`() {
+        val core = FakeCore.ready()
+        core.steam = """{"is_installed":true,"is_complete":false,"program":"/steam/steam.exe","apps":[]}"""
+        core.refusals["steam/client"] = "io"
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Stores))
+        waitFor("Préparation de Steam")
+        waitUntil { "steam/client" in core.calls }
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Reprendre"), 5_000)
+        core.refusals.clear()
+        core.steam = """{"is_installed":true,"is_complete":true,"program":"/steam/steam.exe","apps":[]}"""
+        compose.onNodeWithContentDescription("Reprendre").performScrollTo().performClick()
+        waitUntil { model.downloads.list.value.isEmpty() }
+    }
+
     @Test
     @Config(qualifiers = PORTRAIT)
     fun `Steam is offered, then shows its games`() {
@@ -774,6 +1118,7 @@ class ScreensTest {
         val model = show(core, Theme.Night)
         model.open(Screen.Main(Tab.Stores))
         waitFor("Installer Steam")
+        waitFor("Ton compte Steam")
         picture("steam-install-night")
         val box = drawn("dmc.png", 600, 900)
         core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[
@@ -1121,7 +1466,7 @@ class ScreensTest {
         waitFor("Reprendre")
         val bar = compose.onNodeWithTag("sidebar").fetchSemanticsNode().boundsInRoot
         val screen = compose.onNode(isRoot()).fetchSemanticsNode().boundsInRoot
-        assertTrue("${bar.width / screen.width}", bar.width <= screen.width * 0.301f)
+        assertTrue("${bar.width / screen.width}", bar.width in screen.width * 0.32f..screen.width * 0.322f)
         click("Performances")
         picture("sidebar-night")
         show("Protection contre la surchauffe")
@@ -1243,7 +1588,7 @@ class ScreensTest {
         var peripherals by mutableStateOf(emptyList<Peripheral>())
         val actions = SessionActions(
             {}, {}, {}, {}, {}, {}, {},
-            ControlActions({ controls = it }, { done += "arrange $it" }, { awaited = it }, { done += "test $it" }),
+            ControlActions({ controls = it }, { done += "arrange $it" }, { awaited = it }, { done += "test" }),
         )
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = false, hud = Hud(), readings = readings,
@@ -1307,13 +1652,24 @@ class ScreensTest {
         waitFor("à associer à « LB »")
         assertEquals(Pad.LEFT_SHOULDER, awaited)
         click("Annuler")
-        click("Tester la manette 1")
-        click("Tester le téléphone")
+        click("Tester la manette")
         click("Les deux")
         waitUntil { controls.rumble == RumbleTarget.Both }
-        click("Aucune")
-        waitUntil { compose.onAllNodes(hasText("Tester le téléphone")).fetchSemanticsNodes().isEmpty() }
-        assertEquals(listOf("arrange null", "arrange RT", "test 4", "test null"), done)
+        click("Tester la manette et le téléphone")
+        controls = controls.copy(rumble = RumbleTarget.Phone)
+        click("Tester le téléphone")
+        controls = controls.copy(rumble = RumbleTarget.Controller)
+        waitFor("Tester la manette")
+        peripherals = peripherals.map { it.copy(vibrates = false) }
+        waitFor("Cette manette ne propose pas de vibrations à Android.")
+        compose.onNodeWithText("Tester la manette").assertIsNotEnabled()
+        peripherals = emptyList()
+        waitFor("Aucune manette connectée.")
+        controls = controls.copy(rumble = RumbleTarget.Auto)
+        click("Tester le téléphone")
+        controls = controls.copy(rumble = RumbleTarget.Off)
+        waitUntil { compose.onAllNodes(hasText("Tester", substring = true)).fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("arrange null", "arrange RT", "test", "test", "test", "test"), done)
     }
 
     @Test

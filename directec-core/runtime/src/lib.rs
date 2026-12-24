@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod caches;
+mod code_cache;
 mod dlss;
 mod environment;
 mod layout;
@@ -15,8 +16,9 @@ mod shaders;
 mod windows;
 
 pub use caches::trim_shaders;
+pub use code_cache::CodeCache;
 pub use dlss::{take_back, Refusal, Replacement};
-pub use environment::power;
+pub use environment::{power, Tuning};
 pub use layout::Layout;
 pub use plan::{plan, split_arguments, EpicGame, LaunchPlan, Stack, SteamPage, Target};
 pub use prefix::{Prefix, PrefixError, PrefixUpdate};

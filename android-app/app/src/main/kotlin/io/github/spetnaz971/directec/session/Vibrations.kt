@@ -46,9 +46,10 @@ class Vibrations(private val phone: Motor?, private val seatOf: (slot: Int) -> S
         }
     }
 
-    fun test(motor: Motor) {
+    fun test(seats: List<Seat>) {
         val full = scaled(FULL)
-        if (full > 0) motor.vibrate(Rumble(full, full), TEST_MS)
+        if (full == 0) return
+        for (motor in seats.ifEmpty { listOf(Seat(null)) }.flatMap(::motorsFor).distinct()) motor.vibrate(Rumble(full, full), TEST_MS)
     }
 
     private fun wanted(): Map<Motor, Rumble> {
@@ -64,13 +65,10 @@ class Vibrations(private val phone: Motor?, private val seatOf: (slot: Int) -> S
         return all
     }
 
-    private fun motorsFor(seat: Seat): List<Motor> = when (target) {
-        RumbleTarget.Auto -> listOfNotNull(seat.motor ?: phone)
-        RumbleTarget.Controller -> listOfNotNull(seat.motor)
-        RumbleTarget.Phone -> listOfNotNull(phone)
-        RumbleTarget.Both -> listOfNotNull(seat.motor, phone)
-        RumbleTarget.Off -> emptyList()
-    }
+    private fun motorsFor(seat: Seat): List<Motor> = listOfNotNull(
+        seat.motor?.takeIf { target.usesController },
+        phone?.takeIf { target.usesPhone(seat.motor != null) },
+    )
 
     private fun scaled(value: Int): Int {
         val scaled = value.coerceIn(0, FULL) / FULL.toFloat() * MAX_AMPLITUDE * strength / 100

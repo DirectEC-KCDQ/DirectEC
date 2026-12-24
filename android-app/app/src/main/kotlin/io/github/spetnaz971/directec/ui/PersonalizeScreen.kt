@@ -84,7 +84,7 @@ private fun Tile(wallpaper: Wallpaper, isChosen: Boolean, onChoose: () -> Unit, 
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
     Column(
-        modifier.focusFrame(source, RoundedCornerShape(18.dp), 1.04f).selectable(isChosen, source, null, role = Role.RadioButton, onClick = onChoose).padding(4.dp),
+        modifier.focusFrame(source, RoundedCornerShape(18.dp), 1.04f).hinted(source, RoundedCornerShape(18.dp)).selectable(isChosen, source, null, role = Role.RadioButton, onClick = onChoose).padding(4.dp),
         Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.fillMaxWidth().height(74.dp).clip(shape)) {

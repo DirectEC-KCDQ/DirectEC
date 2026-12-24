@@ -20,6 +20,8 @@ import io.github.spetnaz971.directec.ui.Sound
 import io.github.spetnaz971.directec.ui.Sounds
 import java.io.File
 import java.net.InetSocketAddress
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -164,16 +166,28 @@ class ParametersTest {
     }
 
     @Test
-    fun `only the keys of a controller are heard`() {
+    fun `buttons and moves are heard, letters are not`() {
         val sounds = Sounds(context) { Options() }
         fun key(code: Int, source: Int, action: Int = KeyEvent.ACTION_DOWN, repeat: Int = 0) =
             sounds.soundOf(KeyEvent(0, 0, action, code, repeat, 0, 1, 0, 0, source))
         assertEquals(Sound.Press, key(KeyEvent.KEYCODE_BUTTON_A, InputDevice.SOURCE_GAMEPAD))
         assertEquals(Sound.Press, key(KeyEvent.KEYCODE_BUTTON_THUMBL, InputDevice.SOURCE_GAMEPAD))
         assertEquals(Sound.Move, key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_JOYSTICK))
-        assertNull(key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_KEYBOARD))
+        assertEquals(Sound.Move, key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_KEYBOARD))
+        assertNull(key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_KEYBOARD, repeat = 1))
         assertNull(key(KeyEvent.KEYCODE_A, InputDevice.SOURCE_KEYBOARD))
         assertNull(key(KeyEvent.KEYCODE_BUTTON_A, InputDevice.SOURCE_GAMEPAD, KeyEvent.ACTION_UP))
         assertNull(key(KeyEvent.KEYCODE_BUTTON_A, InputDevice.SOURCE_GAMEPAD, repeat = 1))
+    }
+
+    @Test
+    fun `the keys of the menus do not last`() {
+        val keys = Sound.entries.filter { it.isKey }
+        assertEquals(listOf(Sound.Move, Sound.Touch, Sound.Press), keys)
+        for (sound in keys) {
+            val file = ByteBuffer.wrap(context.resources.openRawResource(sound.resource).use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
+            val page = (file.limit() - 27 downTo 0).first { file.getInt(it) == 0x5367674F }
+            assertTrue("$sound", file.getLong(page + 6) in 1..4_410)
+        }
     }
 }

@@ -14,12 +14,15 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 directec-auto-profiler = { path = "../auto-profiler" }
 directec-components = { path = "../components" }
+directec-content = { path = "../content" }
 directec-direct-doctor = { path = "../direct-doctor" }
 directec-runtime = { path = "../runtime" }
 directec-saves = { path = "../saves" }
 directec-shader-delivery = { path = "../shader-delivery" }
 directec-epic = { path = "../epic" }
 directec-steam = { path = "../steam" }
+directec-steam-network = { path = "../steam-network" }
+qrcodegen = "1.8"
 serde = { workspace = true }
 serde_json = { workspace = true }
 

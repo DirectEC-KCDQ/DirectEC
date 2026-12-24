@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,7 +112,8 @@ fun ModulesScreen(model: AppModel, id: String) {
     val games by model.library.games.collectAsStateWithLifecycle()
     val game = games.find { it.id == id } ?: return
     val offers = offers(model, game, resolvedSettings(model, game))
-    var search by rememberSaveable { mutableStateOf("") }
+    val searched = rememberTextFieldState()
+    val search = searched.content
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Modules Windows"), model::back) }
         item {
@@ -122,7 +121,7 @@ fun ModulesScreen(model: AppModel, id: String) {
                 tr("{0}. Bibliothèques officielles de Microsoft, pour ce jeu uniquement. Téléchargées chez Microsoft et soumises à sa licence. DirectX, XAudio et XACT partagent un même téléchargement.", game.name),
             )
         }
-        item(key = "search") { SearchField(search) { search = it } }
+        item(key = "search") { SearchField(searched) }
         val found = offers.orEmpty().filter { isFound(search, tr(it.module.name), tr(it.module.note)) }
         val (used, others) = found.sortedByDescending { it.isNew }.partition { it.isNeeded || it.isUsed }
         val present = included.filter { isFound(search, it) }

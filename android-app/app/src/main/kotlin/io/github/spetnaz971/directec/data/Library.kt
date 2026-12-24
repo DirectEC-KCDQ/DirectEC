@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
@@ -38,6 +39,8 @@ data class Game(
     val isFromSteam: Boolean = false,
     val epic: EpicGame? = null,
 ) {
+    val hasAntiCheat: Boolean get() = !(inspection["anti_cheats"] as? JsonArray).isNullOrEmpty()
+
     val isFromStore: Boolean get() = isFromSteam || epic != null
 
     val prefix: String get() = when {

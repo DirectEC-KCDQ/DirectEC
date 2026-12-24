@@ -17,7 +17,7 @@ import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val NEW_ISSUE = "https://github.com/DirectEC-KCDQ/DirectEC/issues/new"
+private const val NEW_ISSUE = "https://github.com/DirectEC-KCDQ/DirectEC-API/issues/new"
 
 private const val LONGEST_ADDRESS = 7_500
 private const val LONGEST_TITLE = 80

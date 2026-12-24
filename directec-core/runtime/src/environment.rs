@@ -5,6 +5,7 @@ use directec_auto_profiler::{
     AudioBackend, BcnMode, FrameGen, PowerMode, Settings, TranslationPreset, Tristate, Upscaler,
 };
 use directec_cores::Power;
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub(crate) type Env = BTreeMap<String, String>;
@@ -15,7 +16,27 @@ fn put(env: &mut Env, pairs: &[(&str, &str)]) {
     }
 }
 
+#[derive(Debug, Default, Serialize)]
+pub struct Tuning {
+    pub fex: Env,
+    pub box64: Env,
+}
+
+impl Tuning {
+    pub fn of(preset: TranslationPreset) -> Self {
+        let mut tuning = Self::default();
+        tune_fex(preset, &mut tuning.fex);
+        tune_box64(preset, &mut tuning.box64);
+        tuning
+    }
+}
+
 pub(crate) fn fex(preset: TranslationPreset, cache: &str, env: &mut Env) {
+    tune_fex(preset, env);
+    env.insert("FEX_DISKCACHEPATH".into(), format!("{cache}/"));
+}
+
+fn tune_fex(preset: TranslationPreset, env: &mut Env) {
     let ordering: &[(&str, &str)] = match preset {
         TranslationPreset::Extreme => &[
             ("FEX_TSOENABLED", "0"),
@@ -57,10 +78,27 @@ pub(crate) fn fex(preset: TranslationPreset, cache: &str, env: &mut Env) {
         "1"
     };
     put(env, &[("FEX_DISKCACHE", disk_cache)]);
-    env.insert("FEX_DISKCACHEPATH".into(), format!("{cache}/"));
 }
 
 pub(crate) fn box64(preset: TranslationPreset, cache: &str, env: &mut Env) {
+    tune_box64(preset, env);
+    let mode = if preset == TranslationPreset::Compatible {
+        "0"
+    } else {
+        "1"
+    };
+    put(
+        env,
+        &[
+            ("BOX64_LOG", "0"),
+            ("BOX64_NOBANNER", "1"),
+            ("BOX64_DYNACACHE", mode),
+            ("BOX64_DYNACACHE_FOLDER", cache),
+        ],
+    );
+}
+
+fn tune_box64(preset: TranslationPreset, env: &mut Env) {
     let tuning: &[(&str, &str)] = match preset {
         TranslationPreset::Extreme => &[
             ("BOX64_DYNAREC_STRONGMEM", "0"),
@@ -96,20 +134,6 @@ pub(crate) fn box64(preset: TranslationPreset, cache: &str, env: &mut Env) {
         TranslationPreset::Custom => &[],
     };
     put(env, tuning);
-    let cache_mode = if preset == TranslationPreset::Compatible {
-        "0"
-    } else {
-        "1"
-    };
-    put(
-        env,
-        &[
-            ("BOX64_LOG", "0"),
-            ("BOX64_NOBANNER", "1"),
-            ("BOX64_DYNACACHE", cache_mode),
-            ("BOX64_DYNACACHE_FOLDER", cache),
-        ],
-    );
 }
 
 pub(crate) fn mesa_size(mb: u32) -> String {

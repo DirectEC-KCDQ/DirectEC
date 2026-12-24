@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,8 +28,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -43,14 +40,15 @@ import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.powerEffects
 import io.github.spetnaz971.directec.data.powerModes
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 @Composable
-fun resolvedSettings(model: AppModel, game: Game): Resolved? {
-    val resolved by produceState<Resolved?>(null, game.player, game.inspection) {
+fun resolvedSettings(model: AppModel, game: Game, player: JsonObject = game.player): Resolved? {
+    val resolved by produceState<Resolved?>(null, player, game.inspection) {
         value = try {
-            model.resolve(game)
+            model.resolve(game.copy(player = player))
         } catch (_: CoreException) {
             null
         }
@@ -109,8 +107,6 @@ private fun Presentation(model: AppModel, game: Game, modifier: Modifier) {
 @Composable
 private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     val resolved = resolvedSettings(model, game)
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { first.requestFocus() }
 
     antiCheatNotice(game)?.let { notice ->
         Panel(Modifier.fillMaxWidth(), tr("Multijoueur bloqué")) {
@@ -122,8 +118,9 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     ActionButton(
         tr("Jouer"),
         { play(game) },
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).focusRequester(first).tip(Tip.Play),
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).tip(Tip.Play),
         isMain = true,
+        isStart = true,
         icon = R.drawable.ic_play,
     )
     Panel(Modifier.fillMaxWidth().tip(Tip.Power)) {
@@ -164,14 +161,14 @@ private fun Management(model: AppModel, game: Game) {
         }
     }
     if (isRenaming) {
-        var name by remember { mutableStateOf(game.name) }
-        AlertDialog(
+        val name = rememberTextFieldState(game.name)
+        Window(
             onDismissRequest = { isRenaming = false },
             title = { Text(tr("Renommer")) },
-            text = { Field(name, { name = it }, label = tr("Nom du jeu")) },
+            text = { Field(name, label = tr("Nom du jeu")) },
             confirmButton = {
                 ActionButton(tr("Enregistrer"), {
-                    model.rename(game, name)
+                    model.rename(game, name.content)
                     isRenaming = false
                 }, isMain = true)
             },
@@ -181,7 +178,7 @@ private fun Management(model: AppModel, game: Game) {
     if (isRemoving) {
         var keepsSaves by remember { mutableStateOf(true) }
         val files = if (game.isCopied) tr("Les fichiers copiés dans DirectEC seront supprimés.") else tr("Le dossier du jeu ne sera pas touché.")
-        AlertDialog(
+        Window(
             onDismissRequest = { isRemoving = false },
             title = { Text(tr("Retirer {0} ?", game.name)) },
             text = {

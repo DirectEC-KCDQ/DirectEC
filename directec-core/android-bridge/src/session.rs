@@ -109,6 +109,7 @@ impl Host for AndroidHost {
         let phase = match phase {
             Phase::Preparing => "preparing",
             Phase::Booting => "booting",
+            Phase::Translating => "translating",
             Phase::Shaders => "shaders",
             Phase::Running => "running",
             Phase::Closing => "closing",

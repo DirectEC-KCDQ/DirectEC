@@ -8,6 +8,8 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+const HIDDEN_HYPERVISOR: &str = "FEX_HIDEHYPERVISORBIT";
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hardware {
@@ -233,8 +235,14 @@ impl ProfileDb {
                 });
             }
         }
+        let mut settings = merge(&Settings::default(), &combined)?.sanitised();
+        if !game.anti_cheats.is_empty() {
+            for variables in [&mut settings.translation_env, &mut settings.env] {
+                variables.remove(HIDDEN_HYPERVISOR);
+            }
+        }
         Ok(Resolved {
-            settings: merge(&Settings::default(), &combined)?.sanitised(),
+            settings,
             decisions,
         })
     }
@@ -252,6 +260,7 @@ fn merge(base: &Settings, changes: &Map<String, Value>) -> Result<Settings, Prof
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::AntiCheat;
     use crate::pe::PeInfo;
     use crate::settings::{BcnMode, TranslationPreset, Translator};
     use ed25519_dalek::{Signer, SigningKey};
@@ -371,6 +380,28 @@ mod tests {
         assert_eq!(announced("Adreno (TM) 840", 23_216), 8192);
         assert_eq!(announced("Mali-G610 MC6", 7_400), 2048);
         assert_eq!(announced("Adreno (TM) 650", 5_500), 2048);
+    }
+
+    #[test]
+    fn nothing_is_hidden_from_an_anti_cheat() {
+        let db = ProfileDb::builtin().unwrap();
+        let variables = r#"{"FEX_HIDEHYPERVISORBIT":"1","FEX_MAXINST":"500"}"#;
+        let player = object(&format!(
+            r#"{{"translation_env":{variables},"env":{variables}}}"#
+        ));
+        let mut game = game(Arch::X64, &[GraphicsApi::D3d11], Engine::Unknown);
+        let resolve = |game: &GameReport| {
+            let settings = db.resolve(game, &redmagic(), &player).unwrap().settings;
+            [settings.translation_env, settings.env]
+        };
+        for variables in resolve(&game) {
+            assert_eq!(variables[HIDDEN_HYPERVISOR], "1");
+        }
+        game.anti_cheats.insert(AntiCheat::EasyAntiCheat);
+        for variables in resolve(&game) {
+            assert!(!variables.contains_key(HIDDEN_HYPERVISOR));
+            assert_eq!(variables["FEX_MAXINST"], "500");
+        }
     }
 
     #[test]

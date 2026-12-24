@@ -6,6 +6,7 @@ import android.system.OsConstants
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
@@ -85,7 +86,11 @@ data class Hardware(
 )
 
 @Serializable
-data class Progress(val stage: String, val bytes: Long)
+data class Progress(
+    val stage: String,
+    val bytes: Long,
+    val total: Long = 0,
+)
 
 @Serializable
 data class Usage(val prefix: Long, val cache: Long)
@@ -107,8 +112,44 @@ data class Artwork(
 )
 
 @Serializable
+data class StoreSession(val account: String, val token: String) {
+    override fun toString() = "StoreSession"
+}
+
+@Serializable
+data class SignInGuard(
+    val kind: String,
+    val detail: String = "",
+)
+
+@Serializable
+data class SignInStep(
+    val address: String? = null,
+    val code: List<String>? = null,
+    val guards: List<SignInGuard> = emptyList(),
+    val interval: Long = 0,
+    @SerialName("is_seen") val isSeen: Boolean = false,
+    val session: StoreSession? = null,
+)
+
+@Serializable
+data class SteamGame(
+    val id: Int,
+    val name: String,
+    @SerialName("is_shared") val isShared: Boolean = false,
+    val folder: String = "",
+    val build: Long = 0,
+    val bought: Long = 0,
+    val cover: String? = null,
+    val banner: String? = null,
+    val depots: JsonArray = JsonArray(emptyList()),
+    val bytes: Long = 0,
+)
+
+@Serializable
 data class SteamStatus(
     @SerialName("is_installed") val isInstalled: Boolean,
+    @SerialName("is_complete") val isComplete: Boolean = true,
     val program: String? = null,
     val apps: List<SteamEntry> = emptyList(),
 )
@@ -126,6 +167,7 @@ data class SteamApp(
     @SerialName("bytes_to_download") val bytesToDownload: Long = 0,
     @SerialName("bytes_downloaded") val bytesDownloaded: Long = 0,
     val cloud: String = "unknown",
+    val build: Long = 0,
     val achievements: AchievementProgress? = null,
 )
 
@@ -319,6 +361,12 @@ data class AppliedTreatment(
     @SerialName("is_tried") val isTried: Boolean = false,
     val files: List<String> = emptyList(),
 )
+
+@Serializable
+data class TranslationTuning(val fex: Map<String, String>, val box64: Map<String, String>)
+
+@Serializable
+data class TranslationPreset(val preset: String, val tuning: TranslationTuning)
 
 @Serializable
 data class WindowsModule(

@@ -83,6 +83,9 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun modules(): List<WindowsModule> = ask("modules/list")
 
+    suspend fun translationPresets(): Map<String, TranslationTuning> =
+        ask<List<TranslationPreset>>("translation/presets").associate { it.preset to it.tuning }
+
     suspend fun install(job: String, archive: String, sha256: String?, label: String?): Component =
         ask("components/install") {
             put("job", job)
@@ -129,6 +132,68 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun setSteamSpeed(speed: SteamSpeed) {
         request("steam/speed", buildJsonObject { put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed)) })
+    }
+
+    suspend fun signInToSteam(): SignInStep = ask("steam/sign-in") { put("way", "application") }
+
+    suspend fun signInToSteam(account: String, password: String): SignInStep = ask("steam/sign-in") {
+        put("way", "password")
+        put("account", account)
+        put("password", password)
+    }
+
+    suspend fun confirmSteam(kind: String, code: String) {
+        request(
+            "steam/sign-in-code",
+            buildJsonObject {
+                put("kind", kind)
+                put("code", code)
+            },
+        )
+    }
+
+    suspend fun steamSignIn(): SignInStep = ask("steam/sign-in-state")
+
+    suspend fun endSteamSignIn() {
+        request("steam/sign-in-end", buildJsonObject {})
+    }
+
+    suspend fun steamGames(session: StoreSession, language: Language): List<SteamGame> = ask("steam/games") {
+        account(session, language)
+    }
+
+    suspend fun installSteamGame(
+        job: String, session: StoreSession, game: SteamGame, language: Language, speed: SteamSpeed, isRepair: Boolean,
+    ) {
+        request(
+            "steam/install",
+            buildJsonObject {
+                put("job", job)
+                account(session, language)
+                put("game", json.encodeToJsonElement(SteamGame.serializer(), game))
+                put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed))
+                put("is_repair", isRepair)
+            },
+        )
+    }
+
+    suspend fun removeSteamGame(id: Int, folder: String) {
+        request(
+            "steam/remove",
+            buildJsonObject {
+                put("id", id)
+                put("folder", folder)
+            },
+        )
+    }
+
+    suspend fun installSteamClient(job: String) {
+        request("steam/client", buildJsonObject { put("job", job) })
+    }
+
+    private fun JsonObjectBuilder.account(session: StoreSession, language: Language) {
+        put("session", json.encodeToJsonElement(StoreSession.serializer(), session))
+        put("language", steamLanguages(language).first())
     }
 
     suspend fun achievements(app: Int, language: Language, after: Long? = null): Achievements? = ask("steam/achievements") {

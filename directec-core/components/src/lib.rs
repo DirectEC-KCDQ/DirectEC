@@ -8,6 +8,7 @@ mod authors;
 mod cabinet;
 mod kind;
 mod modules;
+mod opening;
 mod profile;
 mod store;
 

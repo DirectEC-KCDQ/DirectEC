@@ -7,34 +7,42 @@ import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Task
+import io.github.spetnaz971.directec.core.TranslationTuning
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.messageOf
 import io.github.spetnaz971.directec.core.readAnswer
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.CatalogEntry
+import io.github.spetnaz971.directec.data.CustomTranslation
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
 import io.github.spetnaz971.directec.data.LoadMeter
+import io.github.spetnaz971.directec.data.Setting
 import io.github.spetnaz971.directec.data.TaskOrder
 import io.github.spetnaz971.directec.data.TaskPriority
+import io.github.spetnaz971.directec.data.Translator
 import io.github.spetnaz971.directec.data.componentKinds
 import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.engineSettings
 import io.github.spetnaz971.directec.data.gameId
 import io.github.spetnaz971.directec.data.isPlainName
+import io.github.spetnaz971.directec.data.jsonOf
+import io.github.spetnaz971.directec.data.linesOf
 import io.github.spetnaz971.directec.data.needs
 import io.github.spetnaz971.directec.data.renewals
 import io.github.spetnaz971.directec.data.pathOfDocument
+import io.github.spetnaz971.directec.data.presetChange
 import io.github.spetnaz971.directec.data.readableName
-import io.github.spetnaz971.directec.data.textToVariables
+import io.github.spetnaz971.directec.data.translatorOf
 import io.github.spetnaz971.directec.data.valueOf
-import io.github.spetnaz971.directec.data.variablesToText
+import io.github.spetnaz971.directec.data.variablesOf
 import io.github.spetnaz971.directec.ui.usersOf
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertArrayEquals
@@ -66,9 +74,10 @@ class CoreTest {
             .filter { it.extension == "rs" }
             .flatMap { file -> Regex("""(?:Failure|Self)::new\(\s*"([a-z-]+)"""").findAll(file.readText()) }
             .map { it.groupValues[1] }
+            .plus(Regex("""=> "([a-z-]+)"""").findAll(File(repository, "directec-core/steam-network/src/lib.rs").readText()).map { it.groupValues[1] })
             .filter { it !in setOf("bad-request", "unknown-method", "internal", "bad-profile") }
             .toSet()
-        assertTrue("$codes", codes.size >= 5)
+        assertTrue("$codes", codes.size >= 5 && "wrong-code" in codes)
         for (code in codes + setOf("nothing-to-share", "bad-signature", "bad-shaders")) assertFalse(code, messageOf(Failure(code)).startsWith("Erreur interne"))
     }
 }
@@ -142,9 +151,72 @@ class SettingsTest {
 
     @Test
     fun `variables survive a round trip`() {
-        val value = textToVariables("FEX_TSO=1\n\n  A = b=c \nnothing\n=x")
-        assertEquals(mapOf("FEX_TSO" to JsonPrimitive("1"), "A" to JsonPrimitive("b=c")), value.toMap())
-        assertEquals("FEX_TSO=1\nA=b=c", variablesToText(value))
+        val formats = engineSettings.flatMap { it.settings }.filterIsInstance<Setting.Variables>().associate { it.keys.single() to it.format }
+        val any = formats.getValue("env")
+        val lines = linesOf("FEX_TSO=1\n\n  A = b=c \nEMPTY=", any)
+        assertEquals(mapOf("FEX_TSO" to "1", "A" to "b=c", "EMPTY" to ""), lines)
+        assertEquals(lines, variablesOf(jsonOf(lines!!)))
+        for (wrong in listOf("", " \n", "nothing", "=x", "A B=1", "A=1\nnothing")) assertNull(wrong, linesOf(wrong, any))
+        val libraries = formats.getValue("dll_overrides")
+        assertEquals(mapOf("d3d9" to "n,b", "dinput8.dll" to "native"), linesOf("d3d9=n,b\ndinput8.dll=native", libraries))
+        assertNull(linesOf("d3d9=yes", libraries))
+        for (format in formats.values) assertEquals(format.example, 1, linesOf(format.example, format)?.size)
+    }
+
+    @Test
+    fun `a custom translation keeps only what differs from its preset`() {
+        val presets = mapOf(
+            "stable" to TranslationTuning(mapOf("FEX_TSOENABLED" to "1"), mapOf("BOX64_DYNAREC_BIGBLOCK" to "1")),
+            "extreme" to TranslationTuning(mapOf("FEX_TSOENABLED" to "0"), emptyMap()),
+        )
+        val options = Translator.entries.flatMap { it.options }.associateBy { it.variable }
+        val order = options.getValue("FEX_TSOENABLED")
+        val size = options.getValue("FEX_MAXINST")
+        fun after(settings: JsonObject, changes: Map<String, JsonElement?>) =
+            JsonObject((settings + changes).mapNotNull { (key, value) -> value?.let { key to it } }.toMap())
+        var settings = after(JsonObject(mapOf("translation_preset" to JsonPrimitive("extreme"))), emptyMap())
+        settings = after(settings, presetChange(settings, "custom"))
+        fun custom() = CustomTranslation(settings, presets)
+        assertEquals("extreme", custom().base)
+        assertEquals("0", custom().value(order))
+        assertEquals("5000", custom().value(size))
+        settings = after(settings, custom().with(order, "1"))
+        settings = after(settings, custom().with(size, "750"))
+        assertEquals(mapOf("FEX_TSOENABLED" to "1", "FEX_MAXINST" to "750"), custom().variables)
+        settings = after(settings, custom().with(order, "0"))
+        assertFalse(custom().isChanged(order))
+        settings = after(settings, custom().withOthers(Translator.Fex, mapOf("FEX_O0" to "1", "BOX64_LOG" to "1")))
+        settings = after(settings, custom().withOthers(Translator.Box64, mapOf("BOX64_LOG" to "1")))
+        assertEquals(mapOf("FEX_O0" to "1"), custom().others(Translator.Fex))
+        assertEquals(2, custom().changesOf(Translator.Fex))
+        settings = after(settings, custom().without(Translator.Fex))
+        assertEquals(mapOf("BOX64_LOG" to "1"), custom().variables)
+        settings = after(settings, custom().without(Translator.Box64))
+        assertFalse("translation_env" in settings)
+    }
+
+    @Test
+    fun `every option of a translator has a possible default`() {
+        val options = Translator.entries.flatMap { translator -> translator.options.onEach { assertTrue(it.variable, it.variable.startsWith(translator.prefix)) } }
+        assertEquals(options.size, options.map { it.variable }.toSet().size)
+        for (option in options) {
+            val isPossible = when {
+                option.range != null -> option.default.toInt() in option.range
+                option.isSwitch -> option.default in setOf("0", "1")
+                else -> option.values.any { it.first == option.default }
+            }
+            assertTrue(option.variable, isPossible)
+        }
+    }
+
+    @Test
+    fun `the translator of a game is the one the core uses`() {
+        val game = Game("a", "A", "/a", "a.exe", "00", JsonObject(emptyMap()), is32Bit = true)
+        val box64 = JsonObject(mapOf("translator32" to JsonPrimitive("box64"), "translator64" to JsonPrimitive("auto")))
+        assertEquals(Translator.Box64, translatorOf(game, box64, setOf("fex", "wowbox64")))
+        assertEquals(Translator.Fex, translatorOf(game, box64, setOf("fex")))
+        assertEquals(Translator.Fex, translatorOf(game.copy(is32Bit = false), box64, setOf("fex", "wowbox64", "box64ec")))
+        assertEquals(Translator.Box64, translatorOf(game.copy(is32Bit = false), box64, setOf("box64ec")))
     }
 
     @Test

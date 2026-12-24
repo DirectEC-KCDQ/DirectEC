@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.Smoothness
@@ -32,6 +33,7 @@ import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.SteamStore
+import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.frameLimits
@@ -88,6 +90,11 @@ class LanguagesTest {
 
     @After
     fun speakFrench() = speak(Language.French)
+
+    private fun modelOf(backend: FakeCore): AppModel {
+        val offline = SteamStore { throw IOException("offline") }
+        return AppModel(context, backend, offline, stores = Stores(context, Core(context, backend))) { throw IOException("not a picture") }
+    }
 
     @Test
     fun `the phone decides when the player asks for it`() {
@@ -157,7 +164,7 @@ class LanguagesTest {
     fun `no screen keeps a French text`() {
         writeNews()
         context.applicationInfo.nativeLibraryDir = "/directec-libraries"
-        val model = AppModel(context, FakeCore.ready(), SteamStore { throw IOException("offline") }) { throw IOException("not a picture") }
+        val model = modelOf(FakeCore.ready())
         model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
         model.preferences.change { it.copy(wallpaper = Wallpaper.Plain) }
         runBlocking { model.library.save(game) }
@@ -214,7 +221,7 @@ class LanguagesTest {
 
     private fun pictures(language: Language) {
         context.applicationInfo.nativeLibraryDir = "/directec-libraries"
-        val model = AppModel(context, FakeCore.ready(), SteamStore { throw IOException("offline") }) { throw IOException("not a picture") }
+        val model = modelOf(FakeCore.ready())
         model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
         model.preferences.change { it.copy(wallpaper = Wallpaper.Plain) }
         runBlocking { model.library.save(game) }
