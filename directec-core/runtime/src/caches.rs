@@ -4,10 +4,8 @@
 use std::path::Path;
 use std::{fs, io};
 
-const LARGEST_MESA_CACHE: u64 = 512 << 20;
-
-pub fn trim_shaders(gpu: &Path) -> io::Result<()> {
-    trim_to(gpu, LARGEST_MESA_CACHE)
+pub fn trim_shaders(gpu: &Path, limit_mb: u32) -> io::Result<()> {
+    trim_to(gpu, u64::from(limit_mb) << 20)
 }
 
 fn trim_to(gpu: &Path, limit: u64) -> io::Result<()> {

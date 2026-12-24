@@ -24,7 +24,7 @@ android {
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
 
     defaultConfig {
-        applicationId = "io.github.spetnaz971.directec"
+        applicationId = "com.direct.EC"
         minSdk = 31
         targetSdk = 36
         versionCode = 1
@@ -46,6 +46,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isDebuggable = providers.gradleProperty("directec.debuggable").isPresent
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

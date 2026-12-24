@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,11 +47,11 @@ fun InstallProgress(name: String, state: InstallState) {
         when (state) {
             is InstallState.Downloading -> {
                 Text(tr("{0} : {1} sur {2}", tr(name), readableSize(state.bytes), readableSize(state.total)))
-                LinearProgressIndicator({ state.bytes.toFloat() / state.total }, Modifier.fillMaxWidth())
+                ProgressLine(state.bytes.toFloat() / state.total)
             }
             InstallState.Installing -> {
                 Text(tr("{0} : installation…", tr(name)))
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                ProgressLine(null)
             }
             is InstallState.Failed -> Text("$name : ${state.message}", color = MaterialTheme.colorScheme.error)
         }
@@ -110,11 +109,12 @@ fun ComponentsScreen(model: AppModel) {
             isEmpty = false
             item(key = kind) {
                 Panel(Modifier.fillMaxWidth(), title) {
-                    for (component in components) {
+                    Ruled(components) { component ->
                         if (component.key in fresh) NewMark(nextStep(component, usersOf(component, games, modules)))
                         InstalledRow(component, canRemove = kind != "runtime-libs") { removed = component }
                     }
-                    for (entry in available) {
+                    if (components.isNotEmpty() && available.isNotEmpty()) Rule()
+                    Ruled(available) { entry ->
                         val state = states[entry.id]
                         Line(tr(entry.name), tr("{0} · licence {1}", readableSize(entry.bytes), entry.license)) {
                             if (!state.isBusy) ActionButton(tr("Installer"), { model.install(listOf(entry)) })

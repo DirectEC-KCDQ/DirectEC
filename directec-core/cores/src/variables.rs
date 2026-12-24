@@ -17,7 +17,6 @@ const PRESENTATION: Group = &[("MESA_VK_WSI_PRESENT_MODE", "mailbox")];
 const MESA_CACHE: Group = &[
     ("MESA_SHADER_CACHE_DISABLE", "false"),
     ("MESA_DISK_CACHE_SINGLE_FILE", "1"),
-    ("MESA_SHADER_CACHE_MAX_SIZE", "512M"),
 ];
 
 const MESA_VULKAN: Group = &[("MESA_VK_ENABLE_SUBMIT_THREAD", "true")];
@@ -71,7 +70,6 @@ mod tests {
     fn a_driver_only_gets_what_it_reads() {
         let (turnip, own) = (variables(true, true), variables(false, true));
         assert_eq!(turnip["MESA_DISK_CACHE_SINGLE_FILE"], "1");
-        assert_eq!(turnip["MESA_SHADER_CACHE_MAX_SIZE"], "512M");
         assert_eq!(turnip["MESA_VK_ENABLE_SUBMIT_THREAD"], "true");
         assert!(!own.keys().any(|name| name.contains("CACHE")));
         assert!(!own.contains_key("MESA_VK_ENABLE_SUBMIT_THREAD"));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::calls;
 use crate::driver::{self, Driver};
 use crate::pipelines::{Keeper, Store, QUIET};
 use crate::platform;
@@ -367,6 +368,7 @@ unsafe extern "system" fn create_instance(
     let Some(driver) = driver::current() else {
         return vk::Result::ERROR_INCOMPATIBLE_DRIVER;
     };
+    directec_flux::join_from_environment();
     let mut info = unsafe { *info };
     let requested = unsafe {
         names(
@@ -1354,7 +1356,7 @@ unsafe extern "system" fn queue_present(
                 if let Some(&mode) = modes.get(position) {
                     swapchain.set_mode(mode);
                 }
-                let result = unsafe {
+                let result = calls::measure(calls::Work::Present, || unsafe {
                     swapchain.present(
                         queue,
                         index,
@@ -1362,7 +1364,7 @@ unsafe extern "system" fn queue_present(
                         fences.get(position).copied().unwrap_or_default(),
                         ids.get(position).copied().unwrap_or_default(),
                     )
-                };
+                });
                 result.err().unwrap_or(vk::Result::SUCCESS)
             }
             None => vk::Result::ERROR_OUT_OF_DATE_KHR,
@@ -1650,5 +1652,6 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
     };
     let decoded = textures::intercept_device(bytes).filter(|_| data.textures.is_some());
     let ours = decoded.map(Interception::Wrapped);
-    choose(ours.or_else(|| intercept_device(bytes)), driver)
+    let chosen = choose(ours.or_else(|| intercept_device(bytes)), driver);
+    calls::follow(bytes, chosen)
 }

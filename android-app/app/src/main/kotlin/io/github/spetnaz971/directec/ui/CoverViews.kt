@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,18 +29,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Covers
@@ -53,9 +53,7 @@ import kotlinx.coroutines.launch
 
 const val COVER_RATIO = 2f / 3f
 
-private const val WIDEST_CUT = 0.9f
-
-private const val TITLED_CENTER = 0.4f
+private const val WIDEST_BOX = 0.9f
 
 @Composable
 fun GameCover(covers: Covers, game: Game, modifier: Modifier = Modifier, isTitled: Boolean = false) {
@@ -71,49 +69,57 @@ fun FileCover(covers: Covers, name: String, path: String?, modifier: Modifier = 
 
 @Composable
 fun Cover(name: String, picture: ImageBitmap?, modifier: Modifier = Modifier, isTitled: Boolean = false) {
-    val shift = (name.hashCode() and 0xFF) / 255f
-    val top = Color(0xFFFF8A2B).copy(green = 0.42f + 0.16f * shift)
-    val brush = Brush.linearGradient(listOf(top, Color(0xFF6A2300), Color(0xFF120A06)))
-    BoxWithConstraints(modifier.background(brush).drawBehind { if (picture == null) tiles(if (isTitled) TITLED_CENTER else 0.5f) }, Alignment.Center) {
-        val aboveTitle = Modifier.offset(y = if (isTitled) maxHeight * (TITLED_CENTER - 0.5f) else 0.dp)
+    val dawn = Dawns[(name.hashCode() and 0xFFFF) % Dawns.size]
+    BoxWithConstraints(modifier.background(Color(0xFF140905)).drawBehind {
+        if (picture == null) dawn(dawn)
+        if (picture == null && isTitled) drawRect(Shade)
+    }.drawWithContent {
+        drawContent()
+        if (picture != null && isTitled) drawRect(Shade)
+    }, Alignment.Center) {
         when {
             picture == null -> Text(
                 initials(name),
-                aboveTitle,
-                fontSize = with(LocalDensity.current) { (maxWidth * 0.26f).toSp() },
+                Modifier.align(Alignment.TopStart).padding(start = maxWidth * 0.1f, top = maxHeight * if (isTitled) 0.4f else 0.46f),
+                fontSize = with(LocalDensity.current) { (maxWidth * 0.33f).toSp() },
+                lineHeight = 1.em,
+                letterSpacing = (-0.03).em,
                 fontFamily = Outfit,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 color = Color.White,
             )
-            picture.width > picture.height * WIDEST_CUT -> {
+            picture.width > picture.height * WIDEST_BOX -> {
                 Image(picture, null, Modifier.fillMaxSize().blur(16.dp), contentScale = ContentScale.Crop, alpha = 0.6f)
-                Image(picture, null, aboveTitle.fillMaxWidth(), contentScale = ContentScale.FillWidth, filterQuality = FilterQuality.High)
+                Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
             }
             else -> Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
 }
 
-private fun DrawScope.tiles(center: Float) {
-    val side = size.width * 0.42f
-    val gap = size.width * 0.03f
-    val start = Offset(size.width * 0.26f, size.height * center - gap / 2 - side)
-    val light = Color.White.copy(alpha = 0.07f)
-    val round = CornerRadius(size.width * 0.035f)
-    for (row in 0..1) {
-        val top = start.y + row * (side + gap)
-        for (column in 0..1) drawRoundRect(light, Offset(start.x + column * (side + gap), top), Size(side, side), round)
-        for ((x, y, part) in Crumbs) {
-            drawRect(light, Offset(start.x - x * side, top + y * side), Size(part * side, part * side))
-        }
+private val Shade = Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Color(0xA6000000), 1f to Color(0xD9000000))
+
+private class CoverDawn(val light: Offset, val disc: Offset)
+
+private val Dawns = listOf(
+    CoverDawn(Offset(0.78f, 0.08f), Offset(0.69f, 0.93f)),
+    CoverDawn(Offset(0.16f, 0.14f), Offset(0.29f, 0.98f)),
+    CoverDawn(Offset(0.88f, 0.46f), Offset(0.79f, 1.1f)),
+    CoverDawn(Offset(0.3f, 0f), Offset(0.43f, 1.02f)),
+    CoverDawn(Offset(0.5f, 0.2f), Offset(0.5f, 1.06f)),
+)
+
+private fun DrawScope.dawn(dawn: CoverDawn) {
+    fun at(place: Offset) = Offset(size.width * place.x, size.height * place.y)
+    val colors = arrayOf(0f to Color(0xFFFF8A33), 0.26f to Color(0xFFC24A00), 0.58f to Color(0xFF4A1D00), 1f to Color(0xFF140905))
+    drawRect(Brush.radialGradient(*colors, center = at(dawn.light), radius = size.height * 0.92f))
+    val radius = size.width * 0.92f
+    clipRect {
+        drawCircle(Color(0xC70C0605), radius, at(dawn.disc))
+        drawCircle(Color(0xB3FFD0AC), radius, at(dawn.disc), style = Stroke(1.dp.toPx()))
     }
 }
-
-private val Crumbs = listOf(
-    Triple(0.2f, 0.12f, 0.14f), Triple(0.24f, 0.42f, 0.14f), Triple(0.19f, 0.72f, 0.14f),
-    Triple(0.4f, 0.26f, 0.1f), Triple(0.42f, 0.6f, 0.1f), Triple(0.56f, 0.45f, 0.07f),
-)
 
 @Composable
 fun CoverDialog(model: AppModel, game: Game, onClose: () -> Unit) {
@@ -171,11 +177,11 @@ private fun StoreDialog(model: AppModel, game: Game, onClose: () -> Unit) {
         title = { Text(tr("Chercher sur Steam")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Nom du jeu")) })
+                Field(name, { name = it }, label = tr("Nom du jeu"))
                 Help(tr("Seul ce nom est envoyé à la boutique Steam, sans compte."))
                 when (val state = search) {
                     Search.Ready -> Unit
-                    Search.Running -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Search.Running -> ProgressLine(null)
                     is Search.Done -> {
                         val games = state.games
                         if (games == null) Text(tr("Steam ne répond pas. Vérifie le réseau, puis réessaie."))

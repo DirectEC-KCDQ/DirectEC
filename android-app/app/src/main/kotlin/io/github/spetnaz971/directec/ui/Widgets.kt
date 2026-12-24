@@ -2,9 +2,16 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,40 +37,67 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,14 +106,12 @@ import io.github.spetnaz971.directec.core.tr
 import kotlin.math.roundToInt
 
 @Composable
-fun Modifier.raised(shape: Shape): Modifier {
-    val light = LocalLight.current
-    return shadow(10.dp, shape, ambientColor = light.halo.copy(alpha = 0.3f), spotColor = light.halo.copy(alpha = 0.3f))
-        .background(Brush.verticalGradient(listOf(light.panelTop, light.panelBottom)), shape)
-        .border(1.dp, light.edge(), shape)
+fun Modifier.laid(shape: Shape): Modifier {
+    val shade = LocalLight.current.shade
+    val color = MaterialTheme.colorScheme.surfaceContainer
+    val lifted = if (shade.alpha == 0f) this else shadow(8.dp, shape, ambientColor = shade.copy(alpha = 0.14f), spotColor = shade.copy(alpha = 0.14f))
+    return lifted.background(color, shape)
 }
-
-private fun Light.edge() = Brush.verticalGradient(listOf(edgeTop, edgeBottom))
 
 @Composable
 fun Modifier.focusFrame(source: MutableInteractionSource, shape: Shape, growth: Float = 1.02f): Modifier {
@@ -88,6 +120,20 @@ fun Modifier.focusFrame(source: MutableInteractionSource, shape: Shape, growth: 
     val color = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
     return scale(scale).border(2.dp, color, shape)
 }
+
+@Composable
+fun Modifier.lineFrame(source: MutableInteractionSource): Modifier {
+    val isFocused by source.collectIsFocusedAsState()
+    val color = MaterialTheme.colorScheme.primary
+    return drawBehind {
+        if (!isFocused) return@drawBehind
+        val room = LINE_ROOM.toPx()
+        val place = Offset(-room, 0f)
+        drawRoundRect(color, place, Size(size.width + 2 * room, size.height), CornerRadius(12.dp.toPx()), Stroke(2.dp.toPx()))
+    }
+}
+
+private val LINE_ROOM = 8.dp
 
 @Composable
 fun ActionButton(
@@ -99,44 +145,29 @@ fun ActionButton(
     icon: Int? = null,
 ) {
     val source = remember { MutableInteractionSource() }
-    val shape = MaterialTheme.shapes.medium
-    val framed = modifier.heightIn(min = 48.dp).focusFrame(source, shape)
-    val content: @Composable () -> Unit = {
+    val isFocused by source.collectIsFocusedAsState()
+    val scale by animateFloatAsState(if (isFocused) 1.03f else 1f, label = "focus")
+    val scheme = MaterialTheme.colorScheme
+    val frame = BorderStroke(2.dp, if (isMain) scheme.onSurface else scheme.primary).takeIf { isFocused }
+    val colors = ButtonDefaults.buttonColors(
+        containerColor = if (isMain) scheme.primary else scheme.surfaceContainerHigh,
+        contentColor = if (isMain) scheme.onPrimary else scheme.onSurface,
+        disabledContainerColor = scheme.surfaceContainerHigh,
+    )
+    Button(
+        onClick, modifier.heightIn(min = 48.dp).scale(scale), isEnabled, CircleShape, colors,
+        border = frame, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp), interactionSource = source,
+    ) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.padding(end = 8.dp).size(20.dp))
-        Text(text, style = MaterialTheme.typography.titleMedium)
-    }
-    if (isMain) {
-        val isFocused by source.collectIsFocusedAsState()
-        val light = LocalLight.current
-        val border = if (isFocused) {
-            BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface)
-        } else {
-            BorderStroke(1.dp, Brush.verticalGradient(listOf(Color(0x59FFFFFF), Color.Transparent))).takeIf { isEnabled }
-        }
-        val lit = if (isEnabled) {
-            framed.shadow(12.dp, shape, ambientColor = light.halo, spotColor = light.halo)
-                .background(Brush.verticalGradient(listOf(light.mainTop, light.mainBottom)), shape)
-        } else {
-            framed
-        }
-        val colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent)
-        Button(onClick, lit, isEnabled, shape, colors, border = border, interactionSource = source) { content() }
-    } else {
-        val colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        )
-        val border = BorderStroke(1.dp, LocalLight.current.edge())
-        OutlinedButton(onClick, framed, isEnabled, shape, colors, border = border, interactionSource = source) {
-            content()
-        }
+        val weight = if (isMain) FontWeight.SemiBold else FontWeight.Medium
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = weight))
     }
 }
 
 @Composable
-fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier.raised(MaterialTheme.shapes.large), MaterialTheme.shapes.large, Color.Transparent, MaterialTheme.colorScheme.onSurface) {
-        Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) {
+fun Panel(modifier: Modifier = Modifier, title: String? = null, room: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier.laid(MaterialTheme.shapes.large), MaterialTheme.shapes.large, Color.Transparent, MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.padding(room), Arrangement.spacedBy(12.dp)) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleLarge)
             content()
         }
@@ -144,8 +175,8 @@ fun Panel(modifier: Modifier = Modifier, title: String? = null, content: @Compos
 }
 
 @Composable
-fun OutlinedText(text: String, style: TextStyle, modifier: Modifier = Modifier) = Box(modifier) {
-    val width = with(LocalDensity.current) { style.fontSize.toPx() / 8 }
+fun OutlinedText(text: String, style: TextStyle, modifier: Modifier = Modifier, outline: Float = 0.125f) = Box(modifier) {
+    val width = with(LocalDensity.current) { style.fontSize.toPx() * outline }
     val line = style.copy(brush = SolidColor(Color.Black), drawStyle = Stroke(width, join = StrokeJoin.Round))
     Text(text, Modifier.clearAndSetSemantics {}, style = line)
     Text(text, style = style)
@@ -167,19 +198,54 @@ fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: S
     Row(
         Modifier
             .fillMaxWidth()
-            .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+            .lineFrame(source)
             .toggleable(isOn, source, null, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
             if (help != null) Help(help)
         }
-        Switch(isOn, onCheckedChange = null)
+        Toggle(isOn)
     }
 }
+
+@Composable
+private fun Toggle(isOn: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val place by animateFloatAsState(if (isOn) 1f else 0f, label = "toggle")
+    val isDay = LocalLight.current.shade.alpha > 0f
+    val track = lerp(if (isDay) colors.outlineVariant else colors.surfaceContainerHighest, colors.primary, place)
+    val thumb = lerp(if (isDay) Color.White else colors.onSurfaceVariant, Color.White, place)
+    Canvas(Modifier.size(48.dp, 28.dp)) {
+        drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
+        val radius = size.height / 2 - 4.dp.toPx()
+        drawCircle(thumb, radius, Offset(size.height / 2 + (size.width - size.height) * place, center.y))
+    }
+}
+
+@Composable
+fun ProgressLine(share: Float?, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val shown by animateFloatAsState(share ?: 0f, label = "progress")
+    val run = if (share == null) {
+        rememberInfiniteTransition(label = "wait").animateFloat(-RUNNER, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "run")
+    } else {
+        null
+    }
+    val range = if (share == null) ProgressBarRangeInfo.Indeterminate else ProgressBarRangeInfo(share.coerceIn(0f, 1f), 0f..1f)
+    Canvas(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).semantics { progressBarRangeInfo = range }) {
+        drawRect(track)
+        val start = run?.value ?: 0f
+        val length = if (run == null) shown else RUNNER
+        drawRoundRect(color, Offset(size.width * start, 0f), Size(size.width * length, size.height), CornerRadius(size.height / 2))
+    }
+}
+
+private const val RUNNER = 0.35f
 
 @Composable
 fun LinkRow(label: String, help: String, onClick: () -> Unit) {
@@ -187,17 +253,119 @@ fun LinkRow(label: String, help: String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+            .lineFrame(source)
             .clickable(source, null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.titleMedium)
             Help(help)
         }
-        Icon(painterResource(R.drawable.ic_next), null, tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+
+@Composable
+fun <T> Ruled(lines: Iterable<T>, line: @Composable (T) -> Unit) {
+    for ((index, value) in lines.withIndex()) {
+        if (index > 0) Rule()
+        line(value)
+    }
+}
+
+@Composable
+fun Field(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, label: String? = null, minLines: Int = 1, isSingleLine: Boolean = minLines == 1) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    TextField(
+        value, onChange, modifier.border(2.dp, if (isFocused) colors.primary else Color.Transparent, shape),
+        label = label?.let { { Text(it) } }, singleLine = isSingleLine, minLines = minLines, shape = shape, interactionSource = source,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = colors.surfaceContainerHighest, unfocusedContainerColor = colors.surfaceContainerHighest,
+            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
+}
+
+@Composable
+fun <T> PickRow(
+    label: String,
+    help: String,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onSelect: (T) -> Unit,
+    isNew: (T) -> Boolean = { false },
+) {
+    var isOpen by remember { mutableStateOf(false) }
+    val source = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .lineFrame(source)
+            .clickable(source, null, role = Role.Button) { isOpen = true }
+            .padding(vertical = 8.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            Help(options.find { it.first == selected }?.second ?: help)
+        }
+        if (options.any { isNew(it.first) }) EmojiView(Emoji.New, size = 24.dp)
+        Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (!isOpen) return
+    AlertDialog(
+        onDismissRequest = { isOpen = false },
+        title = { Text(label, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                Help(help, Modifier.padding(bottom = 8.dp))
+                for ((value, name) in options) {
+                    OptionRow(name, value == selected, isNew(value)) {
+                        isOpen = false
+                        onSelect(value)
+                    }
+                }
+            }
+        },
+        confirmButton = { ActionButton(tr("Fermer"), { isOpen = false }) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    )
+}
+
+@Composable
+private fun OptionRow(name: String, isSelected: Boolean, isNew: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    val first = remember { FocusRequester() }
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    if (isSelected) LaunchedEffect(Unit) { first.requestFocus() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .focusRequester(first)
+            .background(if (isSelected) colors.secondaryContainer else Color.Transparent, shape)
+            .border(2.dp, if (isFocused) colors.primary else Color.Transparent, shape)
+            .selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(
+            name, Modifier.weight(1f), color = if (isSelected) colors.onSecondaryContainer else colors.onSurface,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium, style = MaterialTheme.typography.bodyMedium,
+        )
+        if (isNew) EmojiView(Emoji.New, size = 22.dp)
     }
 }
 
@@ -217,7 +385,14 @@ fun Help(text: String, modifier: Modifier = Modifier) = Text(
 
 @Composable
 fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (Int) -> Unit, description: String = label) = Column {
-    Text("$label : $value %", style = MaterialTheme.typography.titleMedium)
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        Text(
+            label, Modifier.weight(1f).semantics { text = AnnotatedString("$label : $value %") },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text("$value %", Modifier.clearAndSetSemantics {}, color = colors.onSecondaryContainer, style = MaterialTheme.typography.titleMedium)
+    }
     val slider = remember {
         SliderState(
             value.toFloat(),
@@ -225,6 +400,8 @@ fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (
             trackRange = range.first.toFloat()..range.last.toFloat(),
         )
     }
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
     Slider(
         slider,
         {
@@ -232,6 +409,19 @@ fun SliderRow(label: String, value: Int, range: IntRange, step: Int, onChange: (
             onChange(it.roundToInt())
         },
         Modifier.semantics { contentDescription = description },
+        interactionSource = source,
+        thumb = {
+            val frame = if (isFocused) Modifier.border(3.dp, colors.onSurface, CircleShape) else Modifier
+            Box(Modifier.size(22.dp).then(frame).background(colors.primary, CircleShape))
+        },
+        track = {
+            val share = (it.value - range.first) / (range.last - range.first)
+            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                val round = CornerRadius(size.height / 2)
+                drawRoundRect(colors.surfaceContainerHighest, cornerRadius = round)
+                drawRoundRect(colors.primary, size = Size(size.width * share, size.height), cornerRadius = round)
+            }
+        },
     )
 }
 
@@ -243,16 +433,49 @@ fun <T> Choice(
     modifier: Modifier = Modifier,
     isNew: (T) -> Boolean = { false },
 ) {
+    val scroll = rememberScrollState()
+    var chosen by remember { mutableStateOf<IntRange?>(null) }
+    LaunchedEffect(chosen, scroll.maxValue) {
+        val place = chosen ?: return@LaunchedEffect
+        scroll.scrollTo((place.first + place.last - scroll.viewportSize) / 2)
+    }
+    val shape = RoundedCornerShape(15.dp)
     Row(
-        modifier.selectableGroup().horizontalScroll(rememberScrollState()),
-        Arrangement.spacedBy(8.dp),
+        modifier
+            .selectableGroup()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .fadingEnds(scroll)
+            .horizontalScroll(scroll)
+            .padding(3.dp),
+        Arrangement.spacedBy(2.dp),
         Alignment.CenterVertically,
     ) {
-        for ((value, label) in options) Chip(label, value == selected, { onSelect(value) }, isNew(value))
+        for ((value, label) in options) {
+            val isSelected = value == selected
+            val place = Modifier.onPlaced {
+                val start = it.positionInParent().x.roundToInt()
+                if (isSelected) chosen = start..start + it.size.width
+            }
+            Chip(label, isSelected, { onSelect(value) }, isNew(value), place)
+        }
     }
 }
 
-private val HALF = 104.dp
+private fun Modifier.fadingEnds(scroll: ScrollState) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val width = 28.dp.toPx().coerceAtMost(size.width / 2)
+    val ends = listOf(Color.Transparent, Color.Black)
+    if (scroll.value > 0) {
+        drawRect(Brush.horizontalGradient(ends, 0f, width), size = Size(width, size.height), blendMode = BlendMode.DstIn)
+    }
+    if (scroll.value < scroll.maxValue) {
+        val start = size.width - width
+        drawRect(Brush.horizontalGradient(ends.reversed(), start, size.width), Offset(start, 0f), Size(width, size.height), blendMode = BlendMode.DstIn)
+    }
+}
+
+private val HALF = 96.dp
 
 @Composable
 fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolean) -> Unit) {
@@ -266,7 +489,6 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
             .size(HALF * 2, 48.dp)
             .focusFrame(source, CircleShape)
             .background(colors.surfaceContainerHigh, CircleShape)
-            .border(1.dp, light.edge(), CircleShape)
             .toggleable(isSecond, source, null, role = Role.Switch, onValueChange = onChange)
             .semantics { stateDescription = chosen },
     ) {
@@ -275,13 +497,13 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
                 .offset { IntOffset((HALF.toPx() * place).roundToInt(), 0) }
                 .size(HALF, 48.dp)
                 .padding(4.dp)
-                .background(Brush.verticalGradient(listOf(light.mainTop, light.mainBottom)), CircleShape),
+                .background(light.chosen, CircleShape),
         )
         Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             for (side in listOf(first, second)) {
                 Text(
                     side, Modifier.width(HALF).padding(horizontal = 12.dp),
-                    color = if (side == chosen) colors.onPrimary else colors.onSurface,
+                    color = if (side == chosen) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     textAlign = TextAlign.Center, maxLines = 1, style = MaterialTheme.typography.labelLarge,
                     autoSize = TextAutoSize.StepBased(10.sp, 14.sp, 0.5.sp),
                 )
@@ -293,34 +515,26 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
 private val cyrillicLetters = '\u0400'..'\u045F'
 
 @Composable
-private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew: Boolean) {
+private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew: Boolean, modifier: Modifier) {
     val source = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
-    val light = LocalLight.current
     val isFocused by source.collectIsFocusedAsState()
-    val border = when {
-        isFocused -> BorderStroke(3.dp, if (isSelected) colors.onSurface else colors.primary)
-        else -> BorderStroke(1.dp, light.edge())
-    }
-    val fill = if (isSelected) listOf(light.mainTop, light.mainBottom) else List(2) { colors.surfaceContainerHigh }
     Surface(
-        Modifier
-            .heightIn(min = 48.dp)
-            .background(Brush.verticalGradient(fill), shape)
-            .selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick),
+        modifier.height(42.dp).selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick),
         shape,
-        Color.Transparent,
-        if (isSelected) colors.onPrimary else colors.onSurface,
-        border = border,
+        if (isSelected) LocalLight.current.chosen else Color.Transparent,
+        if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        border = BorderStroke(2.dp, colors.primary).takeIf { isFocused },
     ) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 15.dp), Arrangement.Center, Alignment.CenterVertically) {
             if (isNew) {
                 val description = tr("Nouveau")
                 Box(Modifier.padding(end = 8.dp).semantics { contentDescription = description }) { EmojiView(Emoji.New, size = 22.dp) }
             }
             val family = if (label.any { it in cyrillicLetters }) Montserrat else null
-            Text(label, fontFamily = family, style = MaterialTheme.typography.labelLarge)
+            val weight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+            Text(label, fontFamily = family, fontWeight = weight, maxLines = 1, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -330,7 +544,6 @@ fun ScreenTitle(
     title: String,
     onBack: (() -> Unit)?,
     isHome: Boolean = false,
-    emoji: Emoji? = null,
     actions: @Composable () -> Unit = {},
 ) {
     Row(
@@ -339,11 +552,10 @@ fun ScreenTitle(
         Alignment.CenterVertically,
     ) {
         if (onBack != null) IconAction(R.drawable.ic_back, tr("Retour"), onBack)
-        if (isHome) Image(painterResource(R.drawable.logo_symbol), null, Modifier.height(44.dp))
-        if (emoji != null) EmojiView(emoji, size = 36.dp)
+        if (isHome) Image(painterResource(R.drawable.logo_symbol), null, Modifier.height(40.dp))
         Text(
             title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(16.sp, 28.sp, 1.sp),
+            overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(16.sp, 25.sp, 1.sp),
         )
         actions()
     }
@@ -352,16 +564,15 @@ fun ScreenTitle(
 @Composable
 fun IconAction(icon: Int, label: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val shape = MaterialTheme.shapes.small
     Surface(
         onClick,
-        Modifier.size(48.dp).focusFrame(source, shape).raised(shape),
-        shape = shape,
-        color = Color.Transparent,
+        Modifier.size(48.dp).focusFrame(source, CircleShape),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         interactionSource = source,
     ) {
-        Icon(painterResource(icon), label, Modifier.padding(12.dp))
+        Icon(painterResource(icon), label, Modifier.padding(13.dp))
     }
 }
 
@@ -369,7 +580,7 @@ fun IconAction(icon: Int, label: String, onClick: () -> Unit) {
 fun Badge(text: String, isWarning: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(10.dp),
         color = if (isWarning) colors.errorContainer else colors.secondaryContainer,
         contentColor = if (isWarning) colors.onErrorContainer else colors.onSecondaryContainer,
     ) {

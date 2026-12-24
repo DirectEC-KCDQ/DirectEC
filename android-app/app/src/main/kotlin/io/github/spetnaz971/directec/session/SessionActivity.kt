@@ -61,8 +61,8 @@ import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.data.coolingModeFor
 import io.github.spetnaz971.directec.data.frameLimits
-import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.data.heldRate
+import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.data.refreshRatesOf
 import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.ui.DirectEcTheme
@@ -79,6 +79,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val METER_PERIOD_MS = 500L
+private const val LONGEST_CURVE = 60
 private const val SENSORS_PERIOD_MS = 1000L
 private const val PRESS_MS = 60L
 private const val PICTURE_PERIOD_MS = 100L
@@ -109,12 +110,15 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var layout: SidebarLayout
     private var hasController by mutableStateOf(false)
     private var hud by mutableStateOf(Hud())
+    private var rates by mutableStateOf(emptyList<Float>())
     private var readings by mutableStateOf(Readings())
     private var controls by mutableStateOf(Controls())
     private var peripherals by mutableStateOf(emptyList<Peripheral>())
     private lateinit var vibrations: Vibrations
     private lateinit var gyroscope: Gyroscope
     private var phoneMotor: Motor? = null
+
+    private val isTold by lazy { isDeveloper(this) }
 
     private var awaited by mutableStateOf<Int?>(null)
 
@@ -286,6 +290,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 while (true) {
                     if ((hud.isShown || isMenuOpen) && SessionHost.isActive) {
                         smoothness = readSmoothness()
+                        rates = (rates + smoothness.fps.toFloat()).takeLast(LONGEST_CURVE)
                     }
                     if (isMenuOpen) look()
                     delay(METER_PERIOD_MS)
@@ -566,7 +571,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     @Composable
-    private fun Figures() = HudView(HudState(hud, smoothness, readings)) { change(hud.copy(place = it)) }
+    private fun Figures() = HudView(HudState(hud, smoothness, readings, rates), ::change)
 
     @Composable
     private fun Overlay() {
@@ -686,8 +691,29 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateSenses()
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (isTold) tell(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun tell(event: MotionEvent) {
+        val action = when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> 0
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> 1
+            MotionEvent.ACTION_MOVE -> 2
+            else -> 3
+        }
+        val fingers = if (action == 2) 0 until event.pointerCount else event.actionIndex..event.actionIndex
+        for (finger in fingers) {
+            NativeCore.tellTouch(action, event.getPointerId(finger), event.getX(finger).toInt(), event.getY(finger).toInt(), event.eventTime)
+        }
+    }
+
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isTold && event.repeatCount == 0) {
+            NativeCore.tellKey(if (event.isPrintingKey) 0 else event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.eventTime)
+        }
         if (answers(event)) return true
         val isForGame = isAttached && !isMenuOpen && !isArranging && !isPreparing
         return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)

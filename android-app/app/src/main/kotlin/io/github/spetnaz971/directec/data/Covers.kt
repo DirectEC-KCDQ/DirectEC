@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.data
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -20,6 +21,8 @@ private const val LARGEST_HEIGHT = 1080
 private const val LARGEST_FILE = 32 shl 20
 private const val QUALITY = 90
 private const val KEPT_IN_MEMORY = 48
+
+private const val SEEN = 128
 
 class Covers(private val folder: File, private val decode: (ByteArray) -> Bitmap = ::decodePicture) {
     private val memory = LruCache<String, ImageBitmap>(KEPT_IN_MEMORY)
@@ -42,7 +45,7 @@ class Covers(private val folder: File, private val decode: (ByteArray) -> Bitmap
 
     suspend fun read(file: File): ImageBitmap? = memory[file.path] ?: withContext(Dispatchers.IO) {
         try {
-            decode(file.inputStream().use(::readPicture)).asImageBitmap().also { memory.put(file.path, it) }
+            withoutClearEdges(decode(file.inputStream().use(::readPicture))).asImageBitmap().also { memory.put(file.path, it) }
         } catch (_: IOException) {
             null
         }
@@ -77,3 +80,15 @@ fun decodePicture(bytes: ByteArray): Bitmap =
             )
         }
     }
+
+fun withoutClearEdges(picture: Bitmap): Bitmap {
+    if (!picture.hasAlpha()) return picture
+    val width = picture.width
+    val pixels = IntArray(width * picture.height).also { picture.getPixels(it, 0, width, 0, 0, width, picture.height) }
+    fun isSeen(x: Int, y: Int) = pixels[y * width + x] ushr 24 >= SEEN
+    val rows = (0 until picture.height).filter { y -> (0 until width).any { isSeen(it, y) } }
+    if (rows.isEmpty()) return picture
+    val columns = (0 until width).filter { x -> rows.any { isSeen(x, it) } }
+    val kept = Rect(columns.first(), rows.first(), columns.last() + 1, rows.last() + 1)
+    return Bitmap.createBitmap(picture, kept.left, kept.top, kept.width(), kept.height())
+}

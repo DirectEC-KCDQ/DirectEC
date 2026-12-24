@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -141,7 +140,7 @@ private fun State(summary: ShaderSummary) {
     val known = summary.recorded + summary.shared
     Text(describe(summary), style = MaterialTheme.typography.titleMedium)
     if (known == 0) return
-    LinearProgressIndicator({ summary.compiled / known.toFloat() }, Modifier.fillMaxWidth())
+    ProgressLine(summary.compiled / known.toFloat())
     summary.last.percent?.let { Text(tr("Dernière partie : {0} % des shaders déjà prêts.", it)) }
     val refused = if (summary.refused > 0) tr("  ·  {0} refusés par le pilote", grouped(summary.refused)) else ""
     Help(tr("Tes parties : {0}  ·  Bibliothèque DSD : {1}{2}  ·  {3}", grouped(summary.recorded), grouped(summary.shared), refused, readableSize(summary.bytes)))
@@ -171,7 +170,7 @@ private fun Receiving(model: AppModel, game: Game, profile: ShaderProfile?, onCh
             }
         }, isEnabled = !isAsking)
         progress?.takeIf { it.total > 0 }?.let {
-            LinearProgressIndicator({ it.bytes / it.total.toFloat() }, Modifier.fillMaxWidth())
+            ProgressLine(it.bytes / it.total.toFloat())
             Help(tr("{0} sur {1}", readableSize(it.bytes), readableSize(it.total)))
         }
         answer?.let { Help(it) }

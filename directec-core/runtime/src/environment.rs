@@ -112,6 +112,14 @@ pub(crate) fn box64(preset: TranslationPreset, cache: &str, env: &mut Env) {
     );
 }
 
+pub(crate) fn mesa_size(mb: u32) -> String {
+    if mb % 1024 == 0 {
+        format!("{}G", mb / 1024)
+    } else {
+        format!("{mb}M")
+    }
+}
+
 pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     let level = if settings.direct_debug {
         "info"
@@ -143,11 +151,12 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     );
     let images = match settings.frame_gen {
         FrameGen::Off => 1,
+        FrameGen::Adaptive => 0,
         FrameGen::X2 => 2,
         FrameGen::X3 => 3,
         FrameGen::X4 => 4,
     };
-    if images > 1 {
+    if images != 1 {
         env.insert("DIRECTEC_FRAMEGEN".into(), images.to_string());
     }
     let mut dxvk: Vec<String> = env.remove("DXVK_CONFIG").into_iter().collect();

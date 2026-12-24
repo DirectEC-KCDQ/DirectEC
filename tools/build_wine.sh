@@ -30,7 +30,7 @@ fi
 
 echo "== Test of the patches"
 mkdir -p "$work/pagefile"
-for name in fsync_android routes_android pagefile_android; do
+for name in fsync_android routes_android turns_android pagefile_android; do
     cc -O2 -Wall -Werror -pthread -I"$source/include" -I"$source/dlls/nsiproxy.sys" -I"$source/dlls/ntdll/unix" \
         -o "$work/$name" "$root/patches/copyleft-export/wine/tests/$name.c"
     "$work/$name" "$work/pagefile"

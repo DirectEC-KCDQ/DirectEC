@@ -10,5 +10,8 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+directec-flux = { path = "../flux" }
+
 [lints]
 workspace = true

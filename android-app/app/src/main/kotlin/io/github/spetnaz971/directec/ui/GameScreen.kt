@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,12 +93,15 @@ private fun Presentation(model: AppModel, game: Game, modifier: Modifier) {
         ) {
             GameCover(model.covers, game, Modifier.fillMaxWidth().aspectRatio(COVER_RATIO))
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            apiName(game.api)?.let { Badge(it) }
-            Badge(if (game.is32Bit) tr("32 bits") else tr("64 bits"))
-            if (game.playedSeconds > 0) Badge(tr("Joué {0}", readableDuration(game.playedSeconds)))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val facts = listOfNotNull(
+                apiName(game.api),
+                if (game.is32Bit) tr("32 bits") else tr("64 bits"),
+                tr("Joué {0}", readableDuration(game.playedSeconds)).takeIf { game.playedSeconds > 0 },
+            )
+            Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.titleSmall)
+            Help(game.executable)
         }
-        Help(game.executable)
     }
     if (isChanging) CoverDialog(model, game) { isChanging = false }
 }
@@ -132,7 +134,7 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
         ActionButton(tr("Moteur PC"), { model.open(Screen.Engine(game.id)) }, icon = R.drawable.ic_options)
     }
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
-        Panel(Modifier.fillMaxWidth(), tr("Choisi pour ce téléphone")) { for (reason in it) Text("•  ${tr(reason)}") }
+        Panel(Modifier.fillMaxWidth(), tr("Choisi pour ce téléphone")) { Ruled(it) { reason -> Text(tr(reason), style = MaterialTheme.typography.bodyMedium) } }
     }
     if (game.isFromSteam) AchievementsPanel(model, game)
     ShadersPanel(model, game)
@@ -166,7 +168,7 @@ private fun Management(model: AppModel, game: Game) {
         AlertDialog(
             onDismissRequest = { isRenaming = false },
             title = { Text(tr("Renommer")) },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Nom du jeu")) }) },
+            text = { Field(name, { name = it }, label = tr("Nom du jeu")) },
             confirmButton = {
                 ActionButton(tr("Enregistrer"), {
                     model.rename(game, name)

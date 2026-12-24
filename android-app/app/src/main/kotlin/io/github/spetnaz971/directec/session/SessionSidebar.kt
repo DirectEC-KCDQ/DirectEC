@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,13 +26,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,12 +48,18 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.spetnaz971.directec.R
@@ -65,12 +72,15 @@ import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.HudDesign
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.generatedImages
 import io.github.spetnaz971.directec.data.hudLines
 import io.github.spetnaz971.directec.data.hudPresets
+import io.github.spetnaz971.directec.data.hudSizes
+import io.github.spetnaz971.directec.data.isTurned
 import io.github.spetnaz971.directec.data.sharpnesses
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
@@ -81,6 +91,7 @@ import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
 import io.github.spetnaz971.directec.ui.focusFrame
+import io.github.spetnaz971.directec.ui.lineFrame
 
 data class SidebarState(
     val name: String,
@@ -143,19 +154,19 @@ internal fun Section(layout: SidebarLayout, part: Part, content: @Composable Col
     val isOpen = part in layout.open
     val source = remember { MutableInteractionSource() }
     val state = if (isOpen) tr("Ouvert") else tr("Replié")
-    Panel(Modifier.fillMaxWidth()) {
+    Panel(Modifier.fillMaxWidth(), room = PANEL_ROOM) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+                .lineFrame(source)
                 .clickable(source, null, role = Role.Button) { if (isOpen) layout.open -= part else layout.open += part }
                 .semantics { stateDescription = state },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(part.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             Icon(
-                painterResource(R.drawable.ic_next), null, Modifier.size(24.dp).rotate(if (isOpen) -90f else 90f),
-                tint = MaterialTheme.colorScheme.primary,
+                painterResource(R.drawable.ic_next), null, Modifier.size(20.dp).rotate(if (isOpen) -90f else 90f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (isOpen) content()
@@ -163,30 +174,43 @@ internal fun Section(layout: SidebarLayout, part: Part, content: @Composable Col
 }
 
 @Composable
-private fun Menus(page: Page, onSelect: (Page) -> Unit) = Row(Modifier.fillMaxWidth().selectableGroup(), Arrangement.spacedBy(6.dp)) {
+private fun Menus(page: Page, onSelect: (Page) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
     val colors = MaterialTheme.colorScheme
-    for (one in Page.entries) {
-        val source = remember { MutableInteractionSource() }
-        val isChosen = one == page
-        val color = if (isChosen) colors.onPrimary else colors.onSurface
-        Column(
-            Modifier
-                .weight(1f)
-                .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
-                .background(if (isChosen) colors.primary else colors.surfaceContainerHigh, MaterialTheme.shapes.small)
-                .selectable(isChosen, source, null, role = Role.Tab) { onSelect(one) }
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            Arrangement.spacedBy(4.dp),
-            Alignment.CenterHorizontally,
-        ) {
-            Icon(painterResource(one.icon), null, Modifier.size(24.dp), tint = color)
-            Text(
-                one.label, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                autoSize = TextAutoSize.StepBased(9.sp, 13.sp, 0.5.sp),
-            )
+    val style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, letterSpacing = 0.sp)
+    val measurer = rememberTextMeasurer()
+    val labels = Page.entries.map { it.label }
+    val gap = 2.dp
+    val side = 6.dp
+    val (size, widths) = with(LocalDensity.current) {
+        val wanted = labels.map { measurer.measure(it, style, softWrap = false).size.width.toDp() }
+        val room = maxWidth - gap * (labels.size - 1) - side * 2 * labels.size
+        val shrink = (room / wanted.fold(0.dp, Dp::plus)).coerceAtMost(1f)
+        val rest = (room - wanted.fold(0.dp, Dp::plus) * shrink) / labels.size
+        style.fontSize * shrink * 0.98f to wanted.map { it * shrink + rest + side * 2 }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        for ((one, width) in Page.entries.zip(widths)) {
+            val source = remember { MutableInteractionSource() }
+            val isChosen = one == page
+            val color = if (isChosen) colors.onSecondaryContainer else colors.onSurfaceVariant
+            Column(
+                Modifier
+                    .width(width)
+                    .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
+                    .background(if (isChosen) colors.secondaryContainer else Color.Transparent, MaterialTheme.shapes.small)
+                    .selectable(isChosen, source, null, role = Role.Tab) { onSelect(one) }
+                    .padding(vertical = 8.dp),
+                Arrangement.spacedBy(4.dp),
+                Alignment.CenterHorizontally,
+            ) {
+                Icon(painterResource(one.icon), null, Modifier.size(22.dp), tint = color)
+                Text(one.label, color = color, style = style.copy(fontSize = size), maxLines = 1, softWrap = false)
+            }
         }
     }
 }
+
+internal fun barScale(width: Float): Float = (width / COMFORTABLE_WIDTH).coerceIn(SMALLEST_SCALE, 1f)
 
 @Composable
 fun SessionSidebar(state: SidebarState, actions: SessionActions) {
@@ -203,13 +227,27 @@ fun SessionSidebar(state: SidebarState, actions: SessionActions) {
             )
         }
         AnimatedVisibility(visibility, Modifier.align(Alignment.CenterEnd), enter = slideInHorizontally { it }) {
-            Bar(state, actions)
+            val density = LocalDensity.current
+            val window = LocalWindowInfo.current.containerSize
+            val isWide = window.width >= window.height
+            val width = with(density) { (window.width * if (isWide) BAR_SHARE else UPRIGHT_SHARE).toDp() }
+            val scale = barScale(width.value)
+            val letters = density.fontScale * (1 + 1 / scale) / 2
+            CompositionLocalProvider(LocalDensity provides Density(density.density * scale, letters)) {
+                Bar(state, actions, width / scale)
+            }
         }
     }
 }
 
+internal const val BAR_SHARE = 0.3f
+private const val UPRIGHT_SHARE = 0.75f
+private const val COMFORTABLE_WIDTH = 350f
+private const val SMALLEST_SCALE = 0.7f
+private val PANEL_ROOM = 14.dp
+
 @Composable
-private fun Bar(state: SidebarState, actions: SessionActions) {
+private fun Bar(state: SidebarState, actions: SessionActions, width: Dp) {
     val first = remember { FocusRequester() }
     val layout = actions.layout
     val input = LocalInputModeManager.current
@@ -219,12 +257,12 @@ private fun Bar(state: SidebarState, actions: SessionActions) {
         if (layout.page == Page.Leave) layout.page = Page.Commands
     }
     Surface(
-        Modifier.fillMaxHeight().width(430.dp),
-        color = MaterialTheme.colorScheme.background,
+        Modifier.fillMaxHeight().width(width).testTag("sidebar"),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
         contentColor = MaterialTheme.colorScheme.onBackground,
-        shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+        shape = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp),
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(state.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Help(state.phone)
@@ -255,7 +293,7 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
             Figure("%.0f".format(Texts.locale, state.smoothness.onePercentLow), tr("1 % les plus lentes"))
             Figure("%.1f ms".format(Texts.locale, state.smoothness.worstMs), tr("pire image"))
         }
-        Text(tr("Images par seconde"), style = MaterialTheme.typography.titleMedium)
+        Heading(tr("Images par seconde"))
         Choice(state.limits, state.limit, actions.limitFrameRate)
         Help(tr("Mémorisé pour ce jeu."))
         if (state.heldRate != null) {
@@ -303,7 +341,7 @@ private fun BatteryAdvice(readings: Readings, openSettings: () -> Unit) {
 
 @Composable
 private fun ImagesPanel(finishing: Finishing, change: (Finishing) -> Unit) {
-    Text("Opti'FrameGen", style = MaterialTheme.typography.titleMedium)
+    Heading("Opti'FrameGen")
     Choice(generatedImages, finishing.images, { change(finishing.copy(images = it)) })
     SwitchRow(
         tr("Agrandissement net"), finishing.isEnlarged,
@@ -311,7 +349,7 @@ private fun ImagesPanel(finishing: Finishing, change: (Finishing) -> Unit) {
         tr("Affine les contours de l'image agrandie."),
     )
     if (finishing.isEnlarged) {
-        Text(tr("Netteté"), style = MaterialTheme.typography.titleMedium)
+        Heading(tr("Netteté"))
         Choice(sharpnesses, finishing.sharpness, { change(finishing.copy(sharpness = it)) })
     }
     Help(tr("Conservé pour ce jeu. L'image peut se figer un instant."))
@@ -348,12 +386,21 @@ private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) {
             }, helpFor(measure, lines))
         }
     }
+    Heading(tr("Design"))
+    Choice(HudDesign.entries.map { it to it.label }, hud.design, { change(hud.copy(design = it)) })
+    Heading(tr("Orientation"))
+    val count = hudLines(hud.measures, state.smoothness, state.readings).size
+    Choice(listOf(false to tr("Vertical"), true to tr("Horizontal")), hud.isTurned(count), { change(hud.copy(isHorizontal = it)) })
+    SliderRow(tr("Taille"), hud.size, hudSizes, 10, { change(hud.copy(size = it)) }, tr("Taille du HUD"))
     SliderRow(tr("Transparence"), hud.transparency, 0..100, 10, { change(hud.copy(transparency = it)) }, tr("Transparence du HUD"))
-    Text(tr("Position"), style = MaterialTheme.typography.titleMedium)
+    Heading(tr("Position"))
     val corner = hud.corner.takeIf { hud.place == null }
     Choice(Corner.entries.map { it to it.label }, corner, { change(hud.copy(corner = it, place = null)) })
-    Help(tr("Pendant la partie, faites glisser le HUD pour le placer."))
+    Help(tr("Pendant la partie : touche le HUD pour le tourner, glisse pour le placer, pince pour le redimensionner."))
 }
+
+@Composable
+private fun Heading(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
 
 private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): String {
     val known = lines.filter { it.second != null }
@@ -374,7 +421,7 @@ private fun Figure(value: String, label: String) = Column {
 
 @Composable
 private fun Closing(actions: SessionActions) {
-    Panel(Modifier.fillMaxWidth(), tr("Fermer le jeu ?")) {
+    Panel(Modifier.fillMaxWidth(), tr("Fermer le jeu ?"), PANEL_ROOM) {
         Text(tr("Toute progression non sauvegardée sera perdue."))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionButton(tr("Rester"), actions.resume)

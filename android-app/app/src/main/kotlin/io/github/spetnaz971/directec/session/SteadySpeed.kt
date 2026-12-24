@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.session
 
+import io.github.spetnaz971.directec.data.ADAPTIVE
+
 data class Step(val limit: Int, val images: Int) {
     val drawn: Int get() = limit / images
 }
@@ -51,12 +53,12 @@ class SteadySpeed(var rates: List<Int>) {
     }
 
     private fun isUseful(step: Step, wanted: Int, images: Int): Boolean =
-        if (wanted == 0) step.drawn < rates.first() / images else step.drawn < wanted / images
+        step.drawn < (if (wanted == 0) rates.first() else wanted) / images.coerceAtLeast(1)
 
     private fun lower(now: Long, fps: Double, wanted: Int, images: Int) {
-        val drawn = fps / (step?.images ?: images)
+        val drawn = (step?.images ?: images).takeIf { it != ADAPTIVE }?.let { fps / it } ?: 0.0
         val reached = if (drawn >= 1) drawn * REACHED else Double.MAX_VALUE
-        val chosen = if (wanted > 0) (wanted / images).toDouble() else Double.MAX_VALUE
+        val chosen = if (wanted > 0) (wanted / images.coerceAtLeast(1)).toDouble() else Double.MAX_VALUE
         val current = minOf(reached, chosen, step?.drawn?.toDouble() ?: Double.MAX_VALUE)
         val next = ladder.firstOrNull { it.drawn < current } ?: return
         if (hasRaised) patience = (patience * 2).coerceAtMost(LONGEST_PATIENCE_MS)
@@ -94,10 +96,16 @@ private class Watched(private val target: Double, private val cool: Double, val 
 }
 
 fun ladderOf(rates: List<Int>, images: Int): List<Step> = rates
-    .flatMap { limit -> (if (images == 1) listOf(1, 2) else listOf(images)).map { Step(limit, it) } }
-    .filter { it.drawn >= FEWEST_DRAWN && (it.images == images || it.drawn < FEW_DRAWN) }
+    .flatMap { limit -> factorsOf(images).map { Step(limit, it) } }
+    .filter { it.drawn >= FEWEST_DRAWN && (it.images == images || images == ADAPTIVE || it.drawn < FEW_DRAWN) }
     .sortedWith(compareByDescending(Step::drawn).thenByDescending(Step::limit))
     .distinctBy(Step::drawn)
+
+private fun factorsOf(images: Int): List<Int> = when (images) {
+    ADAPTIVE -> listOf(2, 3, 4)
+    1 -> listOf(1, 2)
+    else -> listOf(images)
+}
 
 const val HOT_BATTERY = 40.0
 private const val WINDOW_MS = 10_000L

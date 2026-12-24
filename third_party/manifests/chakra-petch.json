@@ -1,0 +1,9 @@
+{
+  "name": "Chakra Petch",
+  "url": "https://github.com/google/fonts",
+  "commit": "ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9",
+  "file": "ofl/chakrapetch/ChakraPetch-BoldItalic.ttf",
+  "sha256": "bf012ce1894ffcf7d32d3e6548b90df7c40f30161b5cc295eb54ff61c21fab19",
+  "license": "OFL-1.1",
+  "used_as": "android-app/app/src/main/res/font/chakra_petch.ttf"
+}

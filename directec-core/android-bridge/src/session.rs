@@ -4,18 +4,20 @@
 use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
 use directec_compositor::server::{Monitor, PointerState};
 use directec_cores::pico::Wishes;
-use directec_direct_debug::Capture;
+use directec_direct_debug::{redact, Capture};
 use directec_direct_doctor::{End, Journal, Playing};
+use directec_flux::{tell, watch::Watch};
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
 use directec_runtime::{LaunchPlan, PrefixError, Target};
 use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
-use directec_session::process::{is_guest, is_running, stop_all, Exit, Program};
+use directec_session::process::{is_guest, is_running, processes, stop_all, Exit, Program};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -41,6 +43,7 @@ pub struct Session {
     is_impatient: Arc<AtomicBool>,
     manager: LaunchPlan,
     thread: Option<JoinHandle<()>>,
+    stream: Option<Stream>,
 }
 
 struct Saves {
@@ -89,6 +92,7 @@ impl Host for AndroidHost {
     }
 
     fn compiled(&self, done: usize, total: usize) {
+        tell!("shaders", done = done, total = total);
         let _ = (self.events).send(json!({ "type": "shaders", "done": done, "total": total }));
     }
 
@@ -109,6 +113,7 @@ impl Host for AndroidHost {
             Phase::Running => "running",
             Phase::Closing => "closing",
         };
+        tell!("phase", now = phase);
         let _ = self.events.send(json!({ "type": "phase", "phase": phase }));
     }
 }
@@ -132,6 +137,35 @@ fn describe(exit: Option<Exit>) -> Value {
     }
 }
 
+struct Stream(Option<Watch>);
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.0 = None;
+        directec_flux::close();
+    }
+}
+
+fn follow(folder: &Path, started: u64, request: &SessionRequest, panel: &Panel) -> Option<Stream> {
+    directec_flux::open(folder, started).ok()?;
+    let settings = json!(request.settings).to_string();
+    tell!(
+        "session",
+        version = env!("CARGO_PKG_VERSION"),
+        epoch_ms = started,
+        game = &request.fingerprint,
+        settings = &*redact(&settings),
+        width = panel.size.0,
+        height = panel.size.1,
+        refresh_mhz = panel.refresh
+    );
+    Some(Stream(Some(Watch::start(|| {
+        let mut watched = processes(&is_guest);
+        watched.push(std::process::id() as i32);
+        watched
+    }))))
+}
+
 impl Session {
     pub fn start(
         core: &Core,
@@ -143,6 +177,13 @@ impl Session {
         check_page_file(&mut request.settings);
         let layout = core.layout().clone();
         layout.prepare()?;
+        let started = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |time| time.as_millis() as u64);
+        let stream = phone
+            .is_developer
+            .then(|| follow(&layout.logs().join("flux"), started, &request, &panel))
+            .flatten();
         let saves = Saves {
             vault: core.vault(&request.prefix)?,
             place: Place {
@@ -210,9 +251,7 @@ impl Session {
         let mut journal = Journal {
             game: launch.fingerprint.clone(),
             settings: serde_json::from_value(json!(launch.settings)).unwrap_or_default(),
-            started: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |time| time.as_millis() as u64),
+            started,
             end: None,
         };
         journal.write(&layout.logs())?;
@@ -259,6 +298,7 @@ impl Session {
                     host.note(&format!("the doctor will not know how it ended: {error}"));
                 }
                 drop(playing);
+                tell!("end", how = &event.to_string());
                 let _ = host.events.send(event);
             })?;
         Ok(Self {
@@ -270,6 +310,7 @@ impl Session {
             is_impatient,
             manager,
             thread: Some(thread),
+            stream,
         })
     }
 
@@ -305,5 +346,6 @@ impl Drop for Session {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+        self.stream = None;
     }
 }

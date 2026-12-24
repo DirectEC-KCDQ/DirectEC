@@ -44,6 +44,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -58,6 +59,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.test.core.app.ApplicationProvider
@@ -74,9 +76,11 @@ import io.github.spetnaz971.directec.data.AchievementNews
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
+import io.github.spetnaz971.directec.data.ADAPTIVE
 import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
+import io.github.spetnaz971.directec.data.HudDesign
 import io.github.spetnaz971.directec.data.HudPlace
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
@@ -120,6 +124,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -262,7 +267,7 @@ class ScreensTest {
         compose.onAllNodes(hasText("Résolution", substring = true)).assertCountEquals(0)
         model.open(Screen.Engine(dmc.id))
         waitFor("Direct Shaders Delivery")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Résolution vue par le jeu"))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Échelle de rendu"))
         for ((name, width, height) in listOf(Triple("1280 × 720", 1280, 720), Triple("Écran", 0, 0))) {
             click(name)
             waitUntil { kept() == JsonPrimitive(width) to JsonPrimitive(height) }
@@ -341,7 +346,13 @@ class ScreensTest {
         waitFor("Auto")
         click("Auto")
         waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
-        list.performScrollToNode(hasText("Échelle de rendu"))
+        list.performScrollToNode(hasText("Taille du cache de shaders"))
+        click("1G")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["shader_cache_mb"].toString() == "1024" }
+        waitFor("Auto")
+        click("Auto")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
+        list.performScrollToNode(hasText("Agrandissement de l'image"))
         click("75 %")
         waitFor("Auto")
         val player = { model.library.games.value.first { it.id == dmc.id }.player }
@@ -442,6 +453,9 @@ class ScreensTest {
         type("dxvk")
         waitUntil { compose.onAllNodes(hasText("Direct Shaders Delivery")).fetchSemanticsNodes().isEmpty() }
         picture("engine-new-night")
+        click("DXVK")
+        waitFor(added)
+        compose.onAllNodes(isDialog())[0].captureRoboImage(File(System.getProperty("directec.pictures"), "engine-list-night.png").path)
         click(added)
         waitUntil { model.library.games.value.first { it.id == dmc.id }.player["dxvk"] == JsonPrimitive(added) }
         model.open(Screen.Main(Tab.Components))
@@ -913,7 +927,7 @@ class ScreensTest {
         compose.setContent {
             DirectEcTheme(Theme.Day) {
                 Box(Modifier.fillMaxSize().background(game)) {
-                    HudView(HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)) { hud = hud.copy(place = it) }
+                    HudView(HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)) { hud = it }
                 }
             }
         }
@@ -928,6 +942,55 @@ class ScreensTest {
     }
 
     @Test
+    fun `a touch lays the figures flat or stands them up, in every design`() {
+        var hud by mutableStateOf(Hud(isShown = true, measures = Measure.entries.toSet()))
+        var game by mutableStateOf(Color.White)
+        val rates = List(60) { 100f + 20f * sin(it / 6f) }
+        val known = readings.copy(cpuHeat = 71.4, gpuHeat = 99.0)
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                Box(Modifier.fillMaxSize().background(game).testTag("game")) {
+                    HudView(HudState(hud, Smoothness(118.6, 96.2, 14.3), known, rates)) { hud = it }
+                }
+            }
+        }
+        for (design in HudDesign.entries) {
+            hud = hud.copy(design = design, isHorizontal = null)
+            waitFor("CPU")
+            fun bounds() = compose.onNodeWithTag("hud").fetchSemanticsNode().boundsInRoot
+            fun touch() = compose.onNodeWithTag("hud").performTouchInput {
+                down(center)
+                up()
+            }
+            assertTrue("$design", bounds().height > bounds().width)
+            picture("hud-${design.name.lowercase()}-vertical")
+            touch()
+            waitUntil { hud.isHorizontal == true }
+            compose.waitForIdle()
+            assertTrue("$design", bounds().width > 2 * bounds().height)
+            game = Color.Black
+            picture("hud-${design.name.lowercase()}-horizontal")
+            touch()
+            waitUntil { hud.isHorizontal == false }
+            game = Color.White
+        }
+        assertNull(hud.place)
+        assertEquals(100, hud.size)
+        val before = compose.onNodeWithTag("hud").fetchSemanticsNode().boundsInRoot
+        fun pinch(from: Float, to: Float) = compose.onNodeWithTag("hud").performTouchInput {
+            pinch(center - Offset(from / 2, 0f), center - Offset(to / 2, 0f), center + Offset(from / 2, 0f), center + Offset(to / 2, 0f))
+        }
+        pinch(200f, 300f)
+        waitUntil { hud.size in 135..165 }
+        compose.waitForIdle()
+        picture("hud-larger")
+        assertEquals(before.width * hud.size / 100f, compose.onNodeWithTag("hud").fetchSemanticsNode().boundsInRoot.width, before.width * 0.06f)
+        pinch(400f, 40f)
+        waitUntil { hud.size == 60 }
+        picture("hud-smaller")
+    }
+
+    @Test
     fun `a finger places the figures anywhere on the screen`() {
         var hud by mutableStateOf(Hud(isShown = true, measures = setOf(Measure.Frames, Measure.Gpu)))
         var isMoved = 0
@@ -935,8 +998,8 @@ class ScreensTest {
             DirectEcTheme(Theme.Night) {
                 Box(Modifier.fillMaxSize().background(Color.Black).testTag("game")) {
                     HudView(HudState(hud, Smoothness(71.6, 58.2, 24.3), readings)) {
-                        isMoved++
-                        hud = hud.copy(place = it)
+                        if (it.place != hud.place) isMoved++
+                        hud = it
                     }
                 }
             }
@@ -987,6 +1050,9 @@ class ScreensTest {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), true, sidebar(), actions) }
         }
         waitFor("Reprendre")
+        val bar = compose.onNodeWithTag("sidebar").fetchSemanticsNode().boundsInRoot
+        val screen = compose.onNode(isRoot()).fetchSemanticsNode().boundsInRoot
+        assertTrue("${bar.width / screen.width}", bar.width <= screen.width * 0.301f)
         click("Performances")
         picture("sidebar-night")
         show("Protection contre la surchauffe")
@@ -1094,6 +1160,9 @@ class ScreensTest {
         val changes = mapOf("frame_gen" to JsonPrimitive("off"), "upscaler" to JsonPrimitive("spatial"), "sharpness" to JsonPrimitive(30))
         assertEquals(changes, finishing.changesFrom(Finishing.of(settings)).toMap())
         assertEquals(finishing, Finishing.of(finishing.changesFrom(Finishing.of(settings))))
+        val adaptive = Finishing(images = ADAPTIVE)
+        assertEquals("adaptive", adaptive.changesFrom(Finishing())["frame_gen"]?.jsonPrimitive?.content)
+        assertEquals(adaptive, Finishing.of(adaptive.changesFrom(Finishing())))
         assertEquals(emptyMap<String, Any>(), finishing.changesFrom(finishing).toMap())
     }
 

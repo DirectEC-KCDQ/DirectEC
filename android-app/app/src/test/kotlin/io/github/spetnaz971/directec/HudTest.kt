@@ -11,7 +11,10 @@ import io.github.spetnaz971.directec.data.HudPlace
 import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.hudFigures
 import io.github.spetnaz971.directec.data.hudLines
+import io.github.spetnaz971.directec.data.isTurned
+import io.github.spetnaz971.directec.data.topOf
 import io.github.spetnaz971.directec.session.CpuMeter
 import io.github.spetnaz971.directec.session.Heat
 import io.github.spetnaz971.directec.session.HeatGuard
@@ -23,7 +26,9 @@ import io.github.spetnaz971.directec.session.timeOf
 import io.github.spetnaz971.directec.session.watts
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -99,6 +104,33 @@ class SensorsTest {
         val known = Readings(cpuHeat = 71.44, gpuHeat = 66.0, heat = 64)
         assertEquals(listOf("T° CPU" to "71,4 °C", "T° GPU" to "66,0 °C"), hudLines(chip, none, known))
         assertEquals(listOf("Conso" to "secteur"), hudLines(setOf(Measure.Power), none, Readings(watts = 33.0, isPlugged = true)))
+    }
+
+    @Test
+    fun `a gauge is only drawn for what is known`() {
+        val all = Measure.entries.toSet()
+        val smoothness = Smoothness(fps = 90.0, onePercentLow = 60.0)
+        val shares = hudFigures(all, smoothness, Readings(cpu = 40, battery = 25.0, watts = 5.0), top = 120).associate { it.name to it.share }
+        assertEquals(mapOf("IPS" to 0.75f, "1 % bas" to 0.5f, "CPU" to 0.4f, "GPU" to null, "RAM" to null, "Batterie" to 0.5f, "Chauffe" to null, "Conso" to 0.25f), shares)
+        val names = { readings: Readings -> hudFigures(all, smoothness, readings, 120).map { it.name to it.value } }
+        val hot = Readings(cpuHeat = 71.4, isPlugged = true)
+        assertEquals(hudLines(all, smoothness, hot), names(hot))
+    }
+
+    @Test
+    fun `the scale of the frame rate is the first usual one above it`() {
+        assertEquals(60, topOf(emptyList()))
+        assertEquals(60, topOf(listOf(12f, 60.9f)))
+        assertEquals(144, topOf(listOf(12f, 121f, 124f)))
+        assertEquals(960, topOf(listOf(4000f)))
+    }
+
+    @Test
+    fun `few figures are in a line until the player decides`() {
+        assertTrue(Hud().isTurned(3))
+        assertFalse(Hud().isTurned(4))
+        assertTrue(Hud(isHorizontal = true).isTurned(9))
+        assertFalse(Hud(isHorizontal = false).isTurned(1))
     }
 }
 

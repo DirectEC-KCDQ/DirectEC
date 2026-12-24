@@ -16,7 +16,9 @@ type Result<T> = std::result::Result<T, vk::Result>;
 
 pub const SMALLEST: u32 = 64;
 const LEVELS: usize = 6;
-const FINEST: usize = 1;
+const FINEST: usize = 0;
+const BLOCKS: usize = 1;
+const STRIDE: u32 = 4;
 const LUMA: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const MOTION: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 
@@ -44,6 +46,7 @@ struct Pipelines {
     copy: vk::Pipeline,
     luma: vk::Pipeline,
     reduce: vk::Pipeline,
+    search: vk::Pipeline,
     motion: vk::Pipeline,
     scene: vk::Pipeline,
     blend: vk::Pipeline,
@@ -56,7 +59,7 @@ pub struct Generator {
     inputs: Vec<(vk::Image, vk::DescriptorSet)>,
     outputs: Vec<Target>,
     sides: [Side; 2],
-    motions: Vec<Target>,
+    motions: Vec<(Target, bool)>,
     scene: Target,
     pipelines: Pipelines,
     last: usize,
@@ -70,7 +73,7 @@ fn levels(size: vk::Extent2D) -> Vec<vk::Extent2D> {
             height: size.height.div_ceil(1 << level),
         })
         .enumerate()
-        .take_while(|&(index, size)| index <= FINEST || size.width.min(size.height) >= 8)
+        .take_while(|&(index, size)| index == FINEST || size.width.min(size.height) >= 8)
         .map(|(_, size)| size)
         .collect()
 }
@@ -88,7 +91,10 @@ impl Generator {
         let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         let sizes = levels(size);
         let count = sizes.len();
-        let sets = setup.inputs.len() + 2 * (count + (count - FINEST) + 2);
+        let steps: Vec<(usize, bool)> = ((BLOCKS..count).rev().map(|level| (level, true)))
+            .chain((FINEST..=BLOCKS).rev().map(|level| (level, false)))
+            .collect();
+        let sets = setup.inputs.len() + 2 * (count + steps.len() + 2);
         let mut all = unsafe { Resources::new(device, memory, sets as u32, CONSTANTS)? };
 
         let color_pass = all.render_pass(format, read)?;
@@ -99,6 +105,7 @@ impl Generator {
             copy: all.pipeline(color_pass, shaders::COPY)?,
             luma: all.pipeline(luma_pass, shaders::LUMA)?,
             reduce: all.pipeline(luma_pass, shaders::REDUCE)?,
+            search: all.pipeline(motion_pass, shaders::SEARCH)?,
             motion: all.pipeline(motion_pass, shaders::MOTION)?,
             scene: all.pipeline(motion_pass, shaders::SCENE)?,
             blend: all.pipeline(output_pass, shaders::BLEND)?,
@@ -106,10 +113,15 @@ impl Generator {
 
         let mut motion_views = Vec::new();
         let mut motions = Vec::new();
-        for &size in sizes[FINEST..].iter().rev() {
+        for &(level, has_blocks) in &steps {
+            let stride = if has_blocks { STRIDE } else { 1 };
+            let size = vk::Extent2D {
+                width: sizes[level].width.div_ceil(stride),
+                height: sizes[level].height.div_ceil(stride),
+            };
             let view = all.image(MOTION, size)?;
             motion_views.push(view);
-            motions.push(all.target(motion_pass, view, size)?);
+            motions.push((all.target(motion_pass, view, size)?, has_blocks));
         }
         let single = vk::Extent2D {
             width: 1,
@@ -134,20 +146,21 @@ impl Generator {
             let reduce = (new[..count].iter())
                 .map(|&view| all.set([view; 4]))
                 .collect::<Result<_>>()?;
-            let search = (0..motion_views.len())
-                .map(|step| {
-                    let level = count - step;
+            let search = (steps.iter().enumerate())
+                .map(|(step, (level, _))| {
+                    let level = 1 + level;
                     let seed = motion_views[step.saturating_sub(1)];
                     all.set([old[level], new[level], seed, seed])
                 })
                 .collect::<Result<_>>()?;
             let finest = motion_views[motion_views.len() - 1];
+            let blocks = motion_views[count - BLOCKS - 1];
             Ok(Side {
                 copy: targets[now][0],
                 lumas: targets[now][1..].to_vec(),
                 reduce,
                 search,
-                scene: all.set([old[1 + FINEST], new[1 + FINEST], finest, finest])?,
+                scene: all.set([old[1 + BLOCKS], new[1 + BLOCKS], blocks, blocks])?,
                 blend: all.set([old[0], new[0], finest, scene_view])?,
             })
         };
@@ -204,12 +217,20 @@ impl Generator {
                 };
                 self.draw(commands, target, pipeline, set, 0.0, false);
             }
-            for &(output, time) in wanted.iter().filter(|_| self.has_last) {
-                for (step, (&target, &set)) in self.motions.iter().zip(&side.search).enumerate() {
-                    self.draw(commands, target, self.pipelines.motion, set, time, step > 0);
+            let is_wanted = self.has_last && !wanted.is_empty();
+            if is_wanted {
+                for (step, (&motion, &set)) in self.motions.iter().zip(&side.search).enumerate() {
+                    let (target, has_blocks) = motion;
+                    let pipeline = match has_blocks {
+                        true => self.pipelines.search,
+                        false => self.pipelines.motion,
+                    };
+                    self.draw(commands, target, pipeline, set, 0.5, step > 0);
                 }
                 let pipeline = self.pipelines.scene;
-                self.draw(commands, self.scene, pipeline, side.scene, time, true);
+                self.draw(commands, self.scene, pipeline, side.scene, 0.5, true);
+            }
+            for &(output, time) in wanted.iter().filter(|_| is_wanted) {
                 let target = self.outputs[output];
                 self.draw(
                     commands,

@@ -28,6 +28,13 @@ fn stillness(at: vec2<f32>) -> f32 {
     return 1.0 - smoothstep(0.004, 0.02, change(at));
 }
 
+fn motion_at(at: vec2<f32>) -> vec2<f32> {
+    let away = (0.5 - pass_.time) * pass_.pixel;
+    var motion = textureSampleLevel(third, linear, at, 0.0).xy;
+    motion = textureSampleLevel(third, linear, at + motion * away, 0.0).xy;
+    return textureSampleLevel(third, linear, at + motion * away, 0.0).xy;
+}
+
 fn is_outside(at: vec2<f32>) -> bool {
     return any(at < vec2<f32>(0.0)) || any(at > vec2<f32>(1.0));
 }
@@ -66,29 +73,34 @@ fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
     var motion = vec2<f32>(0.0);
     var before = at;
     var after = at;
-    var a = old;
-    var b = new_;
+    var a = vec4<f32>(0.0);
+    var b = vec4<f32>(0.0);
     var least = 1e9;
+    var all_ = 0.0;
     let places = array<vec2<f32>, 5>(
         vec2<f32>(0.0), vec2<f32>(step.x, 0.0), vec2<f32>(-step.x, 0.0),
         vec2<f32>(0.0, step.y), vec2<f32>(0.0, -step.y),
     );
     for (var index = 0; index < 5; index++) {
-        let candidate = textureSampleLevel(third, linear, at + places[index], 0.0).xy;
+        let candidate = motion_at(at + places[index]);
         let from_ = at - candidate * pass_.pixel * time;
         let to = at + candidate * pass_.pixel * (1.0 - time);
         let color_a = textureSampleLevel(first, linear, from_, 0.0);
         let color_b = textureSampleLevel(second, linear, to, 0.0);
         let gap = length(color_a.rgb - color_b.rgb) + select(0.02, 0.0, index == 0);
+        let weight = exp(-15.0 * min(gap, 5.0));
+        a += weight * color_a;
+        b += weight * color_b;
+        all_ += weight;
         if gap < least {
             least = gap;
             motion = candidate;
             before = from_;
             after = to;
-            a = color_a;
-            b = color_b;
         }
     }
+    a /= all_;
+    b /= all_;
 
     let apart = smoothstep(0.06, 0.20, least);
     var share = time;
@@ -105,5 +117,5 @@ fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
         let hidden_b = stillness(after);
         share = clamp(share + hidden_a - hidden_b, 0.0, 1.0);
     }
-    return mix(mix(a, b, share), new_, stillness(at));
+    return mix(mix(a, b, share), mix(old, new_, time), stillness(at));
 }

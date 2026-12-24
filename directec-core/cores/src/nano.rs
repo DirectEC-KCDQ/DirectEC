@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::places::{Load, Places};
 use crate::threads::role;
 use crate::{adpf, Power};
+use directec_flux::{tell, Series, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -20,6 +22,7 @@ const MOST_THREADS: usize = 8;
 const LONGEST_WORK: Nanos = 500_000_000;
 const PATIENCE: Duration = Duration::from_millis(50);
 const COMPILATION: Duration = Duration::from_millis(3);
+const WORTH_TELLING: Duration = Duration::from_millis(1);
 const WARNING_PERIOD: Duration = Duration::from_millis(500);
 
 #[derive(Debug)]
@@ -66,6 +69,9 @@ fn running() -> MutexGuard<'static, Vec<(u64, SyncSender<News>)>> {
 }
 
 pub fn compiled(took: Duration) {
+    if took >= WORTH_TELLING {
+        tell!("compiled", us = took.as_micros() as u64);
+    }
     if took < COMPILATION {
         return;
     }
@@ -141,7 +147,16 @@ impl Drop for Nano {
     }
 }
 
-type Usage = HashMap<i32, (String, u64)>;
+const LATE: Nanos = 110;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Task {
+    name: String,
+    used: u64,
+    processor: usize,
+}
+
+type Usage = HashMap<i32, Task>;
 
 struct Engine<S> {
     system: Option<S>,
@@ -151,6 +166,8 @@ struct Engine<S> {
     warned: Option<Instant>,
     placed: HashSet<i32>,
     may_place: bool,
+    last: Nanos,
+    images: Series<4>,
 }
 
 fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicBool) {
@@ -165,10 +182,14 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
         warned: None,
         placed: HashSet::new(),
         may_place: true,
+        last: 0,
+        images: images(),
     };
+    let mut places = Places::new(Power::from_environment());
     let mut before = usage();
     engine.place(&before, &raise);
     let mut looked = Instant::now();
+    let mut made = 0;
     while let Ok(news) = news.recv() {
         let image = match news {
             News::Image(image) => image,
@@ -178,9 +199,13 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
             }
         };
         let elapsed = looked.elapsed();
+        made += 1;
         if elapsed >= LOOK {
             let after = usage();
             engine.place(&after, &raise);
+            let loads = loads(&before, &after, elapsed);
+            places.arrange(&loads, are_late(made, elapsed, image.target));
+            made = 0;
             engine.follow(
                 busiest(&before, &after, elapsed, image.thread),
                 image.target,
@@ -196,12 +221,19 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
 impl<S: System> Engine<S> {
     fn place(&mut self, threads: &Usage, raise: &dyn Fn(i32, i32) -> bool) {
         self.placed.retain(|thread| threads.contains_key(thread));
-        for (&thread, (name, _)) in threads {
+        for (&thread, Task { name, .. }) in threads {
             let Some(role) = role(name).filter(|_| self.may_place) else {
                 continue;
             };
             if self.placed.insert(thread) {
                 self.may_place = raise(thread, role.nice());
+                tell!(
+                    "placed",
+                    thread = thread,
+                    name = name,
+                    nice = role.nice(),
+                    done = self.may_place
+                );
             }
         }
     }
@@ -215,6 +247,11 @@ impl<S: System> Engine<S> {
                 let count = threads.len();
                 eprintln!("directec-cores: Android follows {count} threads of the game");
             }
+            tell!(
+                "followed",
+                threads = Value::Raw(&format!("{threads:?}")),
+                target_us = target / 1000
+            );
             self.followed = threads;
             self.target = target;
         }
@@ -223,6 +260,13 @@ impl<S: System> Engine<S> {
     fn report(&mut self, image: &Image, drawn: Option<Nanos>) {
         let cpu = image.end - image.start;
         let former = std::mem::replace(&mut self.drawn, drawn.unwrap_or(image.end));
+        let step = image.end - std::mem::replace(&mut self.last, image.end);
+        self.images.push([
+            step / 1000,
+            cpu / 1000,
+            drawn.map_or(-1, |drawn| (drawn - former.max(image.start)).max(0) / 1000),
+            drawn.map_or(-1, |drawn| (drawn - image.end).max(0) / 1000),
+        ]);
         if self.followed.is_empty() {
             return;
         }
@@ -257,10 +301,15 @@ impl<S: System> Engine<S> {
             return;
         }
         self.warned = Some(Instant::now());
+        tell!("warned", change = &format!("{change:?}"));
         self.system
             .iter_mut()
             .for_each(|system| system.warn(change));
     }
+}
+
+fn images() -> Series<4> {
+    Series::new("images", ["step", "cpu", "gpu", "late"])
 }
 
 fn wait_for(drawn: &OwnedFd, is_closing: &AtomicBool) -> Option<Nanos> {
@@ -299,13 +348,32 @@ fn raise(thread: i32, nice: i32) -> bool {
     }
 }
 
+fn are_late(images: Nanos, elapsed: Duration, target: Nanos) -> bool {
+    elapsed.as_nanos() as Nanos * 100 > images * target * LATE
+}
+
+fn loads(before: &Usage, after: &Usage, elapsed: Duration) -> Vec<Load> {
+    let ticks = (elapsed.as_millis() as u64 / 10).max(1);
+    (after.iter())
+        .map(|(&thread, task)| {
+            let former = before.get(&thread).map_or(0, |former| former.used);
+            Load {
+                thread,
+                share: task.used.saturating_sub(former) * 100 / ticks,
+                role: role(&task.name),
+                processor: task.processor,
+            }
+        })
+        .collect()
+}
+
 fn busiest(before: &Usage, after: &Usage, elapsed: Duration, presenter: i32) -> Vec<i32> {
     let least = elapsed.as_millis() as u64 / 10 * LEAST_SHARE / 100;
     let mut threads: Vec<(u64, i32)> = (after.iter())
         .filter(|&(&thread, _)| thread != presenter)
-        .map(|(&thread, &(_, used))| {
-            let former = before.get(&thread).map_or(0, |&(_, used)| used);
-            (used.saturating_sub(former), thread)
+        .map(|(&thread, task)| {
+            let former = before.get(&thread).map_or(0, |former| former.used);
+            (task.used.saturating_sub(former), thread)
         })
         .filter(|&(used, _)| used > least)
         .collect();
@@ -331,32 +399,55 @@ fn usage() -> Usage {
         .collect()
 }
 
-fn read_stat(stat: &str) -> Option<(String, u64)> {
+fn read_stat(stat: &str) -> Option<Task> {
     let (start, end) = stat.rsplit_once(')')?;
     let (_, name) = start.split_once('(')?;
-    let mut fields = end.split_ascii_whitespace().skip(11);
-    let mut next = || fields.next()?.parse::<u64>().ok();
-    Some((name.to_owned(), next()? + next()?))
+    let mut fields = end.split_ascii_whitespace();
+    let mut number = |skipped| fields.nth(skipped)?.parse::<u64>().ok();
+    Some(Task {
+        name: name.to_owned(),
+        used: number(11)? + number(0)?,
+        processor: number(23)? as usize,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::threads::Role;
     use std::cell::RefCell;
     use std::io::Write;
     use std::os::unix::net::UnixStream;
 
     #[test]
     fn the_name_of_a_thread_may_hold_anything() {
-        let stat = "71 (a) b (c) S 1 71 71 0 -1 4194304 1 2 3 4 250 30 5 6 20 0 9 0 88";
-        assert_eq!(read_stat(stat), Some(("a) b (c".into(), 280)));
+        let stat = "71 (a) b (c) S 1 71 71 0 -1 4194304 1 2 3 4 250 30 5 6 20 0 9 0 88 \
+                    100 200 1 2 3 4 5 6 0 0 0 0 0 0 0 17 6 0 0";
+        assert_eq!(read_stat(stat), Some(task("a) b (c", 280, 6)));
         assert_eq!(read_stat("71 (a) S 1"), None);
         let process = unsafe { libc::getpid() };
         assert!(usage().contains_key(&process));
     }
 
+    fn task(name: &str, used: u64, processor: usize) -> Task {
+        Task {
+            name: name.into(),
+            used,
+            processor,
+        }
+    }
+
+    #[test]
+    fn images_are_late_when_too_few_of_them_come() {
+        let two = Duration::from_secs(2);
+        assert!(are_late(200, two, 8_333_333));
+        assert!(!are_late(225, two, 8_333_333));
+        assert!(!are_late(300, two, 8_333_333));
+        assert!(!are_late(120, two, 16_666_667));
+    }
+
     fn used(threads: impl IntoIterator<Item = (i32, u64)>) -> Usage {
-        let named = |(thread, used)| (thread, (String::from("game"), used));
+        let named = |(thread, used)| (thread, task("game", used, 0));
         threads.into_iter().map(named).collect()
     }
 
@@ -369,6 +460,25 @@ mod tests {
         let many = used((0..40).map(|thread| (thread, 20 + thread as u64)));
         let threads = busiest(&Usage::new(), &many, elapsed, 0);
         assert_eq!(threads, [0, 33, 34, 35, 36, 37, 38, 39]);
+    }
+
+    #[test]
+    fn the_share_of_a_thread_is_the_one_of_these_last_seconds() {
+        let before = Usage::from([(1, task("dxvk-cs", 900, 0)), (2, task("game", 50, 1))]);
+        let after = Usage::from([
+            (1, task("dxvk-cs", 1060, 7)),
+            (2, task("game", 50, 1)),
+            (3, task("game", 20, 2)),
+        ]);
+        let mut loads = loads(&before, &after, Duration::from_secs(2));
+        loads.sort_unstable_by_key(|load| load.thread);
+        let shares: Vec<_> = (loads.iter())
+            .map(|load| (load.share, load.role, load.processor))
+            .collect();
+        assert_eq!(
+            shares,
+            [(80, Some(Role::Image), 7), (0, None, 1), (10, None, 2)]
+        );
     }
 
     #[derive(Clone, Default)]
@@ -409,6 +519,8 @@ mod tests {
             warned: None,
             placed: HashSet::new(),
             may_place: true,
+            last: 0,
+            images: images(),
         }
     }
 
@@ -518,7 +630,7 @@ mod tests {
         let fake = Fake::default();
         let mut engine = engine(&fake);
         let threads = |names: &[(i32, &str)]| -> Usage {
-            let named = |&(thread, name): &(i32, &str)| (thread, (name.to_owned(), 0));
+            let named = |&(thread, name): &(i32, &str)| (thread, task(name, 0, 0));
             names.iter().map(named).collect()
         };
         let raised = RefCell::new(Vec::new());

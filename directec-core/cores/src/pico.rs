@@ -3,6 +3,7 @@
 
 use crate::kgsl::Adreno;
 use crate::{thermal, Power};
+use directec_flux::tell;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -132,10 +133,18 @@ fn run(mut gpu: impl Gpu, heat: &dyn Fn() -> i32, wishes: Wishes, news: &Receive
         }
         if is_wanted {
             if !gpu.hold() {
+                tell!("gpu", held = false, refused = true);
                 return;
             }
         } else if is_held {
             gpu.release();
+        }
+        if is_held != is_wanted {
+            tell!(
+                "gpu",
+                held = is_wanted,
+                heat = warmth.map_or(-1, |(_, status)| status)
+            );
         }
         is_held = is_wanted;
         let received = match wait {

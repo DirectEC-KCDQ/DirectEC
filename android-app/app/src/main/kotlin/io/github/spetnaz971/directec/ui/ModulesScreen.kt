@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -146,7 +145,7 @@ fun ModulesScreen(model: AppModel, id: String) {
 @Composable
 private fun Modules(model: AppModel, game: Game, title: String, offers: List<Offer>) {
     Panel(Modifier.fillMaxWidth(), title) {
-        for (offer in offers) key(offer.module.id) {
+        Ruled(offers) { offer ->
             val module = offer.module
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 if (offer.isNeeded) Badge(tr("Indispensable à ce jeu"), isWarning = offer.missing.isNotEmpty())

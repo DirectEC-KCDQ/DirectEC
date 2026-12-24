@@ -1,8 +1,8 @@
 # Project status
 
 Append to the journal, never rewrite it. A line is only marked as working with the
-proof named next to it. "Tested" means automated tests; nothing has run on a phone
-yet. "The bench" is the user space of Android 16 on an ARM64 server, with Wine, FEX and a
+proof named next to it. "Tested" means automated tests; what ran on a phone, a Redmagic 11
+Pro, says so. "The bench" is the user space of Android 16 on an ARM64 server, with Wine, FEX and a
 software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 
 ## Components
@@ -17,11 +17,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `runtime` | tested on the bench | unit tests; starts Wine and test programs for x86, x86-64 and ARM64 |
 | `trampoline` | builds for Android | unit tests of the decisions; refused system calls tested on Linux with a real seccomp filter |
 | `audio-oboe-bridge` | builds for Android | unit tests; exports the 81 functions `winealsa.so` imports; no sound heard yet |
-| `wayland-compositor` | tested on Linux | a real client over a socket; the output to Android, in `session`, only builds |
+| `wayland-compositor` | tested on Linux | a real client over a socket; on a Redmagic 11 Pro, a game shows its images through it (journal, 2026-12-23) |
 | `buffer-protocol` | tested on Linux | used by the compositor and by `icd-loader` |
 | `hardware-buffer` | builds for Android | none yet; needs a phone |
 | `gamepad-hub`, `sdl-shim` | tested on Linux | a controller from plug to unplug, used as `winebus.sys` does; exports the 56 functions it loads |
-| `icd-loader` | tested on the bench | real compositor and `libwayland`; Direct3D programs drawn with a software driver; no driver of a phone opened yet |
+| `icd-loader` | tested on the bench | real compositor and `libwayland`; Direct3D programs drawn with a software driver. On a Redmagic 11 Pro, opens the driver of Qualcomm and Turnip, and Devil May Cry 4 draws through it |
 | `shader-engine`, `shader-delivery` | tested on Android 16 without a phone | whole sessions on an ARM64 server with a software driver: 64 pipelines of Direct3D 11 and 12 test programs recorded, compiled before the next start, and compiled again after a change of driver; those shaders accepted by `spirv-val`. No commercial game, no Adreno yet, and the gain in smoothness is not measured |
 | Direct Shader Delivery, library | tested on a computer | publication by three contributors on a local repository; the workflow only runs on GitHub once it is on `main` |
 | Side bar in game, live frame limit | tested on a computer | screen tests; the limit through a real Wayland connection on Linux; never seen over a running game |
@@ -30,24 +30,25 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Windows modules on demand | tested on the bench | with every module chosen, a program for x86-64 loads 189 libraries of Microsoft and one for x86 loads 192, all of them; a shader is compiled, XAudio 2.7, XACT 2.10 and 3.7 are created. Pictures of the screens. No game tried yet |
 | Commands and places of the buttons of the screen | tested on a computer | unit tests of what each control sends: a command of the controller, a key, a click, or four keys for a stick; each control is placed freely, the arrows one by one if the player wants; pictures. Never used over a running game |
 | Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
-| Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white; no figure read on a phone by DirectEC yet |
+| Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white. Images a second, load and temperatures read on a Redmagic 11 Pro during a game; the three designs, the turn and the pinch were only seen on a computer |
 | Steady speed | tested on a computer | unit tests on a simulated phone that throttles: at least five sudden drops per hour alone, none with it; screen tests. Never tried on a phone |
-| `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
+| `session` | tested on the bench | whole sessions with Wine; on a Redmagic 11 Pro, a game played from its launch to its end |
 | `saves` | tested | unit tests, including archives made to escape their folder; the test of links only runs on Linux |
 | `steam` | tested | unit tests; the names of its states come from the Windows client; no library was available to read a real installed game |
 | `epic` | tested on the bench | unit tests; the official launcher installs, opens, goes online and updates itself on an ARM64 machine with the Wine of DirectEC. Nobody signed in, no game was installed: neither the list of games nor their start was tried for real |
-| `surface-presenter` | builds for Android | unit tests of the decisions only; no image seen on a phone yet |
+| `surface-presenter` | seen on a phone | unit tests of the decisions; the images of a game shown on a Redmagic 11 Pro and on a screen plugged into it |
 | `optiframegen` | tested on a computer | images generated by a real driver, compared with the right ones: 46 to 51 dB when a landscape moves, 30 to 42 dB behind a character or texts, where a mere mix of both images gives 17 to 30 dB. 1.5 ms for an image of 1920 × 1080 on a GeForce GTX 1060. Images enlarged by half: 1.3 to 3 dB closer to those drawn in full than when they are stretched. Never seen on a phone, nor over a game |
 | FSR in the place of DLSS | tested on the bench | a small Direct3D 12 program asks for DLSS on an ARM64 server with a software driver, started as the application does: FSR 3.1 gives 36.2 dB and the light model of FSR 4 gives 34.9 dB, where a stretched image gives 26.4 dB. Unit tests of the choices and of the files given back. No real game, no driver of a phone |
 | `bcn` | tested on the bench | textures BC1 to BC7 decoded by the GPU while the game copies them, for the drivers that do not read them. Compared with two real drivers, pixel by pixel: BC6 and BC7 are the same, BC1 to BC5 within 2 steps of 255 of Mesa. Programs for Direct3D 9, 11 and 12 draw a BC1 texture right on an ARM64 server through DXVK and VKD3D-Proton. Never seen on a Mali, nor with a game |
 | `pagefile` | tested on the bench | in `ntdll` (patch 16 of Wine). The 32 programs of the bench, for x86-64, give the same results with every big block in the file. The same with the file on a FAT32 disk, for x86-64 and x86. exFAT and full disks: only with the test of the patch. Neither the speed of a phone nor its storage was measured |
-| DirectEC Cores | in part | crate `cores`, always running, without a network (ADR 10). The Nano Engine works in the game: priorities of the threads whose role is known, time taken by the processor and by the graphics processor told to Android, with warnings before heavy work. The Pico Engine works in the session: holds the frequency of an Adreno when it is worth it. Unit tests with a fake Android and a fake graphics processor only: nothing was measured on a phone yet. Missing: lowering the quality by itself for Unity and Unreal Engine, the launcher of EA, a session of performance for the compositor |
+| `flux` | tested on a computer | everything that a session does, in one file (ADR 11). Unit tests, and those of the reader on a fake Android. On a Redmagic 11 Pro, a whole performance test of Devil May Cry 4 was recorded and read again (journal, 2026-12-24) |
+| DirectEC Cores | in part | crate `cores`, always running, without a network (ADR 10). The Nano Engine works in the game: priorities of the threads whose role is known, time taken by the processor and by the graphics processor told to Android, with warnings before heavy work. It gives a fast processor to the thread that late images wait for, when Android does not. The Pico Engine works in the session: holds the frequency of an Adreno when it is worth it. Unit tests with a fake Android, a fake graphics processor and the processors of seven chips. On a Redmagic 11 Pro, the choice of the variables and the time told for an image are measured (journal, 2026-12-24); the frequency held by the Pico Engine is not effective during a game with Turnip V41, which stays between 282 and 500 MHz. Missing: lowering the quality by itself for Unity and Unreal Engine, the launcher of EA, a session of performance for the compositor |
 | `cores64` | not started | |
-| `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
-| Public API | published | in its own public repository, DirectEC-API, with the components: read without an account, even while this repository is private. Its example is checked by VERIFY and read by the tests of the application |
-| Wine | tested on the bench | Proton 11 with seventeen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
+| `android-bridge` | seen on a phone | unit tests of the JSON requests; the JNI functions start and follow whole sessions on a Redmagic 11 Pro |
+| Public API | published | in its own public repository, DirectEC-API, with the components: read without an account while that repository is public. It is private for as long as the tests on a phone last, since 2026-12-24. Its example is checked by VERIFY and read by the tests of the application |
+| Wine | tested on the bench | Proton 11 with eighteen patches, built by `wine.yml`; starts the test programs of the bench. `directec7` runs on a phone and is not published yet: the catalogue and the hosted source code are those of `directec5` |
 | FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
-| Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, up to its title screen |
+| Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, through its whole performance test |
 
 ## Known gaps
 
@@ -107,10 +108,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 
 ## Next milestones
 
-1. The settings that have no effect yet, then `cores64`
+1. `cores64`
    (accepted only once it meets [CORES64.md](CORES64.md)).
-2. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
-   and pushed.
+2. `DevilMayCry4SpecialEdition.exe` runs on the Redmagic 11 Pro. The fourth scene of its own
+   performance test does not reach 120 images a second yet.
+3. A Direct3D 11 game and a Direct3D 12 game on the same phone, then Steam.
 
 ## Journal
 
@@ -445,9 +447,69 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   table (`cores/src/variables.rs`). Those of Zink have no effect yet, as OpenGL does not go through
   it; `MESA_VK_ENABLE_SUBMIT_THREAD` has none with the driver of Adreno for Android, nor
   `WINEESYNC` in our Wine, which has `fsync` and takes NTSYNC when Android gives it. DirectEC
-  itself keeps the single file of Mesa under 512 MB.
+  itself keeps the single file of Mesa under the size chosen in « Moteur PC »: 512 MB, 1 or 2 GB.
 - 2026-12-24: DirectEC looks for a new version when it opens, and downloads it on Wi-Fi with the
   components it now prefers. The player installs it in one press, or turns this off in « Mises à
   jour ». No version was published yet: the installation was never seen on a phone.
-- 2026-12-24: the icon of a program fills its cover, on an enlarged copy of itself. A game without
-  a cover shows the background it was shipped with, those of Unreal Engine and Unity included.
+- 2026-12-24: the icon of a program fills its cover, cut in its middle, without the empty edge
+  that many icons have. A game without a cover shows the background it was shipped with, those of Unreal Engine and Unity included.
+- 2026-12-24: the main thread of some games waits with an endless loop of turns given up, which kept
+  a processor at its highest frequency. After 100 microseconds of it, Wine now sleeps 50
+  microseconds each time (patch 18, `DIRECTEC_REST=0` turns it off). In `proton-11.0-3-directec7`,
+  tried on a phone and not in the published catalogue yet.
+- 2026-12-24: recipes of shaders mixed the parts of two pipelines: 3,163 of 8,345 for one game. The
+  driver crashed on them and their preparation was given up. The recorder forgets a handle whose
+  pipeline cannot be kept, and the replayer refuses incoherent parts. Recipes recorded before
+  this must never be shared, and have to be cleared by hand on a phone that has some.
+- 2026-12-24: the whole performance test of Devil May Cry 4 Special Edition, Redmagic 11 Pro,
+  1280x720, averages of its scenes 1 to 4. Turnip V41 Patched with `directec5`: 95, 96, 95 and
+  71. WN-Turnip 1.19 with `directec7` and the preset « Extrême » of FEX: 149, 138, 175 and 87 in a run
+  made by hand. The two differ by more than the driver, so they do not rank the drivers.
+  WN-Turnip is offered in the catalogue as a choice, V41 remains the one used.
+- 2026-12-24: tried and removed: the two busiest threads of a game kept alone on the two fastest
+  processors. The threads that they start inherit those two processors for ever, compilers of
+  shaders included. Scenes 2 to 4 went down from 136, 168 and 84 to 106, 169 and 75.
+- 2026-12-24: where the time of the thread of DXVK goes during scene 4, from a profile: 71 % in x86
+  code translated by FEX, 18 % in Turnip, 5 % in `winevulkan`.
+- 2026-12-24: the screens have flat panels, one family of letters and one plain orange button each.
+  No button and no menu moved. The HUD has three designs with the same figures, turned by a
+  touch and resized by a pinch. Seen on pictures made on a computer, not checked on a phone yet.
+- 2026-12-24: the fonts Chakra Petch and Oxanium have no Cyrillic letters: in Russian, the HUD uses
+  the font of the phone.
+- 2026-12-24: the application is called `com.direct.EC`. Android sees another application: what was
+  installed as `io.github.spetnaz971.directec` keeps its data, which has to be copied, and the
+  whole paths inside of the Windows folders corrected. The code keeps its packages.
+- 2026-12-24: the stream of a session, in Rust (crate `flux`, ADR 11), and `tools/flux.py` to follow it
+  from a computer.
+- 2026-12-24: the Pico Engine sends a real command that does nothing with its wish, every 50 ms: the
+  kernel may end a mark by itself, and forget the frequency that it carries. In scene 4 of Devil May Cry 4, the graphics processor
+  then runs at 826 to 1200 MHz, 1040 on average over 3 seconds; it was at 282 to 500 before.
+- 2026-12-24: with `VK_EXT_descriptor_buffer`, which DXVK leaves off on Turnip, the scenes of Devil May
+  Cry 4 gave 139, 130, 168 and 79. It ran while two threads were still kept on two processors, so it
+  only compares with 106, 169 and 75 for the last three. Measured again without them: 146, 140, 163
+  and 96, against 154, 149, 168 and 96 without the extension. No gain: DXVK keeps its choice.
+- 2026-12-24: the threads of Devil May Cry 4 waited for a processor while the two fastest ones were
+  almost idle. Android was told that an image may take 16.7 ms, the time of a screen held at
+  60 Hz. With 8.3 ms, it moves the thread of DXVK to a fast one by itself. Whole test, WN-Turnip
+  1.19, `directec7`, « Extrême »: 148, 133, 163 and 83 before, 154, 149, 168 and 96 after.
+- 2026-12-24: four ways to share the processors, in turn every six seconds of one test: 154, 146, 173
+  and 93. In the heavy part of scene 4, Android alone gives 99 images a second, one thread kept on
+  a processor 91, two threads 94. One run each, on scenes that change: a small difference proves
+  nothing. DirectEC now only acts when Android leaves late images on a slow processor.
+- 2026-12-24: in scene 4 the fast processors run at 4.0 GHz of 4.6, with a sensor at 106 °C where the
+  chip slows down at 105: heat is part of what limits it.
+- 2026-12-24: the video memory announced to a game follows the memory of the phone, whatever its
+  graphics processor: 2 GB under 12, 4 GB with 12, 6 GB with 16, 8 GB above 22, never more than 4
+  on a Mali. A phone with 12 GB had no limit, and one with 16 announced 8.
+- 2026-12-24: Opti'FrameGen looks for the movement as FSR 3.1 does (`fidelityfx.json`). A new choice,
+  « Adaptatif », draws as many images as the screen shows, up to six for each one of the game.
+  Tested on a computer, not tried on a phone yet.
+- 2026-12-24: the same test with the driver used by default, Turnip V41 Patched, `directec7`, « Extrême »
+  and 8.3 ms told to Android: 167, 158, 174 and 91. During scene 4, the thread of DXVK stayed on
+  the slow processors.
+- 2026-12-24: the same again with the sharing of the processors by DirectEC Cores, and no trial setting:
+  168, 158, 178 and 99. That thread is then on a fast processor for the whole of scene 4.
+- 2026-12-24: the same test three times with nothing changed gives 99, 97 and 99 in scene 4, and 168,
+  167 and 172, then 158, 161 and 156, then 178, 185 and 171 in the others.
+- 2026-12-24: the menus of Devil May Cry 4 and its page of results stay at 120 images a second by the
+  game's own limit. Its performance test goes above, up to 226, and the HUD has no limit.

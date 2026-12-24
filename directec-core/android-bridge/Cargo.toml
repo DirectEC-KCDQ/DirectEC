@@ -28,6 +28,7 @@ ash = { version = "0.38", default-features = false, features = ["loaded", "std"]
 directec-compositor = { path = "../wayland-compositor" }
 directec-cores = { path = "../cores" }
 directec-direct-debug = { path = "../direct-debug" }
+directec-flux = { path = "../flux" }
 directec-gamepad-hub = { path = "../gamepad-hub" }
 directec-presenter = { path = "../surface-presenter" }
 directec-session = { path = "../session" }

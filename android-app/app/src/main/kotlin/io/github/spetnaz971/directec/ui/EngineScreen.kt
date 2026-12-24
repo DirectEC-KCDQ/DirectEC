@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,17 +60,20 @@ fun EngineScreen(model: AppModel, id: String) {
         if (found.isEmpty() && !hasModules) null else Triple(group.title, found, hasModules)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle(tr("Moteur PC"), model::back, emoji = Emoji.Settings) }
+        item { ScreenTitle(tr("Moteur PC"), model::back) }
         item { Help(tr("{0}. Appliqué au prochain lancement. « Auto » rétablit le réglage de DirectEC.", game.name)) }
         item(key = "search") { SearchField(search) { search = it } }
         if (groups.isEmpty()) item(key = "nothing") { NothingFound(search) }
         if (resolved != null) {
             items(groups, key = { it.first }) { (title, settings, hasModules) ->
                 Panel(Modifier.fillMaxWidth(), title) {
-                    for (setting in settings) key(setting.label) {
-                        SettingRow(model, setting, game, resolved, installed.orEmpty(), fresh) { model.change(game, it) }
+                    Ruled(settings) { setting ->
+                        key(setting.label) {
+                            SettingRow(model, setting, game, resolved, installed.orEmpty(), fresh) { model.change(game, it) }
+                        }
                     }
                     if (hasModules) {
+                        if (settings.isNotEmpty()) Rule()
                         if (fresh.any { it.startsWith("windows-modules/") }) NewMark(tr("Nouveau module disponible."))
                         Line(modules[0], modules[1]) {
                             ActionButton(tr("Choisir"), { model.open(Screen.Modules(game.id)) })
@@ -98,11 +100,17 @@ private fun SettingRow(
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                if (setting is Setting.Toggle) {
-                    SwitchRow(setting.label, resolved.value(key)?.booleanOrNull == true, { set(JsonPrimitive(it)) }, setting.help)
-                } else {
-                    Text(setting.label, style = MaterialTheme.typography.titleMedium)
-                    Help(setting.help)
+                when (setting) {
+                    is Setting.Toggle ->
+                        SwitchRow(setting.label, resolved.value(key)?.booleanOrNull == true, { set(JsonPrimitive(it)) }, setting.help)
+                    is Setting.Component -> PickRow(
+                        setting.label, setting.help, versions(setting.kind, installed, fresh), resolved.value(key)?.contentOrNull,
+                        { set(JsonPrimitive(it)) }, isNew = { "${setting.kind}/$it" in fresh },
+                    )
+                    else -> {
+                        Text(setting.label, style = MaterialTheme.typography.titleMedium)
+                        Help(setting.help)
+                    }
                 }
             }
             if (setting.keys.any { it in game.player }) {
@@ -113,16 +121,10 @@ private fun SettingRow(
             is Setting.Choice -> Choice(setting.options, setting.keys.map { resolved.value(it) }, { values ->
                 change(setting.keys.zip(values).toMap())
             })
-            is Setting.Component -> Choice(
-                versions(setting.kind, installed, fresh),
-                resolved.value(key)?.contentOrNull,
-                { set(JsonPrimitive(it)) },
-                isNew = { "${setting.kind}/$it" in fresh },
-            )
             is Setting.Volume -> VolumeChoice(model, resolved.value(key)?.contentOrNull.orEmpty()) { set(JsonPrimitive(it)) }
             is Setting.Text -> TextSetting(resolved.value(key)?.contentOrNull.orEmpty(), true) { set(JsonPrimitive(it)) }
             is Setting.Variables -> TextSetting(variablesToText(resolved.settings[key]), false) { set(textToVariables(it)) }
-            is Setting.Toggle -> Unit
+            is Setting.Toggle, is Setting.Component -> Unit
         }
     }
 }
@@ -165,7 +167,7 @@ private fun VolumeChoice(model: AppModel, selected: String, onSelect: (String) -
 private fun TextSetting(saved: String, isSingleLine: Boolean, onSave: (String) -> Unit) {
     var text by remember(saved) { mutableStateOf(saved) }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = isSingleLine)
+        Field(text, { text = it }, Modifier.weight(1f), isSingleLine = isSingleLine)
         if (text != saved) ActionButton("OK", { onSave(text) }, isMain = true)
     }
 }

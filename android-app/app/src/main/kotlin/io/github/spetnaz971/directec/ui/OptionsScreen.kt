@@ -46,7 +46,7 @@ fun OptionsScreen(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
     val change = model.preferences::change
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { ScreenTitle(tr("Paramètres"), onBack = null, emoji = Emoji.Settings) }
+        item { ScreenTitle(tr("Paramètres"), onBack = null) }
         item {
             Panel(Modifier.fillMaxWidth(), tr("Mode de rotation")) {
                 Choice(Rotation.entries.map { it to it.label }, options.rotation, { change { old -> old.copy(rotation = it) } })
@@ -68,6 +68,7 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth(), tr("Apparence")) {
                 Choice(Theme.entries.map { it to it.label }, options.theme, { change { old -> old.copy(theme = it) } })
+                Rule()
                 SwitchRow(
                     tr("Animation d'ouverture"), options.playsOpening,
                     { change { old -> old.copy(playsOpening = it) } }, tr("Deux secondes. Touche l'écran pour la passer."),
@@ -80,10 +81,12 @@ fun OptionsScreen(model: AppModel) {
                     tr("Sons des touches"), options.playsSounds, { change { old -> old.copy(playsSounds = it) } },
                     tr("Sons de navigation et d'alerte."),
                 )
+                Rule()
                 SwitchRow(
                     tr("Touches de la manette"), options.playsPadSounds, { change { old -> old.copy(playsPadSounds = it) } },
                     tr("Son et retour haptique à l'appui des touches."),
                 )
+                Rule()
                 SwitchRow(
                     tr("Téléchargement terminé"), options.playsDownloadSound, { change { old -> old.copy(playsDownloadSound = it) } },
                     tr("Son à la fin d'un téléchargement ou d'une préparation."),
@@ -97,6 +100,7 @@ fun OptionsScreen(model: AppModel) {
                     tr("Boutons virtuels"), options.showsTouchPad,
                     { change { old -> old.copy(showsTouchPad = it) } }, tr("Affichés quand aucune manette n'est branchée."),
                 )
+                Rule()
                 SwitchRow(
                     tr("Manettes vues comme des Xbox"), options.actsAsXbox,
                     { change { old -> old.copy(actsAsXbox = it) } }, tr("Pour une compatibilité maximale."),
@@ -119,6 +123,7 @@ fun OptionsScreen(model: AppModel) {
                     tr("Pochettes en ligne"), options.looksForCovers == true, { model.lookForCovers(it) },
                     tr("Le nom des jeux sans pochette est envoyé à la boutique Steam, sans compte."),
                 )
+                Rule()
                 SwitchRow(
                     "Direct Shaders Delivery", options.receivesShaders == true, { model.receiveShaders(it) },
                     tr("Télécharge les shaders adaptés depuis la bibliothèque DSD."),
@@ -128,7 +133,9 @@ fun OptionsScreen(model: AppModel) {
         item {
             Panel(Modifier.fillMaxWidth()) {
                 LinkRow(tr("Stockage"), tr("Espace utilisé, composants et cache"), { model.open(Screen.Storage) })
+                Rule()
                 LinkRow(tr("Aide"), tr("Signaler un problème, journal, info-bulles"), { model.open(Screen.Feedback) })
+                Rule()
                 LinkRow(tr("À propos"), tr("Appareil, mises à jour, contrat, confidentialité, licences"), { model.open(Screen.About) })
             }
         }
@@ -156,6 +163,7 @@ private fun PhonePanel() {
             { open(batteryExclusion(context)) },
         )
         if (space != null) {
+            Rule()
             LinkRow(space.name, tr("Ajoute DirectEC à l'espace de jeu pour profiter de ses modes rapides."), { open(space.intent) })
         }
     }

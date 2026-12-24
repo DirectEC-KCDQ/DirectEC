@@ -101,7 +101,7 @@ fun StorageScreen(model: AppModel) {
             Panel(Modifier.fillMaxWidth(), tr("Jeux copiés dans DirectEC")) {
                 val copied = games.filter { it.id in known.games }
                 if (copied.isEmpty()) Text(tr("Aucun."))
-                for (game in copied.sortedByDescending { known.games.getValue(it.id) }) {
+                Ruled(copied.sortedByDescending { known.games.getValue(it.id) }) { game ->
                     LinkRow(game.name, readableSize(known.games.getValue(game.id)), { model.open(Screen.GamePage(game.id)) })
                 }
                 Help(tr("Les jeux lancés depuis leur propre dossier ne sont pas comptés. Suppression depuis la page du jeu."))
@@ -111,7 +111,7 @@ fun StorageScreen(model: AppModel) {
             Panel(Modifier.fillMaxWidth(), tr("Composants additionnels")) {
                 val removable = installed.orEmpty().filter { it.kind != "runtime-libs" }.sortedByDescending { it.unpackedBytes }
                 if (removable.isEmpty()) Text(tr("Aucun."))
-                for (component in removable) {
+                Ruled(removable) { component ->
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Text(tr(component.version), Modifier.weight(1f))
                         Help(readableSize(component.unpackedBytes))

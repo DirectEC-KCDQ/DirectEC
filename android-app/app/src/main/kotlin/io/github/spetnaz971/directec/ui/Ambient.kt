@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,8 +33,11 @@ fun Ambient(model: AppModel, screen: Screen) {
     Crossfade(picture, label = "ambient") { shown ->
         Box(
             Modifier.fillMaxSize().drawBehind {
-                val center = Offset(size.width * 0.12f, -size.minDimension * 0.15f)
-                drawRect(Brush.radialGradient(listOf(glow, Color.Transparent), center, size.maxDimension * 0.62f))
+                val radius = size.width * 0.72f
+                val center = Offset(size.width * 0.7f, -size.width * 0.06f)
+                scale(1f, if (size.width > size.height) 0.4f else 0.85f, center) {
+                    drawCircle(Brush.radialGradient(listOf(glow, Color.Transparent), center, radius), radius, center)
+                }
             },
         ) {
             if (shown != null) {

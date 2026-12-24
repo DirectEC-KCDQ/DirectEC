@@ -15,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -34,8 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -198,7 +203,14 @@ private fun TabIcon(tab: Tab) = when (tab) {
 }
 
 @Composable
+private fun TabLabel(tab: Tab, isCurrent: Boolean) = Text(
+    tab.label, maxLines = 1, softWrap = false, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+    autoSize = TextAutoSize.StepBased(9.sp, 12.sp, 0.5.sp),
+)
+
+@Composable
 private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     if (isWide) {
         Row(Modifier.fillMaxSize()) {
             NavigationRail(Modifier.fillMaxHeight().padding(start = 8.dp).tip(Tip.Navigate), containerColor = Color.Transparent) {
@@ -208,7 +220,11 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
                             selected = tab == current,
                             onClick = { onSelect(tab) },
                             icon = { TabIcon(tab) },
-                            label = { Text(tab.label) },
+                            label = { TabLabel(tab, tab == current) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = colors.onSecondaryContainer, selectedTextColor = colors.onSecondaryContainer,
+                                indicatorColor = colors.secondaryContainer,
+                            ),
                         )
                         Spacer(Modifier.height(4.dp))
                     }
@@ -219,13 +235,18 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
     } else {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f)) { content() }
-            NavigationBar(Modifier.tip(Tip.Navigate), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.surfaceContainerHigh))
+            NavigationBar(Modifier.tip(Tip.Navigate), containerColor = Color.Transparent) {
                 for (tab in Tab.entries) {
                     NavigationBarItem(
                         selected = tab == current,
                         onClick = { onSelect(tab) },
                         icon = { TabIcon(tab) },
-                        label = { Text(tab.label, maxLines = 1, autoSize = TextAutoSize.StepBased(9.sp, 11.sp, 0.5.sp)) },
+                        label = { TabLabel(tab, tab == current) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = colors.onSecondaryContainer, selectedTextColor = colors.onSecondaryContainer,
+                            indicatorColor = colors.secondaryContainer,
+                        ),
                     )
                 }
             }

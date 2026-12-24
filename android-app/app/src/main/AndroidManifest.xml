@@ -41,6 +41,8 @@
         android:supportsRtl="true"
         android:theme="@style/DirectEC">
 
+        <profileable android:shell="true" />
+
         <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode" />
 
         <activity
@@ -62,6 +64,13 @@
             android:theme="@style/DirectEC.Game"
             android:windowSoftInputMode="adjustNothing"
             tools:ignore="DiscouragedApi" />
+
+        <provider
+            android:name=".session.FluxProvider"
+            android:authorities="${applicationId}.flux"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:process=":flux" />
 
         <service
             android:name=".session.SessionService"

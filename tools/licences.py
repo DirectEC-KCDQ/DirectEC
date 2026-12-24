@@ -24,8 +24,8 @@ SOURCES = """Le code source complet des bibliothèques sous licence LGPL se trou
 NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 INCLUDED = (
     "MIT-Fossilize", "MIT-miniz", "MIT-RapidJSON", "MIT-volk", "MIT-SPIRV-Headers",
-    "MIT-Fluent-Emoji",
-    "OFL-Outfit", "OFL-Montserrat",
+    "MIT-Fluent-Emoji", "MIT-FidelityFX",
+    *sorted(text.stem for text in (ROOT / "licenses").glob("OFL-*.txt")),
 )
 COMMON = {
     "LGPL-2.1-or-later": ("LGPL-VKD3D-Proton",),

@@ -3,16 +3,20 @@
 package io.github.spetnaz971.directec.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
@@ -32,12 +36,13 @@ fun isFound(search: String, vararg texts: String?): Boolean {
 @Composable
 fun SearchField(search: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
-    OutlinedTextField(
+    val scheme = MaterialTheme.colorScheme
+    TextField(
         search,
         onChange,
         Modifier.fillMaxWidth(),
         placeholder = { Text(tr("Rechercher")) },
-        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(22.dp)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(start = 6.dp).size(20.dp)) },
         trailingIcon = {
             if (search.isNotEmpty()) {
                 IconButton({ onChange("") }) {
@@ -46,7 +51,14 @@ fun SearchField(search: String, onChange: (String) -> Unit) {
             }
         },
         singleLine = true,
-        shape = MaterialTheme.shapes.medium,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = scheme.surfaceContainerHigh,
+            unfocusedContainerColor = scheme.surfaceContainer,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            focusedLeadingIconColor = scheme.primary,
+        ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions { focus.clearFocus() },
     )

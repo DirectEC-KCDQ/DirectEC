@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,7 +54,7 @@ fun AddGameScreen(model: AppModel) {
                 Panel(Modifier.fillMaxWidth()) {
                     EmojiRow(Emoji.Setup) {
                         Text(tr("Recherche du programme…"))
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        ProgressLine(null)
                     }
                 }
             }
@@ -125,10 +124,10 @@ private fun Copying(state: Import.Copying, onCancel: () -> Unit) = Panel(Modifie
     EmojiRow(Emoji.Loading) {
         if (state.total > 0) {
             Text(tr("{0} sur {1}", readableSize(state.copied), readableSize(state.total)))
-            LinearProgressIndicator({ state.copied.toFloat() / state.total }, Modifier.fillMaxWidth())
+            ProgressLine(state.copied.toFloat() / state.total)
         } else {
             Text(tr("Lecture du dossier…"))
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            ProgressLine(null)
         }
     }
     ActionButton(tr("Annuler"), onCancel)
