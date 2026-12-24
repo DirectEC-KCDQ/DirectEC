@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -54,9 +53,7 @@ import kotlinx.coroutines.launch
 
 const val COVER_RATIO = 2f / 3f
 
-private const val WIDEST_CUT = 0.9f
-
-private const val TITLED_CENTER = 0.4f
+private const val WIDEST_BOX = 0.9f
 
 @Composable
 fun GameCover(covers: Covers, game: Game, modifier: Modifier = Modifier, isTitled: Boolean = false) {
@@ -80,7 +77,6 @@ fun Cover(name: String, picture: ImageBitmap?, modifier: Modifier = Modifier, is
         drawContent()
         if (picture != null && isTitled) drawRect(Shade)
     }, Alignment.Center) {
-        val aboveTitle = Modifier.offset(y = if (isTitled) maxHeight * (TITLED_CENTER - 0.5f) else 0.dp)
         when {
             picture == null -> Text(
                 initials(name),
@@ -93,9 +89,9 @@ fun Cover(name: String, picture: ImageBitmap?, modifier: Modifier = Modifier, is
                 maxLines = 1,
                 color = Color.White,
             )
-            picture.width > picture.height * WIDEST_CUT -> {
+            picture.width > picture.height * WIDEST_BOX -> {
                 Image(picture, null, Modifier.fillMaxSize().blur(16.dp), contentScale = ContentScale.Crop, alpha = 0.6f)
-                Image(picture, null, aboveTitle.fillMaxWidth(), contentScale = ContentScale.FillWidth, filterQuality = FilterQuality.High)
+                Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
             }
             else -> Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }

@@ -451,8 +451,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-24: DirectEC looks for a new version when it opens, and downloads it on Wi-Fi with the
   components it now prefers. The player installs it in one press, or turns this off in « Mises à
   jour ». No version was published yet: the installation was never seen on a phone.
-- 2026-12-24: the icon of a program fills its cover, cut in its middle. A game without
-  a cover shows the background it was shipped with, those of Unreal Engine and Unity included.
+- 2026-12-24: the icon of a program fills its cover, cut in its middle, without the empty edge
+  that many icons have. A game without a cover shows the background it was shipped with, those of Unreal Engine and Unity included.
 - 2026-12-24: the main thread of some games waits with an endless loop of turns given up, which kept
   a processor at its highest frequency. After 100 microseconds of it, Wine now sleeps 50
   microseconds each time (patch 18, `DIRECTEC_REST=0` turns it off). In `proton-11.0-3-directec7`,
@@ -485,7 +485,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   kernel may end a mark by itself, and forget the frequency that it carries. Not measured yet.
 - 2026-12-24: with `VK_EXT_descriptor_buffer`, which DXVK leaves off on Turnip, the scenes of Devil May
   Cry 4 gave 139, 130, 168 and 79. It ran while two threads were still kept on two processors, so it
-  only compares with 106, 169 and 75 for the last three. To be measured again without them.
+  only compares with 106, 169 and 75 for the last three. Measured again without them: 146, 140, 163
+  and 96, against 154, 149, 168 and 96 without the extension. No gain: DXVK keeps its choice.
 - 2026-12-24: the threads of Devil May Cry 4 waited for a processor while the two fastest ones were
   almost idle. Android was told that an image may take 16.7 ms, the time of a screen held at
   60 Hz. With 8.3 ms, it moves the thread of DXVK to a fast one by itself. Whole test, WN-Turnip
@@ -502,3 +503,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-24: Opti'FrameGen looks for the movement as FSR 3.1 does (`fidelityfx.json`). A new choice,
   « Adaptatif », draws as many images as the screen shows, up to six for each one of the game.
   Tested on a computer, not tried on a phone yet.
+- 2026-12-24: the same test with the driver used by default, Turnip V41 Patched, `directec7`, « Extrême »
+  and 8.3 ms told to Android: 167, 158, 174 and 91. During scene 4, the thread of DXVK stayed on
+  the slow processors.
+- 2026-12-24: the same again with the sharing of the processors by DirectEC Cores, and no trial setting:
+  168, 158, 178 and 99. That thread is then on a fast processor for the whole of scene 4.
