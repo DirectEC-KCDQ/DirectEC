@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="directec_window_v1">
+  <copyright>
+    SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+    Copyright (c) 2026 Spetnaz971. All rights reserved.
+  </copyright>
+
+  <interface name="directec_window_manager_v1" version="1">
+    <description summary="images drawn in the windows of other programs">
+      Private to DirectEC: spoken between its Wine and its compositor. A subsurface
+      needs a parent of the same client, but a Windows program may draw in the window
+      of another one, as the browser inside of Steam does.
+    </description>
+    <enum name="error">
+      <entry name="role" value="0" summary="the surface already has a role"/>
+    </enum>
+    <request name="destroy" type="destructor"/>
+    <request name="set_window">
+      <description summary="tell which window a surface shows">
+        The last surface given to a window replaces the previous one.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="window" type="uint" summary="handle of the window, the same in all programs"/>
+      <arg name="x" type="int" summary="left of the client area, in the surface"/>
+      <arg name="y" type="int" summary="top of the client area, in the surface"/>
+    </request>
+    <request name="embed">
+      <arg name="id" type="new_id" interface="directec_embedded_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <event name="contents_needed">
+      <description summary="another program draws in a window that is still empty">
+        Nothing is displayed in a window without contents.
+      </description>
+      <arg name="window" type="uint"/>
+    </event>
+  </interface>
+
+  <interface name="directec_embedded_surface_v1" version="1">
+    <description summary="a surface displayed in the window of any program">
+      Displayed above what the window shows itself. Not displayed while no surface
+      shows this window.
+    </description>
+    <request name="destroy" type="destructor"/>
+    <request name="place">
+      <description summary="takes effect at once"/>
+      <arg name="window" type="uint"/>
+      <arg name="x" type="int" summary="relative to the client area of the window"/>
+      <arg name="y" type="int" summary="relative to the client area of the window"/>
+    </request>
+  </interface>
+</protocol>

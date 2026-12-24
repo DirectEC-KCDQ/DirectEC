@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 mod clipboard;
+mod embedded;
 mod hardware;
 mod pointer;
 mod seat;
@@ -17,6 +18,7 @@ use directec_buffer_protocol::server::{
     directec_buffer_manager_v1::DirectecBufferManagerV1,
     directec_surface_sync_v1::DirectecSurfaceSyncV1,
 };
+use directec_buffer_protocol::window::server::directec_window_manager_v1::DirectecWindowManagerV1;
 use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -158,6 +160,7 @@ struct SurfaceState<H> {
 pub struct Compositor<P: Presenter> {
     handle: DisplayHandle,
     clipboard: clipboard::Clipboard,
+    embedded: embedded::Embedded,
     scene: Scene,
     monitor: Monitor,
     presenter: P,
@@ -200,6 +203,7 @@ impl<P: Presenter> Compositor<P> {
                 }
             }
         }
+        self.embedded.forget(id);
         self.scene.remove(id);
         self.presenter.forget(id);
         self.seat.forget(id);
@@ -380,6 +384,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
         handle.create_global::<Compositor<P>, ZwlrDataControlManagerV1, ()>(1, ());
         handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(4, ());
+        handle.create_global::<Compositor<P>, DirectecWindowManagerV1, ()>(1, ());
         Ok(Self {
             display,
             socket,
@@ -389,6 +394,7 @@ impl<P: Presenter> Server<P> {
             state: Compositor {
                 handle,
                 clipboard: clipboard::Clipboard::default(),
+                embedded: embedded::Embedded::default(),
                 scene: Scene::new((monitor.width, monitor.height)),
                 monitor,
                 presenter,
