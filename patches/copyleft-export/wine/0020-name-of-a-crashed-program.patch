@@ -1,0 +1,26 @@
+Name the program that crashed
+
+Many programs run beside a game: a store, its browser, helpers of Windows. The message of an
+exception that nothing handled only had the number of a thread, and the crash of any of them looked
+like one of the game.
+
+Copyright (c) 2026 Spetnaz971
+SPDX-License-Identifier: LGPL-2.1-or-later
+
+diff --git a/dlls/kernelbase/debug.c b/dlls/kernelbase/debug.c
+--- a/dlls/kernelbase/debug.c
++++ b/dlls/kernelbase/debug.c
+@@ -542,9 +542,12 @@
+     STARTUPINFOW startup;
+     BOOL ret = FALSE;
+     char buffer[256];
++    WCHAR program[MAX_PATH];
+ 
+     format_exception_msg( epointers, buffer, sizeof(buffer) );
+-    MESSAGE( "wine: %s (thread %04lx), starting debugger...\n", buffer, GetCurrentThreadId() );
++    if (!GetModuleFileNameW( 0, program, ARRAY_SIZE(program) )) program[0] = 0;
++    MESSAGE( "wine: %s in %s (thread %04lx), starting debugger...\n", buffer, debugstr_w( program ),
++             GetCurrentThreadId() );
+ 
+     InitializeObjectAttributes( &attr, &nameW, 0, 0, NULL );
+     if (!NtOpenKey( &dbg_key, KEY_READ, &attr ))

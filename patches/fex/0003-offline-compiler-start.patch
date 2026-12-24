@@ -1,0 +1,18 @@
+From: DirectEC
+Subject: The offline compiler always crashes on Windows
+
+Licence: MIT, like FEX.
+
+The first thing it does there is to prepare its log, which reads an option. The options were only
+loaded later, for the code to generate: the program stopped before it did anything.
+
+--- a/Source/Tools/FEXOfflineCompiler/Main.cpp
++++ b/Source/Tools/FEXOfflineCompiler/Main.cpp
+@@ -848,6 +848,7 @@
+   LogMan::Throw::InstallHandler(AssertHandler);
+   LogMan::Msg::InstallHandler(MsgHandler);
+ #else
++  FEX::Config::LoadConfig("", _environ, FEX::ReadPortabilityInformation());
+   FEX::Windows::Logging::Init();
+ #endif
+ 
