@@ -297,6 +297,8 @@ data class SessionEvent(
     val text: String? = null,
     val done: Int = 0,
     val total: Int = 0,
+    val here: Long = 0,
+    val cloud: Long = 0,
 )
 
 @Serializable

@@ -8,6 +8,7 @@ use directec_compositor::server::{Finishing, FrameRate};
 use directec_flux::{tell, Value as Told};
 use directec_gamepad_hub::{axis, Pace, Pad};
 use directec_presenter::Window;
+use directec_steam_agent::saves::Keep;
 use jni::objects::{JObject, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -148,6 +149,20 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_skipShader
     _: JObject<'_>,
 ) {
     with(Session::skip_shaders);
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_keepSaves(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+    of_cloud: jboolean,
+) {
+    let keep = if of_cloud != 0 {
+        Keep::Cloud
+    } else {
+        Keep::Here
+    };
+    with(|session| session.keep_saves(keep));
 }
 
 #[no_mangle]

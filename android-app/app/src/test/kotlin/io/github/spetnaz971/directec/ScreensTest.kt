@@ -119,6 +119,7 @@ import io.github.spetnaz971.directec.data.gameSpaces
 import io.github.spetnaz971.directec.session.Arranging
 import io.github.spetnaz971.directec.session.BUTTON_LEFT
 import io.github.spetnaz971.directec.session.ControlActions
+import io.github.spetnaz971.directec.session.DifferingSaves
 import io.github.spetnaz971.directec.session.HudState
 import io.github.spetnaz971.directec.session.HudView
 import io.github.spetnaz971.directec.session.Pad
@@ -146,6 +147,8 @@ import io.github.spetnaz971.directec.ui.isFound
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -1086,14 +1089,13 @@ class ScreensTest {
         val model = show(core, Theme.Night)
         model.open(Screen.SteamSignIn)
         compose.waitUntilAtLeastOneExists(hasContentDescription("Code à scanner"), 5_000)
-        waitFor("jamais gardé")
         picture("steam-sign-in-night")
-        compose.onNodeWithText("Nom de compte").performTextInput("otter")
-        compose.onNodeWithText("Mot de passe").performTextInput("secret")
+        compose.onNodeWithContentDescription("Nom de compte").performTextInput("otter")
+        compose.onNodeWithContentDescription("Mot de passe").performTextInput("secret")
         compose.onNodeWithText("secret").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsPasswordObfuscated, true))
         click("Se connecter")
-        waitFor("Écris le code reçu par e-mail à example.com.")
-        compose.onNodeWithText("Code").performTextInput("ABCDE")
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Écris le code reçu par e-mail à example.com."), 5_000)
+        compose.onNodeWithContentDescription("Écris le code reçu par e-mail à example.com.").performTextInput("ABCDE")
         picture("steam-code-night")
         click("Valider")
         waitUntil { "steam/sign-in-code" in core.calls }
@@ -1119,6 +1121,7 @@ class ScreensTest {
         val game = model.library.games.value.single()
         model.open(Screen.GamePage(game.id))
         waitFor("Prévu par le jeu")
+        picture("steam-game-day")
         var launch: SessionLaunch? = null
         model.play(game) { launch = it }
         waitUntil { launch != null }
@@ -1272,8 +1275,9 @@ class ScreensTest {
         val core = FakeCore.ready()
         val model = show(core, Theme.Night)
         model.open(Screen.Main(Tab.Stores))
-        waitFor("Installer Steam")
+        waitFor("Le client Steam officiel")
         waitFor("Ton compte Steam")
+        waitFor("jamais gardé")
         picture("steam-install-night")
         val box = drawn("dmc.png", 600, 900)
         core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[
@@ -1476,6 +1480,58 @@ class ScreensTest {
         picture("session-shaders")
         press("Passer")
         assertEquals(1, skipped)
+    }
+
+    @Test
+    fun `a game of Steam asks which saves to keep`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        val kept = mutableListOf<Boolean>()
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, keepSaves = kept::add)
+        val now = Instant.now()
+        val yesterday = now.minus(1, ChronoUnit.DAYS).epochSecond
+        var state by mutableStateOf(SessionState.Active("connecting"))
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { SessionOverlay("Black Myth: Wukong", state, false, null, actions, isFromSteam = true) }
+        }
+        waitFor("Connexion à Steam")
+        compose.onNode(hasContentDescription("Steam")).assertExists()
+        picture("session-steam")
+        state = SessionState.Active("offline")
+        waitFor("Démarrage hors ligne")
+        state = SessionState.Active("saves", saves = DifferingSaves(now.epochSecond, yesterday))
+        waitFor("Laquelle garder")
+        waitFor("Hier, ")
+        waitFor("Aujourd'hui, ")
+        picture("session-saves")
+        fun press(key: Key) = compose.onAllNodes(isFocused())[0].performKeyInput { pressKey(key) }
+        press(Key.DirectionCenter)
+        assertEquals(emptyList<Boolean>(), kept)
+        fun isOn(text: String) = compose.onAllNodes(hasText(text) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        press(Key.DirectionDown)
+        waitUntil { isOn("Celle du cloud") }
+        press(Key.DirectionRight)
+        waitUntil { isOn("Celle de ce téléphone") }
+        press(Key.DirectionCenter)
+        waitUntil { kept == listOf(false) }
+        press("Celle du cloud")
+        assertEquals(listOf(false, true), kept)
+        state = SessionState.Active("saves", isClosing = true, saves = DifferingSaves(0, 0))
+        waitFor("Fermeture du jeu")
+        compose.onAllNodes(hasText("Celle du cloud")).assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the logo of Steam stands above the game, upright too`() {
+        val actions = SessionActions({}, {}, {}, {}, {}, {})
+        val saves = DifferingSaves(Instant.now().epochSecond, 0)
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                SessionOverlay("Black Myth: Wukong", SessionState.Active("saves", saves = saves), false, null, actions, isFromSteam = true)
+            }
+        }
+        waitFor("Date inconnue")
+        picture("session-saves-upright")
     }
 
     @Test

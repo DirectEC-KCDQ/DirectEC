@@ -400,6 +400,7 @@ dependencies = [
  "directec-session",
  "directec-shader-delivery",
  "directec-steam",
+ "directec-steam-agent",
  "directec-steam-network",
  "jni",
  "libc",
@@ -624,6 +625,7 @@ dependencies = [
  "directec-runtime",
  "directec-shader-delivery",
  "directec-steam",
+ "directec-steam-agent",
  "libc",
  "rustix",
  "serde",
@@ -665,6 +667,10 @@ dependencies = [
  "sha1",
  "tempfile",
 ]
+
+[[package]]
+name = "directec-steam-agent"
+version = "2.0.1"
 
 [[package]]
 name = "directec-steam-network"

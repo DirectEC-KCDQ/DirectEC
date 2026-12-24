@@ -23,6 +23,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | SPIRV-Headers | https://github.com/KhronosGroup/SPIRV-Headers | `496543121ce6419f23d6fa5d7194ba66c36212d2` | MIT | Headers compiled with Fossilize | `licenses/MIT-SPIRV-Headers.txt` |
 | ed25519-dalek | https://github.com/dalek-cryptography/curve25519-dalek | see `directec-core/Cargo.lock` | BSD-3-Clause | Linked into `libdirectec.so` | `licenses/BSD-ed25519-dalek.txt` |
 | lzxd | https://github.com/Lonami/lzxd | see `directec-core/Cargo.lock` | MIT OR Apache-2.0 | Linked into `libdirectec.so` | `licenses/MIT-lzxd.txt` |
+| OpenSteamworks | https://github.com/OpenSteamClient/OpenSteamworks | `d0abbe85f4b8314607836e1c588bb48813f642a4` | MIT | Reference for the functions that `steam-agent` calls in the official client: their names, order and types. None of its files is in the application | `licenses/MIT-OpenSteamworks.txt` |
 | QR Code generator (`qrcodegen`) | https://www.nayuki.io/page/qr-code-generator-library | see `directec-core/Cargo.lock` | MIT | Linked into `libdirectec.so` | `licenses/MIT-qrcodegen.txt` |
 | ureq, rustls, aws-lc-rs, RustCrypto and the other crates of `directec-steam-network` | https://crates.io | see `directec-core/Cargo.lock` | MIT, Apache-2.0, ISC, BSD | Linked into `libdirectec.so` | the list of the application, which `tools/licences.py` writes from Cargo |
 | FidelityFX SDK 1.1.4 of AMD (optical flow of FSR 3.1) | https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK | `c6efa6bf7f2027b3ec94f28578bb5965eabb9e55` | MIT | The search of the motion, rewritten in WGSL: `directec-core/optiframegen/shaders/search.wgsl`, inside `libdirectec_vulkan.so` | `licenses/MIT-FidelityFX.txt` |
@@ -59,6 +60,7 @@ via the public mirror repository or accompanying source archive.
 | Component | Status & Action Required |
 | :--- | :--- |
 | Proton 11 - ARM64 fork | Multi-license assembly. Audit exact fork commit line by line before importing any component; export all LGPL/GPL modifications to `patches/copyleft-export/proton/`. |
+| Logo of Steam | **TRADEMARK (Valve).** ©2026 Valve Corporation. Steam and the Steam logo are trademarks and/or registered trademarks of Valve Corporation in the U.S. and/or other countries. Used under the rules of its [guide](https://partner.steamgames.com/doc/marketing/branding): white on dark or black on light, never altered nor joined to anything. The written agreement of Valve has to be asked before the public release. |
 | Steam Client / Big Picture | **PROPRIETARY (Valve).** DO NOT commit into this repository or bundle inside the APK. Download strictly client-side from official Valve endpoints. |
 | Microsoft DirectX (June 2010) and Visual C++ redistributables | **PROPRIETARY (Microsoft).** DO NOT commit into this repository, host, or bundle inside the APK. Downloaded by the phone from the servers of Microsoft, at the request of the player. |
 | ACE / EAC & EOS syscall emulation patches | **[AUDIT JURIDIQUE & LICENCE OBLIGATOIRE.]** Verify exact upstream license of every patch (no GPL code linked into proprietary core) and assess publisher ToS / TPM risks before inclusion. |

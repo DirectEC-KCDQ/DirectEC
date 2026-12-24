@@ -23,6 +23,7 @@ LIBRARIES = {
     "directec_trampoline",
     "directec_vulkan",
 }
+PROGRAMS = {"directec_steam"}
 ASSETS = {
     *(f"assets/lang/{language}.json" for language in ("es", "pt", "ru")),
     *(f"assets/legal/{name}.{language}.txt" for name in ("privacy", "terms") for language in ("fr", "es", "pt", "ru")),
@@ -48,6 +49,7 @@ TRACKERS = [
     "com/unity3d/ads", "com/applovin", "com/bytedance", "com/posthog", "com/segment/analytics",
 ]
 MACHINE_AARCH64 = 183
+MACHINE_AMD64 = 0x8664
 PT_LOAD = 1
 
 
@@ -65,6 +67,15 @@ def check_library(name: str, data: bytes) -> list[str]:
         if kind == PT_LOAD and (alignment < PAGE or alignment % PAGE):
             problems.append(f"{name}: segment aligned on {alignment:#x}")
     return problems
+
+
+def check_program(name: str, data: bytes) -> list[str]:
+    header = struct.unpack_from("<I", data, 0x3C)[0] if data[:2] == b"MZ" else 0
+    if not header or data[header : header + 4] != b"PE\0\0":
+        return [f"{name}: not a program for Windows"]
+    if struct.unpack_from("<H", data, header + 4)[0] != MACHINE_AMD64:
+        return [f"{name}: not for x86-64"]
+    return []
 
 
 def strings_of(pool: bytes) -> list[str]:
@@ -106,11 +117,12 @@ def check(path: str) -> list[str]:
     with zipfile.ZipFile(path) as apk:
         names = set(apk.namelist())
         libraries = {n for n in names if n.startswith("lib/")}
-        expected = {f"lib/arm64-v8a/lib{name}.so" for name in LIBRARIES}
+        expected = {f"lib/arm64-v8a/lib{name}.so" for name in LIBRARIES | PROGRAMS}
         problems += [f"missing: {n}" for n in sorted((expected | ASSETS) - names)]
         problems += [f"not for ARM64: {n}" for n in sorted(libraries) if not n.startswith("lib/arm64-v8a/")]
         for name in sorted(libraries):
-            problems += check_library(name, apk.read(name))
+            is_program = name.removeprefix("lib/arm64-v8a/lib").removesuffix(".so") in PROGRAMS
+            problems += (check_program if is_program else check_library)(name, apk.read(name))
         if "assets/runtime/catalog.json" in names:
             json.loads(apk.read("assets/runtime/catalog.json"))
         for name in sorted(n for n in names if re.fullmatch(r"classes\d*\.dex", n)):

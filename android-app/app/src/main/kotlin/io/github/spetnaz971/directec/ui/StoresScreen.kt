@@ -61,9 +61,9 @@ private fun EpicList(model: AppModel, start: (SessionLaunch) -> Unit, header: La
         if (!status.isInstalled) {
             item {
                 InstallStore(
-                    tr("Installer Epic Games"),
+                    { Text(tr("Installer Epic Games"), style = MaterialTheme.typography.titleLarge) },
                     tr("Le lanceur officiel, téléchargé chez Epic : environ 265 Mo, puis ses mises à jour."),
-                    received, R.drawable.ic_store, { model.installEpic(start) },
+                    received, { model.installEpic(start) },
                     tr("Facultatif. Epic Games n'est pas requis pour les autres jeux."),
                 )
             }

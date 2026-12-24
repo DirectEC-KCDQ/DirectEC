@@ -43,6 +43,8 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "sign-in-expired" -> tr("Connexion expirée. Connecte-toi de nouveau.")
     "signed-in-elsewhere" -> tr("Ce compte est utilisé sur un autre appareil. Réessaie plus tard.")
     "steam-refused" -> tr("Refusé par Steam. Vérifie que ce jeu appartient à ton compte.")
+    "steam-game-missing" -> tr("Ce jeu n'est plus installé. Télécharge-le de nouveau dans Boutiques.")
+    "steam-offline-first" -> tr("Hors ligne impossible pour l'instant. Lance d'abord ce jeu une fois avec Internet.")
     "steam-missing" -> tr("Installe d'abord Steam pour jouer aux jeux de ton compte.")
     "store-changed" -> tr("Réponse inattendue de la boutique. Mets DirectEC à jour.")
     "damaged-download" -> tr("Fichiers reçus endommagés. Relance le téléchargement : il reprend où il s'est arrêté.")

@@ -144,6 +144,7 @@ pub enum Target {
         #[serde(default)]
         safe_mode: Option<String>,
     },
+    SteamAgent,
     SteamExit,
     Epic {
         #[serde(default)]
@@ -172,6 +173,8 @@ pub struct LaunchPlan {
 const LINKER: &str = "/system/bin/linker64";
 const PAGEFILE_THRESHOLD: u32 = 25;
 const STEAM: &str = "C:\\Program Files (x86)\\Steam\\steam.exe";
+const STEAM_AGENT: &str = "C:\\Program Files (x86)\\Steam\\directec\\steam.exe";
+pub const STEAM_REQUEST: &str = "C:\\windows\\temp\\directec.request";
 const EPIC: &str =
     "C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe";
 
@@ -411,7 +414,7 @@ pub fn plan(
         CodeCache::quieten(&mut env);
     }
     let client_options = match target {
-        Target::Steam { .. } | Target::SteamExit | Target::Epic { .. } => {
+        Target::Steam { .. } | Target::SteamAgent | Target::SteamExit | Target::Epic { .. } => {
             ClientOptions::split(&mut env, &prefix.join(HOME))
         }
         _ => None,
@@ -430,6 +433,16 @@ pub fn plan(
         code_cache,
         client_options,
     }
+}
+
+pub fn steam_words<'a>(safe_mode: Option<&'a str>, settings: &'a Settings) -> Vec<&'a str> {
+    let safe = safe_mode.filter(|_| settings.steam_safe_mode);
+    let mine = [
+        settings.engine_arguments.as_str(),
+        settings.arguments.as_str(),
+    ];
+    let words = safe.into_iter().chain(mine);
+    words.filter(|words| !words.trim().is_empty()).collect()
 }
 
 fn target_arguments(
@@ -475,13 +488,16 @@ fn target_arguments(
             }
             if let Some(id) = app_id {
                 arguments.extend(["-applaunch".into(), id.to_string()]);
-                if let Some(safe) = safe_mode.as_ref().filter(|_| settings.steam_safe_mode) {
-                    arguments.extend(split_arguments(safe));
-                }
-                arguments.extend(split_arguments(&settings.engine_arguments));
+                let words = steam_words(safe_mode.as_deref(), settings).join(" ");
+                arguments.extend(split_arguments(&words));
+            } else {
+                arguments.extend(split_arguments(&settings.arguments));
             }
-            arguments.extend(split_arguments(&settings.arguments));
             arguments.extend(page.map(|page| page.address().to_owned()));
+            drive_c.join("Program Files (x86)/Steam")
+        }
+        Target::SteamAgent => {
+            arguments.extend([STEAM_AGENT, "-nojoy", STEAM_REQUEST].map(Into::into));
             drive_c.join("Program Files (x86)/Steam")
         }
         Target::SteamExit => {

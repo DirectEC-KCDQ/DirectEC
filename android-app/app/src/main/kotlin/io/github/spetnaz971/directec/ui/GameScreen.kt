@@ -148,7 +148,8 @@ private fun SteamPanel(model: AppModel, game: Game, resolved: Resolved) {
     val hasOwnMode = games.any { it.id == game.steamApp && it.safeMode != null }
     fun isOn(key: String) = resolved.value(key)?.booleanOrNull == true
     val isOffline = isOn("steam_offline")
-    Panel(Modifier.fillMaxWidth(), "Steam") {
+    Panel(Modifier.fillMaxWidth()) {
+        SteamLogo(28.dp, Modifier.padding(bottom = 6.dp))
         SwitchRow(
             tr("Démarrage en mode compatibilité"), isOn("steam_safe_mode"), { model.playSafely(game, it) },
             if (hasOwnMode) {
@@ -157,12 +158,14 @@ private fun SteamPanel(model: AppModel, game: Game, resolved: Resolved) {
                 tr("Pour un jeu qui ne démarre pas : DirectEC prend ses réglages les plus sûrs.")
             },
         )
+        Rule()
         SwitchRow(
             tr("Sauvegarde cloud"), isOn("steam_cloud") && !isOffline,
             { model.change(game, mapOf("steam_cloud" to JsonPrimitive(it))) },
             if (isOffline) tr("Indisponible hors ligne.") else tr("Steam synchronise tes parties avec tes autres appareils."),
             isEnabled = !isOffline,
         )
+        Rule()
         SwitchRow(
             tr("Passer hors ligne"), isOffline, { model.change(game, mapOf("steam_offline" to JsonPrimitive(it))) },
             tr("Joue sans connexion, avec la session Steam de ce téléphone. Lance d'abord le jeu une fois en ligne."),

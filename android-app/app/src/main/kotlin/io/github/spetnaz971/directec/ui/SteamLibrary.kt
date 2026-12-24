@@ -36,7 +36,8 @@ internal fun SteamAccountPanel(model: AppModel) {
     Panel(Modifier.fillMaxWidth(), tr("Ton compte Steam")) {
         if (account == null) {
             Text(tr("Retrouve ta bibliothèque et installe tes jeux sans quitter DirectEC."))
-            ActionButton(tr("Se connecter"), { model.open(Screen.SteamSignIn) }, isEnabled = state != SignIn.Unknown, icon = R.drawable.ic_steam)
+            ActionButton(tr("Se connecter"), { model.open(Screen.SteamSignIn) }, isEnabled = state != SignIn.Unknown)
+            Help(tr("Le mot de passe est chiffré pour Steam et jamais gardé. DirectEC garde une autorisation, chiffrée sur ce téléphone, et la partage avec le client Steam : une seule connexion suffit. Tu peux l'annuler depuis ton compte Steam."))
         } else {
             FactRow(tr("Connecté"), account)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

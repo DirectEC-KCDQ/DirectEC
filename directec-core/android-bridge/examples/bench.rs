@@ -107,6 +107,7 @@ mod android {
             target: request.target,
             build: request.build,
             panel: PANEL,
+            player: None,
         };
         let (width, height) = monitor_size(&launch.settings, PANEL);
         let monitor = Monitor {

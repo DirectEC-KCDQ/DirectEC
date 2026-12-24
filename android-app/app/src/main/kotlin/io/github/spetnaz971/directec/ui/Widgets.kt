@@ -92,6 +92,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -101,6 +102,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -177,6 +179,7 @@ fun ActionButton(
     isEnabled: Boolean = true,
     icon: Int? = null,
     isStart: Boolean = false,
+    detail: String? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
@@ -189,14 +192,29 @@ fun ActionButton(
         disabledContainerColor = scheme.surfaceContainerHigh,
     )
     Button(
-        onClick, modifier.kept(source, isStart).heightIn(min = 48.dp).scale(scale), isEnabled, CircleShape, colors,
+        onClick, modifier.kept(source, isStart).heightIn(min = if (detail == null) 48.dp else 60.dp).scale(scale), isEnabled, CircleShape, colors,
         border = frame, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp), interactionSource = source,
     ) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.padding(end = 8.dp).size(20.dp))
         val weight = if (isMain) FontWeight.SemiBold else FontWeight.Medium
-        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = weight))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = weight))
+            if (detail != null) Text(detail, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
+
+private const val STEAM_LOGO_SHAPE = 293.44f / 89.333f
+
+@Composable
+fun SteamLogo(
+    height: Dp,
+    modifier: Modifier = Modifier,
+    color: Color = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) Color.Black else Color.White,
+) = Image(
+    painterResource(R.drawable.steam_logo), "Steam", modifier.size(height * STEAM_LOGO_SHAPE, height),
+    colorFilter = ColorFilter.tint(color),
+)
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, title: String? = null, room: Dp = 20.dp, content: @Composable ColumnScope.() -> Unit) {
@@ -460,7 +478,7 @@ fun Field(
 }
 
 @Composable
-fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modifier, onDone: () -> Unit) {
+fun SecretField(state: TextFieldState, modifier: Modifier = Modifier, onDone: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     var isAsked by remember { mutableStateOf(false) }
     SecureTextField(
@@ -469,7 +487,7 @@ fun SecretField(state: TextFieldState, label: String, modifier: Modifier = Modif
             keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
             showKeyboardOnFocus = isAsked || isTouched(),
         ),
-        onKeyboardAction = { onDone() }, label = { Text(label) }, shape = FIELD_SHAPE, interactionSource = source,
+        onKeyboardAction = { onDone() }, shape = FIELD_SHAPE, interactionSource = source,
         colors = fieldColors(),
     )
 }

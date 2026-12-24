@@ -8,7 +8,11 @@ use directec_direct_debug::Capture;
 use directec_runtime::{EpicGame, LaunchPlan, Layout, Stack, Target};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
 use directec_session::process::{Exit, Program};
+use directec_session::steam::Player;
 use directec_shader_delivery::foz::Writer;
+use directec_steam_agent::end::End;
+use directec_steam_agent::request::Request;
+use directec_steam_agent::saves::Keep;
 use std::cell::{Cell, RefCell};
 use std::fs::Permissions;
 use std::io;
@@ -26,6 +30,8 @@ struct FakeHost {
     game: Cell<u32>,
     steam: Cell<u32>,
     is_impatient: bool,
+    keeps: Option<Keep>,
+    thinks: Cell<u32>,
 }
 
 fn count_down(left: &Cell<u32>) -> bool {
@@ -45,6 +51,8 @@ impl FakeHost {
             game: Cell::new(0),
             steam: Cell::new(0),
             is_impatient: false,
+            keeps: None,
+            thinks: Cell::new(3),
         }
     }
 
@@ -100,6 +108,10 @@ impl Host for FakeHost {
 
     fn is_impatient(&self) -> bool {
         self.is_impatient
+    }
+
+    fn kept_saves(&self) -> Option<Keep> {
+        self.keeps.filter(|_| !count_down(&self.thinks))
     }
 
     fn note(&self, text: &str) {
@@ -163,6 +175,7 @@ fn launch(root: &Path) -> Launch {
         build: "build".into(),
         panel: (2688, 1216),
         dlss: None,
+        player: None,
     }
 }
 
@@ -511,6 +524,160 @@ fn steam_knows_the_choices_of_the_player_before_it_starts() {
         .unwrap();
     let text = std::fs::read_to_string(&accounts).unwrap();
     assert!(!text.contains("\"WantsOfflineMode\"\t\t\"1\""), "{text}");
+}
+
+const AGENT: &str = "C:\\Program Files (x86)\\Steam\\directec\\steam.exe";
+
+fn signed_in(root: &Path) -> Launch {
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    std::fs::write(root.join("lib/libdirectec_steam.so"), "agent").unwrap();
+    let mut launch = steam(root, Some(329050));
+    let host = FakeHost::new(BOOT_WITH_STEAM, "exit 0");
+    launch.run(&host).unwrap();
+    assert!(!host.log().contains(&"Connecting".to_owned()));
+    let library = "drive_c/Program Files (x86)/Steam/steamclient64.dll";
+    std::fs::write(launch.prefix.join(library), "").unwrap();
+    launch.player = Some(Player {
+        id: 76_561_197_960_265_729,
+        account: "otter".into(),
+        token: "a.b.c".into(),
+    });
+    launch
+}
+
+fn after_connecting(host: &FakeHost) -> Vec<String> {
+    let log = host.log();
+    let start = log.iter().position(|line| line == "Connecting").unwrap();
+    log[start + 1..].to_vec()
+}
+
+const TAKE: &str = r#"cd "$WINEPREFIX/drive_c/windows/temp"
+[ "$(/bin/stat -c %a directec.request)" = 600 ] || exit 1
+/bin/mv directec.request taken
+/bin/cmp ../../../../../lib/libdirectec_steam.so "../../Program Files (x86)/Steam/directec/steam.exe" || exit 1
+"#;
+
+#[test]
+fn a_game_of_steam_starts_without_the_windows_of_steam() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = signed_in(root.path());
+    launch.settings.arguments = "-novid".into();
+    launch.settings.engine_arguments = "-nohmd".into();
+    let script = format!("{TAKE}/bin/sleep 1");
+    let host = FakeHost::new(BOOT, Box::leak(script.into_boxed_str()));
+    host.game.set(2);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(0)));
+    let agent = format!("{AGENT} -nojoy C:\\windows\\temp\\directec.request");
+    let expected = [&agent, "Running", "Closing", "stop"];
+    assert_eq!(after_connecting(&host), expected);
+    let folder = launch.prefix.join("drive_c/windows/temp");
+    let taken = std::fs::read(folder.join("taken")).unwrap();
+    let asked = Request {
+        app: 329050,
+        id: 76_561_197_960_265_729,
+        account: "otter".into(),
+        token: "a.b.c".into(),
+        option: 0,
+        arguments: "-nohmd -novid".into(),
+        is_offline: false,
+    };
+    assert_eq!(Request::read(&taken), Some(asked));
+}
+
+#[test]
+fn the_player_chooses_between_two_saves() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = signed_in(root.path());
+    let script = r#"cd "$WINEPREFIX/drive_c/windows/temp"
+echo '1798131798 1798040000' > directec.request.saves
+while [ ! -e directec.request.keep ]; do /bin/sleep 0.05; done
+[ ! -e directec.request.saves ] && [ "$(/bin/cat directec.request.keep)" = cloud ] && exit 0
+exit 1"#;
+    let mut host = FakeHost::new(BOOT, script);
+    host.keeps = Some(Keep::Cloud);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(0)));
+    let asked = "Saves(Differing { here: 1798131798, cloud: 1798040000 })";
+    assert_eq!(after_connecting(&host)[1..], [asked, "Connecting", "stop"]);
+    let folder = launch.prefix.join("drive_c/windows/temp");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+
+    let script = r#"cd "$WINEPREFIX/drive_c/windows/temp"
+echo '0 1798040000' > directec.request.saves
+while [ ! -e directec.request.stop ]; do /bin/sleep 0.05; done
+[ -e directec.request.keep ] && exit 1
+exit 16"#;
+    let host = FakeHost::new(BOOT, script);
+    host.cancelled_after.set(20);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(16)));
+}
+
+#[test]
+fn a_game_of_steam_starts_without_network() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = signed_in(root.path());
+    launch.settings.steam_offline = true;
+    let script = format!("{TAKE}/bin/sleep 1");
+    let host = FakeHost::new(BOOT, Box::leak(script.into_boxed_str()));
+    host.game.set(2);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(0)));
+    let log = host.log();
+    assert!(log.contains(&"Offline".to_owned()), "{log:?}");
+    assert!(!log.contains(&"Connecting".to_owned()), "{log:?}");
+    let taken = launch.prefix.join("drive_c/windows/temp/taken");
+    let taken = std::fs::read(taken).unwrap();
+    assert!(Request::read(&taken).unwrap().is_offline);
+
+    match launch.run(&FakeHost::new(BOOT, "exit 4")) {
+        Err(LaunchError::Steam(end)) => assert_eq!(end, End::Offline),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_client_that_cannot_hide_shows_itself() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = signed_in(root.path());
+    let request = "drive_c/windows/temp/directec.request";
+    let host = FakeHost::new(BOOT, "exit 3");
+    launch.run(&host).unwrap();
+    assert!(!launch.prefix.join(request).exists());
+    let log = after_connecting(&host);
+    assert_eq!(log[1], "note: Steam needs its windows: Client");
+    assert_eq!(log[2..4], ["stop", "Running"]);
+    assert!(log[4].starts_with(STEAM), "{log:?}");
+}
+
+#[test]
+fn what_steam_refuses_is_not_asked_again() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = signed_in(root.path());
+    for (script, end) in [("exit 85", End::SignIn(5)), ("exit 21", End::Start(5))] {
+        let host = FakeHost::new(BOOT, script);
+        match launch.run(&host) {
+            Err(LaunchError::Steam(refusal)) => assert_eq!(refusal, end),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(after_connecting(&host).len(), 2);
+    }
+}
+
+#[test]
+fn a_player_who_leaves_lets_steam_send_the_saves() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = signed_in(root.path());
+    let script = r#"cd "$WINEPREFIX/drive_c/windows/temp"
+while [ ! -e directec.request.stop ]; do /bin/sleep 0.05; done; exit 9"#;
+    let host = FakeHost::new(BOOT, script);
+    host.game.set(u32::MAX);
+    host.cancelled_after.set(10);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(9)));
+    assert_eq!(after_connecting(&host)[1..], ["Running", "Closing", "stop"]);
+    let folder = launch.prefix.join("drive_c/windows/temp");
+    assert!(!folder.join("directec.request.stop").exists());
+
+    let host = FakeHost::new(BOOT, WAIT);
+    host.cancelled_after.set(10);
+    assert_eq!(launch.run(&host).unwrap(), None);
 }
 
 const BOOT_WITH_EPIC: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"

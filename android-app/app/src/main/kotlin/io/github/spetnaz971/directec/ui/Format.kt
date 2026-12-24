@@ -10,6 +10,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -90,6 +91,19 @@ private val days get() = DateTimeFormatter.ofPattern(tr("d MMMM yyyy"), Texts.lo
 private val moments get() = DateTimeFormatter.ofPattern(tr("d MMMM 'à' HH:mm"), Texts.locale)
 
 fun readableDate(moment: Instant, zone: ZoneId = ZoneId.systemDefault()): String = moments.format(moment.atZone(zone))
+
+private val clock get() = DateTimeFormatter.ofPattern("HH:mm", Texts.locale)
+
+fun recentDate(seconds: Long, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    if (seconds == 0L) return tr("Date inconnue")
+    val moment = Instant.ofEpochSecond(seconds)
+    val time = clock.format(moment.atZone(zone))
+    return when (ChronoUnit.DAYS.between(LocalDate.ofInstant(moment, zone), LocalDate.ofInstant(now, zone))) {
+        0L -> tr("Aujourd'hui, {0}", time)
+        1L -> tr("Hier, {0}", time)
+        else -> readableDate(moment, zone)
+    }
+}
 
 fun readableDate(day: String): String = try {
     days.format(LocalDate.parse(day))

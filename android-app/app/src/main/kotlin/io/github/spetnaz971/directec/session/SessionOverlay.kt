@@ -3,13 +3,16 @@
 package io.github.spetnaz971.directec.session
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -40,7 +45,9 @@ import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.NightColors
+import io.github.spetnaz971.directec.ui.SteamLogo
 import io.github.spetnaz971.directec.ui.grouped
+import io.github.spetnaz971.directec.ui.recentDate
 
 class SessionActions(
     val resume: () -> Unit,
@@ -55,6 +62,7 @@ class SessionActions(
     val finishImages: (Finishing) -> Unit = {},
     val paste: () -> Unit = {},
     val openBatterySettings: () -> Unit = {},
+    val keepSaves: (Boolean) -> Unit = {},
 )
 
 class ControlActions(
@@ -83,18 +91,25 @@ fun SessionOverlay(
     actions: SessionActions,
     arranging: Arranging? = null,
     achievement: Achievement? = null,
+    isFromSteam: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize()) {
         val message = messageOf(state)
         val isPreparing = state is SessionState.Active && state.phase in setOf("translating", "shaders") && !state.isClosing
         if (message != null) {
             val progress = (state as? SessionState.Active)?.shaders?.takeIf { isPreparing && it.total > 0 }
-            val dawn = progress?.let { Dawn.Reaching(it.done / it.total.toFloat()) } ?: Dawn.Travelling
-            Starting(name, message, dawn, Night) {
+            val saves = (state as? SessionState.Active)?.saves?.takeIf { !state.isClosing }
+            val dawn = when {
+                progress != null -> Dawn.Reaching(progress.done / progress.total.toFloat())
+                saves != null -> Dawn.Reaching(0.5f)
+                else -> Dawn.Travelling
+            }
+            Starting(name, message, dawn, Night, isFromSteam) {
                 if (isPreparing) Shaders(progress, sidebar != null, actions.skipShaders)
+                if (saves != null) Saves(saves, actions.keepSaves)
             }
         }
-        if (isLaunching && message == null && sidebar == null) Starting(name, tr("Lancement imminent…"), Dawn.Risen, Veil)
+        if (isLaunching && message == null && sidebar == null) Starting(name, tr("Lancement imminent…"), Dawn.Risen, Veil, isFromSteam)
         if (achievement != null && message == null) AchievementBanner(achievement, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (sidebar != null) SessionSidebar(sidebar, actions)
         if (arranging != null) ArrangeBar(arranging, Modifier.align(Alignment.TopCenter).padding(top = 90.dp))
@@ -109,16 +124,28 @@ internal fun messageOf(state: SessionState): String? = when {
     state.phase == "booting" -> tr("Premier démarrage de Windows…\nUne seule fois par jeu.")
     state.phase == "translating" -> tr("Traduction du code du jeu…\nPour une partie plus fluide.")
     state.phase == "shaders" -> tr("Préparation des shaders…\nPour une partie plus fluide.")
+    state.phase == "connecting" -> tr("Connexion à Steam…")
+    state.phase == "offline" -> tr("Démarrage hors ligne…")
+    state.phase == "saves" -> tr("Deux parties différentes. Laquelle garder ?")
     else -> null
 }
 
 @Composable
-private fun Starting(name: String, message: String, dawn: Dawn, sky: Color, more: @Composable () -> Unit = {}) = Horizon(dawn, sky) { top ->
+private fun Starting(
+    name: String,
+    message: String,
+    dawn: Dawn,
+    sky: Color,
+    isFromSteam: Boolean,
+    more: @Composable () -> Unit = {},
+) = Horizon(dawn, sky) { top ->
+    val isWide = maxWidth > maxHeight
     Column(
-        Modifier.fillMaxWidth().height(top).padding(horizontal = 32.dp).padding(bottom = if (maxWidth > maxHeight) 88.dp else 128.dp),
+        Modifier.fillMaxWidth().height(top).padding(horizontal = 32.dp).padding(bottom = if (isWide) 88.dp else 128.dp),
         Arrangement.spacedBy(10.dp, Alignment.Bottom),
         Alignment.CenterHorizontally,
     ) {
+        if (isFromSteam) SteamLogo(if (isWide) 26.dp else 30.dp, Modifier.padding(bottom = if (isWide) 14.dp else 22.dp), Color.White)
         Text(
             name, color = Color.White, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading, lineHeight = 1.12.em),
@@ -150,4 +177,22 @@ private fun Shaders(progress: ShaderProgress?, isMenuOpen: Boolean, skip: () -> 
     val button = remember { FocusRequester() }
     LaunchedEffect(isMenuOpen) { if (!isMenuOpen) button.requestFocus() }
     ActionButton(tr("Passer"), skip, Modifier.focusRequester(button))
+}
+
+@Composable
+private fun Saves(saves: DifferingSaves, keep: (Boolean) -> Unit) = Column(horizontalAlignment = Alignment.Start) {
+    val start = remember { FocusRequester() }
+    val input = LocalInputModeManager.current
+    LaunchedEffect(Unit) {
+        input.requestInputMode(InputMode.Keyboard)
+        start.requestFocus()
+    }
+    Box(Modifier.size(1.dp).focusRequester(start).focusable())
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ActionButton(tr("Celle du cloud"), { keep(true) }, detail = recentDate(saves.cloud))
+        ActionButton(tr("Celle de ce téléphone"), { keep(false) }, detail = recentDate(saves.here))
+    }
 }

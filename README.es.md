@@ -43,7 +43,7 @@ bash tools/verify.sh
 Este comando comprueba los encabezados de licencia, la ausencia de secretos, la API pública, la biblioteca
 de shaders, el formato, los análisis, las pruebas y la aplicación Android, hasta el APK. Se necesita:
 
-- Rust con el destino `aarch64-linux-android`, y
+- Rust con los destinos `aarch64-linux-android` y `x86_64-pc-windows-msvc`, y
   `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` apuntando al clang del NDK de Android;
 - un JDK 21, Python 3 y `ANDROID_HOME` apuntando al SDK de Android.
 

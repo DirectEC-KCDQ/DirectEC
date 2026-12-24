@@ -128,6 +128,8 @@ pub struct SessionRequest {
     pub gpu: String,
     #[serde(default)]
     pub build: String,
+    #[serde(default)]
+    pub player: Option<directec_steam_network::Session>,
 }
 
 #[derive(Debug, Deserialize)]

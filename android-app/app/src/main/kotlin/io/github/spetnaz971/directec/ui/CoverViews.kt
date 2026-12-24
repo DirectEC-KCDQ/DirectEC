@@ -143,7 +143,7 @@ fun CoverDialog(model: AppModel, game: Game, onClose: () -> Unit) {
                     Modifier.fillMaxWidth(),
                     icon = R.drawable.ic_folder,
                 )
-                ActionButton(tr("Chercher sur Steam"), { isSearching = true }, Modifier.fillMaxWidth(), icon = R.drawable.ic_steam)
+                ActionButton(tr("Chercher sur Steam"), { isSearching = true }, Modifier.fillMaxWidth(), icon = R.drawable.ic_search)
                 ActionButton(
                     tr("Détection automatique"),
                     {

@@ -28,6 +28,7 @@ members = [
     "shader-delivery",
     "shader-engine",
     "steam",
+    "steam-agent",
     "steam-network",
     "surface-presenter",
     "trampoline",

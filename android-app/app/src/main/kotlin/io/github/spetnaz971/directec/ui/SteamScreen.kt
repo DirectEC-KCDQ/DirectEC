@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.ui
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -68,6 +67,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
         if (!status.isInstalled) item { InstallSteam(model, start) }
         if (status.isInstalled) item {
             Panel(Modifier.fillMaxWidth()) {
+                SteamLogo(28.dp, Modifier.padding(bottom = 6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Big Picture", { model.openSteam(true, start = start) }, isMain = true, icon = R.drawable.ic_play)
                     ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start = start) })
@@ -123,16 +123,17 @@ private fun SteamOptions(model: AppModel) {
 private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
     val received by model.steamDownload.collectAsStateWithLifecycle()
     InstallStore(
-        tr("Installer Steam"),
+        { SteamLogo(28.dp, Modifier.padding(bottom = 6.dp)) },
         tr("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud."),
-        received, R.drawable.ic_steam, { model.installSteam(start) },
+        received, { model.installSteam(start) },
         tr("Facultatif. Steam n'est pas requis pour les autres jeux."),
     )
 }
 
 @Composable
-internal fun InstallStore(title: String, text: String, received: Long?, @DrawableRes icon: Int, install: () -> Unit, help: String) =
-    Panel(Modifier.fillMaxWidth(), title) {
+internal fun InstallStore(title: @Composable () -> Unit, text: String, received: Long?, install: () -> Unit, help: String) =
+    Panel(Modifier.fillMaxWidth()) {
+        title()
         Text(text)
         received?.let {
             Text(tr("{0} reçus", readableSize(it)))
@@ -140,7 +141,7 @@ internal fun InstallStore(title: String, text: String, received: Long?, @Drawabl
         }
         ActionButton(
             if (received == null) tr("Installer") else tr("Téléchargement…"),
-            install, isMain = true, isEnabled = received == null, icon = icon,
+            install, isMain = true, isEnabled = received == null,
         )
         Help(help)
     }

@@ -17,4 +17,6 @@ pub mod process;
 mod shaders;
 pub mod stats;
 #[cfg(unix)]
+pub mod steam;
+#[cfg(unix)]
 pub mod tasks;

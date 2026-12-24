@@ -1,6 +1,6 @@
 # 12. The library and the downloads of Steam without its client
 
-Date: 2026-12-24. Status: accepted.
+Date: 2026-12-24. Status: accepted. Decision 13 replaces it for the start of a game.
 
 ## Context
 

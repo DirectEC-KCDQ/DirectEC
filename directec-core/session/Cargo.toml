@@ -15,6 +15,7 @@ directec-direct-debug = { path = "../direct-debug" }
 directec-flux = { path = "../flux" }
 directec-runtime = { path = "../runtime" }
 directec-steam = { path = "../steam" }
+directec-steam-agent = { path = "../steam-agent" }
 directec-shader-delivery = { path = "../shader-delivery" }
 libc.workspace = true
 serde.workspace = true

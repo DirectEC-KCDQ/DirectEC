@@ -14,6 +14,8 @@ use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
 use directec_session::process::{is_guest, is_running, processes, stop_all, Exit, Program};
+use directec_session::steam::Player;
+use directec_steam_agent::saves::{Differing, Keep};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io;
@@ -41,6 +43,7 @@ pub struct Session {
     events: Mutex<Receiver<Value>>,
     is_cancelled: Arc<AtomicBool>,
     is_impatient: Arc<AtomicBool>,
+    kept: Arc<Mutex<Option<Keep>>>,
     manager: LaunchPlan,
     thread: Option<JoinHandle<()>>,
     stream: Option<Stream>,
@@ -57,6 +60,7 @@ struct AndroidHost {
     capture: Arc<Capture>,
     is_cancelled: Arc<AtomicBool>,
     is_impatient: Arc<AtomicBool>,
+    kept: Arc<Mutex<Option<Keep>>>,
     events: Sender<Value>,
 }
 
@@ -105,18 +109,32 @@ impl Host for AndroidHost {
         self.capture.push(line.as_bytes());
     }
 
+    fn kept_saves(&self) -> Option<Keep> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.take()
+    }
+
     fn enter(&self, phase: Phase) {
+        let differing = match phase {
+            Phase::Saves(differing) => differing,
+            _ => Differing::default(),
+        };
         let phase = match phase {
             Phase::Preparing => "preparing",
             Phase::Booting => "booting",
             Phase::Translating => "translating",
             Phase::Shaders => "shaders",
+            Phase::Connecting => "connecting",
+            Phase::Offline => "offline",
+            Phase::Saves(_) => "saves",
             Phase::Running => RUNNING,
             Phase::Closing => "closing",
         };
         tell!("phase", now = phase);
         self.capture.push(format!("{PHASE}{phase}").as_bytes());
-        let _ = self.events.send(json!({ "type": "phase", "phase": phase }));
+        let _ = self.events.send(json!({
+            "type": "phase", "phase": phase, "here": differing.here, "cloud": differing.cloud,
+        }));
     }
 }
 
@@ -127,6 +145,7 @@ impl From<LaunchError> for Failure {
             LaunchError::Prefix(PrefixError::Archive(error)) => error.into(),
             LaunchError::Start(error) => Self::new("start-failed", error),
             error @ LaunchError::Boot(_) => Self::new("windows-failed", error),
+            LaunchError::Steam(end) => crate::steam::refused(end),
         }
     }
 }
@@ -200,9 +219,17 @@ impl Session {
         let mut stack = core.stack(&request)?;
         let dlss = core.replace_dlss(&mut request, &mut stack)?;
         let refusal = dlss.as_ref().err().copied();
+        let player = request.player.take().and_then(|player| {
+            Some(Player {
+                id: player.id()?,
+                account: player.account,
+                token: player.token,
+            })
+        });
         let launch = Launch {
             stack,
             dlss: dlss.ok().flatten(),
+            player,
             prefix: core.prefix(&request)?,
             layout: layout.clone(),
             settings: request.settings,
@@ -262,12 +289,14 @@ impl Session {
         let capture = Arc::new(Capture::new(LOG_EVENTS).with_log(log, LOG_BYTES));
         let is_cancelled = Arc::new(AtomicBool::new(false));
         let is_impatient = Arc::new(AtomicBool::new(false));
+        let kept = Arc::new(Mutex::new(None));
         let host = AndroidHost {
             saves,
             display: display.clone(),
             capture: capture.clone(),
             is_cancelled: is_cancelled.clone(),
             is_impatient: is_impatient.clone(),
+            kept: kept.clone(),
             events: sender,
         };
         if let Some(refusal) = refusal {
@@ -311,6 +340,7 @@ impl Session {
             events: Mutex::new(events),
             is_cancelled,
             is_impatient,
+            kept,
             manager,
             thread: Some(thread),
             stream,
@@ -328,6 +358,10 @@ impl Session {
 
     pub fn skip_shaders(&self) {
         self.is_impatient.store(true, Ordering::Relaxed);
+    }
+
+    pub fn keep_saves(&self, keep: Keep) {
+        *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = Some(keep);
     }
 
     pub fn open_task_manager(&self) -> io::Result<()> {

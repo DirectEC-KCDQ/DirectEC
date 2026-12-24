@@ -234,6 +234,12 @@ fun ComponentLicencesScreen(model: AppModel) {
                 ActionButton(tr("Licence"), { links.openUri("https://creativecommons.org/licenses/by/3.0/deed.fr") })
             }
         }
+        item {
+            Panel(Modifier.fillMaxWidth(), "Steam") {
+                Text("©2026 Valve Corporation. Steam and the Steam logo are trademarks and/or registered trademarks of Valve Corporation in the U.S. and/or other countries.")
+                Help(tr("DirectEC n'est ni édité ni approuvé par Valve."))
+            }
+        }
         item { Text(tr("Logiciels libres que DirectEC télécharge, chez leurs éditeurs ou dans son propre dépôt :")) }
         items(components.distinctBy { it.name.replace(half, "") }, key = { it.id }) {
             Panel(Modifier.fillMaxWidth(), tr(it.name).replace(half, "")) {

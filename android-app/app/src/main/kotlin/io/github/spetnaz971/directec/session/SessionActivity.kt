@@ -63,6 +63,7 @@ import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.heldRate
 import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.data.refreshRatesOf
+import io.github.spetnaz971.directec.data.vaultOf
 import io.github.spetnaz971.directec.data.wholeRates
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import kotlin.math.roundToInt
@@ -70,6 +71,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
@@ -270,7 +272,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
                 wasRunning = isRunning
                 updateOverlay()
-                setPreparing(state is SessionState.Active && state.phase == "shaders")
+                setPreparing(state is SessionState.Active && state.phase in setOf("shaders", "saves"))
                 if (state is SessionState.Over) finishWith(state)
             }
         }
@@ -586,6 +588,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             name = launch.name,
             state = state,
             isLaunching = isLaunching,
+            isFromSteam = launch.request.target["type"]?.jsonPrimitive?.contentOrNull == "steam",
             sidebar = if (isMenuOpen) sidebar() else null,
             actions = SessionActions(
                 resume = { setMenu(false) },
@@ -599,6 +602,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     SessionHost.close()
                 },
                 skipShaders = SessionHost::skipShaders,
+                keepSaves = SessionHost::keepSaves,
                 limitFrameRate = ::limitFrameRate,
                 finishImages = ::finishImages,
                 paste = {
@@ -671,7 +675,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             isAttached -> NativeCore.resizeWindow(width, height)
             SessionHost.isActive -> attach(holder, width, height)
             SessionHost.state.value == SessionState.Idle -> {
-                val request = json.encodeToString(launch.request)
+                val request = runBlocking { complete(launch.request, vaultOf(this@SessionActivity), hasNetwork(this@SessionActivity)) }
                 val phone = phoneForWindows(this, launch.options.keyboard)
                 SessionHost.start(request, holder.surface, width, height, refresh, phone)
                 isAttached = SessionHost.isActive

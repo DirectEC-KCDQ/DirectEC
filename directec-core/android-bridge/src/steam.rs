@@ -5,6 +5,8 @@ use crate::core::{answer, lock, read, Core, Failure, Job};
 use directec_content::Pace;
 use directec_runtime::{RegistryFile, Value as Registered};
 use directec_steam::{handover, Speed};
+#[cfg(any(target_os = "android", test))]
+use directec_steam_agent::end::End;
 use directec_steam_network::{
     Choice, Client, Depots, Error, Game, GuardKind, Installation, Library, Official, Session,
     SignIn, Step, Web,
@@ -27,6 +29,21 @@ impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         Self::new(error.name(), error)
     }
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn refused(end: End) -> Failure {
+    let code = match end {
+        End::SignIn(0 | 3 | 16 | 20 | 35 | 55) | End::Start(6) => "offline",
+        End::SignIn(6) | End::Start(35) => "signed-in-elsewhere",
+        End::SignIn(84 | 87) => "too-many-tries",
+        End::SignIn(_) => "sign-in-expired",
+        End::Offline => "steam-offline-first",
+        End::Start(5) => "steam-refused",
+        End::Start(18) => "steam-game-missing",
+        _ => "start-failed",
+    };
+    Failure::new(code, format!("{end:?}"))
 }
 
 #[derive(Deserialize)]
@@ -303,6 +320,18 @@ mod tests {
     fn ask(core: &Core, method: &str, request: Value) -> Result<Value, &'static str> {
         let result = dispatch(core, method, &request.to_string()).unwrap();
         result.map_err(|failure| failure.code)
+    }
+
+    #[test]
+    fn a_refusal_of_steam_tells_what_to_do() {
+        let code = |end| serde_json::to_value(refused(end)).unwrap()["code"].clone();
+        assert_eq!(code(End::SignIn(5)), "sign-in-expired");
+        assert_eq!(code(End::SignIn(0)), "offline");
+        assert_eq!(code(End::SignIn(84)), "too-many-tries");
+        assert_eq!(code(End::Start(5)), "steam-refused");
+        assert_eq!(code(End::Start(35)), "signed-in-elsewhere");
+        assert_eq!(code(End::Start(18)), "steam-game-missing");
+        assert_eq!(code(End::Offline), "steam-offline-first");
     }
 
     #[test]

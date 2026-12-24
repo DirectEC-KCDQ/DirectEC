@@ -59,6 +59,7 @@ android {
     }
 
     packaging.jniLibs.useLegacyPackaging = true
+    packaging.jniLibs.keepDebugSymbols += "**/libdirectec_steam.so"
 
     testOptions.unitTests {
         isIncludeAndroidResources = true

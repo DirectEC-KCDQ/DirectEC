@@ -2,20 +2,23 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use crate::process::{Exit, Program};
+use crate::steam::{Played, Player};
 use directec_auto_profiler::Settings;
 use directec_runtime::{
     plan, take_back, trim_shaders, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack,
     Target,
 };
 use directec_steam::choices;
+use directec_steam_agent::end::End;
+use directec_steam_agent::saves::{Differing, Keep};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const BOOT_LIMIT: Duration = Duration::from_secs(300);
-const TICK: Duration = Duration::from_millis(100);
+pub(crate) const TICK: Duration = Duration::from_millis(100);
 const STEAM: &str = "\\steam.exe";
-const STEAM_GAMES: &str = "\\steamapps\\common\\";
+pub(crate) const STEAM_GAMES: &str = "\\steamapps\\common\\";
 const EPIC: &str = "\\epicgameslauncher.exe";
 const TRANSLATION_LIMIT: Duration = Duration::from_secs(300);
 const EPIC_FAREWELL: Duration = Duration::from_secs(15);
@@ -26,6 +29,9 @@ pub enum Phase {
     Booting,
     Translating,
     Shaders,
+    Connecting,
+    Offline,
+    Saves(Differing),
     Running,
     Closing,
 }
@@ -35,6 +41,7 @@ pub enum LaunchError {
     Prefix(PrefixError),
     Start(io::Error),
     Boot(Option<Exit>),
+    Steam(End),
 }
 
 impl std::fmt::Display for LaunchError {
@@ -44,6 +51,7 @@ impl std::fmt::Display for LaunchError {
             Self::Start(error) => write!(f, "program not started: {error}"),
             Self::Boot(Some(exit)) => write!(f, "Windows did not start: {exit:?}"),
             Self::Boot(None) => f.write_str("Windows did not start in time"),
+            Self::Steam(end) => write!(f, "refused by Steam: {end:?}"),
         }
     }
 }
@@ -72,6 +80,7 @@ pub struct Launch {
     pub build: String,
     pub panel: (i32, i32),
     pub dlss: Option<Replacement>,
+    pub player: Option<Player>,
 }
 
 pub trait Host {
@@ -84,6 +93,9 @@ pub trait Host {
     fn compiled(&self, _done: usize, _total: usize) {}
     fn is_impatient(&self) -> bool {
         false
+    }
+    fn kept_saves(&self) -> Option<Keep> {
+        None
     }
     fn note(&self, _text: &str) {}
     fn created(&self) {}
@@ -115,6 +127,7 @@ impl Launch {
             Target::Program { folder, .. } => Some(folder),
             Target::Installer { path } => path.parent(),
             Target::Steam { .. }
+            | Target::SteamAgent
             | Target::SteamExit
             | Target::Epic { .. }
             | Target::CodeCompiler
@@ -193,6 +206,12 @@ impl Launch {
         }
         if let Target::Steam { app_id, .. } = self.target {
             self.tell_steam(app_id, host);
+            if let Played::Done(exit) = self.play_without_windows(host)? {
+                return Ok(exit);
+            }
+            if host.is_cancelled() {
+                return Ok(None);
+            }
         }
         host.enter(Phase::Running);
         let program = host.start(&plan).map_err(LaunchError::Start)?;
@@ -219,8 +238,12 @@ impl Launch {
         Ok(exit)
     }
 
+    pub(crate) fn steam_folder(&self) -> PathBuf {
+        self.prefix.join("drive_c/Program Files (x86)/Steam")
+    }
+
     fn tell_steam(&self, app: Option<u32>, host: &impl Host) {
-        let root = self.prefix.join("drive_c/Program Files (x86)/Steam");
+        let root = self.steam_folder();
         let mut result = choices::set_offline(&root, self.settings.steam_offline);
         if let Some(app) = app {
             result = result.and(choices::set_cloud(&root, app, self.settings.steam_cloud));

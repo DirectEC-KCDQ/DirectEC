@@ -8,9 +8,11 @@ import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Language
+import io.github.spetnaz971.directec.core.SessionRequest
 import io.github.spetnaz971.directec.core.SignInGuard
 import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.StoreSession
+import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.data.Advance
 import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.DownloadState
@@ -19,6 +21,7 @@ import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamAccount
 import io.github.spetnaz971.directec.data.Vault
+import io.github.spetnaz971.directec.session.complete
 import java.io.File
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +34,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,6 +94,35 @@ class StoresTest {
         assertNull(vault.read("steam"))
         vault.erase("steam")
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun `only a game of Steam is started with who plays`() = within {
+        val vault = vault()
+        fun request(target: String) =
+            SessionRequest(json.decodeFromString(target), JsonObject(emptyMap()), "steam", "id", "Adreno (TM) 840")
+        suspend fun player(target: String) = json.parseToJsonElement(complete(request(target), vault, true)).jsonObject["player"]
+
+        val game = """{"type":"steam","big_picture":false,"app_id":480}"""
+        assertEquals(JsonNull, player(game))
+        vault.write("steam", """{"account":"otter","token":"a-very-secret-token"}""")
+        assertEquals(json.parseToJsonElement("""{"account":"otter","token":"a-very-secret-token"}"""), player(game))
+        assertEquals(JsonNull, player("""{"type":"steam","big_picture":true,"app_id":null}"""))
+        assertEquals(JsonNull, player("""{"type":"program","folder":"/otter","executable":"otter.exe"}"""))
+        assertFalse("secret" in json.encodeToString(request(game)))
+    }
+
+    @Test
+    fun `a phone without network starts the games of Steam without it`() = within {
+        val vault = vault()
+        suspend fun isOffline(target: String, hasNetwork: Boolean): JsonElement? {
+            val request = SessionRequest(json.decodeFromString(target), JsonObject(emptyMap()), "steam", "id", "Adreno (TM) 840")
+            return json.parseToJsonElement(complete(request, vault, hasNetwork)).jsonObject["settings"]!!.jsonObject["steam_offline"]
+        }
+        val game = """{"type":"steam","big_picture":false,"app_id":480}"""
+        assertEquals(JsonPrimitive(true), isOffline(game, false))
+        assertNull(isOffline(game, true))
+        assertNull(isOffline("""{"type":"program","folder":"/otter","executable":"otter.exe"}""", false))
     }
 
     @Test
