@@ -956,5 +956,7 @@
  "La version {0} est prête.": "Версия {0} готова.",
  "Mise à jour": "Обновление",
  "Jeux, sauvegardes et composants sont conservés.": "Игры, сохранения и компоненты остаются.",
- "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu.": "Для старых телефонов или если новая версия неверно показывает игру."
+ "Pour les téléphones plus anciens, ou si une version récente affiche mal un jeu.": "Для старых телефонов или если новая версия неверно показывает игру.",
+ "Alternative à Turnip V41, version performances.": "Альтернатива Turnip V41, версия для производительности.",
+ "Alternative à Turnip V41, version équilibrée.": "Альтернатива Turnip V41, сбалансированная версия."
 }
