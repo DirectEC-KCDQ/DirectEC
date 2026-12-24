@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod caches;
+mod clients;
 mod code_cache;
 mod dlss;
 mod environment;
@@ -16,6 +17,7 @@ mod shaders;
 mod windows;
 
 pub use caches::trim_shaders;
+pub use clients::ClientOptions;
 pub use code_cache::CodeCache;
 pub use dlss::{take_back, Refusal, Replacement};
 pub use environment::{power, Tuning};

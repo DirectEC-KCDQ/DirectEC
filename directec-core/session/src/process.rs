@@ -7,7 +7,7 @@ use directec_runtime::LaunchPlan;
 use std::fs;
 use std::io;
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -159,10 +159,19 @@ pub fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
         .flatten()
         .filter_map(|entry| {
             let id = entry.file_name().to_str()?.parse().ok()?;
-            let executable = fs::read_link(entry.path().join("exe")).ok()?;
+            let executable = executable(&entry.path())?;
             is_guest(&executable).then_some(id)
         })
         .collect()
+}
+
+fn executable(process: &Path) -> Option<PathBuf> {
+    fs::read_link(process.join("exe")).ok().or_else(|| {
+        let threads = fs::read_dir(process.join("task")).ok()?;
+        threads
+            .flatten()
+            .find_map(|thread| fs::read_link(thread.path().join("exe")).ok())
+    })
 }
 
 pub fn stop_all(is_guest: impl Fn(&Path) -> bool, grace: Duration) -> bool {

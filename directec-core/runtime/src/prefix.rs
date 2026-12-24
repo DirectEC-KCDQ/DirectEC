@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::clients::ClientOptions;
 use crate::layout::replace_link;
 use crate::plan::{LaunchPlan, Stack};
 use crate::registry::{RegistryFile, Value};
@@ -244,6 +245,7 @@ impl Prefix {
         }
 
         self.write_registry(stack, settings)?;
+        ClientOptions::write(plan.client_options.as_ref(), &self.path)?;
         let is_new = stamp.wine.is_empty();
         self.write_stamp(&Stamp {
             wine: stamp.wine,

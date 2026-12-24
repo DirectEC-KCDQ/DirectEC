@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "archives": {
-    "proton-11.0-3-directec5": {
+    "proton-11.0-3-directec8": {
       "files": [
         "patches/copyleft-export/wine",
         "third_party/manifests/wine.json",
@@ -268,7 +268,7 @@
         }
       ]
     },
-    "fex-2612-directec2": {
+    "fex-2612-directec3": {
       "files": [
         "patches/fex",
         "third_party/manifests/fex.json",

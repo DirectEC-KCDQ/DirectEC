@@ -1,30 +1,30 @@
 {
   "schema": 1,
-  "revision": 17,
+  "revision": 18,
   "components": [
     {
-      "id": "proton-11.0-3-directec5",
+      "id": "proton-11.0-3-directec8",
       "kind": "wine",
       "name": "Proton 11.0-3 DirectEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/proton-11.0-3-directec5.wcp",
-      "sha256": "ba287eae2554e76a818350ed1b2d671cca73d4489f72d2d54c6b42ddd5f7c6e0",
-      "bytes": 90791980,
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/proton-11.0-3-directec8.wcp",
+      "sha256": "6ffcf339d10081480e8c33d9f551eb0f8554fea40393012face3aaea26b15b37",
+      "bytes": 90808612,
       "license": "LGPL-2.1-or-later",
       "homepage": "https://github.com/ValveSoftware/wine",
       "source": {
-        "name": "proton-11.0-3-directec5",
+        "name": "proton-11.0-3-directec8",
         "repository": "https://github.com/ValveSoftware/wine",
         "commit": "957ac7cfa4f533fe995b3cccdddf9646b25f16f0"
       },
       "required": true
     },
     {
-      "id": "fex-2612-directec2",
+      "id": "fex-2612-directec3",
       "kind": "fex",
       "name": "FEX 2612 DirectEC",
-      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/fex-2612-directec2.wcp",
-      "sha256": "81f26413dde0b4b12f07703584c66c798d9f1940d51507bb129566324250a56a",
-      "bytes": 1891980,
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/fex-2612-directec3.wcp",
+      "sha256": "3f0ab19384d54bdb14a48fc696baa3ac69d998865a34763b85a462b6c3f9ab2b",
+      "bytes": 1890065,
       "license": "MIT",
       "homepage": "https://github.com/FEX-Emu/FEX",
       "source": {

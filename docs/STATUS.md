@@ -48,8 +48,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `cores64` | not started | |
 | `android-bridge` | seen on a phone | unit tests of the JSON requests; the JNI functions start and follow whole sessions on a Redmagic 11 Pro |
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account while that repository is public. It is private for as long as the tests on a phone last, since 2026-12-24. Its example is checked by VERIFY and read by the tests of the application |
-| Wine | tested on the bench | Proton 11 with twenty patches, built by `wine.yml`; starts the test programs of the bench. `directec7` runs on a phone. `directec8` shows the images that a program draws in the window of another one; it is built, not tried on a phone. Neither is published yet: the catalogue and the hosted source code are those of `directec5` |
-| FEX | hosted | built by `fex.yml` from FEX 2612. Two patches in `fex-2612-directec2`, which is published: a division by zero raises its exception, and the compiler of the code cache follows the options of the game. That compiler ends in a crash at each start: a third patch corrects it in `fex-2612-directec3`, built and not published yet. The overflow of a quotient still raises nothing, as in FEX |
+| Wine | tested on the bench | Proton 11 with twenty patches, built by `wine.yml`; starts the test programs of the bench. `directec7` runs on a phone. `directec8` shows the images that a program draws in the window of another one; it is built, not tried on a phone. The catalogue names `directec8`, which goes online with version 2.3.7; until then `directec5` is the hosted one |
+| FEX | hosted | built by `fex.yml` from FEX 2612. Two patches in `fex-2612-directec2`, which is published: a division by zero raises its exception, and the compiler of the code cache follows the options of the game. That compiler ends in a crash at each start: a third patch corrects it in `fex-2612-directec3`, which goes online with version 2.3.7. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, through its whole performance test |
 
 ## Known gaps
@@ -568,8 +568,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   security chip of the phone. After the installer of Valve, DirectEC completes the client by itself. Unit and screen tests only:
   nobody has signed in yet, neither on a computer nor on a phone.
 - 2026-12-24: the windows over a screen have the colour of the panels, so that their buttons show.
-- 2026-12-24: the menus sound at each key, touch and press: a short stroke, 75 ms at most, silent after 40. « Sons des touches » turns
-  them off. Android's own click is off, so that nothing sounds twice.
+- 2026-12-24: the menus sound at each key, touch and press. « Sons des touches » turns them off. Android's own click is off, so
+  that nothing sounds twice. Two sets, approved by the owner on a mock-up: « Cristal », the usual one, and « Croisé », chosen in
+  « Personnaliser ». Written by `tools/brand/interface_sounds.py`.
 - 2026-12-24: the vibration test of the side bar follows « Vibrations sur »: the controller, the phone, or both. It says why when
   no controller can vibrate.
 - 2026-12-24: menus with a keyboard, a controller or a mouse. Each screen begins on its first useful button and finds its place
@@ -614,3 +615,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   written and its tests pass; not tried on the phone yet.
 - 2026-12-24: the game behind the launcher of Unreal was read under a name in small letters, which a disk of Android does not
   find: such a game was described from its launcher alone. Found by a test on Linux.
+- 2026-12-24: Steam started for a game never ended to load: the options of FEX chosen for the game also counted for the client,
+  whose pages write their own code all the time. Seen on a Redmagic: with `FEX_SMCCHECKS=none`, the process of the pages takes a
+  whole processor and is started again every minute; with the preset « stable » and nothing else changed, it takes 7 % and
+  stays. The clients of Steam and of Epic Games now keep safe options, for FEX and for Box64, and the game keeps its own. Unit
+  tests; not tried on the phone yet.
+- 2026-12-24: processes of Windows outlived their session when their first thread had ended, and one of them kept a processor busy
+  for three hours. They are now found by their other threads, and closed with the others.
+- 2026-12-24: Android asks once for each controller plugged by USB, if the player ticks « Toujours ouvrir » in its question.

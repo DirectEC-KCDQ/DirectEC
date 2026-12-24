@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
+use crate::clients::ClientOptions;
 use crate::code_cache::CodeCache;
 use crate::environment::{self, Env};
 use crate::layout::Layout;
@@ -164,6 +165,8 @@ pub struct LaunchPlan {
     pub power: PowerMode,
     #[serde(skip)]
     pub code_cache: Option<CodeCache>,
+    #[serde(skip)]
+    pub client_options: Option<ClientOptions>,
 }
 
 const LINKER: &str = "/system/bin/linker64";
@@ -407,6 +410,12 @@ pub fn plan(
     if *target == Target::CodeCompiler {
         CodeCache::quieten(&mut env);
     }
+    let client_options = match target {
+        Target::Steam { .. } | Target::SteamExit | Target::Epic { .. } => {
+            ClientOptions::split(&mut env, &prefix.join(HOME))
+        }
+        _ => None,
+    };
 
     let mut arguments = vec![text(&wine_unix.join("wine"))];
     let working_directory = target_arguments(target, settings, prefix, &mut arguments);
@@ -419,6 +428,7 @@ pub fn plan(
         translator64: translator64.into(),
         power: settings.power_mode,
         code_cache,
+        client_options,
     }
 }
 
@@ -821,6 +831,28 @@ mod tests {
             let plan = launch(&settings, &dmc4());
             assert_eq!(plan.environment["FEX_TSOENABLED"], tso, "{preset:?}");
         }
+    }
+
+    #[test]
+    fn the_client_of_a_store_does_not_take_the_options_of_the_game() {
+        let steam = Target::Steam {
+            big_picture: false,
+            app_id: Some(2_358_720),
+            page: None,
+            safe_mode: None,
+        };
+        let mut settings = Settings::default();
+        let plan = launch(&settings, &steam);
+        assert_eq!(plan.client_options, None);
+        assert_eq!(plan.environment["FEX_TSOENABLED"], "1");
+
+        settings.translation_preset = TranslationPreset::Extreme;
+        let plan = launch(&settings, &steam);
+        assert!(plan.client_options.is_some());
+        assert!(!plan.environment.contains_key("FEX_TSOENABLED"));
+        let plan = launch(&settings, &dmc4());
+        assert_eq!(plan.client_options, None);
+        assert_eq!(plan.environment["FEX_TSOENABLED"], "0");
     }
 
     #[test]

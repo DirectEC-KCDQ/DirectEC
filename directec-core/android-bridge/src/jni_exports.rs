@@ -6,17 +6,18 @@ use crate::session::{Panel, Session};
 use directec_compositor::input::InputEvent;
 use directec_compositor::server::{Finishing, FrameRate};
 use directec_flux::{tell, Value as Told};
-use directec_gamepad_hub::{axis, Pad};
+use directec_gamepad_hub::{axis, Pace, Pad};
 use directec_presenter::Window;
 use jni::objects::{JObject, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 static CORE: OnceLock<Core> = OnceLock::new();
 static SESSION: Mutex<Option<Arc<Session>>> = Mutex::new(None);
+static PACE: Mutex<Pace> = Mutex::new(Pace::new());
 
 fn current() -> MutexGuard<'static, Option<Arc<Session>>> {
     SESSION.lock().unwrap_or_else(PoisonError::into_inner)
@@ -468,14 +469,19 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_gamepad(
         axes: values,
         name,
     };
-    tell!(
-        "pad",
-        slot = slot,
-        buttons = pad.buttons,
-        axes = Told::Raw(&format!("{:?}", pad.axes))
-    );
+    let slot = usize::try_from(slot).unwrap_or(usize::MAX);
+    if directec_flux::is_on() {
+        let mut pace = PACE.lock().unwrap_or_else(PoisonError::into_inner);
+        if pace.lets(slot, &pad, Instant::now()) {
+            tell!(
+                "pad",
+                slot = slot,
+                buttons = pad.buttons,
+                axes = Told::Raw(&format!("{:?}", pad.axes))
+            );
+        }
+    }
     with(|session| {
-        let slot = usize::try_from(slot).unwrap_or(usize::MAX);
         session.pads.update(slot, Some(pad));
     });
 }
