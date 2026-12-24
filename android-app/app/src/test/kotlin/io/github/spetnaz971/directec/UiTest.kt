@@ -51,10 +51,9 @@ class UiTest {
     }
 
     private fun pairs(colors: ColorScheme, light: Light): List<Triple<String, Color, Color>> = listOf(
-        Triple("top of the main button", colors.onPrimary, light.mainTop),
-        Triple("bottom of the main button", colors.onPrimary, light.mainBottom),
-        Triple("help at the top of a panel", colors.onSurfaceVariant, light.panelTop),
-        Triple("help at the bottom of a panel", colors.onSurfaceVariant, light.panelBottom),
+        Triple("chosen on a track", colors.onSecondaryContainer, light.chosen),
+        Triple("others on a track", colors.onSurfaceVariant, colors.surfaceContainerHigh),
+        Triple("name of the current tab", colors.onSecondaryContainer, colors.background),
     )
 
     private fun contrast(a: Color, b: Color): Float {

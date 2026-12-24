@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -69,17 +67,14 @@ fun FeedbackScreen(model: AppModel) {
     ) {
         ScreenTitle(tr("Aide"), model::back)
         Panel(Modifier.fillMaxWidth(), tr("Commentaires")) {
-            OutlinedTextField(
-                contact, { contact = it }, Modifier.fillMaxWidth(),
-                label = { Text(tr("Coordonnées (facultatif)")) }, singleLine = true,
-            )
+            Field(contact, { contact = it }, Modifier.fillMaxWidth(), tr("Coordonnées (facultatif)"))
             Help(tr("Le message sera public : un pseudo suffit. N'écris ni adresse, ni téléphone, ni mot de passe."))
-            OutlinedTextField(
+            Field(
                 description, {
                     description = it
                     isCopied = false
                 },
-                Modifier.fillMaxWidth(), label = { Text(tr("Description du problème")) }, minLines = 4,
+                Modifier.fillMaxWidth(), label = tr("Description du problème"), minLines = 4,
             )
             Help(tr("Quel jeu, que s'est-il passé, et à quel moment ?"))
             SwitchRow(

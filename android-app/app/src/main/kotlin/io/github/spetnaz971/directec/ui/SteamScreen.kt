@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,7 +104,7 @@ internal fun InstallStore(title: String, text: String, received: Long?, @Drawabl
         Text(text)
         received?.let {
             Text(tr("{0} reçus", readableSize(it)))
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            ProgressLine(null)
         }
         ActionButton(
             if (received == null) tr("Installer") else tr("Téléchargement…"),
@@ -129,7 +128,7 @@ private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?) = Panel(Mo
                 Help(readableSize(app.bytes))
             } else if (app.bytesToDownload > 0) {
                 Help(tr("{0} sur {1}, à finir dans Steam", readableSize(app.bytesDownloaded), readableSize(app.bytesToDownload)))
-                LinearProgressIndicator({ app.bytesDownloaded.toFloat() / app.bytesToDownload }, Modifier.fillMaxWidth())
+                ProgressLine(app.bytesDownloaded.toFloat() / app.bytesToDownload)
             } else {
                 Help(tr("À finir d'installer dans Steam"))
             }

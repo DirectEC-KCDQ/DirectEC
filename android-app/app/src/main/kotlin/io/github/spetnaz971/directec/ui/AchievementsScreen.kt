@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,7 +63,7 @@ private fun achievementsOf(model: AppModel, game: Game): List<Achievement>? {
 private fun Obtained(achievements: List<Achievement>) {
     val unlocked = achievements.count { it.isUnlocked }
     Text(tr("{0} sur {1}", unlocked, achievements.size), style = MaterialTheme.typography.titleMedium)
-    LinearProgressIndicator({ unlocked.toFloat() / achievements.size }, Modifier.fillMaxWidth())
+    ProgressLine(unlocked.toFloat() / achievements.size)
 }
 
 @Composable
@@ -76,7 +75,7 @@ fun AchievementsPanel(model: AppModel, game: Game) {
             return@Panel
         }
         Obtained(achievements)
-        for (one in achievements.filter { it.isUnlocked }.take(LATEST)) AchievementRow(one)
+        Ruled(achievements.filter { it.isUnlocked }.take(LATEST)) { AchievementRow(it) }
         ActionButton(tr("Voir tous les succès"), { model.open(Screen.Achievements(game.id)) }, icon = R.drawable.ic_trophy)
     }
 }

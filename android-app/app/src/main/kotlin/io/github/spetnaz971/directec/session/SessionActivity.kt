@@ -79,6 +79,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 private const val METER_PERIOD_MS = 500L
+private const val LONGEST_CURVE = 60
 private const val SENSORS_PERIOD_MS = 1000L
 private const val PRESS_MS = 60L
 private const val PICTURE_PERIOD_MS = 100L
@@ -109,6 +110,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var layout: SidebarLayout
     private var hasController by mutableStateOf(false)
     private var hud by mutableStateOf(Hud())
+    private var rates by mutableStateOf(emptyList<Float>())
     private var readings by mutableStateOf(Readings())
     private var controls by mutableStateOf(Controls())
     private var peripherals by mutableStateOf(emptyList<Peripheral>())
@@ -286,6 +288,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 while (true) {
                     if ((hud.isShown || isMenuOpen) && SessionHost.isActive) {
                         smoothness = readSmoothness()
+                        rates = (rates + smoothness.fps.toFloat()).takeLast(LONGEST_CURVE)
                     }
                     if (isMenuOpen) look()
                     delay(METER_PERIOD_MS)
@@ -566,7 +569,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     @Composable
-    private fun Figures() = HudView(HudState(hud, smoothness, readings)) { change(hud.copy(place = it)) }
+    private fun Figures() = HudView(HudState(hud, smoothness, readings, rates), ::change)
 
     @Composable
     private fun Overlay() {

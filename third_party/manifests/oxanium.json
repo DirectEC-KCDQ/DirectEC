@@ -1,0 +1,9 @@
+{
+  "name": "Oxanium",
+  "url": "https://github.com/google/fonts",
+  "commit": "ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9",
+  "file": "ofl/oxanium/Oxanium[wght].ttf",
+  "sha256": "2ce01d946e1e1ffc8d7eecfffbda8623bedd63eaf811a20488c4b69af45babb0",
+  "license": "OFL-1.1",
+  "used_as": "android-app/app/src/main/res/font/oxanium.ttf"
+}

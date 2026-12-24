@@ -5,12 +5,10 @@ package io.github.spetnaz971.directec.ui
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,20 +31,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Need
-import io.github.spetnaz971.directec.data.UpdateState
 import io.github.spetnaz971.directec.data.Rotation
+import io.github.spetnaz971.directec.data.UpdateState
 
 @Composable
 fun missingComponents(model: AppModel): List<Need>? {
@@ -140,45 +140,37 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
 @Composable
 private fun GameCard(covers: Covers, game: Game, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    val shape = MaterialTheme.shapes.large
+    val shape = RoundedCornerShape(20.dp)
     Surface(
         onClick,
-        Modifier.fillMaxWidth().aspectRatio(COVER_RATIO).focusFrame(source, shape, growth = 1.05f).raised(shape),
+        Modifier.fillMaxWidth().aspectRatio(COVER_RATIO).focusFrame(source, shape, growth = 1.05f),
         shape = shape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, Brush.verticalGradient(listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF)))),
         interactionSource = source,
     ) {
         Box {
             GameCover(covers, game, Modifier.fillMaxSize(), isTitled = true)
-            Box(Modifier.fillMaxSize().background(Shade))
-            Row(Modifier.padding(10.dp), Arrangement.spacedBy(6.dp)) {
-                if (game.isFromSteam) CoverBadge("Steam")
-                if (game.epic != null) CoverBadge("Epic Games")
-                if (antiCheatNotice(game) != null) {
-                    Badge(tr("Anti-triche"), isWarning = true)
-                } else {
-                    apiName(game.api)?.let { CoverBadge(it) }
+            Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 13.dp), Arrangement.spacedBy(2.dp)) {
+                Text(
+                    game.name, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
+                )
+                val isBlocked = antiCheatNotice(game) != null
+                val facts = listOfNotNull(
+                    "Steam".takeIf { game.isFromSteam },
+                    "Epic Games".takeIf { game.epic != null },
+                    if (isBlocked) tr("Anti-triche") else apiName(game.api),
+                )
+                if (facts.isNotEmpty()) {
+                    Text(facts.joinToString("  ·  "), color = if (isBlocked) Warned else Warm, style = MaterialTheme.typography.labelMedium)
                 }
             }
-            Text(
-                game.name,
-                Modifier.align(Alignment.BottomStart).padding(14.dp),
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
 
-private val Shade = Brush.verticalGradient(0f to Color(0x40000000), 0.25f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Color(0xB8000000), 1f to Color(0xE6000000))
-
-@Composable
-private fun CoverBadge(text: String) = Surface(shape = MaterialTheme.shapes.small, color = Color(0xB3120A06), contentColor = Color(0xFFFFDCC4)) {
-    Text(text, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
-}
+private val Warm = Color(0xFFFFC9A3)
+private val Warned = Color(0xFFFFA79C)
 
 @Composable
 fun EmptyIcon(icon: Int) = Icon(painterResource(icon), null, Modifier.size(48.dp))

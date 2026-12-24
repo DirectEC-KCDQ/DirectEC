@@ -117,7 +117,7 @@ fun DoctorScreen(model: AppModel) {
         if (found.treatments.isNotEmpty()) {
             item {
                 Panel(Modifier.fillMaxWidth(), tr("Corrections appliquées")) {
-                    for (treatment in found.treatments) AppliedRow(model, game, treatment, state, modules)
+                    Ruled(found.treatments) { AppliedRow(model, game, it, state, modules) }
                 }
             }
         }

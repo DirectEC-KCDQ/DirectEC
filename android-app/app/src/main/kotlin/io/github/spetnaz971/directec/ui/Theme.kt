@@ -35,8 +35,8 @@ val NightColors: ColorScheme = darkColorScheme(
     onPrimaryContainer = Color(0xFFFFD9BF),
     secondary = Color(0xFFFFB37A),
     onSecondary = Color(0xFF2B1400),
-    secondaryContainer = Color(0xFF4B2A12),
-    onSecondaryContainer = Color(0xFFFFDCC4),
+    secondaryContainer = Color(0xFF331D0E),
+    onSecondaryContainer = Color(0xFFFF9A4D),
     background = Color(0xFF0A0A0B),
     onBackground = Color(0xFFF6F3F0),
     surface = Color(0xFF0A0A0B),
@@ -44,9 +44,9 @@ val NightColors: ColorScheme = darkColorScheme(
     surfaceVariant = Color(0xFF26262A),
     onSurfaceVariant = Color(0xFFB9B2AB),
     surfaceContainerLow = Color(0xFF141416),
-    surfaceContainer = Color(0xFF17171A),
-    surfaceContainerHigh = Color(0xFF26262A),
-    surfaceContainerHighest = Color(0xFF323237),
+    surfaceContainer = Color(0xFF141416),
+    surfaceContainerHigh = Color(0xFF1F1F23),
+    surfaceContainerHighest = Color(0xFF2C2C31),
     outline = Color(0xFF7A726B),
     outlineVariant = Color(0xFF34302D),
     error = Color(0xFFFF7B6E),
@@ -63,7 +63,7 @@ val DayColors: ColorScheme = lightColorScheme(
     secondary = Color(0xFF8A4A1C),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFFFE6D4),
-    onSecondaryContainer = Color(0xFF4A1D00),
+    onSecondaryContainer = Color(0xFFA03C00),
     background = Color(0xFFFFFBF8),
     onBackground = Color(0xFF1D1712),
     surface = Color(0xFFFFFBF8),
@@ -72,7 +72,7 @@ val DayColors: ColorScheme = lightColorScheme(
     onSurfaceVariant = Color(0xFF5F5148),
     surfaceContainerLow = Color(0xFFFFF8F3),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFFFF1E7),
+    surfaceContainerHigh = Color(0xFFFBEDE2),
     surfaceContainerHighest = Color(0xFFF7DDCB),
     outline = Color(0xFF8C7A6E),
     outlineVariant = Color(0xFFE6D5C8),
@@ -84,37 +84,14 @@ val DayColors: ColorScheme = lightColorScheme(
 
 @Immutable
 data class Light(
-    val mainTop: Color,
-    val mainBottom: Color,
-    val panelTop: Color,
-    val panelBottom: Color,
-    val edgeTop: Color,
-    val edgeBottom: Color,
     val glow: Color,
-    val halo: Color,
+    val shade: Color,
+    val chosen: Color,
 )
 
-val NightLight = Light(
-    mainTop = Color(0xFFFF9340),
-    mainBottom = Color(0xFFFF6B0A),
-    panelTop = Color(0xFF1F1E21),
-    panelBottom = Color(0xFF141416),
-    edgeTop = Color(0x2EFFFFFF),
-    edgeBottom = Color(0x0AFFFFFF),
-    glow = Color(0x36FF6B0A),
-    halo = Color(0xFFFF6B0A),
-)
+val NightLight = Light(glow = Color(0x33FF6B0A), shade = Color.Transparent, chosen = Color(0xFF3A2212))
 
-val DayLight = Light(
-    mainTop = Color(0xFFCB4E00),
-    mainBottom = Color(0xFFB04200),
-    panelTop = Color(0xFFFFFFFF),
-    panelBottom = Color(0xFFFFFCFA),
-    edgeTop = Color(0x14C24A00),
-    edgeBottom = Color(0x33C24A00),
-    glow = Color(0x38FF9340),
-    halo = Color(0xFF8A3A08),
-)
+val DayLight = Light(glow = Color(0x33FF9340), shade = Color(0xFF8A3A08), chosen = Color(0xFFFFFFFF))
 
 val LocalLight = staticCompositionLocalOf { NightLight }
 
@@ -123,7 +100,7 @@ private fun drawn(font: Int, weight: FontWeight) =
     Font(font, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
 
 private fun family(font: Int) =
-    FontFamily(listOf(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.Black).map { drawn(font, it) })
+    FontFamily(listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.Black).map { drawn(font, it) })
 
 val Outfit = family(R.font.outfit)
 
@@ -133,16 +110,17 @@ private fun typography(family: FontFamily) = Typography().run {
     fun TextStyle.titled(size: Int, weight: FontWeight, spacing: Double = 0.0) =
         copy(fontFamily = family, fontWeight = weight, fontSize = size.sp, letterSpacing = spacing.sp)
     copy(
-        headlineLarge = headlineLarge.titled(34, FontWeight.Bold, -0.5),
-        headlineMedium = headlineMedium.titled(28, FontWeight.Bold, -0.4),
-        headlineSmall = headlineSmall.titled(24, FontWeight.SemiBold, -0.2),
-        titleLarge = titleLarge.titled(21, FontWeight.SemiBold, -0.1),
-        titleMedium = titleMedium.titled(17, FontWeight.SemiBold),
-        labelLarge = labelLarge.titled(15, FontWeight.Medium),
-        labelMedium = labelMedium.titled(13, FontWeight.Medium, 0.1),
-        bodyLarge = bodyLarge.copy(letterSpacing = 0.1.sp),
-        bodyMedium = bodyMedium.copy(letterSpacing = 0.1.sp),
-        bodySmall = bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.1.sp),
+        headlineLarge = headlineLarge.titled(40, FontWeight.SemiBold, -1.0).copy(lineHeight = 44.sp),
+        headlineMedium = headlineMedium.titled(25, FontWeight.SemiBold, -0.5),
+        headlineSmall = headlineSmall.titled(22, FontWeight.SemiBold, -0.4),
+        titleLarge = titleLarge.titled(18, FontWeight.SemiBold, -0.2),
+        titleMedium = titleMedium.titled(16, FontWeight.Medium),
+        titleSmall = titleSmall.titled(14, FontWeight.Medium),
+        labelLarge = labelLarge.titled(14, FontWeight.Medium),
+        labelMedium = labelMedium.titled(12, FontWeight.Medium),
+        bodyLarge = bodyLarge.titled(16, FontWeight.Normal).copy(lineHeight = 23.sp),
+        bodyMedium = bodyMedium.titled(15, FontWeight.Normal).copy(lineHeight = 21.sp),
+        bodySmall = bodySmall.titled(13, FontWeight.Normal).copy(lineHeight = 18.sp),
     )
 }
 
@@ -150,9 +128,9 @@ private val latin = typography(Outfit)
 private val cyrillic = typography(Montserrat)
 
 private val shapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
 )
 
 @Composable

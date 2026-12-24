@@ -35,6 +35,15 @@ enum class Corner(private val french: String) {
     val label: String get() = tr(french)
 }
 
+enum class HudDesign(private val french: String) {
+    Table("Classique"),
+    Dial("Cadran"),
+    Curve("Courbe"),
+    ;
+
+    val label: String get() = tr(french)
+}
+
 @Serializable
 data class HudPlace(val x: Float, val y: Float)
 
@@ -45,6 +54,9 @@ data class Hud(
     val transparency: Int = 40,
     val corner: Corner = Corner.TopStart,
     val place: HudPlace? = null,
+    val design: HudDesign = HudDesign.Table,
+    val size: Int = 100,
+    val isHorizontal: Boolean? = null,
     val avoidsHeat: Boolean = true,
     val steadiesSpeed: Boolean = true,
 )
@@ -69,6 +81,12 @@ class HudStore(context: Context) {
     fun write(hud: Hud) = store.edit { putString("hud", json.encodeToString(hud)) }
 }
 
+val hudSizes = 60..200
+
+fun Hud.isTurned(count: Int): Boolean = isHorizontal ?: (count <= LONGEST_LINE)
+
+private const val LONGEST_LINE = 3
+
 data class Readings(
     val cpu: Int? = null,
     val gpu: Int? = null,
@@ -84,6 +102,42 @@ data class Readings(
 
 fun hudLines(measures: Set<Measure>, smoothness: Smoothness, readings: Readings): List<Pair<String, String?>> =
     Measure.entries.filter { it in measures }.flatMap { linesOf(it, smoothness, readings) }
+
+data class HudFigure(val measure: Measure, val name: String, val value: String?, val share: Float?)
+
+fun hudFigures(measures: Set<Measure>, smoothness: Smoothness, readings: Readings, top: Int): List<HudFigure> =
+    Measure.entries.filter { it in measures }.flatMap { measure ->
+        val shares = sharesOf(measure, smoothness, readings, top)
+        linesOf(measure, smoothness, readings).mapIndexed { index, (name, value) ->
+            HudFigure(measure, name, value, shares.getOrNull(index)?.toFloat()?.coerceIn(0f, 1f))
+        }
+    }
+
+private fun sharesOf(measure: Measure, smoothness: Smoothness, readings: Readings, top: Int): List<Double?> = when (measure) {
+    Measure.Frames -> listOf(smoothness.fps / top)
+    Measure.Lows -> listOf(smoothness.onePercentLow / top)
+    Measure.Cpu -> listOf(readings.cpu?.div(100.0))
+    Measure.Gpu -> listOf(readings.gpu?.div(100.0))
+    Measure.Ram -> listOf(readings.ram?.div(100.0))
+    Measure.BatteryHeat -> listOf(readings.battery?.div(HOTTEST_BATTERY))
+    Measure.ChipHeat -> when {
+        readings.cpuHeat != null || readings.gpuHeat != null ->
+            listOf(readings.cpuHeat?.div(HOTTEST_CHIP), readings.gpuHeat?.div(HOTTEST_CHIP))
+        else -> listOf(readings.heat?.div(100.0))
+    }
+    Measure.Power -> listOf(readings.watts?.takeIf { !readings.isPlugged }?.div(MOST_WATTS))
+}
+
+private const val HOTTEST_BATTERY = 50.0
+private const val HOTTEST_CHIP = 105.0
+private const val MOST_WATTS = 20.0
+
+fun topOf(rates: List<Float>): Int {
+    val highest = rates.maxOrNull() ?: 0f
+    return usualRates.firstOrNull { highest <= it * 1.02f } ?: usualRates.last()
+}
+
+private val usualRates = listOf(60, 90, 120, 144, 165, 240, 480, 960)
 
 private fun linesOf(measure: Measure, smoothness: Smoothness, readings: Readings): List<Pair<String, String?>> = when (measure) {
     Measure.Frames -> listOf(tr("IPS") to "%.0f".format(Texts.locale, smoothness.fps))
