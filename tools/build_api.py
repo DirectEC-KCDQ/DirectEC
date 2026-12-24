@@ -34,6 +34,7 @@ PUBLISHERS = (
     "https://github.com/Arihany/WinlatorWCPHub/releases/download/",
     "https://github.com/K11MCH1/AdrenoToolsDrivers/releases/download/",
     "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/",
+    "https://github.com/WinNative-Emu/Drivers/releases/download/",
     "https://download.microsoft.com/download/",
     "https://download.visualstudio.microsoft.com/download/",
     "https://dl.winehq.org/wine/wine-mono/",
