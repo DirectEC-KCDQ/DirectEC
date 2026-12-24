@@ -54,7 +54,7 @@ fun OptionsScreen(model: AppModel) {
         item { ScreenTitle(tr("Paramètres"), onBack = null) }
         item {
             Panel(Modifier.fillMaxWidth()) {
-                LinkRow(tr("Personnaliser"), tr("Fond d'écran du menu"), { model.open(Screen.Personalize) }) {
+                LinkRow(tr("Personnaliser"), tr("Fond d'écran et sons des touches"), { model.open(Screen.Personalize) }) {
                     Image(rememberTile(options.wallpaper), null, Modifier.size(80.dp, 36.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
                 }
             }

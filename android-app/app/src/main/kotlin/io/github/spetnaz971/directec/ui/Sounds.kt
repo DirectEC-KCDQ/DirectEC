@@ -17,21 +17,26 @@ import androidx.compose.ui.platform.LocalSoundEffect
 import androidx.compose.ui.platform.SoundEffect
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.data.Options
-import kotlin.random.Random
+import io.github.spetnaz971.directec.data.Timbre
 
-enum class Sound(val resource: Int, val isKey: Boolean = false) {
-    Move(R.raw.sound_move, isKey = true),
-    Touch(R.raw.sound_touch, isKey = true),
-    Press(R.raw.sound_press, isKey = true),
-    Alert(R.raw.sound_alert),
-    Done(R.raw.sound_done),
+enum class Sound(private val crystal: Int, private val crossed: Int, val isKey: Boolean = false) {
+    Move(R.raw.sound_crystal_move, R.raw.sound_crossed_move, isKey = true),
+    Touch(R.raw.sound_crystal_touch, R.raw.sound_crossed_touch, isKey = true),
+    Press(R.raw.sound_crystal_press, R.raw.sound_crossed_press, isKey = true),
+    Back(R.raw.sound_crystal_back, R.raw.sound_crossed_back, isKey = true),
+    Alert(R.raw.sound_crystal_alert, R.raw.sound_crossed_alert),
+    Done(R.raw.sound_crystal_done, R.raw.sound_crossed_done),
+    ;
+
+    fun resource(timbre: Timbre): Int = when (timbre) {
+        Timbre.Crystal -> crystal
+        Timbre.Crossed -> crossed
+    }
 }
 
 private val moves = setOf(
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_TAB,
 )
-
-private const val VARIATION = 0.04f
 
 internal val soundAttributes: AudioAttributes = AudioAttributes.Builder()
     .setUsage(AudioAttributes.USAGE_GAME)
@@ -53,11 +58,16 @@ class Sounds(private val context: Context, private val options: () -> Options) :
         }
     }
     private val pool by made
-    private val identifiers by lazy { Sound.entries.associateWith { pool.load(context, it.resource, 1) } }
+    private val identifiers = mutableMapOf<Timbre, Map<Sound, Int>>()
 
-    fun prepare() {
-        identifiers
+    private fun identifiersOf(timbre: Timbre) =
+        identifiers.getOrPut(timbre) { Sound.entries.associateWith { pool.load(context, it.resource(timbre), 1) } }
+
+    fun prepare(timbre: Timbre = options().timbre) {
+        identifiersOf(timbre)
     }
+
+    fun sample() = sound(Sound.Press, isAwaited = true)
 
     override fun playClickSound() {
         if (!isByPad) play(Sound.Touch)
@@ -68,14 +78,18 @@ class Sounds(private val context: Context, private val options: () -> Options) :
             when (sound) {
                 Sound.Move, Sound.Touch, Sound.Alert -> playsSounds
                 Sound.Press -> playsPadSounds
+                Sound.Back -> if (isByPad) playsPadSounds else playsSounds
                 Sound.Done -> playsDownloadSound
             }
         }
-        if (!isOn) return
-        val id = identifiers.getValue(sound)
+        if (isOn) sound(sound, isAwaited = !sound.isKey)
+    }
+
+    private fun sound(sound: Sound, isAwaited: Boolean) {
+        val id = identifiersOf(options().timbre).getValue(sound)
         when {
-            id in loaded -> pool.play(id, 1f, 1f, 1, 0, if (sound.isKey) 1 + VARIATION * (2 * Random.nextFloat() - 1) else 1f)
-            !sound.isKey -> waiting += id
+            id in loaded -> pool.play(id, 1f, 1f, 1, 0, 1f)
+            isAwaited -> waiting += id
         }
     }
 
@@ -90,6 +104,7 @@ class Sounds(private val context: Context, private val options: () -> Options) :
 
     fun soundOf(event: KeyEvent): Sound? = when {
         event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 -> null
+        event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_ESCAPE -> Sound.Back
         KeyEvent.isGamepadButton(event.keyCode) -> Sound.Press
         event.keyCode in moves -> Sound.Move
         else -> null

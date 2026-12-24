@@ -11,6 +11,7 @@ import com.sun.net.httpserver.HttpServer
 import io.github.spetnaz971.directec.data.Feedback
 import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.Options
+import io.github.spetnaz971.directec.data.Timbre
 import io.github.spetnaz971.directec.data.Update
 import io.github.spetnaz971.directec.data.UpdateProblem
 import io.github.spetnaz971.directec.data.UpdateState
@@ -172,6 +173,8 @@ class ParametersTest {
             sounds.soundOf(KeyEvent(0, 0, action, code, repeat, 0, 1, 0, 0, source))
         assertEquals(Sound.Press, key(KeyEvent.KEYCODE_BUTTON_A, InputDevice.SOURCE_GAMEPAD))
         assertEquals(Sound.Press, key(KeyEvent.KEYCODE_BUTTON_THUMBL, InputDevice.SOURCE_GAMEPAD))
+        assertEquals(Sound.Back, key(KeyEvent.KEYCODE_BUTTON_B, InputDevice.SOURCE_GAMEPAD))
+        assertEquals(Sound.Back, key(KeyEvent.KEYCODE_ESCAPE, InputDevice.SOURCE_KEYBOARD))
         assertEquals(Sound.Move, key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_JOYSTICK))
         assertEquals(Sound.Move, key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_KEYBOARD))
         assertNull(key(KeyEvent.KEYCODE_DPAD_DOWN, InputDevice.SOURCE_KEYBOARD, repeat = 1))
@@ -183,11 +186,12 @@ class ParametersTest {
     @Test
     fun `the keys of the menus do not last`() {
         val keys = Sound.entries.filter { it.isKey }
-        assertEquals(listOf(Sound.Move, Sound.Touch, Sound.Press), keys)
-        for (sound in keys) {
-            val file = ByteBuffer.wrap(context.resources.openRawResource(sound.resource).use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(listOf(Sound.Move, Sound.Touch, Sound.Press, Sound.Back), keys)
+        for ((sound, timbre) in keys.flatMap { sound -> Timbre.entries.map { sound to it } }) {
+            val file = ByteBuffer.wrap(context.resources.openRawResource(sound.resource(timbre)).use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
+            val longest = if (sound == Sound.Press || sound == Sound.Back) 6_500 else 4_800
             val page = (file.limit() - 27 downTo 0).first { file.getInt(it) == 0x5367674F }
-            assertTrue("$sound", file.getLong(page + 6) in 1..4_410)
+            assertTrue("$sound $timbre", file.getLong(page + 6) in 1..longest)
         }
     }
 }

@@ -112,6 +112,7 @@ import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Theme
+import io.github.spetnaz971.directec.data.Timbre
 import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.gameSpaces
@@ -299,6 +300,24 @@ class ScreensTest {
         }
         click("Fond animé")
         waitUntil { !options().movesWallpaper }
+    }
+
+    @Test
+    fun `the sounds of the keys are chosen, and heard at once`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        model.open(Screen.Personalize)
+        waitFor("Fond d'écran")
+        scrollTo("Croisé")
+        picture("personalize-sounds-night")
+        val pool = poolOf(model.sounds, Timbre.entries)
+        fun samples(timbre: Timbre) = pool.getResourcePlaybacks(Sound.Press.resource(timbre)).size
+        for ((timbre, count) in listOf(Timbre.Crossed to 1, Timbre.Crystal to 1, Timbre.Crossed to 2)) {
+            press(timbre.label)
+            waitUntil { model.preferences.options.value.timbre == timbre && samples(timbre) == count }
+        }
+        assertEquals(Timbre.Crossed, Preferences(ApplicationProvider.getApplicationContext()).options.value.timbre)
+        model.sounds.play(Sound.Move)
+        assertEquals(1, pool.getResourcePlaybacks(Sound.Move.resource(Timbre.Crossed)).size)
     }
 
     @Test
@@ -1014,12 +1033,12 @@ class ScreensTest {
         waitUntil { !game().isCoverChosen }
     }
 
-    private fun ShadowSoundPool.count(sound: Sound) = getResourcePlaybacks(sound.resource).size
+    private fun ShadowSoundPool.count(sound: Sound) = Timbre.entries.sumOf { getResourcePlaybacks(sound.resource(it)).size }
 
-    private fun poolOf(sounds: Sounds): ShadowSoundPool {
+    private fun poolOf(sounds: Sounds, timbres: List<Timbre> = listOf(Timbre.Crystal)): ShadowSoundPool {
         val made = Sounds::class.java.getDeclaredField("made").apply { isAccessible = true }.get(sounds) as Lazy<*>
         return Shadow.extract<ShadowSoundPool>(made.value).also { pool ->
-            Sound.entries.forEach { pool.notifyResourceLoaded(it.resource, true) }
+            for (timbre in timbres) Sound.entries.forEach { pool.notifyResourceLoaded(it.resource(timbre), true) }
         }
     }
 
@@ -1037,9 +1056,15 @@ class ScreensTest {
         model.sounds.touched()
         model.sounds.playClickSound()
         assertEquals(2, pool.count(Sound.Touch))
+        val escape = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE, 0, 0, 1, 0, 0, InputDevice.SOURCE_KEYBOARD)
+        model.sounds.hear(escape)
+        assertEquals(1, pool.count(Sound.Back))
         model.preferences.change { it.copy(playsSounds = false) }
         model.sounds.playClickSound()
-        assertEquals(2, pool.count(Sound.Touch))
+        model.sounds.hear(escape)
+        assertEquals(2 to 1, pool.count(Sound.Touch) to pool.count(Sound.Back))
+        model.sounds.hear(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_B, 0, 0, 1, 0, 0, InputDevice.SOURCE_GAMEPAD))
+        assertEquals(2, pool.count(Sound.Back))
     }
 
     @Test

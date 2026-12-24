@@ -31,6 +31,14 @@ enum class KeyboardLayout(val code: String, private val french: String) {
     val label: String get() = tr(french)
 }
 
+enum class Timbre(private val french: String) {
+    Crystal("Cristal"),
+    Crossed("Croisé"),
+    ;
+
+    val label: String get() = tr(french)
+}
+
 enum class Rotation(private val french: String) {
     System("Automatique"),
     Vertical("Vertical"),
@@ -65,6 +73,7 @@ data class Options(
     val playsSounds: Boolean = true,
     val playsPadSounds: Boolean = true,
     val playsDownloadSound: Boolean = true,
+    val timbre: Timbre = Timbre.Crystal,
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
     val announcesAchievements: Boolean = true,
     val staysCurrent: Boolean = true,
@@ -100,6 +109,7 @@ class Preferences(context: Context) {
             putBoolean("sounds", options.playsSounds)
             putBoolean("pad-sounds", options.playsPadSounds)
             putBoolean("download-sound", options.playsDownloadSound)
+            putString("timbre", options.timbre.name)
             putString("steam-speed", options.steamSpeed.name)
             putBoolean("achievements", options.announcesAchievements)
             putBoolean("automatic-updates", options.staysCurrent)
@@ -127,6 +137,7 @@ class Preferences(context: Context) {
             playsSounds = store.getBoolean("sounds", default.playsSounds),
             playsPadSounds = store.getBoolean("pad-sounds", default.playsPadSounds),
             playsDownloadSound = store.getBoolean("download-sound", default.playsDownloadSound),
+            timbre = Timbre.entries.find { it.name == store.getString("timbre", null) } ?: default.timbre,
             steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
             announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
             staysCurrent = store.getBoolean("automatic-updates", default.staysCurrent),

@@ -67,6 +67,23 @@
             android:windowSoftInputMode="adjustNothing"
             tools:ignore="DiscouragedApi" />
 
+        <activity
+            android:name=".session.PadActivity"
+            android:enabled="false"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:process=":flux"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/controllers" />
+        </activity>
+
         <provider
             android:name=".session.FluxProvider"
             android:authorities="${applicationId}.flux"

@@ -1,12 +1,29 @@
 # SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 # Copyright (c) 2026 Spetnaz971. All rights reserved.
 import subprocess, sys
+from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
 
-SR = 44100
-ROOT = 2113.6
-rng = np.random.default_rng(2026)
+SR = 48000
+NOTE = 2113.6
+ROOM = .055
+
+
+@dataclass(frozen=True)
+class Timbre:
+    root: float
+    attack: float
+    drop: float
+    fall: float
+    partials: tuple
+    room: float
+
+
+TIMBRES = {
+    "crystal": Timbre(NOTE / 2, .001, .08, .004, ((1, 0, 80), (2, -15, 60), (3.01, -20, 40), (5.4, -30, 22)), -15),
+    "crossed": Timbre(NOTE / 4, .0015, .30, .006, ((1, 0, 85), (2, -24, 60), (4, -19, 42), (10, -36, 16)), -20),
+}
 
 
 def smooth(x):
@@ -18,59 +35,65 @@ def db(x):
     return 10 ** (x / 20)
 
 
-def bell(freq, seconds, level, fading=1.0):
+def play(timbre, semitones, level, length=1.0):
+    hz = timbre.root * 2 ** (semitones / 12)
+    seconds = .001 * max(ms for _, _, ms in timbre.partials) * length * 1.15 + .01
     t = np.arange(int(seconds * SR)) / SR
-    k = np.sqrt(freq / ROOT) * fading
-    partials = [(1, 0, 24, 0), (2.735, -9, 75, .7), (5.062, -22, 150, 1.9), (2.0, -34, 40, .3)]
-    tone = sum(db(l - fade * k * t) * np.sin(2 * np.pi * freq * r * t + p) for r, l, fade, p in partials)
-    return tone * smooth(t / .0016) * smooth((seconds - t) / .02) * db(level)
+    phase = 2 * np.pi * hz * (t + timbre.drop * timbre.fall * (1 - np.exp(-t / timbre.fall)))
+    tone = sum(db(l) * np.exp(-6.9 * t / (ms * length / 1000)) * np.sin(r * phase) for r, l, ms in timbre.partials)
+    return tone * smooth(t / timbre.attack) * smooth((seconds - t) / .012) * db(level)
 
 
-KEY = ((410, -7, 26), (930, 0, 20), (1680, -3, 15), (2570, -6, 11), (3820, -10, 8), (5450, -15, 6), (7600, -21, 5))
-
-
-def strike(tune, contact, level):
-    t = np.arange(int(.045 * SR)) / SR
-    push = np.hanning(max(4, int(contact / 1000 * SR)))
-    grain = np.convolve(rng.standard_normal(len(t)), push, "same") * np.exp(-t / .0012)
-    push = push / push.sum()
-    ring = sum(db(l) * np.exp(-6.9 * t / (ms / 1000)) * np.sin(2 * np.pi * f * tune * t) for f, l, ms in KEY)
-    sound = np.convolve(ring, push)[:len(t)]
-    sound = sound / np.abs(sound).max() + .22 * grain / np.abs(grain).max()
-    return sound * smooth(t / .0003) * smooth((t[-1] - t) / .008) * db(level)
-
-
-def key(tune, contact, level):
-    return together(.075, (0, strike(tune, contact, level)), (.03, strike(tune * 1.32, contact * .8, level - 19)))
-
-
-def together(length, *parts):
-    out = np.zeros(int(length * SR))
+def together(timbre, notes):
+    parts = [(start, play(timbre, *note)) for start, *note in notes]
+    length = max(int(start * SR) + len(sound) for start, sound in parts)
+    dry = np.zeros(length)
     for start, sound in parts:
         at = int(start * SR)
-        out[at:at + len(sound)] += sound[:len(out) - at]
-    return out
+        dry[at:at + len(sound)] += sound
+    size = int(.07 * SR)
+    t = np.arange(size) / SR
+    hz = np.fft.rfftfreq(size, 1 / SR)
+    band = smooth((hz - 500) / 700) * smooth((6500 - hz) / 3000)
+    rng = np.random.default_rng(7)
+    ears = []
+    for _ in range(2):
+        room = np.fft.irfft(np.fft.rfft(rng.standard_normal(size)) * band, size)
+        room *= np.exp(-6.9 * t / ROOM) * smooth(t / .004)
+        room /= np.sqrt((room ** 2).sum())
+        ear = np.convolve(dry, room)[:length + size // 2]
+        ear *= smooth((len(ear) - np.arange(len(ear))) / (.02 * SR)) * db(timbre.room)
+        ear[:length] += dry
+        ears.append(ear)
+    sound = np.stack(ears, 1)
+    heard = np.abs(sound).max(1)
+    end = np.nonzero(heard > heard.max() / 1000)[0][-1]
+    return sound[:end] * smooth((end - np.arange(end)) / (.01 * SR))[:, None]
 
 
 SOUNDS = {
-    "sound_move": key(1.12, .30, -15),
-    "sound_touch": key(1.0, .38, -10),
-    "sound_press": key(.80, .55, -8),
-    "sound_alert": together(.62, (0, bell(ROOT / 2, .5, -13)), (.12, bell(ROOT / 2 * 2 ** (-5 / 12), .5, -12))),
-    "sound_done": together(1.1, *((.09 * i, bell(ROOT / 2 * 2 ** (n / 12), .8, -14)) for i, n in enumerate((0, 4, 7, 12)))),
+    "move": [(0, 7, -13, .62)],
+    "touch": [(0, 0, -9, .85)],
+    "press": [(0, 0, -13, .55), (.042, 7, -8.5)],
+    "back": [(0, 7, -13, .55), (.042, 0, -9.5)],
+    "alert": [(0, 3, -9, 1.6), (.13, -2, -9, 2.2)],
+    "done": [(0, 0, -11, 1.3), (.085, 7, -10, 1.5), (.17, 12, -8, 3.2)],
 }
 
-KEYS = ("sound_move", "sound_touch", "sound_press")
+KEYS = ("move", "touch", "press", "back")
 
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
-    for name, sound in SOUNDS.items():
-        peak = 20 * np.log10(np.abs(sound).max())
-        assert peak < -1, f"{name} would be clipped: {peak:.1f} dB"
-        loud = np.nonzero(np.abs(sound) > np.abs(sound).max() / 100)[0][-1] / SR
-        assert name not in KEYS or loud < .05, f"{name} lasts {loud:.3f} s"
-        command = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-",
-                   "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "libvorbis", "-q:a", "4",
+    for timbre, kind in ((timbre, kind) for timbre in TIMBRES for kind in SOUNDS):
+        name = f"sound_{timbre}_{kind}"
+        sound = together(TIMBRES[timbre], SOUNDS[kind])
+        heard = np.abs(sound).max(1)
+        peak = 20 * np.log10(heard.max())
+        assert peak < -3, f"{name} would be clipped: {peak:.1f} dB"
+        loud = np.nonzero(heard > heard.max() / 100)[0][-1] / SR
+        assert kind not in KEYS or loud < .11, f"{name} lasts {loud:.3f} s"
+        command = ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-",
+                   "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-c:a", "libvorbis", "-q:a", "10",
                    str(folder / f"{name}.ogg")]
         subprocess.run(command, input=sound.astype(np.float32).tobytes(), check=True)
-        print(f"{name}: {len(sound) / SR:.2f} s, peak {peak:.1f} dB, {(folder / f'{name}.ogg').stat().st_size} bytes")
+        print(f"{name}: silent after {loud:.3f} s, peak {peak:.1f} dB, {(folder / f'{name}.ogg').stat().st_size} bytes")

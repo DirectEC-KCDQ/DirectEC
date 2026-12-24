@@ -129,7 +129,8 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (model.sounds.hear(event) == Sound.Press && model.preferences.options.value.playsPadSounds) {
+        val sound = model.sounds.hear(event)
+        if ((sound == Sound.Press || sound == Sound.Back) && isOfPad(event) && model.preferences.options.value.playsPadSounds) {
             window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
         return super.dispatchKeyEvent(event)

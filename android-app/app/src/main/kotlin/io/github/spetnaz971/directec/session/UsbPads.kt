@@ -4,9 +4,11 @@ package io.github.spetnaz971.directec.session
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
@@ -21,6 +23,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 private const val PATIENCE_MS = 100
+
+private const val GRACE_MS = 1_000L
 
 internal class XboxMotor(private val write: (ByteArray) -> Unit) : Motor {
     private val hand = Executors.newSingleThreadScheduledExecutor()
@@ -93,6 +97,8 @@ class UsbPads(private val context: Context, private val controllers: Controllers
     private val held = mutableMapOf<String, Held>()
 
     private val asked = mutableSetOf<String>()
+
+    private var pending: UsbDevice? = null
     private var isActive = false
 
     var isWanted = false
@@ -108,6 +114,11 @@ class UsbPads(private val context: Context, private val controllers: Controllers
                 pad.close()
                 controllers.leave(pad.id)
             }
+            if (intent.action == ANSWER) pending?.let { device ->
+                pending = null
+                if (device.deviceName in usb.deviceList) offer(usb.hasPermission(device))
+            }
+            asked.retainAll(usb.deviceList.keys)
             look()
         }
     }
@@ -134,15 +145,14 @@ class UsbPads(private val context: Context, private val controllers: Controllers
     fun look() {
         if (!isActive || !isWanted) return
         for ((device, link) in silent()) {
-            if (usb.hasPermission(device)) take(device, link) else if (asked.add(device.deviceName)) ask(device)
+            if (usb.hasPermission(device)) take(device, link) else if (asked.add(device.deviceName)) main.postDelayed({ ask(device) }, GRACE_MS)
         }
     }
 
     val canAsk: Boolean get() = isActive && silent().any { (device) -> !usb.hasPermission(device) }
 
     fun askAgain() {
-        asked.clear()
-        look()
+        for ((device) in silent()) ask(device)
     }
 
     private fun silent(): List<Pair<UsbDevice, XboxLink>> = usb.deviceList.values
@@ -150,8 +160,17 @@ class UsbPads(private val context: Context, private val controllers: Controllers
         .mapNotNull { device -> XboxLink.of(device)?.let { device to it } }
 
     private fun ask(device: UsbDevice) {
-        val answer = Intent(ANSWER).setPackage(context.packageName)
-        usb.requestPermission(device, PendingIntent.getBroadcast(context, 0, answer, PendingIntent.FLAG_IMMUTABLE))
+        if (!isActive || device.deviceName !in usb.deviceList) return
+        if (usb.hasPermission(device)) return look()
+        asked += device.deviceName
+        pending = device
+        offer(true)
+        usb.requestPermission(device, PendingIntent.getBroadcast(context, 0, answer(context), PendingIntent.FLAG_IMMUTABLE))
+    }
+
+    private fun offer(isOffered: Boolean) {
+        val state = if (isOffered) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        context.packageManager.setComponentEnabledSetting(ComponentName(context, PadActivity::class.java), state, PackageManager.DONT_KILL_APP)
     }
 
     private fun take(device: UsbDevice, link: XboxLink) {
@@ -167,6 +186,8 @@ class UsbPads(private val context: Context, private val controllers: Controllers
 
     companion object {
         private const val ANSWER = "io.github.spetnaz971.directec.CONTROLLER"
+
+        fun answer(context: Context): Intent = Intent(ANSWER).setPackage(context.packageName)
 
         fun revive(context: Context) {
             val usb = context.getSystemService(UsbManager::class.java) ?: return
