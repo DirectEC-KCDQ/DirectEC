@@ -65,7 +65,7 @@ fun SteamSignInScreen(model: AppModel, isWide: Boolean) {
             ByApplication(model, state, Modifier.fillMaxWidth())
             ByPassword(model, state, Modifier.fillMaxWidth())
         }
-        Help(tr("Le mot de passe est chiffré pour Steam et jamais gardé. DirectEC garde une autorisation, chiffrée sur ce téléphone, que tu peux annuler depuis ton compte Steam."))
+        Help(tr("Le mot de passe est chiffré pour Steam et jamais gardé. DirectEC garde une autorisation, chiffrée sur ce téléphone, et la partage avec le client Steam : une seule connexion suffit. Tu peux l'annuler depuis ton compte Steam."))
     }
 }
 

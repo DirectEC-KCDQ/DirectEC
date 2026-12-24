@@ -20,6 +20,7 @@ import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.EpicStatus
 import io.github.spetnaz971.directec.core.Executable
+import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.NativeBackend
 import io.github.spetnaz971.directec.core.Probe
@@ -49,9 +50,9 @@ import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Doctor
 import io.github.spetnaz971.directec.data.EPIC_PREFIX
 import io.github.spetnaz971.directec.data.EpicGame
+import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Library
-import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.Preferences
@@ -94,6 +95,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,6 +109,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -171,6 +174,8 @@ sealed interface Screen {
 
     data object SteamSignIn : Screen
 
+    data object Downloads : Screen
+
     data class Legal(val text: LegalText) : Screen
 }
 
@@ -186,7 +191,13 @@ sealed interface Import {
     data class Choosing(val folder: File, val isCopied: Boolean, val executables: List<Executable>) : Import
 }
 
-data class Notice(val title: String, val text: String, val remedy: Remedy? = null, val gameId: String? = null)
+data class Notice(
+    val title: String,
+    val text: String,
+    val remedy: Remedy? = null,
+    val gameId: String? = null,
+    val isAlert: Boolean = false,
+)
 
 class AppModel @JvmOverloads constructor(
     application: Application,
@@ -228,6 +239,7 @@ class AppModel @JvmOverloads constructor(
     val notice: StateFlow<Notice?> = mutableNotice.asStateFlow()
     val import: StateFlow<Import> = mutableImport.asStateFlow()
 
+    val bigPictureCalls = Channel<Unit>(Channel.CONFLATED)
     val steam: StateFlow<SteamStatus?> = mutableSteam.asStateFlow()
 
     val steamDownload: StateFlow<Long?> = mutableSteamDownload.asStateFlow()
@@ -246,7 +258,10 @@ class AppModel @JvmOverloads constructor(
             refreshEpic().join()
             shelf.dressAll()
         }
-        attempt { steamAccount.open() }
+        attempt {
+            steamAccount.open()
+            downloads.resume()
+        }
         viewModelScope.launch {
             downloads.done.collect {
                 sounds.play(Sound.Done)
@@ -439,7 +454,7 @@ class AppModel @JvmOverloads constructor(
     }
 
     fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
-        if (game.isFromSteam) applySteamSpeed()
+        if (game.isFromSteam) prepareSteam()
         launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
             library.update(game.id) { it.copy(lastPlayed = System.currentTimeMillis()) }
             start(it)
@@ -453,6 +468,7 @@ class AppModel @JvmOverloads constructor(
                     put("type", "steam")
                     put("big_picture", false)
                     put("app_id", game.steamApp)
+                    put("safe_mode", steamAccount.games.value.find { it.id == game.steamApp }?.safeMode)
                 }
 
                 game.epic != null -> {
@@ -527,6 +543,17 @@ class AppModel @JvmOverloads constructor(
 
     fun leaveSteam() = attempt { steamAccount.leave() }
 
+    fun playSafely(game: Game, isSafe: Boolean) {
+        change(game, mapOf("steam_safe_mode" to JsonPrimitive(isSafe)))
+        if (!isSafe || steamAccount.games.value.any { it.id == game.steamApp && it.safeMode != null }) return
+        viewModelScope.launch {
+            try {
+                steamAccount.refresh(Texts.language)
+            } catch (_: CoreException) {
+            }
+        }
+    }
+
     fun refreshSteamGames() = attempt(tr("Bibliothèque non actualisée")) { steamAccount.refresh(Texts.language) }
 
     fun download(game: SteamGame, isRepair: Boolean = false) = downloads.start(Order.SteamFiles(game, isRepair))
@@ -590,13 +617,22 @@ class AppModel @JvmOverloads constructor(
 
     fun chooseSteamSpeed(speed: SteamSpeed) = preferences.change { it.copy(steamSpeed = speed) }
 
-    private suspend fun applySteamSpeed() = try {
-        core.setSteamSpeed(preferences.options.value.steamSpeed)
-    } catch (_: CoreException) {
+    private suspend fun prepareSteam() {
+        steamAccount.handOver(Texts.language)
+        try {
+            core.setSteamSpeed(preferences.options.value.steamSpeed)
+        } catch (_: CoreException) {
+        }
     }
 
     suspend fun achievements(game: Game): List<Achievement> =
         game.steamApp?.takeIf { game.isFromSteam }?.let { core.achievements(it, Texts.language) }?.achievements.orEmpty()
+
+    fun callBigPicture() = attempt {
+        val status = shelf.syncSteam()
+        mutableSteam.value = status
+        if (status.isInstalled) bigPictureCalls.trySend(Unit) else open(Screen.Main(Tab.Stores))
+    }.let {}
 
     fun openSteam(isBigPicture: Boolean, page: String? = null, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         val program = mutableSteam.value?.program ?: return@attempt
@@ -605,7 +641,7 @@ class AppModel @JvmOverloads constructor(
             put("big_picture", isBigPicture)
             put("page", page)
         }
-        applySteamSpeed()
+        prepareSteam()
         val isExtreme = preferences.options.value.steamSpeed == SteamSpeed.Extreme
         val choices = if (isExtreme) mapOf("power_mode" to JsonPrimitive("performance")) else emptyMap()
         startClient(STEAM_CLIENT, STEAM_PREFIX, "Steam", target, program, choices, start)
@@ -757,21 +793,34 @@ class AppModel @JvmOverloads constructor(
         if (played?.isFromSteam == true || outcome?.gameId == STEAM_CLIENT) refreshSteam()
         if (played?.epic != null || outcome?.gameId == EPIC_CLIENT) refreshEpic()
         if (outcome == null) {
-            mutableNotice.value = Notice(
-                tr("Arrêt inattendu du jeu"),
-                tr("Consulte le journal Direct Debug pour plus de détails."),
-            )
+            alert(Notice(tr("Arrêt inattendu du jeu"), tr("Consulte le journal Direct Debug pour plus de détails."), isAlert = true))
             return@attempt
         }
         val chosen = outcome.images + outcome.frameLimit?.let { mapOf("fps_cap" to JsonPrimitive(it)) }.orEmpty()
         library.update(outcome.gameId) { it.changedBy(chosen).copy(playedSeconds = it.playedSeconds + outcome.seconds) }
         val worst = outcome.findings.firstOrNull { it.severity == "fatal" }
         val failure = outcome.failure
-        mutableNotice.value = when {
-            worst != null -> Notice(trCore(worst.title), tr(worst.advice), worst.action, outcome.gameId)
-            failure != null -> Notice(tr("Le jeu n'a pas démarré"), messageOf(failure))
-            else -> null
+        val isTold = worst != null && (preferences.options.value.warnsOfProblems || failure == null)
+        when {
+            isTold -> alert(Notice(trCore(worst.title), tr(worst.advice), remedyFor(worst, outcome.gameId), outcome.gameId, isAlert = true))
+            failure != null -> mutableNotice.value = Notice(tr("Le jeu n'a pas démarré"), messageOf(failure))
         }
+    }
+
+    private fun alert(notice: Notice) {
+        if (preferences.options.value.warnsOfProblems) mutableNotice.value = notice
+    }
+
+    private suspend fun remedyFor(finding: Finding, gameId: String): Remedy? {
+        val game = library.games.value.find { it.id == gameId } ?: return null
+        val remedy = finding.action ?: return Remedy(ASK_DOCTOR)
+        val key = remedy.key?.takeIf { remedy.type == "change-setting" } ?: return remedy
+        val current = try {
+            resolve(game).value(key)?.contentOrNull
+        } catch (_: CoreException) {
+            null
+        }
+        return if (current == remedy.value) Remedy(ASK_DOCTOR) else remedy
     }
 
     fun apply(notice: Notice) {
@@ -784,6 +833,7 @@ class AppModel @JvmOverloads constructor(
             remedy.type == "change-setting" && key != null && value != null -> change(game, mapOf(key to valueOf(value)))
             remedy.type == "change-driver" -> open(Screen.Engine(game.id))
             remedy.type == "install-redistributable" -> open(Screen.Modules(game.id))
+            remedy.type == ASK_DOCTOR -> open(Screen.Main(Tab.Doctor))
         }
     }
 
@@ -838,10 +888,13 @@ class AppModel @JvmOverloads constructor(
     fun exportLog(target: Uri) = viewModelScope.launch { export(lastLog(), target) }
 
     companion object {
+        private const val ASK_DOCTOR = "ask-doctor"
+
         fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
             "change-setting" -> tr("Appliquer")
             "change-driver" -> tr("Changer de pilote")
             "install-redistributable" -> tr("Modules Windows")
+            ASK_DOCTOR -> "Direct'Doctor"
             else -> null
         }
     }

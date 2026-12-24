@@ -16,7 +16,9 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.ui.readableShare
 import io.github.spetnaz971.directec.ui.readableSize
+import io.github.spetnaz971.directec.ui.shareOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,9 +89,17 @@ class DownloadService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, tr("Pause"), pause).build())
-        if (state is DownloadState.Running) {
-            builder.setContentText(tr("{0} sur {1}", readableSize(state.bytes), readableSize(state.total)))
-            builder.setProgress(1000, (state.bytes * 1000 / state.total).toInt(), false)
+        if (current != null && state is DownloadState.Running) {
+            val (received, toReceive, written, toWrite) = current.advance
+            val shares = listOfNotNull(
+                tr("Téléchargé {0}", readableShare(received, toReceive)).takeIf { !state.isChecking },
+                tr("Installé {0}", readableShare(written, toWrite)).takeIf { toWrite > 0 && !state.isChecking },
+                tr("Vérifié {0}", readableShare(written, toWrite)).takeIf { state.isChecking },
+                tr("{0}/s", readableSize(state.speed)).takeIf { state.speed > 0 },
+            )
+            builder.setContentText(shares.joinToString("  ·  "))
+            val share = if (state.isChecking) shareOf(written, toWrite) else shareOf(received, toReceive)
+            builder.setProgress(1000, (share * 1000).toInt(), false)
         } else {
             builder.setProgress(0, 0, true)
         }

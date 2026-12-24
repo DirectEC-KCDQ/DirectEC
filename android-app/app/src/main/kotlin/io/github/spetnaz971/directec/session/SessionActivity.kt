@@ -100,6 +100,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var figures: ComposeView
     private lateinit var overlay: ComposeView
     private lateinit var controllers: Controllers
+    private lateinit var usbPads: UsbPads
+    private var canAllowRumble by mutableStateOf(false)
     private var touchPad: TouchPadView? = null
     private var refresh = 60_000
     private var startedAt = 0L
@@ -190,10 +192,12 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             onCountChange = {
                 hasController = it > 0
                 updateTouchPad()
+                usbPads.look()
             },
             onMenu = { setMenu(true) },
             onLeave = SessionHost::forgetRumble,
         )
+        usbPads = UsbPads(this, controllers, padListener)
         phoneMotor = AndroidMotor.of(getSystemService(VibratorManager::class.java))
         vibrations = Vibrations(phoneMotor, controllers::seatOf)
         gyroscope = Gyroscope(this, { display?.rotation ?: Surface.ROTATION_90 }, ::aim)
@@ -368,6 +372,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         phone = phoneState(this)
         isPhoneHot = isHot(this)
         peripherals = controllers.peripherals()
+        canAllowRumble = usbPads.canAsk
         if (SessionHost.isActive) findings = json.decodeFromString<SessionLog>(NativeCore.log(0, 1)).findings
     }
 
@@ -484,6 +489,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyControls() {
         controllers.settings = controls
         game.setTouchSpeed(controls.mouseSpeed)
+        usbPads.isWanted = controls.rumble.usesController
         vibrations.target = controls.rumble
         vibrations.strength = controls.rumbleStrength
         updateSenses()
@@ -608,6 +614,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                     arrange = ::arrange,
                     await = { awaited = it },
                     testRumble = { vibrations.test(controllers.seats) },
+                    allowRumble = { usbPads.askAgain() },
                 ),
             ),
             arranging = if (isArranging) arranging() else null,
@@ -649,6 +656,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         findings = findings,
         controls = controls,
         peripherals = peripherals,
+        canAllowRumble = canAllowRumble,
         hasGyroscope = gyroscope.exists,
         keyboard = launch.options.keyboard,
         awaited = awaited,
@@ -672,6 +680,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         if (isAttached && !isListening) {
             controllers.start()
+            usbPads.start()
             isListening = true
         }
         updateTouchPad()
@@ -744,6 +753,41 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             return true
         }
         return isAttached && !isMenuOpen && !isArranging && !isPreparing && controllers.motion(event) || super.dispatchGenericMotionEvent(event)
+    }
+
+    private val padListener = object : PadListener {
+        override val use: PadListener.Use? get() = when {
+            !hasWindowFocus() -> null
+            awaited != null -> PadListener.Use.Question
+            isAttached && !isMenuOpen && !isArranging && !isPreparing -> PadListener.Use.Game
+            else -> PadListener.Use.Menu
+        }
+
+        override fun answer(button: Int) = answerWith(button)
+
+        override fun key(keyCode: Int, isDown: Boolean, repeat: Int) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                if (!isDown) onBackPressedDispatcher.onBackPressed()
+                return
+            }
+            if (isDown && overlay.isInTouchMode) {
+                overlay.requestFocusFromTouch()
+                return
+            }
+            val now = SystemClock.uptimeMillis()
+            val action = if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+            window.decorView.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, repeat, 0, 0, 0, 0, InputDevice.SOURCE_GAMEPAD))
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (isListening) usbPads.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isListening) usbPads.stop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

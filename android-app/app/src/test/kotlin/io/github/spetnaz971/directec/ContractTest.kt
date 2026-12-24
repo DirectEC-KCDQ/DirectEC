@@ -22,6 +22,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -56,7 +57,7 @@ class ContractTest {
         soc = "SM8850", gpu = "Adreno (TM) 840", ramMb = 24_000, androidApi = 36, pageSize = 4096, refreshHz = 144.0,
         displayWidth = 2688, displayHeight = 1216, hdr = true, bcTextures = true, cpuFeatures = listOf("asimd"),
     )
-    private val visit = Visit(session, "/games/dmc4", "a.exe", true, mapOf("dxvk" to listOf("dxvk-2.7.1-arm64ec")), "crash")
+    private val visit = Visit(session, "/games/dmc4", "a.exe", true, JsonObject(mapOf("engine" to JsonPrimitive("mt-framework"))), mapOf("dxvk" to listOf("dxvk-2.7.1-arm64ec")), "crash")
     private val none = JsonObject(emptyMap())
     private val game = json.parseToJsonElement(
         """{"executable":"a.exe","fingerprint":"0123abcd","pe":{"arch":"x86","console":false,"dll":false,"dotnet":false,
@@ -90,6 +91,8 @@ class ContractTest {
         { steamSignIn() },
         { endSteamSignIn() },
         { steamGames(account, Language.entries.first()) },
+        { handOverSteam(account, Language.entries.first()) },
+        { forgetSteam("otter") },
         { installSteamGame("1", account, owned, Language.entries.first(), SteamSpeed.entries.first(), isRepair = true) },
         { removeSteamGame(45_700, "Devil May Cry 4") },
         { installSteamClient("1") },

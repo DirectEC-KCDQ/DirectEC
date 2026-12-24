@@ -56,6 +56,7 @@ data class Visit(
     val folder: String,
     val executable: String,
     val is32Bit: Boolean,
+    val inspection: JsonObject,
     val offered: Map<String, List<String>>,
     val symptom: String?,
 )
@@ -160,6 +161,14 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun steamGames(session: StoreSession, language: Language): List<SteamGame> = ask("steam/games") {
         account(session, language)
+    }
+
+    suspend fun handOverSteam(session: StoreSession, language: Language) {
+        request("steam/hand-over", buildJsonObject { account(session, language) })
+    }
+
+    suspend fun forgetSteam(account: String) {
+        request("steam/forget", buildJsonObject { put("account", account) })
     }
 
     suspend fun installSteamGame(
@@ -364,6 +373,7 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         put("folder", visit.folder)
         put("executable", visit.executable)
         put("is_32bit", visit.is32Bit)
+        put("inspection", visit.inspection)
         put("offered", json.encodeToJsonElement(visit.offered))
         put("symptom", visit.symptom)
     }

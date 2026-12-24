@@ -200,11 +200,13 @@ fun LogScreen(model: AppModel) {
     }
 }
 
+private val half = Regex(""" \((32|64)[^)]*\)$""")
+
 @Composable
 fun ComponentLicencesScreen(model: AppModel) {
     val links = LocalUriHandler.current
     val catalog by model.setup.catalog.collectAsStateWithLifecycle()
-    val (modules, components) = catalog.components.partition { it.kind == "windows-modules" }
+    val (modules, components) = catalog.components.partition { it.kind == "windows-modules" && "Microsoft" in it.license }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ScreenTitle(tr("Licences et mentions légales"), model::back) }
         item {
@@ -233,8 +235,8 @@ fun ComponentLicencesScreen(model: AppModel) {
             }
         }
         item { Text(tr("Logiciels libres que DirectEC télécharge, chez leurs éditeurs ou dans son propre dépôt :")) }
-        items(components, key = { it.id }) {
-            Panel(Modifier.fillMaxWidth(), tr(it.name)) {
+        items(components.distinctBy { it.name.replace(half, "") }, key = { it.id }) {
+            Panel(Modifier.fillMaxWidth(), tr(it.name).replace(half, "")) {
                 Text(tr("Licence {0}", it.license))
                 ActionButton(tr("Page du projet"), { links.openUri(it.homepage) })
             }

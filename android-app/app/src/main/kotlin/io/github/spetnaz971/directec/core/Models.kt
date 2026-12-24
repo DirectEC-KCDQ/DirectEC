@@ -90,6 +90,9 @@ data class Progress(
     val stage: String,
     val bytes: Long,
     val total: Long = 0,
+    val received: Long = 0,
+    val written: Long = 0,
+    val size: Long = 0,
 )
 
 @Serializable
@@ -144,6 +147,7 @@ data class SteamGame(
     val banner: String? = null,
     val depots: JsonArray = JsonArray(emptyList()),
     val bytes: Long = 0,
+    @SerialName("safe_mode") val safeMode: String? = null,
 )
 
 @Serializable
@@ -371,11 +375,15 @@ data class TranslationPreset(val preset: String, val tuning: TranslationTuning)
 @Serializable
 data class WindowsModule(
     val id: String,
+    val category: String,
     val name: String,
     val note: String,
     val packages: List<String>,
     val detect: List<String>,
+    val files: List<String> = emptyList(),
 ) {
+    val isIncluded: Boolean get() = packages.isEmpty()
+
     fun packagesFor(is32Bit: Boolean): List<String> = packages.filterNot { it.endsWith(if (is32Bit) "-x64" else "-x86") }
 }
 

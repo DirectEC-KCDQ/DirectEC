@@ -42,6 +42,7 @@ import io.github.spetnaz971.directec.data.powerEffects
 import io.github.spetnaz971.directec.data.powerModes
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 @Composable
@@ -133,9 +134,40 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     resolved?.decisions?.filter { !it.byPlayer }?.map { it.reason }?.distinct()?.takeIf { it.isNotEmpty() }?.let {
         Panel(Modifier.fillMaxWidth(), tr("Choisi pour ce téléphone")) { Ruled(it) { reason -> Text(tr(reason), style = MaterialTheme.typography.bodyMedium) } }
     }
-    if (game.isFromSteam) AchievementsPanel(model, game)
+    if (game.isFromSteam) {
+        if (resolved != null) SteamPanel(model, game, resolved)
+        AchievementsPanel(model, game)
+    }
     ShadersPanel(model, game)
     Management(model, game)
+}
+
+@Composable
+private fun SteamPanel(model: AppModel, game: Game, resolved: Resolved) {
+    val games by model.steamAccount.games.collectAsStateWithLifecycle()
+    val hasOwnMode = games.any { it.id == game.steamApp && it.safeMode != null }
+    fun isOn(key: String) = resolved.value(key)?.booleanOrNull == true
+    val isOffline = isOn("steam_offline")
+    Panel(Modifier.fillMaxWidth(), "Steam") {
+        SwitchRow(
+            tr("Démarrage en mode compatibilité"), isOn("steam_safe_mode"), { model.playSafely(game, it) },
+            if (hasOwnMode) {
+                tr("Prévu par le jeu, pour les appareils où il ne démarre pas.")
+            } else {
+                tr("Pour un jeu qui ne démarre pas : DirectEC prend ses réglages les plus sûrs.")
+            },
+        )
+        SwitchRow(
+            tr("Sauvegarde cloud"), isOn("steam_cloud") && !isOffline,
+            { model.change(game, mapOf("steam_cloud" to JsonPrimitive(it))) },
+            if (isOffline) tr("Indisponible hors ligne.") else tr("Steam synchronise tes parties avec tes autres appareils."),
+            isEnabled = !isOffline,
+        )
+        SwitchRow(
+            tr("Passer hors ligne"), isOffline, { model.change(game, mapOf("steam_offline" to JsonPrimitive(it))) },
+            tr("Joue sans connexion, avec la session Steam de ce téléphone. Lance d'abord le jeu une fois en ligne."),
+        )
+    }
 }
 
 @Composable

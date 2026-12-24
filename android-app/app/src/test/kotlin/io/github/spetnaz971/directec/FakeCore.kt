@@ -157,7 +157,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             parse(if (isPassword) """{"address":null,"code":null,"guards":$GUARDS,"interval":1}""" else """{"address":"$ADDRESS","code":$CODE,"guards":[],"interval":1}""")
         }
         "steam/sign-in-state" -> parse(signInSteps.removeFirstOrNull() ?: """{"address":"$ADDRESS","code":$CODE,"is_seen":false}""")
-        "steam/sign-in-code", "steam/sign-in-end", "steam/remove" -> JsonNull
+        "steam/sign-in-code", "steam/sign-in-end", "steam/remove", "steam/hand-over", "steam/forget" -> JsonNull
         "steam/games" -> parse(steamGames)
         "steam/speed" -> JsonNull.also { steamSpeed = body["speed"]?.jsonPrimitive?.content }
         "steam/achievements" -> parse(achievements)
@@ -229,7 +229,8 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
                 "ubwc":"auto","bcn_mode":"auto","shader_delivery":true,"shader_cache_mb":512,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
                 "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_base":"stable","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",
-                "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false}""",
+                "audio_buffer_ms":0,"language":"","arguments":"","env":{},"dll_overrides":{},"direct_debug":false,
+                "steam_safe_mode":false,"steam_cloud":true,"steam_offline":false}""",
         ).jsonObject
         val reasons = listOf(
             "vram_limit_mb" to "Mémoire abondante : 8 Go annoncés au jeu",

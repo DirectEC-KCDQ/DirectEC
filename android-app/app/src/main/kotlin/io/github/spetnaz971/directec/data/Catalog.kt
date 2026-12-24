@@ -75,7 +75,7 @@ val componentKinds get() = linkedMapOf(
     "d7vk" to tr("Direct3D 1 à 7 (D7VK)"),
     "opengl" to "OpenGL (Zink)",
     "gpu-driver" to tr("Pilote graphique"),
-    "windows-modules" to tr("Modules Windows (Microsoft)"),
+    "windows-modules" to tr("Modules Windows"),
     "mono" to tr("Programmes .NET (Mono)"),
     "upscaler" to tr("Remplaçant du DLSS (OptiScaler)"),
     "runtime-libs" to tr("Bibliothèques système"),

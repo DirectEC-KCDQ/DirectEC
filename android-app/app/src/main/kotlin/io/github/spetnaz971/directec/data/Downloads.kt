@@ -32,6 +32,8 @@ import kotlinx.serialization.SerializationException
 
 private const val POLL_MS = 500L
 
+private const val POLLS_BETWEEN_WRITES = 20
+
 private const val NEWEST = 0.25
 
 @Serializable
@@ -62,8 +64,6 @@ sealed interface DownloadState {
     data object Preparing : DownloadState
 
     data class Running(
-        val bytes: Long,
-        val total: Long,
         val speed: Long = 0,
         val isChecking: Boolean = false,
     ) : DownloadState
@@ -75,7 +75,18 @@ sealed interface DownloadState {
     data class Failed(val message: String) : DownloadState
 }
 
-data class Download(val order: Order, val state: DownloadState)
+@Serializable
+data class Advance(
+    val received: Long = 0,
+    val toReceive: Long = 0,
+    val written: Long = 0,
+    val toWrite: Long = 0,
+)
+
+data class Download(val order: Order, val state: DownloadState, val advance: Advance = Advance())
+
+@Serializable
+private data class Unfinished(val order: Order, val isPaused: Boolean, val advance: Advance = Advance())
 
 class Downloads(
     private val file: File,
@@ -85,7 +96,9 @@ class Downloads(
     private val onStart: () -> Unit = {},
     private val perform: suspend (Order) -> Unit,
 ) {
-    private val mutableList = MutableStateFlow(remembered().map { Download(it, DownloadState.Paused) })
+    private val mutableList = MutableStateFlow(
+        remembered().map { Download(it.order, if (it.isPaused) DownloadState.Paused else DownloadState.Waiting, it.advance) },
+    )
     private val mutableDone = MutableSharedFlow<Order>(extraBufferCapacity = 8)
     private val writing = Mutex()
     private var runner: Job? = null
@@ -98,20 +111,31 @@ class Downloads(
 
     val done: SharedFlow<Order> = mutableDone.asSharedFlow()
 
-    private fun remembered(): List<Order> = try {
-        if (file.exists()) json.decodeFromString<List<Order>>(file.readText()) else emptyList()
-    } catch (_: IOException) {
-        emptyList()
+    private fun remembered(): List<Unfinished> {
+        val text = try {
+            if (file.exists()) file.readText() else return emptyList()
+        } catch (_: IOException) {
+            return emptyList()
+        }
+        return decoded<List<Unfinished>>(text)
+            ?: decoded<List<Order>>(text)?.map { Unfinished(it, isPaused = true) }
+            ?: emptyList()
+    }
+
+    private inline fun <reified T> decoded(text: String): T? = try {
+        json.decodeFromString<T>(text)
     } catch (_: SerializationException) {
-        emptyList()
+        null
     }
 
     private fun remember() = scope.launch {
         writing.withLock {
-            val orders = list.value.map { it.order }
-            withContext(Dispatchers.IO) { file.writeText(json.encodeToString(orders)) }
+            val kept = list.value.map { Unfinished(it.order, !it.state.isPending, it.advance) }
+            withContext(Dispatchers.IO) { file.writeText(json.encodeToString(kept)) }
         }
     }
+
+    fun resume() = run()
 
     fun start(order: Order) {
         mutableList.update { list ->
@@ -119,7 +143,7 @@ class Downloads(
             when {
                 known == null -> list + Download(order, DownloadState.Waiting)
                 known.state is DownloadState.Paused || known.state is DownloadState.Failed ->
-                    list.map { if (it == known) Download(order, DownloadState.Waiting) else it }
+                    list.map { if (it == known) Download(order, DownloadState.Waiting, it.advance) else it }
                 else -> list
             }
         }
@@ -202,25 +226,35 @@ class Downloads(
     }
 
     private fun fail(key: String, message: String) {
-        if (stateOf(key).isActive) show(key, DownloadState.Failed(message))
+        if (!stateOf(key).isActive) return
+        show(key, DownloadState.Failed(message))
+        remember()
     }
 
     private suspend fun watch(key: String) {
-        var before: DownloadState.Running? = null
+        var before: Pair<Boolean, Long>? = null
         var speed = 0.0
+        var polls = 0
         while (true) {
             delay(POLL_MS)
             val progress = core.progress(key) ?: continue
             if (!stateOf(key).isActive) core.cancel(key)
             if (progress.total <= 0) continue
             val isChecking = progress.stage == "verifying"
-            before?.takeIf { it.isChecking == isChecking && progress.bytes >= it.bytes }?.let {
-                val now = (progress.bytes - it.bytes) * 1000.0 / POLL_MS
+            val moved = if (isChecking) progress.written else progress.received
+            before?.takeIf { it.first == isChecking && moved >= it.second }?.let {
+                val now = (moved - it.second) * 1000.0 / POLL_MS
                 speed = if (speed == 0.0) now else speed + (now - speed) * NEWEST
             }
-            val state = DownloadState.Running(progress.bytes, progress.total, speed.toLong(), isChecking)
-            before = state
-            if (stateOf(key).isActive) show(key, state)
+            before = isChecking to moved
+            val advance = Advance(progress.bytes, progress.total, progress.written, progress.size)
+            mutableList.update { list ->
+                list.map {
+                    val isIt = it.order.key == key && it.state.isActive
+                    if (isIt) it.copy(state = DownloadState.Running(speed.toLong(), isChecking), advance = advance) else it
+                }
+            }
+            if (++polls % POLLS_BETWEEN_WRITES == 0) remember()
         }
     }
 

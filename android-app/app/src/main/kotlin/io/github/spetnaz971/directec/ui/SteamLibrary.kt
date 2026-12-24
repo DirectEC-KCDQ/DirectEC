@@ -26,6 +26,7 @@ import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.DownloadState
 import io.github.spetnaz971.directec.data.SignIn
+import io.github.spetnaz971.directec.data.isActive
 import io.github.spetnaz971.directec.data.isPending
 
 @Composable
@@ -54,38 +55,48 @@ internal fun OwnedRow(model: AppModel, game: SteamGame, download: Download?) = P
         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
             Text(game.name, style = MaterialTheme.typography.titleMedium)
             if (game.isShared) Badge(tr("Partage familial"))
-            if (download == null) Help(readableSize(game.bytes)) else DownloadProgress(download.state)
+            if (download == null) Help(readableSize(game.bytes)) else DownloadProgress(download)
         }
         if (download == null) ActionButton(tr("Installer"), { model.download(game) }) else DownloadActions(model, download)
     }
 }
 
 @Composable
-internal fun DownloadProgress(state: DownloadState) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-    Help(describe(state))
-    when (state) {
-        is DownloadState.Running -> ProgressLine(state.bytes.toFloat() / state.total)
-        DownloadState.Preparing, DownloadState.Offline -> ProgressLine(null)
-        else -> {}
+internal fun DownloadProgress(download: Download) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+    val (received, toReceive, written, toWrite) = download.advance
+    val state = download.state
+    val isChecking = state is DownloadState.Running && state.isChecking
+    val share = when {
+        toReceive <= 0 -> null
+        isChecking -> readableShare(written, toWrite)
+        else -> readableShare(received, toReceive)
+    }
+    Help(listOfNotNull(share, describe(download)).joinToString("  ·  "))
+    when {
+        share != null -> ProgressLine(if (isChecking) shareOf(written, toWrite) else shareOf(received, toReceive))
+        state.isActive || state == DownloadState.Offline -> ProgressLine(null)
     }
 }
 
-private fun describe(state: DownloadState): String = when (state) {
+internal fun describe(download: Download, isCounted: Boolean = false): String = when (val state = download.state) {
     DownloadState.Waiting -> tr("En attente")
     DownloadState.Preparing -> tr("Préparation…")
     DownloadState.Offline -> tr("En attente du réseau")
     DownloadState.Paused -> tr("En pause")
     is DownloadState.Failed -> state.message
     is DownloadState.Running -> {
-        val done = tr("{0} sur {1}", readableSize(state.bytes), readableSize(state.total))
-        when {
-            state.isChecking -> tr("Vérification : {0}", done)
-            state.speed <= 0 -> done
-            else -> {
-                val left = readableDuration((state.total - state.bytes) / state.speed)
-                listOf(done, tr("{0}/s", readableSize(state.speed)), left).joinToString("  ·  ")
-            }
-        }
+        val (received, toReceive, written, toWrite) = download.advance
+        val left = if (state.isChecking) toWrite - written else toReceive - received
+        listOfNotNull(
+            when {
+                state.isChecking -> tr("Vérification des fichiers")
+                left <= 0 -> tr("Fin de l'installation")
+                isCounted -> tr("Téléchargement…")
+                else -> tr("{0} sur {1}", readableSize(received), readableSize(toReceive))
+            },
+            tr("{0}/s", readableSize(state.speed)).takeIf { state.speed > 0 && left > 0 },
+            if (state.speed > 0 && left > 0) readableDuration(left / state.speed) else null,
+        ).joinToString("  ·  ")
     }
 }
 

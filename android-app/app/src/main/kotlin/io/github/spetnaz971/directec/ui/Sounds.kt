@@ -33,6 +33,11 @@ private val moves = setOf(
 
 private const val VARIATION = 0.04f
 
+internal val soundAttributes: AudioAttributes = AudioAttributes.Builder()
+    .setUsage(AudioAttributes.USAGE_GAME)
+    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+    .build()
+
 class Sounds(private val context: Context, private val options: () -> Options) : SoundEffect {
     private val loaded = mutableSetOf<Int>()
 
@@ -40,11 +45,7 @@ class Sounds(private val context: Context, private val options: () -> Options) :
 
     private val waiting = mutableSetOf<Int>()
     private val made = lazy {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        SoundPool.Builder().setMaxStreams(3).setAudioAttributes(attributes).build().apply {
+        SoundPool.Builder().setMaxStreams(3).setAudioAttributes(soundAttributes).build().apply {
             setOnLoadCompleteListener { pool, id, status ->
                 if (status == 0) loaded += id
                 if (waiting.remove(id) && status == 0) pool.play(id, 1f, 1f, 1, 0, 1f)

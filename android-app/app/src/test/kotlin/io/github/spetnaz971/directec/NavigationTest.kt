@@ -85,8 +85,9 @@ class NavigationTest {
     private lateinit var input: InputModeManager
     private lateinit var view: View
     private var backs = 0
+    private var calls = 0
 
-    private val steering by lazy { Steering(view.rootView, model::turnTab) { backs++ } }
+    private val steering by lazy { Steering(view.rootView, model::turnTab, { calls++ }) { backs++ } }
     private val model by lazy {
         val application = ApplicationProvider.getApplicationContext<Application>()
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
@@ -341,6 +342,8 @@ class NavigationTest {
         open(Screen.Main(Tab.Options))
         open(Screen.About)
         assertTrue(steer(KeyEvent.KEYCODE_ESCAPE))
+        assertTrue(steer(KeyEvent.KEYCODE_BUTTON_MODE))
+        assertEquals(1, calls)
         assertEquals(1, backs)
         model.back()
         assertEquals(Screen.Main(Tab.Options), model.screens.value.last())

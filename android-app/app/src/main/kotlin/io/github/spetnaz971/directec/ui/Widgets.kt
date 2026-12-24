@@ -76,9 +76,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusDirection
@@ -91,8 +93,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -223,13 +227,58 @@ fun EmojiRow(emoji: Emoji, content: @Composable ColumnScope.() -> Unit) = Row(
 }
 
 @Composable
-fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: String? = null, officialName: String? = null) {
+fun CheckRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .lineFrame(source)
-            .toggleable(isOn, source, null, role = Role.Switch, onValueChange = onChange)
+            .toggleable(isOn, source, null, role = Role.Checkbox, onValueChange = onChange)
+            .heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CheckMark(isOn, Modifier.size(22.dp))
+        Text(label, Modifier.weight(1f))
+    }
+}
+
+@Composable
+fun CheckMark(isOn: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val place by animateFloatAsState(if (isOn) 1f else 0f, label = "mark")
+    Canvas(modifier) {
+        val side = 22.dp.toPx()
+        val corner = Offset((size.width - side) / 2, (size.height - side) / 2)
+        val radius = CornerRadius(7.dp.toPx())
+        val line = 2.dp.toPx()
+        drawRoundRect(colors.outline, corner, Size(side, side), radius, Stroke(line), alpha = 1 - place)
+        drawRoundRect(colors.primary, corner, Size(side, side), radius, alpha = place)
+        val tick = Path().apply {
+            moveTo(corner.x + side * 0.27f, corner.y + side * 0.52f)
+            lineTo(corner.x + side * 0.44f, corner.y + side * 0.68f)
+            lineTo(corner.x + side * 0.74f, corner.y + side * 0.34f)
+        }
+        drawPath(tick, colors.onPrimary, place, Stroke(line * 1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+fun SwitchRow(
+    label: String,
+    isOn: Boolean,
+    onChange: (Boolean) -> Unit,
+    help: String? = null,
+    officialName: String? = null,
+    isEnabled: Boolean = true,
+) {
+    val source = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .lineFrame(source)
+            .toggleable(isOn, source, null, isEnabled, Role.Switch, onChange)
+            .alpha(if (isEnabled) 1f else DISABLED)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -285,6 +334,8 @@ fun ProgressLine(share: Float?, modifier: Modifier = Modifier) {
 
 private const val RUNNER = 0.35f
 
+private const val DISABLED = 0.38f
+
 @Composable
 fun LinkRow(label: String, help: String, onClick: () -> Unit, picture: @Composable () -> Unit = {}) {
     val source = remember { MutableInteractionSource() }
@@ -308,6 +359,40 @@ fun LinkRow(label: String, help: String, onClick: () -> Unit, picture: @Composab
 
 @Composable
 fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+
+@Composable
+fun ColumnScope.Fold(
+    title: String,
+    isOpen: Boolean,
+    onChange: (Boolean) -> Unit,
+    style: TextStyle = MaterialTheme.typography.titleMedium,
+    detail: String? = null,
+    count: Int? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val state = if (isOpen) tr("Ouvert") else tr("Replié")
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .lineFrame(source)
+            .clickable(source, null, role = Role.Button) { onChange(!isOpen) }
+            .semantics { stateDescription = state },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = style)
+            if (detail != null && !isOpen) {
+                Text(detail, color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (count != null) Text("$count", color = soft, style = MaterialTheme.typography.labelLarge)
+        Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp).rotate(if (isOpen) -90f else 90f), tint = soft)
+    }
+    if (isOpen) content()
+}
 
 @Composable
 fun <T> Ruled(lines: Iterable<T>, line: @Composable (T) -> Unit) {
@@ -704,7 +789,7 @@ fun IconAction(icon: Int, label: String, onClick: () -> Unit, isEnabled: Boolean
         isEnabled,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isEnabled) 1f else 0.38f),
+        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isEnabled) 1f else DISABLED),
         interactionSource = source,
     ) {
         Icon(painterResource(icon), label, Modifier.padding(13.dp))

@@ -25,6 +25,13 @@ fun readableSize(bytes: Long): String {
     return String.format(Texts.locale, pattern, size, units[unit])
 }
 
+fun shareOf(part: Long, whole: Long): Float = if (whole <= 0) 0f else (part.toFloat() / whole).coerceIn(0f, 1f)
+
+fun readableShare(part: Long, whole: Long): String {
+    val tenths = if (whole <= 0) 0 else (part.coerceIn(0, whole) * 1000.0 / whole).toInt()
+    return if (tenths == 1000) "100 %" else String.format(Texts.locale, "%.1f %%", tenths / 10.0)
+}
+
 fun readableDuration(seconds: Long): String {
     val minutes = seconds / 60
     return when {

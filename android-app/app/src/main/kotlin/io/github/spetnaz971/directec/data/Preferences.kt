@@ -68,6 +68,7 @@ data class Options(
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
     val announcesAchievements: Boolean = true,
     val staysCurrent: Boolean = true,
+    val warnsOfProblems: Boolean = true,
     val wallpaper: Wallpaper = Wallpaper.Panes,
     val movesWallpaper: Boolean = true,
 )
@@ -102,6 +103,7 @@ class Preferences(context: Context) {
             putString("steam-speed", options.steamSpeed.name)
             putBoolean("achievements", options.announcesAchievements)
             putBoolean("automatic-updates", options.staysCurrent)
+            putBoolean("problem-alerts", options.warnsOfProblems)
             putString("wallpaper", options.wallpaper.name)
             putBoolean("moving-wallpaper", options.movesWallpaper)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
@@ -128,6 +130,7 @@ class Preferences(context: Context) {
             steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
             announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
             staysCurrent = store.getBoolean("automatic-updates", default.staysCurrent),
+            warnsOfProblems = store.getBoolean("problem-alerts", default.warnsOfProblems),
             wallpaper = Wallpaper.entries.find { it.name == store.getString("wallpaper", null) } ?: default.wallpaper,
             movesWallpaper = store.getBoolean("moving-wallpaper", default.movesWallpaper),
         )

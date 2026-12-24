@@ -122,7 +122,7 @@ fun SetupPanel(model: AppModel, missing: List<Need>) {
             Text(tr("Il manque {0}, soit {1} à télécharger.", tr(offered.size, "{0} composant|{0} composants"), readableSize(offered.sumOf { it.bytes })))
             for (entry in offered) states[entry.id]?.let { InstallProgress(entry.name, it) }
             ActionButton(
-                if (isBusy) tr("Installation en cours…") else tr("Tout installer"),
+                if (isBusy) tr("Installation en cours…") else installVerb(offered.map { states[it.id] }, tr("Tout installer")),
                 { model.install(offered) },
                 isMain = true,
                 isEnabled = !isBusy,

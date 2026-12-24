@@ -41,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -54,8 +53,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -86,12 +83,12 @@ import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Emoji
 import io.github.spetnaz971.directec.ui.EmojiRow
+import io.github.spetnaz971.directec.ui.Fold
 import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.Panel
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
 import io.github.spetnaz971.directec.ui.focusFrame
-import io.github.spetnaz971.directec.ui.lineFrame
 
 data class SidebarState(
     val name: String,
@@ -109,6 +106,7 @@ data class SidebarState(
     val findings: List<Finding>,
     val controls: Controls = Controls(),
     val peripherals: List<Peripheral> = emptyList(),
+    val canAllowRumble: Boolean = false,
     val hasGyroscope: Boolean = false,
     val keyboard: KeyboardLayout = KeyboardLayout.French,
     val awaited: Int? = null,
@@ -151,25 +149,11 @@ class SidebarLayout {
 
 @Composable
 internal fun Section(layout: SidebarLayout, part: Part, content: @Composable ColumnScope.() -> Unit) {
-    val isOpen = part in layout.open
-    val source = remember { MutableInteractionSource() }
-    val state = if (isOpen) tr("Ouvert") else tr("Replié")
     Panel(Modifier.fillMaxWidth(), room = PANEL_ROOM) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .lineFrame(source)
-                .clickable(source, null, role = Role.Button) { if (isOpen) layout.open -= part else layout.open += part }
-                .semantics { stateDescription = state },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(part.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            Icon(
-                painterResource(R.drawable.ic_next), null, Modifier.size(20.dp).rotate(if (isOpen) -90f else 90f),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (isOpen) content()
+        Fold(
+            part.label, part in layout.open, { if (it) layout.open += part else layout.open -= part },
+            MaterialTheme.typography.titleLarge, content = content,
+        )
     }
 }
 

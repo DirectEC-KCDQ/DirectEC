@@ -71,7 +71,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Big Picture", { model.openSteam(true, start = start) }, isMain = true, icon = R.drawable.ic_play)
                     ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start = start) })
-                    ActionButton(tr("Téléchargements"), { model.openSteam(false, "downloads", start) })
+                    ActionButton(tr("Téléchargements"), { model.open(Screen.Downloads) })
                     ActionButton(tr("Boutique"), { model.openSteam(false, "store", start) })
                 }
                 byKey[Order.SteamClient.key]?.let {
@@ -79,7 +79,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                             Text(tr("Préparation de Steam"), style = MaterialTheme.typography.titleMedium)
-                            DownloadProgress(it.state)
+                            DownloadProgress(it)
                         }
                         DownloadActions(model, it)
                     }
@@ -162,7 +162,7 @@ private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?, owned: Ste
             FileCover(model.covers, app.name, entry.picture, Modifier.width(56.dp).aspectRatio(COVER_RATIO).clip(MaterialTheme.shapes.small))
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 Text(app.name, style = MaterialTheme.typography.titleMedium)
-                if (download != null) DownloadProgress(download.state) else SteamFacts(app, owned)
+                if (download != null) DownloadProgress(download) else SteamFacts(app, owned)
                 if (download == null && isNarrow) Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(12.dp)) { actions() }
             }
             when {

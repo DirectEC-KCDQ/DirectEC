@@ -78,14 +78,20 @@ import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.session.PlayGame
 import io.github.spetnaz971.directec.session.SessionLaunch
+import io.github.spetnaz971.directec.session.UsbPads
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val GIVEN_BACK_MS = 1_500L
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
     private val steering by lazy {
-        Steering(window.decorView, model::turnTab) { if (onBackPressedDispatcher.hasEnabledCallbacks()) onBackPressedDispatcher.onBackPressed() }
+        Steering(window.decorView, model::turnTab, model::callBigPicture) { if (onBackPressedDispatcher.hasEnabledCallbacks()) onBackPressedDispatcher.onBackPressed() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -136,6 +142,14 @@ class MainActivity : ComponentActivity() {
         return super.onGenericMotionEvent(event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch {
+            delay(GIVEN_BACK_MS)
+            withContext(Dispatchers.IO) { UsbPads.revive(applicationContext) }
+        }
+    }
+
     override fun onPause() {
         steering.stop()
         super.onPause()
@@ -161,6 +175,7 @@ fun App(model: AppModel, isCovered: Boolean = false) = Heard(model.sounds) {
     val notice by model.notice.collectAsStateWithLifecycle()
     val session = rememberLauncherForActivityResult(PlayGame()) { model.ended(it) }
     val play = { game: Game -> model.play(game, session::launch).let {} }
+    LaunchedEffect(Unit) { for (call in model.bigPictureCalls) model.openSteam(true, start = session::launch) }
     val anchors = remember { TipAnchors() }
     val screen = screens.last()
 
@@ -245,6 +260,7 @@ private fun Content(
         Screen.Personalize -> PersonalizeScreen(model)
         Screen.Updates -> UpdatesScreen(model)
         Screen.SteamSignIn -> SteamSignInScreen(model, isWide)
+        Screen.Downloads -> DownloadsScreen(model, start)
         is Screen.Legal -> LegalScreen(model, screen.text)
     }
 }
@@ -336,19 +352,36 @@ private fun Tabs(
 @Composable
 private fun NoticeDialog(notice: Notice, model: AppModel) {
     val action = AppModel.actionOf(notice.remedy)
+    var isLast by remember(notice) { mutableStateOf(false) }
+    val heed = { if (isLast) model.preferences.change { it.copy(warnsOfProblems = false) } }
+    val close = {
+        heed()
+        model.dismissNotice()
+    }
     Window(
-        onDismissRequest = model::dismissNotice,
+        onDismissRequest = close,
         title = { Text(notice.title) },
-        text = { Text(notice.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(notice.text)
+                if (notice.isAlert) {
+                    CheckRow(tr("Ne plus afficher"), isLast, { isLast = it })
+                    if (isLast) Help(tr("À réactiver dans Paramètres › Aide."))
+                }
+            }
+        },
         confirmButton = {
             if (action == null) {
-                ActionButton(tr("Compris"), model::dismissNotice, isMain = true)
+                ActionButton(tr("Compris"), close, isMain = true)
             } else {
-                ActionButton(action, { model.apply(notice) }, isMain = true)
+                ActionButton(action, {
+                    heed()
+                    model.apply(notice)
+                }, isMain = true)
             }
         },
         dismissButton = {
-            if (action != null) ActionButton(tr("Plus tard"), model::dismissNotice)
+            if (action != null) ActionButton(tr("Plus tard"), close)
         },
     )
 }

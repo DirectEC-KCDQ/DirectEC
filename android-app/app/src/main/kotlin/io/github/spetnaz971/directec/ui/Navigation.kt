@@ -217,7 +217,12 @@ class Margin(private val margin: Float) : BringIntoViewSpec {
 
 fun isOfPad(event: KeyEvent) = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
 
-class Steering(private val view: View, private val turnTab: (Int) -> Unit, private val back: () -> Unit) : Choreographer.FrameCallback {
+class Steering(
+    private val view: View,
+    private val turnTab: (Int) -> Unit,
+    private val callBigPicture: () -> Unit,
+    private val back: () -> Unit,
+) : Choreographer.FrameCallback {
     private var speed = 0f
     private var before = 0L
 
@@ -226,6 +231,7 @@ class Steering(private val view: View, private val turnTab: (Int) -> Unit, priva
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_L1 -> if (isFirst) turnTab(-1)
             KeyEvent.KEYCODE_BUTTON_R1 -> if (isFirst) turnTab(1)
+            KeyEvent.KEYCODE_BUTTON_MODE -> if (isFirst) callBigPicture()
             KeyEvent.KEYCODE_ESCAPE -> if (isFirst) back()
             KeyEvent.KEYCODE_DPAD_UP -> scroll(-STEP)
             KeyEvent.KEYCODE_DPAD_DOWN -> scroll(STEP)

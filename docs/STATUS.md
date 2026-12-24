@@ -48,8 +48,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `cores64` | not started | |
 | `android-bridge` | seen on a phone | unit tests of the JSON requests; the JNI functions start and follow whole sessions on a Redmagic 11 Pro |
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account while that repository is public. It is private for as long as the tests on a phone last, since 2026-12-24. Its example is checked by VERIFY and read by the tests of the application |
-| Wine | tested on the bench | Proton 11 with eighteen patches, built by `wine.yml`; starts the test programs of the bench. `directec7` runs on a phone and is not published yet: the catalogue and the hosted source code are those of `directec5` |
-| FEX | hosted | built by `fex.yml` from FEX 2612 with two patches: a division by zero raises its exception, and the compiler of the code cache follows the options of the game. The overflow of a quotient still raises nothing, as in FEX. `fex-2612-directec2` adds that compiler and is not published yet |
+| Wine | tested on the bench | Proton 11 with twenty patches, built by `wine.yml`; starts the test programs of the bench. `directec7` runs on a phone. `directec8` shows the images that a program draws in the window of another one; it is built, not tried on a phone. Neither is published yet: the catalogue and the hosted source code are those of `directec5` |
+| FEX | hosted | built by `fex.yml` from FEX 2612. Two patches in `fex-2612-directec2`, which is published: a division by zero raises its exception, and the compiler of the code cache follows the options of the game. That compiler ends in a crash at each start: a third patch corrects it in `fex-2612-directec3`, built and not published yet. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, through its whole performance test |
 
 ## Known gaps
@@ -592,5 +592,25 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   missing or wrong file can be replaced in the same issue, and each refusal says its reason. Only the versions of
   DXVK and VKD3D-Proton in use are exported. Tried in a container with the file of the second contribution: 2,906
   pipelines accepted, 2,059 shaders valid, published at the third player. Problems told from the application go there too.
+- 2026-12-24: Steam is started with `-no-cef-sandbox`: its windows are web pages, whose sandbox does not exist under Wine.
+- 2026-12-24: one sign-in for DirectEC and for the official client of Steam, which receives the account and the language of the
+  player before it starts. Tried on a computer with Wine 10, without network and with an invented account: the client reads the
+  file and Windows decrypts it. Whether Valve accepts what is handed over is still to be verified on a phone.
 - 2026-12-24: the switches of « Moteur PC » answer at once. They waited for the engine to work out the settings again, and
   a second touch in that instant was lost: found by a test that failed once on a busy computer.
+- 2026-12-24: Steam was slow and is not any more: DirectEC chooses its servers by what they really give, asks for a late piece
+  twice, and opens up to 64 connections. The owner confirmed it on a Redmagic 11 Pro.
+- 2026-12-24: the button « Téléchargements » opens a screen of DirectEC instead of a window of Steam: for each game, what is
+  downloaded and what is installed, in bytes and in percent, the speed, the time left, pause and removal, with the downloads of
+  the official client. What was cut when the application closed goes on by itself; what the player paused stays paused.
+- 2026-12-24: 74 Windows modules in ten categories: 47 come with Wine or DirectEC, 27 are offered from their publishers. The 37
+  packages were opened and checked on a computer, none was tried on a phone. The free `xgameruntime.dll` is built, not hosted yet.
+- 2026-12-24: the alert of a crash names the program, waits to be sure that it stopped the game, and can be silenced and brought
+  back from the help. The false one of the trial version came from the compiler of the code cache of FEX.
+- 2026-12-24: Direct'Doctor is examined on 36 sessions whose cause is known: 26 right answers out of 33 at first, 36 out of 36 now.
+- 2026-12-24: three switches for each game of Steam: its own mode for difficult devices, the cloud, and playing offline, which
+  turns the cloud off. They write in the files of the official client: their effect is still to be verified on a phone.
+- 2026-12-24: vibrations of a controller plugged by USB are sent by DirectEC where the phone has no driver for them. The driver is
+  written and its tests pass; not tried on the phone yet.
+- 2026-12-24: the game behind the launcher of Unreal was read under a name in small letters, which a disk of Android does not
+  find: such a game was described from its launcher alone. Found by a test on Linux.

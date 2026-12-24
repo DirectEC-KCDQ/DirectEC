@@ -11,6 +11,7 @@ import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.SignInGuard
 import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.StoreSession
+import io.github.spetnaz971.directec.data.Advance
 import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.DownloadState
 import io.github.spetnaz971.directec.data.Downloads
@@ -120,6 +121,26 @@ class StoresTest {
     }
 
     @Test
+    fun `the client of Valve opens with the account, until the player leaves`() = within {
+        val nobody = account()
+        nobody.handOver(Language.French)
+        nobody.leave()
+        assertFalse(backend.calls.any { it == "steam/hand-over" || it == "steam/forget" })
+
+        vault().write("steam", """{"account":"otter","token":"t"}""")
+        val account = account()
+        account.handOver(Language.French)
+        assertEquals(1, backend.calls.count { it == "steam/hand-over" })
+        backend.refusals["steam/hand-over"] = "io"
+        account.handOver(Language.French)
+        assertEquals(SignIn.In("otter"), account.state.value)
+        backend.refusals["steam/forget"] = "io"
+        account.leave()
+        assertTrue("steam/forget" in backend.calls)
+        assertEquals(SignIn.Out, account.state.value)
+    }
+
+    @Test
     fun `a session shows nothing in a log`() {
         assertFalse("secret" in "${StoreSession("otter", "a-very-secret-token")}")
     }
@@ -197,15 +218,19 @@ class StoresTest {
 
     @Test
     fun `downloads come one after the other and show how far they are`() = downloading { downloads, turns ->
-        backend.progress = """{"stage":"downloading","bytes":1000,"total":4000}"""
+        fun advance() = downloads.list.value.first { it.order == game(1) }.advance
+        backend.progress = """{"stage":"downloading","bytes":1000,"total":4000,"received":0,"written":1500,"size":9000}"""
         downloads.start(game(1))
         downloads.start(game(2))
         downloads.waitFor(game(1)) { it is DownloadState.Running }
         assertEquals(DownloadState.Waiting, downloads.stateOf(game(2)))
-        backend.progress = """{"stage":"downloading","bytes":3000,"total":4000}"""
-        downloads.waitFor(game(1)) { it is DownloadState.Running && it.bytes == 3000L && it.speed > 0 }
-        backend.progress = """{"stage":"verifying","bytes":100,"total":4000}"""
-        downloads.waitFor(game(1)) { it is DownloadState.Running && it.isChecking && it.bytes == 100L }
+        assertEquals(Advance(1000, 4000, 1500, 9000), advance())
+        backend.progress = """{"stage":"downloading","bytes":3000,"total":4000,"received":2000,"written":5000,"size":9000}"""
+        downloads.waitFor(game(1)) { it is DownloadState.Running && it.speed > 0 }
+        assertEquals(Advance(3000, 4000, 5000, 9000), advance())
+        backend.progress = """{"stage":"verifying","bytes":0,"total":4000,"received":0,"written":100,"size":9000}"""
+        downloads.waitFor(game(1)) { it is DownloadState.Running && it.isChecking }
+        assertEquals(100L, advance().written)
         turns.end(game(1))
         downloads.waitFor(game(1)) { it == null }
         turns.end(game(2))
@@ -258,24 +283,41 @@ class StoresTest {
     }
 
     @Test
-    fun `unfinished downloads are found again, paused`() {
+    fun `unfinished downloads go on once DirectEC is open again`() {
+        val file = File(folder.root, "downloads.json")
+        suspend fun waitForFile(isExpected: (String) -> Boolean) {
+            while (!isExpected(file.takeIf { it.exists() }?.readText().orEmpty())) delay(20)
+        }
+        backend.progress = """{"stage":"downloading","bytes":1000,"total":4000,"received":1000,"written":1500,"size":9000}"""
         downloading { downloads, _ ->
             downloads.start(Order.SteamClient)
             downloads.start(game(1))
             downloads.start(game(2))
+            downloads.start(game(3))
+            downloads.waitFor(Order.SteamClient) { it is DownloadState.Running }
+            downloads.pause(game(1).key)
             downloads.forget(game(2).key)
-            while ("Game 2" in File(folder.root, "downloads.json").takeIf { it.exists() }?.readText().orEmpty().ifEmpty { "Game 2" }) {
-                delay(20)
-            }
+            waitForFile { "Game 3" in it && "Game 2" !in it && "\"isPaused\":true" in it }
         }
         downloading { downloads, turns ->
-            assertEquals(
-                listOf(Order.SteamClient.key to DownloadState.Paused, "steam-1" to DownloadState.Paused),
-                downloads.list.value.map { it.order.key to it.state },
+            val expected = listOf(
+                Order.SteamClient.key to DownloadState.Waiting, "steam-1" to DownloadState.Paused, "steam-3" to DownloadState.Waiting,
             )
+            assertEquals(expected, downloads.list.value.map { it.order.key to it.state })
+            assertEquals(4000L, downloads.list.value.first().advance.toReceive)
             assertEquals(emptyList<String>(), turns.started)
+            turns.end(Order.SteamClient)
+            turns.end(game(3))
+            downloads.resume()
+            downloads.waitFor(game(3)) { it == null }
+            assertEquals(listOf(Order.SteamClient.key, "steam-3"), turns.started)
+            assertEquals(DownloadState.Paused, downloads.stateOf(game(1)))
         }
-        File(folder.root, "downloads.json").writeText("damaged")
+        file.writeText("""[{"type":"steam-client"},{"type":"steam-game","game":{"id":1,"name":"Game 1"}}]""")
+        downloading { downloads, _ ->
+            assertEquals(listOf(DownloadState.Paused, DownloadState.Paused), downloads.list.value.map(Download::state))
+        }
+        file.writeText("damaged")
         downloading { downloads, _ -> assertEquals(emptyList<Download>(), downloads.list.value) }
     }
 

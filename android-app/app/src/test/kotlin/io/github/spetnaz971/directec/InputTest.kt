@@ -5,6 +5,7 @@ package io.github.spetnaz971.directec
 import android.app.Activity
 import android.content.Context
 import android.hardware.input.InputManager
+import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
@@ -33,15 +34,21 @@ import io.github.spetnaz971.directec.session.Motor
 import io.github.spetnaz971.directec.session.MouseSink
 import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.PadArrangement
+import io.github.spetnaz971.directec.session.PadKeys
+import io.github.spetnaz971.directec.session.PadListener
+import io.github.spetnaz971.directec.session.PadReport
 import io.github.spetnaz971.directec.session.PadSink
 import io.github.spetnaz971.directec.session.PadState
 import io.github.spetnaz971.directec.session.Pointer
+import io.github.spetnaz971.directec.session.Reports
 import io.github.spetnaz971.directec.session.Rumble
 import io.github.spetnaz971.directec.session.Seat
 import io.github.spetnaz971.directec.session.TouchMouse
 import io.github.spetnaz971.directec.session.TouchPadState
 import io.github.spetnaz971.directec.session.Turn
 import io.github.spetnaz971.directec.session.Vibrations
+import io.github.spetnaz971.directec.session.XboxMotor
+import io.github.spetnaz971.directec.session.XboxPad
 import io.github.spetnaz971.directec.session.arrange
 import io.github.spetnaz971.directec.session.codeOf
 import io.github.spetnaz971.directec.session.keyNames
@@ -49,6 +56,9 @@ import io.github.spetnaz971.directec.session.nameOf
 import io.github.spetnaz971.directec.session.touchButtons
 import io.github.spetnaz971.directec.session.touchControls
 import io.github.spetnaz971.directec.session.turnOf
+import java.time.Duration
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import org.junit.Assert.assertArrayEquals
@@ -315,6 +325,30 @@ class ControllersTest {
     }
 
     @Test
+    fun `the game does not notice that DirectEC takes a controller over`() {
+        val all = controllers()
+        all.plug(7, 1, 2, "Pad", PadState(), null)
+        all.plug(8, 1, 2, "Pad", PadState(), null)
+        assertFalse(all.vibrates(1, 2))
+        log.clear()
+        all.replace(-1002, 1, 2, "Mine", motor)
+        all.report(-1002, Pad.A, ShortArray(Pad.AXES))
+        assertEquals(emptyList<String>(), log)
+        all.onInputDeviceRemoved(8)
+        assertEquals(motor, all.seatOf(1)?.motor)
+        assertNull(all.seatOf(0)?.motor)
+        all.report(-1002, Pad.A, ShortArray(Pad.AXES))
+        assertTrue(log.last().startsWith("1 ") && log.last().endsWith(" ${Pad.A}"))
+        assertFalse(log.any { it.startsWith("gone") || it.startsWith("leaves") })
+        assertEquals(listOf("Mine"), all.peripherals().map { it.name })
+        assertFalse(all.vibrates(1, 2))
+        all.leave(-1002)
+        assertEquals(listOf("gone 1", "leaves 1"), log.takeLast(2))
+        all.replace(-1003, 3, 4, "Mine", motor)
+        assertEquals(motor, all.seatOf(1)?.motor)
+    }
+
+    @Test
     fun `a controller with its own name replaces the one of the screen`() {
         val all = controllers(actsAsXbox = false)
         all.touch(Pad.A, ShortArray(Pad.AXES))
@@ -347,6 +381,136 @@ class ControllersTest {
         val state = PadState().apply { key(KeyEvent.KEYCODE_BUTTON_A, true) }
         all.plug(7, 1, 2, "Pad", state, null)
         assertTrue(log.last().endsWith(" ${Pad.B}"))
+    }
+}
+
+class XboxPadTest {
+    private fun report(vararg bytes: Int) = ByteArray(20) { (bytes.getOrNull(it) ?: 0).toByte() }
+
+    @Test
+    fun `a report tells buttons, triggers and sticks`() {
+        val held = XboxPad.read(report(0, 20, 0x11, 0x14, 0, 255, 0x00, 0x80, 0xFF, 0x7F), 20)!!
+        assertEquals(Pad.A or Pad.GUIDE or Pad.UP or Pad.START, held.buttons)
+        assertEquals(listOf<Short>(-32768, -32768, 0, -1, 0, 32767), held.axes.toList())
+        val all = XboxPad.read(report(0, 20, 0xFF, 0xFF), 20)!!.buttons
+        assertEquals((1 shl 15) - 1, all)
+    }
+
+    @Test
+    fun `other messages are not reports`() {
+        assertNull(XboxPad.read(byteArrayOf(1, 3, 14), 3))
+        assertNull(XboxPad.read(report(8, 128), 20))
+        assertNull(XboxPad.read(ByteArray(32), 0))
+    }
+
+    @Test
+    fun `the motors get their strengths`() {
+        assertEquals(listOf<Byte>(0, 8, 0, -1, 128.toByte(), 0, 0, 0), XboxPad.rumble(Rumble(255, 128)).toList())
+    }
+
+    @Test
+    fun `a short press is never lost`() {
+        val reports = Reports()
+        val still = ShortArray(Pad.AXES)
+        assertTrue(reports.add(PadReport(0, still)))
+        assertFalse(reports.add(PadReport(0, ShortArray(Pad.AXES) { 5 })))
+        reports.add(PadReport(Pad.A, still))
+        reports.add(PadReport(0, still))
+        assertEquals(listOf(0 to 5, Pad.A to 0, 0 to 0), reports.take().map { it.buttons to it.axes[0].toInt() })
+        assertTrue(reports.add(PadReport(0, still)))
+    }
+
+    @Test
+    fun `motors stop by themselves`() {
+        val sent = LinkedBlockingQueue<List<Byte>>()
+        val motor = XboxMotor { sent += it.toList() }
+        val next = { sent.poll(5, TimeUnit.SECONDS)?.subList(3, 5) }
+        motor.vibrate(Rumble(10, 20), 60_000)
+        motor.vibrate(Rumble(30, 40), 20)
+        assertEquals(listOf<Byte>(10, 20), next())
+        assertEquals(listOf<Byte>(30, 40), next())
+        assertEquals(listOf<Byte>(0, 0), next())
+        motor.vibrate(Rumble(50, 60), 60_000)
+        motor.close()
+        assertEquals(listOf(listOf<Byte>(50, 60), listOf<Byte>(0, 0)), listOf(next(), next()))
+        assertTrue(sent.isEmpty())
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class PadKeysTest {
+    private val log = mutableListOf<String>()
+
+    private val names = mapOf(KeyEvent.KEYCODE_DPAD_CENTER to "DPAD_CENTER", KeyEvent.KEYCODE_DPAD_DOWN to "DPAD_DOWN", KeyEvent.KEYCODE_BACK to "BACK")
+    private var use: PadListener.Use? = PadListener.Use.Game
+    private val listener = object : PadListener {
+        override val use get() = this@PadKeysTest.use
+
+        override fun answer(button: Int) {
+            log += "answer $button"
+        }
+
+        override fun key(keyCode: Int, isDown: Boolean, repeat: Int) {
+            log += "${names.getValue(keyCode)} ${if (isDown) "down" else "up"}${if (repeat > 0) " again" else ""}"
+        }
+    }
+    private val keys = PadKeys(listener, Handler(Looper.getMainLooper())) { buttons, _ -> log += "game $buttons" }
+
+    private fun after(buttons: Int = 0, vararg axes: Pair<Int, Int>): List<String> {
+        log.clear()
+        keys.follow(PadReport(buttons, ShortArray(Pad.AXES).also { for ((axis, value) in axes) it[axis] = value.toShort() }))
+        return log.toList()
+    }
+
+    @Test
+    fun `the game gets everything while it is played`() {
+        assertEquals(listOf("game ${Pad.A or Pad.GUIDE}"), after(Pad.A or Pad.GUIDE))
+        use = null
+        assertEquals(emptyList<String>(), after(Pad.B))
+    }
+
+    @Test
+    fun `the menus get arrows and the two main keys`() {
+        use = PadListener.Use.Menu
+        assertEquals(listOf("DPAD_CENTER down"), after(Pad.A))
+        assertEquals(listOf("DPAD_CENTER up", "BACK down"), after(Pad.B))
+        assertEquals(listOf("BACK up", "DPAD_DOWN down"), after(0, Pad.LEFT_Y to 30_000, Pad.LEFT_X to 9_000))
+        assertEquals(emptyList<String>(), after(Pad.DOWN, Pad.LEFT_Y to 32_000))
+        assertEquals(listOf("DPAD_DOWN up"), after(0, Pad.LEFT_Y to 5_000))
+    }
+
+    @Test
+    fun `an arrow held goes on`() {
+        use = PadListener.Use.Menu
+        after(Pad.DOWN)
+        log.clear()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(480))
+        assertEquals(setOf("DPAD_DOWN down again"), log.toSet())
+        after()
+        log.clear()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test
+    fun `what opened a menu does nothing in it, nor what closed it in the game`() {
+        after(Pad.BACK or Pad.A)
+        use = PadListener.Use.Menu
+        assertEquals(emptyList<String>(), after(Pad.BACK or Pad.A))
+        assertEquals(emptyList<String>(), after())
+        assertEquals(listOf("DPAD_CENTER down"), after(Pad.A))
+        use = PadListener.Use.Game
+        assertEquals(listOf("game 0"), after(Pad.A))
+        assertEquals(listOf("game 0"), after())
+        assertEquals(listOf("game ${Pad.A}"), after(Pad.A))
+    }
+
+    @Test
+    fun `a trigger can be the answer`() {
+        use = PadListener.Use.Question
+        assertEquals(listOf("answer ${Pad.LEFT_TRIGGER_BIT}"), after(0, Pad.LEFT_TRIGGER to 32_000))
+        assertEquals(emptyList<String>(), after(0, Pad.LEFT_TRIGGER to 32_100))
     }
 }
 

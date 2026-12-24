@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.InstallState
 import io.github.spetnaz971.directec.data.componentKinds
@@ -39,6 +41,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 val InstallState?.isBusy: Boolean get() = this is InstallState.Downloading || this is InstallState.Installing
+
+fun installVerb(states: List<InstallState?>, first: String = tr("Installer")): String =
+    if (states.any { it is InstallState.Failed }) tr("Réessayer") else first
 
 @Composable
 fun InstallProgress(name: String, state: InstallState) {
@@ -80,6 +85,7 @@ fun ComponentsScreen(model: AppModel) {
             emptyList()
         }
     }
+    var open by rememberSaveable { mutableStateOf(listOf<String>()) }
     val searched = rememberTextFieldState()
     val search = searched.content
     val known = published.components.map { it.id }
@@ -102,25 +108,43 @@ fun ComponentsScreen(model: AppModel) {
         val kinds = componentKinds.toList().sortedByDescending { (kind, _) -> fresh.any { it.startsWith("$kind/") } }
         var isEmpty = true
         for ((kind, title) in kinds) {
-            val components = installed?.filter { it.kind == kind && isFound(search, title, tr(it.version)) }.orEmpty()
+            val users = modules.takeIf { kind == "windows-modules" }.orEmpty()
+            fun files(id: String) = users.filter { id in it.packages }.joinToString(" ") { it.files.joinToString(" ") }
+            val components = installed?.filter { it.kind == kind && isFound(search, title, tr(it.version), files(it.id)) }.orEmpty()
                 .sortedByDescending { it.key in fresh }
-            val available = catalog.filter { it.kind == kind && isFound(search, title, tr(it.name), it.note?.let(::tr)) }
+            val available = catalog.filter { it.kind == kind && isFound(search, title, tr(it.name), it.note?.let(::tr), files(it.id)) }
             if (components.isEmpty() && available.isEmpty()) continue
             isEmpty = false
+            val rows = @Composable { present: List<Component>, others: List<CatalogEntry> ->
+                Ruled(present) { component ->
+                    if (component.key in fresh) NewMark(nextStep(component, usersOf(component, games, modules)))
+                    InstalledRow(component, canRemove = kind != "runtime-libs") { removed = component }
+                }
+                if (present.isNotEmpty() && others.isNotEmpty()) Rule()
+                Ruled(others) { AvailableRow(model, it, states[it.id]) }
+            }
             item(key = kind) {
                 Panel(Modifier.fillMaxWidth(), title) {
-                    Ruled(components) { component ->
-                        if (component.key in fresh) NewMark(nextStep(component, usersOf(component, games, modules)))
-                        InstalledRow(component, canRemove = kind != "runtime-libs") { removed = component }
+                    if (users.isEmpty()) {
+                        rows(components, available)
+                        return@Panel
                     }
-                    if (components.isNotEmpty() && available.isNotEmpty()) Rule()
-                    Ruled(available) { entry ->
-                        val state = states[entry.id]
-                        Line(tr(entry.name), tr("{0} · licence {1}", readableSize(entry.bytes), entry.license)) {
-                            if (!state.isBusy) ActionButton(tr("Installer"), { model.install(listOf(entry)) })
+                    fun category(id: String) = users.find { id in it.packages }?.category ?: OTHERS
+                    val sorted = (moduleCategories + (OTHERS to tr("Autres"))).mapNotNull { (id, name) ->
+                        val present = components.filter { category(it.id) == id }
+                        val others = available.filter { category(it.id) == id }
+                        if (present.isEmpty() && others.isEmpty()) null else Triple(id to name, present, others)
+                    }
+                    Ruled(sorted) { (category, present, others) ->
+                        val (id, name) = category
+                        val names = present.map { it.version } + others.map { it.name }
+                        val isShown = search.isNotBlank() || id in open || present.any { it.key in fresh } || others.any { states[it.id] != null }
+                        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                            Fold(
+                                name, isShown, { open = if (it) open + id else open - id },
+                                detail = names.joinToString(", ", transform = ::tr), count = names.size,
+                            ) { rows(present, others) }
                         }
-                        entry.note?.let { Help(tr(it)) }
-                        state?.let { InstallProgress(entry.name, it) }
                     }
                 }
             }
@@ -164,6 +188,17 @@ private fun nextStep(component: Component, users: List<Game>): String = when {
     component.kind == "windows-modules" -> tr("Nouveau : active-le dans « Moteur PC », « Modules Windows ».")
     component.imported -> tr("Nouveau : choisis-le dans « Moteur PC » pour l'utiliser.")
     else -> tr("Nouveau : pas encore utilisé.")
+}
+
+private const val OTHERS = "others"
+
+@Composable
+private fun AvailableRow(model: AppModel, entry: CatalogEntry, state: InstallState?) {
+    Line(tr(entry.name), tr("{0} · licence {1}", readableSize(entry.bytes), entry.license)) {
+        if (!state.isBusy) ActionButton(installVerb(listOf(state)), { model.install(listOf(entry)) })
+    }
+    entry.note?.let { Help(tr(it)) }
+    state?.let { InstallProgress(entry.name, it) }
 }
 
 @Composable

@@ -109,7 +109,7 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
         }
         if (controls.rumble != RumbleTarget.Off) {
             SliderRow(tr("Force des vibrations"), controls.rumbleStrength, 10..100, 10, { change(controls.copy(rumbleStrength = it)) })
-            RumbleTest(controls.rumble, pads, actions.controls.testRumble)
+            RumbleTest(state, pads, actions.controls)
         }
     }
     Section(layout, Part.Keyboard) {
@@ -122,7 +122,8 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
 }
 
 @Composable
-private fun RumbleTest(target: RumbleTarget, pads: List<Peripheral>, test: () -> Unit) {
+private fun RumbleTest(state: SidebarState, pads: List<Peripheral>, actions: ControlActions) {
+    val target = state.controls.rumble
     val onController = target.usesController && pads.any { it.vibrates }
     val onPhone = if (pads.isEmpty()) target.usesPhone(false) else pads.any { target.usesPhone(it.vibrates) }
     val text = when {
@@ -130,7 +131,12 @@ private fun RumbleTest(target: RumbleTarget, pads: List<Peripheral>, test: () ->
         onPhone -> tr("Tester le téléphone")
         else -> tr("Tester la manette")
     }
-    ActionButton(text, test, isEnabled = onController || onPhone)
+    ActionButton(text, actions.testRumble, isEnabled = onController || onPhone)
+    if (state.canAllowRumble && target.usesController) {
+        Help(tr("DirectEC peut faire vibrer cette manette, avec ton accord."))
+        ActionButton(tr("Activer les vibrations"), actions.allowRumble)
+        return
+    }
     if (onController || target != RumbleTarget.Controller && target != RumbleTarget.Both) return
     Help(if (pads.isEmpty()) tr("Aucune manette connectée.") else tr("Cette manette ne propose pas de vibrations à Android."))
 }

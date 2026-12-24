@@ -81,8 +81,14 @@ fun EngineScreen(model: AppModel, id: String) {
                 Panel(Modifier.fillMaxWidth(), title) {
                     Ruled(settings) { setting ->
                         key(setting.label) {
-                            SettingRow(model, setting, game, resolved, installed.orEmpty(), fresh) { changes ->
-                                model.change(game, changes.mapValues { (key, value) -> value.takeIf { key !in setting.keys || it != usual.settings[key] } })
+                            SettingRow(model, setting, game, resolved, usual, installed.orEmpty(), fresh) { changes ->
+                                val isAutomatic = (setting as? Setting.Choice)?.isAutomatic == true
+                                model.change(
+                                    game,
+                                    changes.mapValues { (key, value) ->
+                                        value.takeIf { isAutomatic || key !in setting.keys || it != usual.settings[key] }
+                                    },
+                                )
                             }
                         }
                     }
@@ -105,6 +111,7 @@ private fun SettingRow(
     setting: Setting,
     game: Game,
     resolved: Resolved,
+    usual: Resolved,
     installed: List<Component>,
     fresh: Set<String>,
     change: (Map<String, JsonElement?>) -> Unit,
@@ -139,7 +146,7 @@ private fun SettingRow(
             is Setting.Choice -> {
                 val automatic = setting.options.first().first.takeIf { setting.isAutomatic }
                 val selected = automatic?.takeIf { key !in game.player } ?: setting.keys.map { resolved.value(it) }
-                Choice(setting.options, selected, { values ->
+                Choice(setting.optionsFor(usual.settings), selected, { values ->
                     change(
                         when {
                             key == PRESET -> presetChange(resolved.settings, values.single()?.content.orEmpty())
