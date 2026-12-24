@@ -32,6 +32,7 @@ import io.github.spetnaz971.directec.session.GameView
 import io.github.spetnaz971.directec.session.LETTER_KEYS
 import io.github.spetnaz971.directec.session.Motor
 import io.github.spetnaz971.directec.session.MouseSink
+import io.github.spetnaz971.directec.session.PATIENCE_FOR_POINTER_MS
 import io.github.spetnaz971.directec.session.Pad
 import io.github.spetnaz971.directec.session.PadArrangement
 import io.github.spetnaz971.directec.session.PadKeys
@@ -42,11 +43,13 @@ import io.github.spetnaz971.directec.session.PadState
 import io.github.spetnaz971.directec.session.Pointer
 import io.github.spetnaz971.directec.session.Reports
 import io.github.spetnaz971.directec.session.Rumble
+import io.github.spetnaz971.directec.session.SETTLE_MS
 import io.github.spetnaz971.directec.session.Seat
 import io.github.spetnaz971.directec.session.TouchMouse
 import io.github.spetnaz971.directec.session.TouchPadState
 import io.github.spetnaz971.directec.session.Turn
 import io.github.spetnaz971.directec.session.Vibrations
+import io.github.spetnaz971.directec.session.WritingKeyboard
 import io.github.spetnaz971.directec.session.XboxMotor
 import io.github.spetnaz971.directec.session.XboxPad
 import io.github.spetnaz971.directec.session.arrange
@@ -667,6 +670,100 @@ class TextTest {
         assertTrue(game.isFocused)
         assertEquals(PointerIcon.getSystemIcon(screen, PointerIcon.TYPE_NULL), game.onResolvePointerIcon(mouse, 0))
         mouse.recycle()
+    }
+
+    private class Clock {
+        private val waiting = mutableListOf<Pair<Long, () -> Unit>>()
+        private var now = 0L
+
+        fun later(time: Long, action: () -> Unit) {
+            waiting += now + time to action
+        }
+
+        fun advance(time: Long) {
+            now += time
+            while (true) {
+                val next = waiting.filter { it.first <= now }.minByOrNull { it.first } ?: return
+                waiting -= next
+                next.second()
+            }
+        }
+    }
+
+    @Test
+    fun `the keyboard comes where the player writes`() {
+        val clock = Clock()
+        val shown = mutableListOf<Boolean>()
+        val writing = WritingKeyboard(clock::later) { shown += it }
+        writing.point(true)
+        clock.advance(5_000)
+        writing.point(false)
+        assertEquals(emptyList<Boolean>(), shown)
+
+        writing.click()
+        writing.point(true)
+        assertEquals(emptyList<Boolean>(), shown)
+        clock.advance(SETTLE_MS)
+        assertEquals(listOf(true), shown)
+        writing.click()
+        clock.advance(SETTLE_MS)
+        assertEquals(listOf(true, true), shown)
+
+        shown.clear()
+        writing.click()
+        clock.advance(SETTLE_MS / 2)
+        writing.point(false)
+        clock.advance(SETTLE_MS)
+        assertEquals(listOf(false), shown)
+        writing.click()
+        clock.advance(SETTLE_MS)
+        assertEquals(listOf(false), shown)
+    }
+
+    @Test
+    fun `a busy program opens the keyboard late, a game never does`() {
+        val clock = Clock()
+        val shown = mutableListOf<Boolean>()
+        val writing = WritingKeyboard(clock::later) { shown += it }
+        writing.click()
+        clock.advance(PATIENCE_FOR_POINTER_MS - 1)
+        writing.point(true)
+        assertEquals(listOf(true), shown)
+        shown.clear()
+        clock.advance(PATIENCE_FOR_POINTER_MS)
+        writing.point(false)
+        writing.point(true)
+        assertEquals(emptyList<Boolean>(), shown)
+    }
+
+    @Test
+    fun `the image rises above the keyboard, as little as needed`() {
+        val screen = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val game = GameView(screen)
+        screen.setContentView(game)
+        shadowOf(Looper.getMainLooper()).idle()
+        game.layout(0, 0, 2000, 1000)
+        game.setPointer(Pointer(isLocked = true, cursor = "none"))
+        fun touch(y: Float) {
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL)) {
+                MotionEvent.obtain(0, 0, action, 10f, y, 0).let {
+                    game.onTouchEvent(it)
+                    it.recycle()
+                }
+            }
+        }
+        fun riseWith(keyboard: Int): Float {
+            game.makeRoom(keyboard)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            return -game.translationY
+        }
+        touch(100f)
+        assertEquals(0f, riseWith(600), 0f)
+        assertEquals(0f, riseWith(0), 0f)
+        touch(900f)
+        val rise = riseWith(600)
+        assertTrue("$rise", 1000 - 600 > 900 - rise && rise <= 600)
+        assertEquals(0f, riseWith(0), 0f)
     }
 
     @Test

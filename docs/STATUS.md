@@ -568,6 +568,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   security chip of the phone. After the installer of Valve, DirectEC completes the client by itself. Unit and screen tests only:
   nobody has signed in yet, neither on a computer nor on a phone.
 - 2026-12-24: the windows over a screen have the colour of the panels, so that their buttons show.
+- 2026-12-24: the keyboard of the phone opens by itself when the player clicks a field of a program, known by the text
+  cursor the program shows there, and closes when they click elsewhere. The image rises just enough to keep the field in
+  sight. The menu « Clavier » only keeps the keyboard and the paste button. Not tried on the phone yet.
 - 2026-12-24: the menus sound at each key, touch and press. « Sons des touches » turns them off. Android's own click is off, so
   that nothing sounds twice. Two sets, approved by the owner on a mock-up: « Cristal », the usual one, and « Croisé », chosen in
   « Personnaliser ». Written by `tools/brand/interface_sounds.py`.

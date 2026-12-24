@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.session
 
-import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -34,13 +33,6 @@ import io.github.spetnaz971.directec.ui.Help
 import io.github.spetnaz971.directec.ui.SliderRow
 import io.github.spetnaz971.directec.ui.SwitchRow
 import kotlin.math.roundToInt
-
-private val keys get() = listOf(
-    tr("Échap") to listOf(KeyEvent.KEYCODE_ESCAPE),
-    tr("Entrée") to listOf(KeyEvent.KEYCODE_ENTER),
-    "Tab" to listOf(KeyEvent.KEYCODE_TAB),
-    tr("Alt + Entrée") to listOf(KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ENTER),
-)
 
 @Composable
 internal fun CommandsPage(state: SidebarState, actions: SessionActions) {
@@ -116,8 +108,8 @@ private fun DeviceSections(state: SidebarState, actions: SessionActions) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(tr("Clavier à l'écran"), actions.openKeyboard)
             ActionButton(tr("Coller le texte du téléphone"), actions.paste)
-            for ((name, keys) in keys) ActionButton(name, { actions.press(keys) })
         }
+        Help(tr("Le clavier s'ouvre seul quand tu touches une zone de texte."))
     }
 }
 

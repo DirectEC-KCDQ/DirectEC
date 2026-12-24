@@ -1386,7 +1386,7 @@ class ScreensTest {
         val one = Achievement("A", "Chasseur de démons", isUnlocked = true, unlockedAt = 2_000)
         compose.setContent {
             DirectEcTheme(Theme.Night) {
-                SessionOverlay(dmc.name, SessionState.Active("running"), false, null, SessionActions({}, {}, {}, {}, {}, {}, {}), achievement = one)
+                SessionOverlay(dmc.name, SessionState.Active("running"), false, null, SessionActions({}, {}, {}, {}, {}, {}), achievement = one)
             }
         }
         waitFor("Succès débloqué")
@@ -1466,7 +1466,7 @@ class ScreensTest {
     @Test
     fun `the start of a game can skip the shaders`() {
         var skipped = 0
-        val actions = SessionActions({}, {}, {}, {}, { skipped++ }, {}, {})
+        val actions = SessionActions({}, {}, {}, {}, { skipped++ }, {})
         compose.setContent {
             DirectEcTheme(Theme.Night) {
                 SessionOverlay(dmc.name, SessionState.Active("shaders", shaders = ShaderProgress(320, 900)), false, null, actions)
@@ -1480,7 +1480,7 @@ class ScreensTest {
 
     @Test
     fun `each step of the start has its emoji`() {
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
+        val actions = SessionActions({}, {}, {}, {}, {}, {})
         var phase by mutableStateOf("preparing")
         var isLaunching by mutableStateOf(true)
         var game by mutableStateOf(Color.Black)
@@ -1623,7 +1623,7 @@ class ScreensTest {
         val done = mutableListOf<String>()
         var hud by mutableStateOf(Hud())
         val actions = SessionActions(
-            { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" }, { done += "keys ${it.size}" },
+            { done += "resume" }, {}, { hud = it }, { done += "close" }, {}, { done += "limit $it" },
             paste = { done += "paste" }, openBatterySettings = { done += "battery" },
         )
         val readings = readings.copy(battery = 41.2, isPlugged = true)
@@ -1670,16 +1670,18 @@ class ScreensTest {
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
         show("Reprendre")
         click("Commandes")
-        compose.onAllNodes(hasText("Alt + Entrée")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Coller le texte du téléphone")).assertCountEquals(0)
         click("Clavier")
-        click("Alt + Entrée")
+        show("Le clavier s'ouvre seul quand tu touches une zone de texte.")
+        for (key in listOf("Échap", "Entrée", "Tab", "Alt + Entrée")) compose.onAllNodes(hasText(key)).assertCountEquals(0)
+        picture("sidebar-keyboard-night")
         click("Coller le texte du téléphone")
         click("Quitter")
         waitFor("sera perdue")
         picture("sidebar-closing-night")
         click("Rester")
         click("Fermer")
-        assertEquals(listOf("battery", "limit 40", "keys 2", "paste", "resume", "close"), done)
+        assertEquals(listOf("battery", "limit 40", "paste", "resume", "close"), done)
     }
 
     @Test
@@ -1692,7 +1694,7 @@ class ScreensTest {
             peripherals = listOf(Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1)),
         )
         compose.setContent {
-            val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, {})
+            val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {})
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) }
         }
         fun isOn(text: String) = compose.onAllNodes(hasText(text) and isFocused()).fetchSemanticsNodes().isNotEmpty()
@@ -1720,7 +1722,7 @@ class ScreensTest {
         val settings = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2"), "sharpness" to JsonPrimitive(60)))
         var finishing by mutableStateOf(Finishing.of(settings))
         assertEquals(Finishing(images = 2, sharpness = 60), finishing)
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {}, finishImages = { finishing = it })
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, finishImages = { finishing = it })
         compose.setContent {
             val state = SidebarState(
                 dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
@@ -1761,7 +1763,7 @@ class ScreensTest {
         var peripherals by mutableStateOf(emptyList<Peripheral>())
         var canAllowRumble by mutableStateOf(false)
         val actions = SessionActions(
-            {}, {}, {}, {}, {}, {}, {},
+            {}, {}, {}, {}, {}, {},
             ControlActions({ controls = it }, { done += "arrange $it" }, { awaited = it }, { done += "test" }, { canAllowRumble = false }),
         )
         fun sidebar() = SidebarState(
@@ -1853,7 +1855,7 @@ class ScreensTest {
     fun `the programs of the game are shown and managed`() {
         val tasks = FakeTasks()
         var resumed = 0
-        val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, {}, tasks = tasks)
+        val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, tasks = tasks)
         val sidebar = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
             limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
@@ -1912,7 +1914,7 @@ class ScreensTest {
             "B" to Command(Command.Kind.Key, 14), "X" to Command(Command.Kind.Key, 18),
         )
         val chosen = mapOf("A" to Place(-0.05f, -0.1f, 1.5f), "arrows" to Place(0.06f, -0.12f))
-        val actions = SessionActions({}, {}, {}, {}, {}, {}, {})
+        val actions = SessionActions({}, {}, {}, {}, {}, {})
         compose.setContent {
             DirectEcTheme(Theme.Night) {
                 Box(Modifier.fillMaxSize().background(game)) {

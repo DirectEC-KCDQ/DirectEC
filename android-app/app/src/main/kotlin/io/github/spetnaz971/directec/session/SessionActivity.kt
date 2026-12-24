@@ -22,7 +22,6 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager.LayoutParams
-import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -33,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -81,7 +81,6 @@ import kotlinx.serialization.json.jsonPrimitive
 private const val METER_PERIOD_MS = 500L
 private const val LONGEST_CURVE = 60
 private const val SENSORS_PERIOD_MS = 1000L
-private const val PRESS_MS = 60L
 private const val PICTURE_PERIOD_MS = 100L
 private const val RUMBLE_PERIOD_MS = 1000L
 
@@ -131,6 +130,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var firstToPlace: String? = null
     private var smoothness by mutableStateOf(Smoothness())
     private var isPreparing = false
+    private var isWriting = false
     private var wasRunning = false
     private var isLaunching by mutableStateOf(false)
     private var achievement by mutableStateOf<Achievement?>(null)
@@ -184,6 +184,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         root.addView(figures)
         root.addView(overlay)
         setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(game) { _, insets ->
+            follow(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+            insets
+        }
         game.requestFocus()
 
         controllers = Controllers(
@@ -436,16 +440,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 
-    private fun press(keys: List<Int>) {
-        setMenu(false)
-        val codes = keys.mapNotNull(::codeOf)
-        lifecycleScope.launch {
-            for (code in codes) NativeCore.key(code, true, SystemClock.uptimeMillis())
-            delay(PRESS_MS)
-            for (code in codes.reversed()) NativeCore.key(code, false, SystemClock.uptimeMillis())
-        }
-    }
-
     private fun needsOverlay(state: SessionState): Boolean =
         isMenuOpen || isArranging || isLaunching || achievement != null || state !is SessionState.Active || state.phase != "running" || state.isClosing
 
@@ -476,6 +470,13 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         updateTouchPad()
         updateSenses()
         updateFocus()
+    }
+
+    private fun follow(keyboard: Int) {
+        game.makeRoom(keyboard)
+        if (isWriting == keyboard > 0) return
+        isWriting = keyboard > 0
+        updateTouchPad()
     }
 
     private val showsPad: Boolean get() = controls.showsPad ?: launch.options.showsTouchPad
@@ -535,7 +536,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun updateTouchPad() {
         val hasPicture = (SessionHost.state.value as? SessionState.Active)?.phase == "running" && !isLaunching
-        val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController && hasPicture)
+        val isShown = isAttached && !isMenuOpen && (isArranging || showsPad && !hasController && !isWriting && hasPicture)
         val root = game.parent as FrameLayout
         val current = touchPad
         if (isShown && current == null) {
@@ -558,7 +559,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         val time = SystemClock.uptimeMillis()
         when (command.kind) {
             Command.Kind.Key -> NativeCore.key(command.code, isPressed, time)
-            Command.Kind.Mouse -> NativeCore.pointerButton(command.code, isPressed, time)
+            Command.Kind.Mouse -> {
+                NativeCore.pointerButton(command.code, isPressed, time)
+                game.clicked(command.code, isPressed)
+            }
             Command.Kind.Pad -> Unit
         }
     }
@@ -591,7 +595,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 resume = { setMenu(false) },
                 openKeyboard = {
                     setMenu(false)
-                    getSystemService(InputMethodManager::class.java).showSoftInput(game, 0)
+                    game.showKeyboard(true)
                 },
                 changeHud = ::change,
                 close = {
@@ -608,7 +612,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 openBatterySettings = ::openBatterySettings,
                 tasks = tasks,
                 layout = layout,
-                press = ::press,
                 controls = ControlActions(
                     change = ::change,
                     arrange = ::arrange,

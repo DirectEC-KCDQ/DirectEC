@@ -49,7 +49,6 @@ class SessionActions(
     val close: () -> Unit,
     val skipShaders: () -> Unit,
     val limitFrameRate: (Int) -> Unit,
-    val press: (List<Int>) -> Unit,
     val controls: ControlActions = ControlActions(),
     val tasks: TaskSource? = null,
     val layout: SidebarLayout = SidebarLayout(),
