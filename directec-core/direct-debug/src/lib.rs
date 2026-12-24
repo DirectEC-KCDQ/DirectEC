@@ -7,7 +7,7 @@ mod diagnosis;
 mod parser;
 mod redact;
 
-pub use diagnosis::{diagnose, Action, Finding, Severity};
+pub use diagnosis::{Action, Finding, Severity, Watcher, PHASE, RUNNING};
 pub use parser::{parse_line, Level, Line, Source};
 pub use redact::redact;
 
@@ -15,7 +15,9 @@ use serde::Serialize;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+const SURVIVED: Duration = Duration::from_secs(180);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verbosity {
@@ -57,6 +59,7 @@ pub struct Totals {
 
 struct State {
     events: VecDeque<Event>,
+    watcher: Watcher,
     findings: Vec<Finding>,
     totals: Totals,
     next_seq: u64,
@@ -101,6 +104,7 @@ impl Capture {
         Self {
             state: Arc::new(Mutex::new(State {
                 events: VecDeque::with_capacity(capacity),
+                watcher: Watcher::default(),
                 findings: Vec::new(),
                 totals: Totals::default(),
                 next_seq: 1,
@@ -175,10 +179,21 @@ impl Capture {
         if line.level == Level::Error {
             state.totals.errors += 1;
         }
-        if let Some(finding) = diagnosis::diagnose(&line) {
+        if let Some(finding) = state.watcher.examine(&line) {
             match state.findings.iter_mut().find(|f| f.id == finding.id) {
-                Some(known) => known.occurrences += 1,
-                None => state.findings.push(finding),
+                Some(known) => {
+                    let occurrences = known.occurrences + 1;
+                    let severity = known.severity.max(finding.severity);
+                    let program = finding.program.or(known.program.take());
+                    *known = Finding {
+                        severity,
+                        occurrences,
+                        program,
+                        at_ms,
+                        ..finding
+                    };
+                }
+                None => state.findings.push(Finding { at_ms, ..finding }),
             }
         }
         let folded = state
@@ -223,7 +238,20 @@ impl Capture {
     }
 
     pub fn findings(&self) -> Vec<Finding> {
+        self.findings_after(self.started.elapsed())
+    }
+
+    fn findings_after(&self, elapsed: Duration) -> Vec<Finding> {
         let mut findings = self.lock().findings.clone();
+        for finding in &mut findings {
+            let age = elapsed.saturating_sub(Duration::from_millis(finding.at_ms));
+            let is_one_program = finding.id == "crash"
+                || finding.id == "illegal-instruction"
+                || finding.id.starts_with("missing-");
+            if is_one_program && age > SURVIVED {
+                finding.severity = finding.severity.min(Severity::Degraded);
+            }
+        }
         findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
         findings
     }
@@ -340,5 +368,20 @@ mod tests {
         assert_eq!(findings.len(), 2);
         assert!(findings[0].severity >= findings[1].severity);
         assert!(findings.iter().any(|f| f.occurrences == 2));
+    }
+
+    #[test]
+    fn a_game_that_goes_on_did_not_fall() {
+        let capture = Capture::new(10);
+        capture.push(b"wine: Unhandled page fault on read access to 0000 at address 7B01 (thread 0024), starting debugger...");
+        capture
+            .push(b"err:   DxvkSubmissionQueue: Command submission failed: VK_ERROR_DEVICE_LOST");
+        let severity = |seconds| {
+            let findings = capture.findings_after(Duration::from_secs(seconds));
+            let of = |id: &str| findings.iter().find(|f| f.id == id).unwrap().severity;
+            (of("crash"), of("device-lost"))
+        };
+        assert_eq!(severity(100), (Severity::Fatal, Severity::Fatal));
+        assert_eq!(severity(200), (Severity::Degraded, Severity::Fatal));
     }
 }

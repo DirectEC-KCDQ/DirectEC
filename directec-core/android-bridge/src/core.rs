@@ -326,6 +326,9 @@ impl Core {
                         "stage": if is_checking { "verifying" } else { *lock(&job.stage) },
                         "bytes": progress.done.load(Ordering::Relaxed),
                         "total": progress.total.load(Ordering::Relaxed),
+                        "received": progress.received.load(Ordering::Relaxed),
+                        "written": progress.written.load(Ordering::Relaxed),
+                        "size": progress.size.load(Ordering::Relaxed),
                     })
                 }))
             }
@@ -537,16 +540,20 @@ impl Core {
         }))
     }
 
+    pub(crate) fn steam_prefix(&self) -> PathBuf {
+        self.layout.prefixes().join(STEAM_PREFIX)
+    }
+
     pub(crate) fn steam_folder(&self) -> PathBuf {
-        let prefix = self.layout.prefixes().join(STEAM_PREFIX);
-        prefix.join("drive_c/Program Files (x86)/Steam")
+        self.steam_prefix()
+            .join("drive_c/Program Files (x86)/Steam")
     }
 
     fn steam_status(&self) -> Value {
         let Some(steam) = Steam::open(self.steam_folder()) else {
             return json!({ "is_installed": false, "apps": [] });
         };
-        let prefix = Prefix::new(self.layout.prefixes().join(STEAM_PREFIX));
+        let prefix = Prefix::new(self.steam_prefix());
         let apps = steam.apps(&|path| prefix.locate(path));
         let apps: Vec<Value> = apps
             .iter()
@@ -608,11 +615,13 @@ impl Core {
             ..Hardware::default()
         };
         let installed = self.store.list()?;
-        Ok(Stack::select(
-            &installed,
-            &request.settings,
-            hardware.gpu_family(),
-        )?)
+        let stack = Stack::select(&installed, &request.settings, hardware.gpu_family())?;
+        #[cfg(target_os = "android")]
+        let stack = Stack {
+            compilers: directec_cores::compilers(),
+            ..stack
+        };
+        Ok(stack)
     }
 
     pub fn replace_dlss(

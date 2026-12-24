@@ -31,7 +31,7 @@ impl Format {
         fs::File::open(path)?.take(4).read_to_end(&mut start)?;
         Ok(match start.as_slice() {
             b"\x7fELF" => Self::Library,
-            [b'M', b'Z', ..] => Self::Program,
+            [b'M', b'Z', ..] | b"MSCF" => Self::Program,
             b"PK\x03\x04" | [0x28, 0xB5, 0x2F, 0xFD] | b"\xFD7zX" | b"7z\xBC\xAF" => Self::Archive,
             [0x1F, 0x8B, ..] => Self::Archive,
             _ => Self::Other,
@@ -77,6 +77,18 @@ pub(crate) fn open(
                 bytes,
             });
         }
+        if matches!(request.kind_hint, None | Some(Kind::WindowsModules)) {
+            let chosen = work.join("modules");
+            fs::create_dir_all(&chosen)?;
+            if let Some(info) = modules::gather(&folder_now, &chosen)? {
+                let bytes = kept(&chosen, &info)?;
+                return Ok(Opened {
+                    folder: chosen,
+                    info,
+                    bytes,
+                });
+            }
+        }
         let Some(inside) = only_content(&folder_now)? else {
             break;
         };
@@ -93,6 +105,12 @@ pub(crate) fn open(
     Err(Error::BadMetadata(
         "neither metadata nor a layout known to DirectEC".into(),
     ))
+}
+
+fn kept(folder: &Path, info: &PackageInfo) -> Result<u64> {
+    info.files.iter().try_fold(0, |sum, file| {
+        Ok(sum + fs::metadata(folder.join(&file.source))?.len())
+    })
 }
 
 fn unpack(
@@ -121,9 +139,7 @@ fn unpack(
         }
         Format::Program => {
             let info = modules::unpack(file, target, limits, &mut on_bytes)?;
-            *bytes = info.files.iter().try_fold(0, |sum, file| {
-                fs::metadata(target.join(&file.source)).map(|m| sum + m.len())
-            })?;
+            *bytes = kept(target, &info)?;
             Ok(Some(info))
         }
         Format::Archive | Format::Other => {

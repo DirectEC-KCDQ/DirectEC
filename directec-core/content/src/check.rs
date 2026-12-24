@@ -106,6 +106,7 @@ fn sum(content: &mut impl Read, length: u64, progress: &Progress) -> Result<Opti
             Err(error) => return Err(error.into()),
         }
         hasher.update(&buffer[..wanted]);
+        progress.written.fetch_add(wanted as u64, Ordering::Relaxed);
         left -= wanted as u64;
     }
     Ok(Some(hasher.finalize().into()))

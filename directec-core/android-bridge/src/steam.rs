@@ -3,7 +3,8 @@
 
 use crate::core::{answer, lock, read, Core, Failure, Job};
 use directec_content::Pace;
-use directec_steam::Speed;
+use directec_runtime::{RegistryFile, Value as Registered};
+use directec_steam::{handover, Speed};
 use directec_steam_network::{
     Choice, Client, Depots, Error, Game, GuardKind, Installation, Library, Official, Session,
     SignIn, Step, Web,
@@ -16,6 +17,9 @@ use std::sync::Mutex;
 
 const DEVICE: &str = "DirectEC";
 const SLOW: u64 = 1 << 20;
+
+const CLIENT: &str = "Software\\Valve\\Steam";
+const LOCAL: &str = "drive_c/users/steamuser/AppData/Local/Steam";
 
 pub(crate) type Waiting = Mutex<Option<SignIn>>;
 
@@ -45,6 +49,11 @@ struct Account {
 }
 
 #[derive(Deserialize)]
+struct Name {
+    account: String,
+}
+
+#[derive(Deserialize)]
 struct Install {
     job: String,
     session: Session,
@@ -69,8 +78,8 @@ struct JobName {
 fn pace(speed: Speed) -> Pace {
     let (connections, limit) = match speed {
         Speed::Slow => (4, Some(SLOW)),
-        Speed::Automatic => (8, None),
-        Speed::Extreme => (32, None),
+        Speed::Automatic => (16, None),
+        Speed::Extreme => (64, None),
     };
     Pace { connections, limit }
 }
@@ -90,6 +99,8 @@ pub(crate) fn dispatch(core: &Core, method: &str, request: &str) -> Option<Resul
             *lock(&core.sign_in) = None;
             Ok(Value::Null)
         }
+        "steam/hand-over" => read(request).and_then(|account| hand_over(core, &account)),
+        "steam/forget" => read(request).and_then(|name| forget(core, &name)),
         "steam/games" => read(request).and_then(|account| games(&account)),
         "steam/install" => read(request).and_then(|request| install(core, &request)),
         "steam/remove" => read(request).and_then(|game| remove(core, &game)),
@@ -207,6 +218,34 @@ fn install(core: &Core, request: &Install) -> Result<Value, Failure> {
 fn remove(core: &Core, game: &Installed) -> Result<Value, Failure> {
     let steamapps = core.steam_folder().join("steamapps");
     Installation::new(&steamapps, game.id, &game.folder)?.remove()?;
+    Ok(Value::Null)
+}
+
+fn hand_over(core: &Core, account: &Account) -> Result<Value, Failure> {
+    let steam = steam_folder(core)?;
+    let prefix = core.steam_prefix();
+    let is_new = account.session.hand_over(&steam, &prefix.join(LOCAL))?;
+    let path = prefix.join("user.reg");
+    let mut registry = RegistryFile::load(&path)?;
+    let before = registry.to_text();
+    let name = Registered::String(account.session.account.clone());
+    registry.set(CLIENT, "AutoLoginUser", &name);
+    registry.set(CLIENT, "RememberPassword", &Registered::Dword(1));
+    if is_new {
+        let language = Registered::String(account.language.clone());
+        registry.set(CLIENT, "Language", &language);
+    }
+    if registry.to_text() != before {
+        registry.save(&path)?;
+    }
+    Ok(Value::Null)
+}
+
+fn forget(core: &Core, name: &Name) -> Result<Value, Failure> {
+    let prefix = core.steam_prefix();
+    if prefix.exists() {
+        handover::forget(&prefix.join(LOCAL), &name.account)?;
+    }
     Ok(Value::Null)
 }
 
@@ -336,16 +375,54 @@ mod tests {
     }
 
     #[test]
+    fn the_client_of_valve_opens_with_the_account() {
+        let (_files, core) = core();
+        let token = "e30.eyJzdWIiOiI3NjU2MTE5Nzk2MDI2NTcyOSJ9.c2ln";
+        let request = json!({
+            "session": { "account": "otter", "token": token }, "language": "french",
+        });
+        let hand_over = || ask(&core, "steam/hand-over", request.clone());
+        let forget = || ask(&core, "steam/forget", json!({ "account": "otter" }));
+        assert_eq!(hand_over(), Err("steam-missing"));
+        assert_eq!(forget(), Ok(Value::Null));
+
+        let steam = core.steam_folder();
+        fs::create_dir_all(&steam).unwrap();
+        fs::write(steam.join("steam.exe"), "").unwrap();
+        let registry = core.steam_prefix().join("user.reg");
+        let settings = "[Software\\\\Valve\\\\Steam] 1\n\"Language\"=\"english\"\n\"Restart\"=dword:00000000\n";
+        fs::write(&registry, format!("WINE REGISTRY Version 2\n\n{settings}")).unwrap();
+        let read = || fs::read_to_string(&registry).unwrap();
+        assert_eq!(hand_over(), Ok(Value::Null));
+        assert!(read().contains("\"AutoLoginUser\"=\"otter\""));
+        assert!(read().contains("\"Language\"=\"french\""));
+        assert!(read().contains("\"Restart\"=dword:00000000"));
+        let secrets = core.steam_prefix().join(LOCAL).join("local.vdf");
+        assert!(!fs::read_to_string(&secrets).unwrap().contains(token));
+
+        fs::write(&registry, read().replace("french", "spanish")).unwrap();
+        assert_eq!(hand_over(), Ok(Value::Null));
+        assert!(read().contains("\"Language\"=\"spanish\""));
+
+        let before = fs::read_to_string(&secrets).unwrap();
+        assert_eq!(forget(), Ok(Value::Null));
+        assert!(fs::read_to_string(&secrets).unwrap().len() < before.len());
+    }
+
+    #[test]
     fn a_job_is_followed_and_cancelled_by_its_name() {
         let (_files, core) = core();
         let result = core.follow("7", |job| {
             job.show("downloading");
             job.progress.total.store(100, Ordering::Relaxed);
             job.progress.done.store(40, Ordering::Relaxed);
+            job.progress.received.store(30, Ordering::Relaxed);
+            job.progress.written.store(70, Ordering::Relaxed);
+            job.progress.size.store(200, Ordering::Relaxed);
             let seen = core.call("jobs/progress", r#"{"job":"7"}"#);
             assert_eq!(
                 seen,
-                r#"{"ok":{"bytes":40,"stage":"downloading","total":100}}"#
+                r#"{"ok":{"bytes":40,"received":30,"size":200,"stage":"downloading","total":100,"written":70}}"#
             );
             core.call("jobs/cancel", r#"{"job":"7"}"#);
             Ok(json!(job.progress.is_cancelled.load(Ordering::Relaxed)))

@@ -43,6 +43,9 @@ impl Clinic {
                 folder: Some(game),
                 executable: "bin/game.exe".into(),
                 is_32bit: false,
+                engine: String::new(),
+                store: String::new(),
+                anti_cheats: Vec::new(),
                 settings: map(json!({ "translation_preset": "stable", "gpu_turbo": false })),
                 used: BTreeMap::from([
                     ("dxvk".into(), "dxvk-3.2.1-arm64ec".into()),

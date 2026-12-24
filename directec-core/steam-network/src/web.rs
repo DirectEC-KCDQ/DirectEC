@@ -3,29 +3,53 @@
 
 use crate::{Error, Result};
 use std::io::Read;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 const LARGEST: u64 = 512 << 20;
+const AT_ONCE: u64 = 64 << 10;
 
 #[derive(Clone)]
-pub struct Web(ureq::Agent);
+pub struct Web {
+    agent: Arc<Mutex<ureq::Agent>>,
+    connections: usize,
+}
+
+fn agent(connections: usize) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(Duration::from_secs(20)))
+        .timeout_recv_body(Some(Duration::from_secs(120)))
+        .max_idle_connections(2 * connections)
+        .max_idle_connections_per_host(connections)
+        .http_status_as_error(false)
+        .user_agent("DirectEC")
+        .build()
+        .into()
+}
 
 impl Web {
     pub fn new(connections: usize) -> Self {
-        let config = ureq::Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_recv_response(Some(Duration::from_secs(20)))
-            .timeout_recv_body(Some(Duration::from_secs(120)))
-            .max_idle_connections(connections)
-            .max_idle_connections_per_host(connections)
-            .http_status_as_error(false)
-            .user_agent("DirectEC")
-            .build();
-        Self(config.into())
+        Self {
+            agent: Arc::new(Mutex::new(agent(connections))),
+            connections,
+        }
+    }
+
+    fn agent(&self) -> ureq::Agent {
+        let agent = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
+        agent.clone()
+    }
+
+    pub fn hang_up(&self) {
+        let new = agent(self.connections);
+        let mut agent = self.agent.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *agent, new).shutdown();
     }
 
     pub fn open(&self, address: &str, from: u64) -> Result<(u16, Box<dyn Read>)> {
-        let mut request = self.0.get(address);
+        let mut request = self.agent().get(address);
         if from > 0 {
             request = request.header("Range", format!("bytes={from}-"));
         }
@@ -37,13 +61,75 @@ impl Web {
     }
 
     pub fn get(&self, address: &str) -> Result<(u16, Vec<u8>)> {
-        let network = |error: ureq::Error| Error::Network(error.to_string());
-        let mut answer = self.0.get(address).call().map_err(network)?;
+        self.follow(address, &AtomicU64::new(0))
+    }
+
+    pub fn follow(&self, address: &str, received: &AtomicU64) -> Result<(u16, Vec<u8>)> {
+        let mut answer = (self.agent().get(address).call())
+            .map_err(|error| Error::Network(error.to_string()))?;
         let status = answer.status().as_u16();
         if status != 200 {
             return Ok((status, Vec::new()));
         }
-        let body = answer.body_mut().with_config().limit(LARGEST).read_to_vec();
-        Ok((status, body.map_err(network)?))
+        let length = answer.body().content_length().unwrap_or(0).min(LARGEST);
+        let mut body = Vec::with_capacity(length as usize);
+        let mut reader = answer.body_mut().with_config().limit(LARGEST).reader();
+        loop {
+            let read = (&mut reader).take(AT_ONCE).read_to_end(&mut body);
+            match read.map_err(|error| Error::Network(error.to_string()))? {
+                0 => return Ok((status, body)),
+                count => received.fetch_add(count as u64, Ordering::Relaxed),
+            };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    #[cfg(unix)]
+    use std::time::Instant;
+
+    fn server(answer: &'static [u8]) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut open: Vec<TcpStream> = Vec::new();
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0; 2048]);
+                stream.write_all(answer).unwrap();
+                open.push(stream);
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn what_comes_is_counted() {
+        let address = server(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
+        let received = AtomicU64::new(2);
+        let answer = Web::new(1).follow(&address, &received).unwrap();
+        assert_eq!(answer, (200, b"hello".to_vec()));
+        assert_eq!(received.into_inner(), 7);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_silent_server_can_be_left() {
+        let address = server(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhe");
+        let web = Web::new(1);
+        let start = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(200));
+                web.hang_up();
+            });
+            assert!(web.get(&address).is_err());
+        });
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let other = server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        assert_eq!(web.get(&other).unwrap(), (200, b"ok".to_vec()));
     }
 }

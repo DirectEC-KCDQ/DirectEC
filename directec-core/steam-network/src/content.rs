@@ -4,6 +4,7 @@
 use crate::library::{self, Game, GameDepot};
 use crate::manifest::{self, Key};
 use crate::messages::{self as m, kind};
+use crate::servers::Ranking;
 use crate::{pieces, Client, Code, Error, Result, Web};
 use directec_content::{Download, GameFile, Pace, Part, Piece, Plan, Progress, Source};
 use directec_steam::vdf::Table;
@@ -13,13 +14,15 @@ use std::fmt::Write;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicU64;
+use std::sync::mpsc::channel;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MOST_SERVERS: u32 = 20;
-const SERVERS_AT_ONCE: usize = 6;
-const MANIFEST_ATTEMPTS: u32 = 5;
+const MANIFEST_ATTEMPTS: u32 = 3;
+const RACERS: usize = 5;
+const HEAD_START: Duration = Duration::from_millis(700);
 const FULLY_INSTALLED: u32 = 4;
 
 #[derive(Debug, Clone)]
@@ -50,14 +53,9 @@ pub struct Depots {
     servers: Servers,
 }
 
-struct Server {
-    address: String,
-    failures: AtomicUsize,
-}
-
 struct Servers {
-    list: Vec<Server>,
-    turn: AtomicUsize,
+    list: Vec<String>,
+    ranking: Ranking,
     web: Web,
 }
 
@@ -85,62 +83,92 @@ impl Servers {
             })
             .collect();
         found.sort_by(|a, b| a.load.unwrap_or(0.0).total_cmp(&b.load.unwrap_or(0.0)));
-        let list: Vec<Server> = (found.into_iter())
+        let list: Vec<String> = (found.into_iter())
             .filter_map(|server| {
                 let is_secure = matches!(server.https.as_deref(), Some("mandatory" | "optional"));
-                Some(Server {
-                    address: format!(
-                        "http{}://{}",
-                        if is_secure { "s" } else { "" },
-                        server.host?
-                    ),
-                    failures: AtomicUsize::new(0),
-                })
+                let scheme = if is_secure { "https" } else { "http" };
+                Some(format!("{scheme}://{}", server.host?))
             })
             .collect();
         if list.is_empty() {
             return Err(Error::Unexpected("no server for the downloads".into()));
         }
-        let turn = AtomicUsize::new(0);
-        Ok(Self { list, turn, web })
+        let ranking = Ranking::new(list.len());
+        Ok(Self { list, ranking, web })
     }
 
-    fn choose(&self, attempt: u32) -> &Server {
-        let turn = self.turn.fetch_add(1, Ordering::Relaxed);
-        let mut order: Vec<(usize, usize)> = (self.list.iter().enumerate())
-            .map(|(at, server)| (server.failures.load(Ordering::Relaxed), at))
-            .collect();
-        order.sort_unstable();
-        let best = order.len().min(SERVERS_AT_ONCE);
-        let at = match attempt {
-            0 => turn % best,
-            _ => (turn + attempt as usize) % order.len(),
+    fn first(&self, path: &str) -> pieces::Result<Vec<u8>> {
+        let web = Web::new(RACERS);
+        let (tell, hear) = channel();
+        let mut running: Vec<usize> = Vec::new();
+        let mut asked = 0;
+        let answer = loop {
+            if asked < RACERS {
+                let at = self.ranking.best();
+                let (web, tell) = (web.clone(), tell.clone());
+                let address = format!("{}{path}", self.list[at]);
+                std::thread::spawn(move || {
+                    let start = Instant::now();
+                    let _ = tell.send((at, start, web.get(&address)));
+                });
+                running.push(at);
+                asked += 1;
+            }
+            let Ok((at, start, answer)) = hear.recv_timeout(HEAD_START) else {
+                continue;
+            };
+            running.retain(|other| *other != at);
+            let address = &self.list[at];
+            let failure = match answer {
+                Ok((200, body)) => {
+                    self.ranking.answered(at, Some(body.len()), start);
+                    break Ok(body);
+                }
+                Ok((status, _)) => format!("{address} answers {status}"),
+                Err(error) => format!("{address}: {error}"),
+            };
+            self.ranking.answered(at, None, start);
+            if running.is_empty() && asked == RACERS {
+                break Err(pieces::Error::Network(failure));
+            }
         };
-        &self.list[order[at].1]
+        web.hang_up();
+        running.into_iter().for_each(|at| self.ranking.left(at));
+        answer
     }
 
-    fn get(&self, path: &str, attempt: u32) -> pieces::Result<Vec<u8>> {
-        let server = self.choose(attempt);
-        let failure = match self.web.get(&format!("{}{path}", server.address)) {
-            Ok((200, body)) => return Ok(body),
-            Ok((status, _)) => format!("{} answers {status}", server.address),
-            Err(error) => format!("{}: {error}", server.address),
+    fn get(&self, path: &str, attempt: u32, received: &AtomicU64) -> pieces::Result<Vec<u8>> {
+        let at = self.ranking.choose(attempt);
+        let address = &self.list[at];
+        let start = Instant::now();
+        let failure = match self.web.follow(&format!("{address}{path}"), received) {
+            Ok((200, body)) => {
+                self.ranking.answered(at, Some(body.len()), start);
+                return Ok(body);
+            }
+            Ok((status, _)) => format!("{address} answers {status}"),
+            Err(error) => format!("{address}: {error}"),
         };
-        server.failures.fetch_add(1, Ordering::Relaxed);
+        self.ranking.answered(at, None, start);
         Err(pieces::Error::Network(failure))
     }
 }
 
 impl Source<Chunk> for Servers {
-    fn fetch(&self, chunk: &Chunk, attempt: u32) -> pieces::Result<Vec<u8>> {
+    fn fetch(&self, chunk: &Chunk, attempt: u32, received: &AtomicU64) -> pieces::Result<Vec<u8>> {
         let id = hex(&chunk.id);
-        let bytes = self.get(&format!("/depot/{}/chunk/{id}", chunk.depot), attempt)?;
+        let path = format!("/depot/{}/chunk/{id}", chunk.depot);
+        let bytes = self.get(&path, attempt, received)?;
         let clear = manifest::open_chunk(&bytes, &chunk.key, chunk.size)
             .map_err(|error| pieces::Error::Damaged(format!("{id}: {error}")))?;
         if <[u8; 20]>::from(Sha1::digest(&clear)) != chunk.id {
             return Err(pieces::Error::Damaged(id));
         }
         Ok(clear)
+    }
+
+    fn hang_up(&self) {
+        self.web.hang_up();
     }
 }
 
@@ -361,7 +389,7 @@ fn files_of(
     key: &Key,
 ) -> Result<Vec<manifest::File>> {
     let mut failure = Error::Network("no answer".into());
-    for attempt in 0..MANIFEST_ATTEMPTS {
+    for _ in 0..MANIFEST_ATTEMPTS {
         let question = m::ManifestCode {
             app: Some(depot.app),
             depot: Some(depot.id),
@@ -373,7 +401,7 @@ fn files_of(
         let code = answer.code.filter(|code| *code != 0);
         let code = code.ok_or(Error::Steam(Code::ACCESS_DENIED, "list of the files"))?;
         let path = format!("/depot/{}/manifest/{}/5/{code}", depot.id, depot.manifest);
-        match servers.get(&path, attempt) {
+        match servers.first(&path) {
             Ok(bytes) => return manifest::read(&bytes, key),
             Err(error) => failure = error.into(),
         }
@@ -483,6 +511,7 @@ mod tests {
             bought: 0,
             cover: None,
             banner: None,
+            safe_mode: None,
             depots: vec![depot(11, 111, None), depot(12, 112, Some(20))],
         }
     }
@@ -515,7 +544,7 @@ mod tests {
             plan,
             servers: Servers {
                 list: Vec::new(),
-                turn: AtomicUsize::new(0),
+                ranking: Ranking::new(0),
                 web: Web::new(1),
             },
             game,
@@ -568,28 +597,5 @@ mod tests {
         for name in ["", "..", "a/b", "a\\b", "C:"] {
             assert!(Installation::new(&steamapps, 10, name).is_err(), "{name:?}");
         }
-    }
-
-    #[test]
-    fn a_server_that_fails_is_left_for_later() {
-        let server = |name: &str| Server {
-            address: name.into(),
-            failures: AtomicUsize::new(0),
-        };
-        let servers = Servers {
-            list: vec![server("a"), server("b"), server("c")],
-            turn: AtomicUsize::new(0),
-            web: Web::new(1),
-        };
-        let used: Vec<&str> = (0..3).map(|_| &*servers.choose(0).address).collect();
-        assert_eq!(used, ["a", "b", "c"]);
-        assert_ne!(servers.choose(0).address, servers.choose(1).address);
-        let many = Servers {
-            list: (0..8).map(|at| server(&at.to_string())).collect(),
-            ..servers
-        };
-        many.list[0].failures.store(1, Ordering::Relaxed);
-        let used: Vec<&str> = (0..12).map(|_| &*many.choose(0).address).collect();
-        assert!(!used.contains(&"0") && used.contains(&"6"), "{used:?}");
     }
 }

@@ -78,7 +78,7 @@ fn set_connections(path: &Path, are_many: bool) -> io::Result<()> {
     replace(path, &(lines.join("\n") + "\n"))
 }
 
-fn replace(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn replace(path: &Path, text: &str) -> io::Result<()> {
     let new = path.with_extension("directec");
     fs::write(&new, text)?;
     fs::rename(&new, path)

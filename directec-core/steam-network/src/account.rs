@@ -3,9 +3,13 @@
 
 use crate::messages as m;
 use crate::{Client, Code, Error, Result};
+use directec_steam::handover;
+use rand_core::RngCore;
 use rsa::{BigUint, Pkcs1v15Encrypt, RsaPublicKey};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::io;
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const STEAM_CLIENT: i32 = 1;
 const PERSISTENT: i32 = 1;
@@ -16,6 +20,58 @@ const SYSTEM: i32 = 20;
 pub struct Session {
     pub account: String,
     pub token: String,
+}
+
+impl Session {
+    fn id(&self) -> Option<u64> {
+        #[derive(Deserialize)]
+        struct Claims {
+            sub: String,
+        }
+        let claims = from_base64_url(self.token.split('.').nth(1)?)?;
+        let claims: Claims = serde_json::from_slice(&claims).ok()?;
+        claims.sub.parse().ok()
+    }
+
+    pub fn hand_over(&self, root: &Path, local: &Path) -> io::Result<bool> {
+        let id = self
+            .id()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unknown token"))?;
+        let account = handover::Account {
+            name: &self.account,
+            id,
+            token: &self.token,
+        };
+        let mut salt = [0; 16];
+        rand_core::OsRng.fill_bytes(&mut salt);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        handover::hand_over(root, local, &account, &salt, now.as_secs())
+    }
+}
+
+fn from_base64_url(text: &str) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let (mut value, mut bits) = (0u32, 0);
+    for letter in text.bytes() {
+        let digit = match letter {
+            b'A'..=b'Z' => letter - b'A',
+            b'a'..=b'z' => letter - b'a' + 26,
+            b'0'..=b'9' => letter - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        };
+        value = value << 6 | u32::from(digit);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            bytes.push((value >> bits) as u8);
+            value &= (1 << bits) - 1;
+        }
+    }
+    Some(bytes)
 }
 
 impl std::fmt::Debug for Session {
@@ -237,6 +293,25 @@ mod tests {
 
     fn service(question: &Packet) -> &str {
         question.header.method.as_deref().unwrap_or_default()
+    }
+
+    #[test]
+    fn the_number_of_the_account_is_in_its_token() {
+        let session = |token: &str| Session {
+            account: "otter".into(),
+            token: token.into(),
+        };
+        let token = "e30.eyJpc3MiOiJzdGVhbSIsInN1YiI6Ijc2NTYxMTk3OTYwMjY1NzI5In0.c2ln";
+        assert_eq!(session(token).id(), Some(76_561_197_960_265_729));
+        for damaged in ["", "secret", "a.!.b", "a.e30.b"] {
+            assert_eq!(session(damaged).id(), None);
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let (root, local) = (folder.path().join("a"), folder.path().join("b"));
+        assert!(session("secret").hand_over(&root, &local).is_err());
+        assert!(session(token).hand_over(&root, &local).unwrap());
+        assert!(!session(token).hand_over(&root, &local).unwrap());
+        assert!(root.join("config/loginusers.vdf").exists());
     }
 
     #[test]

@@ -151,6 +151,7 @@ fn launch(root: &Path) -> Launch {
             mono: None,
             upscaler: None,
             opengl: None,
+            compilers: None,
         },
         settings: Settings::default(),
         prefix: root.join("prefixes/game"),
@@ -294,7 +295,7 @@ fn with_code_cache(root: &Path) -> Launch {
 }
 
 const MEET_CODE: &str = r#"folder=$(printf %s "${FEX_APP_CACHE_LOCATION#Z:}" | /usr/bin/tr '\\' /)
-[ "$FEX_ENABLECODECACHINGWIP" = 1 ] && echo code > "${folder}codemap/new/game.exe.1.bin""#;
+[ "$FEX_ENABLECODECACHINGWIP" != 1 ] || echo code > "${folder}codemap/new/game.exe.1.bin""#;
 
 #[test]
 fn the_code_met_by_a_game_is_translated_before_the_next_one() {
@@ -323,6 +324,28 @@ fn the_code_met_by_a_game_is_translated_before_the_next_one() {
         log[start + 2..start + 5],
         ["note: code translated in part", "stop", "Running"]
     );
+}
+
+const FALL_ON_CODE: &str = r#"folder=$(printf %s "${FEX_APP_CACHE_LOCATION#Z:}" | /usr/bin/tr '\\' /)
+[ "$FEX_ENABLECODECACHINGWIP" = 1 ] && echo code > "${folder}codemap/new/game.exe.1.bin""#;
+
+#[test]
+fn a_compiler_that_falls_is_not_started_again() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_code_cache(root.path());
+    launch.run(&FakeHost::new(BOOT, FALL_ON_CODE)).unwrap();
+    let host = FakeHost::new(BOOT, FALL_ON_CODE);
+    launch.run(&host).unwrap();
+    let log = host.log();
+    assert!(log.contains(&"note: code translated in 0 s: Code(1)".to_owned()));
+    assert!(log.contains(&"Running".to_owned()));
+    for _ in 0..2 {
+        let host = FakeHost::new(BOOT, FALL_ON_CODE);
+        launch.run(&host).unwrap();
+        let log = host.log();
+        assert!(!log.contains(&"Translating".to_owned()), "{log:?}");
+        assert!(log.contains(&"Running".to_owned()));
+    }
 }
 
 fn with_shaders(root: &Path, script: &str) -> Launch {
@@ -428,6 +451,7 @@ fn steam(root: &Path, app_id: Option<u32>) -> Launch {
             big_picture: false,
             page: None,
             app_id,
+            safe_mode: None,
         },
         ..launch(root)
     }
@@ -451,6 +475,42 @@ fn steam_sends_the_saves_once_the_game_ended() {
     let first = format!("{STEAM} -no-cef-sandbox -applaunch 329050");
     assert_eq!(after_running(&host), [&first, "Closing", &exit, "stop"]);
     assert_eq!((host.game.get(), host.steam.get()), (0, 0));
+}
+
+const ACCOUNTS: &str = r#""users"
+{
+	"76561197960265729"
+	{
+		"MostRecent"		"1"
+	}
+}
+"#;
+
+#[test]
+fn steam_knows_the_choices_of_the_player_before_it_starts() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = steam(root.path(), Some(329050));
+    launch
+        .run(&FakeHost::new(BOOT_WITH_STEAM, "exit 0"))
+        .unwrap();
+    let folder = (launch.prefix).join("drive_c/Program Files (x86)/Steam");
+    let accounts = folder.join("config/loginusers.vdf");
+    std::fs::create_dir_all(accounts.parent().unwrap()).unwrap();
+    std::fs::write(&accounts, ACCOUNTS).unwrap();
+
+    launch.settings.steam_offline = true;
+    launch.settings.steam_cloud = false;
+    let script = r#"/bin/grep -q WantsOfflineMode.*1 "$WINEPREFIX/drive_c/Program Files (x86)/Steam/config/loginusers.vdf" &&
+/bin/grep -q cloudenabled.*0 "$WINEPREFIX/drive_c/Program Files (x86)/Steam/userdata/1/config/localconfig.vdf" && exit 4"#;
+    let host = FakeHost::new(BOOT_WITH_STEAM, script);
+    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(4)));
+
+    launch.settings = Settings::default();
+    launch
+        .run(&FakeHost::new(BOOT_WITH_STEAM, "exit 0"))
+        .unwrap();
+    let text = std::fs::read_to_string(&accounts).unwrap();
+    assert!(!text.contains("\"WantsOfflineMode\"\t\t\"1\""), "{text}");
 }
 
 const BOOT_WITH_EPIC: &str = "echo 'WINE REGISTRY Version 2' > \"$WINEPREFIX/system.reg\"

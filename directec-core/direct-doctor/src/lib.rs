@@ -11,7 +11,7 @@ pub use journal::{is_playing, End, Journal, Playing};
 pub use knowledge::{Knowledge, Origin, Severity};
 pub use memory::{Device, LARGEST};
 
-use directec_direct_debug::{diagnose, parse_line, Action, Level, Source};
+use directec_direct_debug::{parse_line, Action, Level, Source, Watcher};
 use knowledge::{Case, Recipe};
 use memory::{Episode, Memory};
 use serde::{Deserialize, Serialize};
@@ -58,6 +58,9 @@ pub struct Patient {
     pub folder: Option<PathBuf>,
     pub executable: String,
     pub is_32bit: bool,
+    pub engine: String,
+    pub store: String,
+    pub anti_cheats: Vec<String>,
     pub settings: Map<String, Value>,
     pub used: BTreeMap<String, String>,
     pub offered: BTreeMap<String, Vec<String>>,
@@ -140,9 +143,26 @@ pub struct Applied {
 
 pub type Changes = BTreeMap<String, Option<Value>>;
 
+impl Patient {
+    fn fact(&self, name: &str) -> Value {
+        match name {
+            "engine" => self.engine.as_str().into(),
+            "store" => self.store.as_str().into(),
+            setting => self.settings.get(setting).cloned().unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Proof {
+    id: String,
+    is_sure: bool,
+    lines: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 struct Reading {
-    proofs: Vec<(String, Vec<String>)>,
+    proofs: Vec<Proof>,
     modules: BTreeMap<String, Option<String>>,
     others: Vec<(Source, String)>,
     query: HashSet<String>,
@@ -349,6 +369,8 @@ impl Doctor {
         let mut reading = Reading::default();
         let mut raw = Vec::new();
         let mut seen = HashSet::new();
+        let mut watcher = Watcher::default();
+        let mut is_helper_down = false;
         loop {
             raw.clear();
             if log.read_until(b'\n', &mut raw)? == 0 {
@@ -356,14 +378,23 @@ impl Doctor {
             }
             let text = String::from_utf8_lossy(&raw);
             let text = text.trim();
-            if reading.fell_in.is_none() {
+            if reading.fell_in.is_none() && !is_helper_down {
                 reading.fell_in = fallen_module(text).map(|name| (name, shorten(text)));
             }
             let line = parse_line(text);
-            if line.level < Level::Warning || line.source == Source::Program {
+            let finding = watcher.examine(&line);
+            let is_quiet = line.level < Level::Warning || line.source == Source::Program;
+            if finding.is_none() && is_quiet {
                 continue;
             }
-            let finding = diagnose(&line);
+            if text.ends_with("starting debugger...") {
+                is_helper_down = finding.as_ref().is_some_and(|f| f.id == "helper-crash");
+            }
+            if !watcher.is_about_game(&line) || self.knowledge.is_harmless(line.text) {
+                continue;
+            }
+            let is_sure = (finding.as_ref())
+                .is_none_or(|finding| finding.severity == directec_direct_debug::Severity::Fatal);
             let case = match &finding {
                 Some(finding) if finding.id.starts_with("missing-") => Some(finding.id.clone()),
                 Some(finding) => self.knowledge.of_finding(&finding.id).map(|c| c.id.clone()),
@@ -381,12 +412,18 @@ impl Doctor {
                     reading.modules.insert(id.clone(), module);
                 }
                 let line = shorten(text);
-                match reading.proofs.iter_mut().find(|(known, _)| *known == id) {
-                    Some((_, lines)) if lines.len() < SHOWN && !lines.contains(&line) => {
-                        lines.push(line);
+                match reading.proofs.iter_mut().find(|proof| proof.id == id) {
+                    Some(proof) => {
+                        proof.is_sure |= is_sure;
+                        if proof.lines.len() < SHOWN && !proof.lines.contains(&line) {
+                            proof.lines.push(line);
+                        }
                     }
-                    Some(_) => {}
-                    None => reading.proofs.push((id, vec![line])),
+                    None => reading.proofs.push(Proof {
+                        id,
+                        is_sure,
+                        lines: vec![line],
+                    }),
                 }
             }
             if line.level < Level::Error || seen.len() >= LOOKED_AT {
@@ -408,12 +445,23 @@ impl Doctor {
         reading: &Reading,
         symptom: Option<&str>,
     ) -> Vec<Cause> {
-        let mut found: Vec<(String, Certainty, Vec<String>)> = reading
-            .proofs
-            .iter()
-            .map(|(id, lines)| (id.clone(), Certainty::Sure, lines.clone()))
-            .collect();
         let end = journal.and_then(|journal| journal.end.as_ref());
+        let has_lasted = end.is_some_and(|end| end.seconds >= LASTING);
+        let is_library = |id: &str| id.starts_with("missing-");
+        let has_failed = end.is_some_and(|end| {
+            end.signal.is_some_and(is_crash) || (!has_lasted && end.code.is_some_and(|c| c != 0))
+        }) || (reading.proofs.iter())
+            .any(|proof| proof.is_sure && !is_library(&proof.id));
+        let mut found: Vec<(String, Certainty, Vec<String>)> = Vec::new();
+        for Proof { id, is_sure, lines } in &reading.proofs {
+            let certainty = match is_library(id) {
+                true if !has_lasted && (*is_sure || has_failed) => Certainty::Sure,
+                false if *is_sure => Certainty::Sure,
+                _ if has_failed || symptom.is_some() => Certainty::Likely,
+                _ => continue,
+            };
+            found.push((id.clone(), certainty, lines.clone()));
+        }
         if let Some(error) = end.and_then(|end| end.error.clone()) {
             found.push(("not-started".into(), Certainty::Sure, vec![error]));
         }
@@ -424,6 +472,14 @@ impl Doctor {
         if has_crashed && !found.iter().any(|(id, ..)| id == "crash") {
             found.push(("crash".into(), Certainty::Sure, Vec::new()));
         }
+        if has_failed && found.is_empty() {
+            found.push(("stopped".into(), Certainty::Likely, Vec::new()));
+        }
+        let is_barred = !has_lasted && (!found.is_empty() || symptom == Some("no-start"));
+        let is_known = found.iter().any(|(id, ..)| id == "anti-cheat");
+        if is_barred && !is_known && patient.anti_cheats.iter().any(|name| name != "denuvo") {
+            found.push(("anti-cheat".into(), Certainty::Likely, Vec::new()));
+        }
         let is_ill = symptom.is_some() || !found.is_empty();
         let own_files = match &patient.folder {
             Some(folder) if is_ill => files::own_graphics(folder, &patient.executable),
@@ -432,7 +488,7 @@ impl Doctor {
         if !own_files.is_empty() {
             found.push(("own-graphics".into(), Certainty::Likely, names(&own_files)));
         }
-        if is_ill && reading.proofs.iter().all(|(id, _)| id == "crash") {
+        if is_ill && reading.proofs.iter().all(|proof| proof.id == "crash") {
             for id in self.guess(memory, reading) {
                 if !found.iter().any(|(known, ..)| *known == id) {
                     let lines = reading.others.iter().take(SHOWN);
@@ -455,7 +511,15 @@ impl Doctor {
             let case = self.knowledge.case(id);
             symptom.is_some_and(|s| case.is_some_and(|c| c.symptoms.iter().any(|k| k == s)))
         };
-        found.sort_by_key(|(id, certainty, _)| (*certainty, !fits(id), rank(id)));
+        let doubt = |id: &str, certainty: Certainty| match self.knowledge.case(id) {
+            Some(case) if certainty == Certainty::Possible => {
+                (!case.signs.is_empty(), case.symptoms.len())
+            }
+            _ => (false, 0),
+        };
+        found.sort_by_key(|(id, certainty, _)| {
+            (*certainty, !fits(id), doubt(id, *certainty), rank(id))
+        });
         found
             .into_iter()
             .filter_map(|(id, certainty, evidence)| {
@@ -546,9 +610,11 @@ impl Doctor {
                 set,
                 needs,
                 bits,
+                when,
             } => {
                 let own_bits = if patient.is_32bit { 32 } else { 64 };
                 if bits.is_some_and(|bits| bits != own_bits)
+                    || (when.iter()).any(|(name, values)| !values.contains(&patient.fact(name)))
                     || (set.iter()).all(|(key, value)| patient.settings.get(key) == Some(value))
                 {
                     return None;
@@ -622,7 +688,7 @@ impl Doctor {
         journal: &Journal,
         reading: &Reading,
     ) {
-        let has_cause = |id: &str| reading.proofs.iter().any(|(known, _)| known == id);
+        let has_cause = |id: &str| reading.proofs.iter().any(|proof| proof.id == id);
         let end = journal.end.as_ref();
         let went_well = end.is_some_and(|end| {
             end.error.is_none() && !end.signal.is_some_and(is_crash) && end.seconds >= LASTING
@@ -732,7 +798,7 @@ fn missing(
         certainty: Certainty::Sure,
         title: format!("Bibliothèque manquante : {name}"),
         advice: match module {
-            Some(_) => "Microsoft la fournit : installe-la depuis les modules Windows de ce jeu.",
+            Some(_) => "Installe-la depuis les modules Windows de ce jeu.",
             None => "Ce fichier fait normalement partie du jeu. Vérifie que tout le dossier a été importé.",
         }
         .into(),

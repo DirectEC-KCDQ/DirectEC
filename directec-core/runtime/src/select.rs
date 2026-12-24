@@ -161,6 +161,7 @@ impl Stack {
             mono: default(Kind::Mono, &|_| true),
             upscaler: None,
             opengl: default(Kind::Opengl, &|_| true),
+            compilers: None,
         })
     }
 }

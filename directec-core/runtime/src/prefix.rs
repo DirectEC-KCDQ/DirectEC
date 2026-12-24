@@ -557,6 +557,7 @@ mod tests {
             mono: None,
             upscaler: None,
             opengl: None,
+            compilers: None,
         };
         Fixture {
             layout: Layout::new(root, root.join("lib")),
@@ -719,6 +720,7 @@ mod tests {
             app_id: None,
             big_picture: true,
             page: None,
+            safe_mode: None,
         };
         for (target, is_preferred) in [(Target::Boot, false), (steam, true)] {
             let launch = plan(&f.layout, &f.stack, &settings, path, "id", &target);

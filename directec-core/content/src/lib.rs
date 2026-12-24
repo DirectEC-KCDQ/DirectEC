@@ -5,20 +5,25 @@ mod check;
 mod files;
 mod limit;
 mod names;
+mod queue;
 mod record;
 
 use files::OpenFiles;
 use limit::Limit;
+use queue::{Queue, Turn};
 use record::Record;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const ATTEMPTS: u32 = 6;
 const FIRST_PAUSE: Duration = Duration::from_millis(500);
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+const SILENCE: Duration = Duration::from_secs(10);
 const SPARE_ROOM: u64 = 512 << 20;
 
 #[derive(Debug)]
@@ -98,13 +103,18 @@ impl<K> Plan<K> {
 }
 
 pub trait Source<K>: Sync {
-    fn fetch(&self, key: &K, attempt: u32) -> Result<Vec<u8>>;
+    fn fetch(&self, key: &K, attempt: u32, received: &AtomicU64) -> Result<Vec<u8>>;
+
+    fn hang_up(&self) {}
 }
 
 #[derive(Debug, Default)]
 pub struct Progress {
     pub done: AtomicU64,
     pub total: AtomicU64,
+    pub received: AtomicU64,
+    pub written: AtomicU64,
+    pub size: AtomicU64,
     pub is_checking: AtomicBool,
     pub is_cancelled: AtomicBool,
 }
@@ -112,6 +122,12 @@ pub struct Progress {
 impl Progress {
     pub fn cancel(&self) {
         self.is_cancelled.store(true, Ordering::Relaxed);
+    }
+
+    fn has<K>(&self, piece: &Piece<K>) {
+        let written: usize = piece.parts.iter().map(|part| part.length).sum();
+        self.done.fetch_add(piece.bytes, Ordering::Relaxed);
+        self.written.fetch_add(written as u64, Ordering::Relaxed);
     }
 
     fn go_on(&self) -> Result<()> {
@@ -153,6 +169,8 @@ impl Download<'_> {
             .total
             .store(plan.download_size(), Ordering::Relaxed);
         progress.done.store(0, Ordering::Relaxed);
+        progress.size.store(plan.size(), Ordering::Relaxed);
+        progress.written.store(0, Ordering::Relaxed);
 
         let known = Record::read(self.record)?;
         let is_same = known.as_ref().is_some_and(|r| r.version == plan.version);
@@ -162,6 +180,7 @@ impl Download<'_> {
                 progress.is_checking.store(true, Ordering::Relaxed);
                 let done = check::what_is_there(plan, &names.files, progress);
                 progress.is_checking.store(false, Ordering::Relaxed);
+                progress.written.store(0, Ordering::Relaxed);
                 done?
             }
         };
@@ -187,10 +206,9 @@ impl Download<'_> {
         files::prepare(plan.files.iter().map(|file| file.size).zip(&names.files))?;
 
         let left: Vec<usize> = (0..plan.pieces.len()).filter(|&at| !done[at]).collect();
-        let already: u64 = (plan.pieces.iter().zip(&done))
-            .filter_map(|(piece, is_done)| is_done.then_some(piece.bytes))
-            .sum();
-        progress.done.store(already, Ordering::Relaxed);
+        for (piece, _) in plan.pieces.iter().zip(&done).filter(|(_, done)| **done) {
+            progress.has(piece);
+        }
         self.fetch_all(plan, &names.files, &left, source, &record, progress)?;
 
         for (file, path) in plan.files.iter().zip(&names.files) {
@@ -216,43 +234,79 @@ impl Download<'_> {
     ) -> Result<()> {
         let files = OpenFiles::new(paths);
         let limit = Limit::new(self.pace.limit);
-        let next = AtomicUsize::new(0);
+        let silence = self.pace.limit.map_or(SILENCE, |_| 6 * SILENCE);
+        let queue = Queue::new(left.len(), self.pace.limit.is_none());
         let failure: Mutex<Option<Error>> = Mutex::new(None);
         let has_failed = AtomicBool::new(false);
-        let work = || -> Result<()> {
-            while let Some(&at) = left.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let piece = &plan.pieces[at];
-                limit.take(piece.bytes, progress)?;
-                let bytes = insist(|attempt| source.fetch(&piece.key, attempt), &|| {
-                    progress.go_on()?;
-                    if has_failed.load(Ordering::Relaxed) {
-                        return Err(Error::Cancelled);
-                    }
-                    Ok(())
-                })?;
-                for part in &piece.parts {
-                    let bytes = (part.from.checked_add(part.length))
-                        .and_then(|end| bytes.get(part.from..end))
-                        .ok_or_else(|| Error::Damaged("a piece is too short".into()))?;
-                    files.write(part.file, part.at, bytes)?;
+        let go_on = || {
+            progress.go_on()?;
+            if has_failed.load(Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            Ok(())
+        };
+        let place = |turn: Turn| -> Result<()> {
+            let at = left[turn.at];
+            let piece = &plan.pieces[at];
+            limit.take(piece.bytes, progress)?;
+            let first = u32::from(turn.is_again);
+            let ask = |attempt| source.fetch(&piece.key, first + attempt, &progress.received);
+            let bytes = insist(ask, &|| {
+                if queue.is_placed(turn.at) {
+                    return Err(Error::Cancelled);
                 }
+                go_on()
+            })?;
+            for part in &piece.parts {
+                let bytes = (part.from.checked_add(part.length))
+                    .and_then(|end| bytes.get(part.from..end))
+                    .ok_or_else(|| Error::Damaged("a piece is too short".into()))?;
+                files.write(part.file, part.at, bytes)?;
+            }
+            if queue.placed(&turn) {
                 record.add(at)?;
-                progress.done.fetch_add(piece.bytes, Ordering::Relaxed);
+                progress.has(piece);
+            }
+            Ok(())
+        };
+        let work = || -> Result<()> {
+            while let Some(turn) = queue.next(&go_on)? {
+                let at = turn.at;
+                match place(turn) {
+                    Err(_) if queue.is_placed(at) => {}
+                    result => result?,
+                }
             }
             Ok(())
         };
         std::thread::scope(|scope| {
+            let (working, ended) = channel::<()>();
             for _ in 0..self.pace.connections.clamp(1, left.len().max(1)) {
+                let working = working.clone();
                 scope.spawn(|| {
+                    let _working = working;
                     if let Err(error) = work() {
-                        next.store(left.len(), Ordering::Relaxed);
                         if !has_failed.swap(true, Ordering::Relaxed) {
                             *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
                         }
                     }
                 });
             }
+            drop(working);
+            let mut heard = (progress.received.load(Ordering::Relaxed), Instant::now());
+            while ended.recv_timeout(LOOK_EVERY) == Err(RecvTimeoutError::Timeout) {
+                let received = progress.received.load(Ordering::Relaxed);
+                if received != heard.0 {
+                    heard = (received, Instant::now());
+                }
+                let is_over = queue.is_empty() || go_on().is_err();
+                if is_over || heard.1.elapsed() > silence {
+                    source.hang_up();
+                    heard.1 = Instant::now();
+                }
+            }
         });
+        progress.go_on()?;
         let failure = failure.into_inner().unwrap_or_else(PoisonError::into_inner);
         failure.map_or(Ok(()), Err)
     }
@@ -264,8 +318,8 @@ fn insist<T>(mut fetch: impl FnMut(u32) -> Result<T>, go_on: &dyn Fn() -> Result
         go_on()?;
         match fetch(attempt) {
             Err(Error::Network(_) | Error::Damaged(_)) if attempt + 1 < ATTEMPTS => {
-                let end = std::time::Instant::now() + FIRST_PAUSE * 2u32.pow(attempt);
-                while std::time::Instant::now() < end {
+                let end = Instant::now() + FIRST_PAUSE * 2u32.pow(attempt);
+                while Instant::now() < end {
                     go_on()?;
                     std::thread::sleep(Duration::from_millis(50));
                 }

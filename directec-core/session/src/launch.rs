@@ -7,6 +7,7 @@ use directec_runtime::{
     plan, take_back, trim_shaders, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack,
     Target,
 };
+use directec_steam::choices;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -190,6 +191,9 @@ impl Launch {
         if let Some(Err(error)) = self.dlss.as_ref().map(|dlss| dlss.place(&self.prefix)) {
             host.note(&format!("DLSS not replaced: {error}"));
         }
+        if let Target::Steam { app_id, .. } = self.target {
+            self.tell_steam(app_id, host);
+        }
         host.enter(Phase::Running);
         let program = host.start(&plan).map_err(LaunchError::Start)?;
         if let Target::Steam { app_id, .. } = self.target {
@@ -213,6 +217,17 @@ impl Launch {
             }
         }
         Ok(exit)
+    }
+
+    fn tell_steam(&self, app: Option<u32>, host: &impl Host) {
+        let root = self.prefix.join("drive_c/Program Files (x86)/Steam");
+        let mut result = choices::set_offline(&root, self.settings.steam_offline);
+        if let Some(app) = app {
+            result = result.and(choices::set_cloud(&root, app, self.settings.steam_cloud));
+        }
+        if let Err(error) = result {
+            host.note(&format!("choices not given to Steam: {error}"));
+        }
     }
 
     fn translate(&self, plan: &LaunchPlan, host: &impl Host) {
@@ -241,6 +256,11 @@ impl Launch {
                     "code translated in {} s: {exit:?}",
                     start.elapsed().as_secs()
                 ));
+                if exit != Exit::Code(0) {
+                    if let Err(error) = cache.give_up() {
+                        host.note(&format!("code cache still used: {error}"));
+                    }
+                }
                 return;
             }
         }

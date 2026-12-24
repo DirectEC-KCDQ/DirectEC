@@ -4,7 +4,10 @@
 #![forbid(unsafe_code)]
 
 mod achievements;
+pub mod choices;
 mod downloads;
+pub mod handover;
+mod secret;
 pub mod vdf;
 
 pub use achievements::{Achievement, Progress};

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "version": "xgameruntime-10002.7874-directec1",
+  "product": "10002.7874",
+  "source": {
+    "url": "https://github.com/xodus-gaming/xgameruntime.git",
+    "commit": "be461f11f0602a8659e33efe7e2e098a1dda4d42",
+    "license": "LGPL-2.1-or-later"
+  }
+}

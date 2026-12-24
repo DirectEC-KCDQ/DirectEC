@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use std::ops::Range;
+
 const DEEPEST: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +111,7 @@ fn binary_table(bytes: &mut &[u8], depth: usize) -> Option<Table> {
     }
 }
 
-pub fn with_text(text: &str, path: &[&str], value: Option<&str>) -> Option<String> {
+fn place_of(text: &str, path: &[&str]) -> Option<Range<usize>> {
     let (name, tables) = path.split_last()?;
     let mut parser = Parser { rest: text };
     let mut open = 0;
@@ -154,11 +156,20 @@ pub fn with_text(text: &str, path: &[&str], value: Option<&str>) -> Option<Strin
             },
         }
     }
-    let place = place.filter(|_| open == 0)?;
+    place.filter(|_| open == 0)
+}
+
+fn line_of(text: &str, place: usize) -> (usize, &str) {
+    let start = text[..place].rfind('\n').map_or(0, |at| at + 1);
+    (start, &text[start..place])
+}
+
+pub fn with_text(text: &str, path: &[&str], value: Option<&str>) -> Option<String> {
+    let name = path.last()?;
+    let place = place_of(text, path)?;
     let is_new = place.is_empty();
     let mut changed = text.to_owned();
-    let line_start = text[..place.start].rfind('\n').map_or(0, |at| at + 1);
-    let indent = &text[line_start..place.start];
+    let (line_start, indent) = line_of(text, place.start);
     let is_alone = indent.trim().is_empty();
     match value {
         Some(value) if is_new && is_alone => {
@@ -175,6 +186,38 @@ pub fn with_text(text: &str, path: &[&str], value: Option<&str>) -> Option<Strin
                 None => changed.replace_range(place, ""),
             }
         }
+    }
+    Some(changed)
+}
+
+pub fn with_table(text: &str, path: &[&str]) -> Option<String> {
+    let mut changed = text.to_owned();
+    for depth in 1..=path.len() {
+        let table = &path[..depth];
+        if Table::parse(&changed).at(table).is_some() {
+            continue;
+        }
+        let name = table[depth - 1];
+        if depth == 1 {
+            if !changed.is_empty() && !changed.ends_with('\n') {
+                changed.push('\n');
+            }
+            changed.push_str(&format!("\"{name}\"\n{{\n}}\n"));
+            continue;
+        }
+        let place = place_of(&changed, table).filter(Range::is_empty)?.start;
+        let (start, indent) = line_of(&changed, place);
+        let new = if indent.trim().is_empty() {
+            format!("{indent}\t\"{name}\"\n{indent}\t{{\n{indent}\t}}\n")
+        } else {
+            format!("\"{name}\" {{\n}}\n")
+        };
+        let at = if indent.trim().is_empty() {
+            start
+        } else {
+            place
+        };
+        changed.insert_str(at, &new);
     }
     Some(changed)
 }
@@ -268,6 +311,22 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_tables_are_added_without_touching_the_others() {
+        let new = with_table("", &["users", "7"]).unwrap();
+        assert_eq!(new, "\"users\"\n{\n\t\"7\"\n\t{\n\t}\n}\n");
+        assert_eq!(with_table(&new, &["Users", "7"]).unwrap(), new);
+        let new = with_text(&new, &["users", "7", "name"], Some("me")).unwrap();
+        let both = with_table(&new, &["users", "8"]).unwrap();
+        let table = Table::parse(&both);
+        assert_eq!(table.at(&["users", "7"]).unwrap().text("name"), Some("me"));
+        assert!(table.at(&["users", "8"]).is_some());
+        assert!(with_table("\"users\" { \"7\" \"text\" }", &["users", "7"]).is_none());
+        let short = with_table("\"users\" { }", &["users", "7"]).unwrap();
+        assert!(Table::parse(&short).at(&["users", "7"]).is_some());
+        assert!(with_table("\"users\" { ", &["users", "7"]).is_none());
+    }
 
     #[test]
     fn tables_values_comments_and_conditions() {

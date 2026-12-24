@@ -4,7 +4,7 @@
 use crate::core::{check_page_file, monitor_size, Core, Failure, Phone, SessionRequest};
 use directec_compositor::server::{Monitor, PointerState};
 use directec_cores::pico::Wishes;
-use directec_direct_debug::{redact, Capture};
+use directec_direct_debug::{redact, Capture, Severity, PHASE, RUNNING};
 use directec_direct_doctor::{End, Journal, Playing};
 use directec_flux::{tell, watch::Watch};
 use directec_gamepad_hub::{Hub, SOCKET};
@@ -111,10 +111,11 @@ impl Host for AndroidHost {
             Phase::Booting => "booting",
             Phase::Translating => "translating",
             Phase::Shaders => "shaders",
-            Phase::Running => "running",
+            Phase::Running => RUNNING,
             Phase::Closing => "closing",
         };
         tell!("phase", now = phase);
+        self.capture.push(format!("{PHASE}{phase}").as_bytes());
         let _ = self.events.send(json!({ "type": "phase", "phase": phase }));
     }
 }
@@ -195,6 +196,7 @@ impl Session {
                 },
             },
         };
+        directec_runtime::play_safe_if_asked(&mut request.settings, &request.target);
         let mut stack = core.stack(&request)?;
         let dlss = core.replace_dlss(&mut request, &mut stack)?;
         let refusal = dlss.as_ref().err().copied();
@@ -333,9 +335,17 @@ impl Session {
     }
 
     pub fn log(&self, after: u64, limit: usize) -> Value {
+        let mut findings = self.capture.findings();
+        if self.is_cancelled.load(Ordering::Relaxed) {
+            for finding in &mut findings {
+                if finding.id == "crash" && finding.program.is_none() {
+                    finding.severity = finding.severity.min(Severity::Degraded);
+                }
+            }
+        }
         json!({
             "events": self.capture.events_after(after, limit),
-            "findings": self.capture.findings(),
+            "findings": findings,
             "totals": self.capture.totals(),
         })
     }

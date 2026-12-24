@@ -10,6 +10,7 @@ mod library;
 mod manifest;
 mod messages;
 mod official;
+mod servers;
 mod socket;
 mod web;
 

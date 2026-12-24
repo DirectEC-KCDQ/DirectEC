@@ -14,7 +14,7 @@ mod store;
 
 pub use archive::{sha256_file, Format, Limits};
 pub use kind::Kind;
-pub use modules::{modules, Module};
+pub use modules::{modules, Category, Module};
 pub use profile::{FileMapping, PackageInfo, Target, WineLayout};
 pub use store::{Component, InstallRequest, Progress, Store};
 

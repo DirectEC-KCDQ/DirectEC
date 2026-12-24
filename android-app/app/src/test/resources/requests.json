@@ -34,6 +34,9 @@
   "folder": "/games/dmc4",
   "executable": "a.exe",
   "is_32bit": true,
+  "inspection": {
+   "engine": "mt-framework"
+  },
   "offered": {
    "dxvk": [
     "dxvk-2.7.1-arm64ec"
@@ -63,6 +66,9 @@
   "folder": "/games/dmc4",
   "executable": "a.exe",
   "is_32bit": true,
+  "inspection": {
+   "engine": "mt-framework"
+  },
   "offered": {
    "dxvk": [
     "dxvk-2.7.1-arm64ec"
@@ -313,7 +319,17 @@
  "steam/client": {
   "job": "1"
  },
+ "steam/forget": {
+  "account": "otter"
+ },
  "steam/games": {
+  "session": {
+   "account": "otter",
+   "token": "token"
+  },
+  "language": "french"
+ },
+ "steam/hand-over": {
   "session": {
    "account": "otter",
    "token": "token"

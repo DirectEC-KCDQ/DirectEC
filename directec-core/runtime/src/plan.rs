@@ -30,6 +30,7 @@ pub struct Stack {
     pub mono: Option<Component>,
     pub upscaler: Option<Component>,
     pub opengl: Option<Component>,
+    pub compilers: Option<usize>,
 }
 
 impl Stack {
@@ -110,6 +111,20 @@ impl EpicGame {
     }
 }
 
+pub fn play_safe_if_asked(settings: &mut Settings, target: &Target) {
+    let has_none = matches!(
+        target,
+        Target::Steam {
+            app_id: Some(_),
+            safe_mode: None,
+            ..
+        }
+    );
+    if has_none && settings.steam_safe_mode {
+        settings.play_safe();
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Target {
@@ -125,6 +140,8 @@ pub enum Target {
         app_id: Option<u32>,
         #[serde(default)]
         page: Option<SteamPage>,
+        #[serde(default)]
+        safe_mode: Option<String>,
     },
     SteamExit,
     Epic {
@@ -272,6 +289,7 @@ pub fn plan(
         ("WINEDEBUG", verbosity.winedebug().into()),
         ("WINE_LARGE_ADDRESS_AWARE", "1".into()),
         ("WINE_DISABLE_FULLSCREEN_HACK", "1".into()),
+        ("PROTON_DISABLE_LSTEAMCLIENT", "1".into()),
     ];
     env.extend(wine.map(|(k, v)| (k.to_owned(), v)));
     let unix_overlays: Vec<PathBuf> = stack
@@ -331,6 +349,13 @@ pub fn plan(
         has_one_queue: !matches!(stack.gpu, GpuFamily::Xclipse | GpuFamily::Other),
     };
     env.extend(variables::for_phone(graphics).map(|(k, v)| (k.to_owned(), v.to_owned())));
+    if let Some(threads) = stack.compilers {
+        let dxvk = env.entry("DXVK_CONFIG".into()).or_default();
+        if !dxvk.is_empty() {
+            dxvk.push(';');
+        }
+        dxvk.push_str(&format!("dxvk.numCompilerThreads = {threads}"));
+    }
     if is_mesa {
         let size = environment::mesa_size(settings.shader_cache_mb);
         env.insert("MESA_SHADER_CACHE_MAX_SIZE".into(), size);
@@ -409,6 +434,7 @@ fn target_arguments(
             let relative = executable.replace('/', "\\");
             arguments.push(format!("G:\\{}", relative.trim_start_matches('\\')));
             arguments.extend(split_arguments(&settings.arguments));
+            arguments.extend(split_arguments(&settings.engine_arguments));
             match executable.replace('\\', "/").rsplit_once('/') {
                 Some((directory, _)) => folder.join(directory),
                 None => folder.clone(),
@@ -431,6 +457,7 @@ fn target_arguments(
             big_picture,
             app_id,
             page,
+            safe_mode,
         } => {
             arguments.extend([STEAM.into(), "-no-cef-sandbox".into()]);
             if *big_picture {
@@ -438,6 +465,10 @@ fn target_arguments(
             }
             if let Some(id) = app_id {
                 arguments.extend(["-applaunch".into(), id.to_string()]);
+                if let Some(safe) = safe_mode.as_ref().filter(|_| settings.steam_safe_mode) {
+                    arguments.extend(split_arguments(safe));
+                }
+                arguments.extend(split_arguments(&settings.engine_arguments));
             }
             arguments.extend(split_arguments(&settings.arguments));
             arguments.extend(page.map(|page| page.address().to_owned()));
@@ -562,6 +593,7 @@ mod tests {
             mono: None,
             upscaler: None,
             opengl: None,
+            compilers: None,
             box64ec: None,
             gpu_driver: Some(component(Kind::GpuDriver, "turnip", &[])),
             gpu: GpuFamily::Adreno8xx,
@@ -669,6 +701,20 @@ mod tests {
         assert_eq!(plan.environment["WINEFSYNC"], "1");
         settings.env.insert("WINEFSYNC".into(), "0".into());
         assert_eq!(launch(&settings, &dmc4()).environment["WINEFSYNC"], "0");
+    }
+
+    #[test]
+    fn steam_loads_its_own_library() {
+        let steam = Target::Steam {
+            big_picture: true,
+            app_id: None,
+            page: None,
+            safe_mode: None,
+        };
+        for target in [steam, dmc4()] {
+            let plan = launch(&Settings::default(), &target);
+            assert_eq!(plan.environment["PROTON_DISABLE_LSTEAMCLIENT"], "1");
+        }
     }
 
     #[test]
@@ -936,6 +982,48 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_with_slow_processors_prepares_shaders_with_fewer_threads() {
+        let mut stack = stack();
+        stack.compilers = Some(4);
+        let layout = Layout::new("/files", "/lib");
+        let prefix = layout.prefixes().join("dmc4");
+        let settings = Settings {
+            vram_limit_mb: 2048,
+            ..Default::default()
+        };
+        let plan = plan(&layout, &stack, &settings, &prefix, "dmc4", &dmc4());
+        assert_eq!(
+            plan.environment["DXVK_CONFIG"],
+            "dxvk.tilerMode = False;dxvk.numCompilerThreads = 4;dxgi.maxDeviceMemory=2048;d3d9.maxAvailableMemory=2048"
+        );
+    }
+
+    #[test]
+    fn what_the_engine_of_a_game_is_told_goes_to_the_game() {
+        let settings = Settings {
+            arguments: "-skipintro".into(),
+            engine_arguments: "-nohmd -nocrashreports".into(),
+            ..Default::default()
+        };
+        let own = launch(&settings, &dmc4()).arguments;
+        assert!(own.ends_with(&[
+            "-skipintro".into(),
+            "-nohmd".into(),
+            "-nocrashreports".into()
+        ]));
+        let steam = |app_id| Target::Steam {
+            big_picture: false,
+            app_id,
+            page: None,
+            safe_mode: None,
+        };
+        let game = launch(&settings, &steam(Some(7))).arguments;
+        assert!(game.contains(&"-nohmd".to_owned()));
+        let client = launch(&settings, &steam(None)).arguments;
+        assert!(!client.contains(&"-nohmd".to_owned()));
+    }
+
+    #[test]
     fn a_memory_ceiling_reaches_every_layer() {
         let settings = Settings {
             vram_limit_mb: 8192,
@@ -975,12 +1063,36 @@ mod tests {
                 big_picture: true,
                 app_id: Some(329050),
                 page: None,
+                safe_mode: None,
             },
         );
         assert_eq!(
             steam.arguments[2..],
             ["-no-cef-sandbox", "-gamepadui", "-applaunch", "329050"]
         );
+        let safe = Target::Steam {
+            big_picture: false,
+            app_id: Some(2358720),
+            page: None,
+            safe_mode: Some("-saferender".into()),
+        };
+        let mut settings = Settings::default();
+        let words = |settings: &Settings| launch(settings, &safe).arguments[3..].join(" ");
+        assert_eq!(words(&settings), "-applaunch 2358720");
+        settings.steam_safe_mode = true;
+        settings.arguments = "-novid".into();
+        assert_eq!(words(&settings), "-applaunch 2358720 -saferender -novid");
+        let mut fast = Settings {
+            translation_preset: TranslationPreset::Extreme,
+            fex: "own".into(),
+            ..settings
+        };
+        play_safe_if_asked(&mut fast, &safe);
+        assert_eq!(fast.translation_preset, TranslationPreset::Extreme);
+        let none = r#"{"type":"steam","big_picture":false,"app_id":10}"#;
+        play_safe_if_asked(&mut fast, &serde_json::from_str(none).unwrap());
+        assert_eq!(fast.translation_preset, TranslationPreset::Compatible);
+        assert_eq!((fast.fex.as_str(), fast.arguments.as_str()), ("", "-novid"));
         let asked = r#"{"type":"steam","big_picture":false,"page":"downloads"}"#;
         let downloads = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
         assert_eq!(

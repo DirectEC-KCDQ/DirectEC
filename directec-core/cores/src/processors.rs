@@ -20,6 +20,14 @@ pub fn speeds(folder: &Path) -> Vec<(usize, u64)> {
         .collect()
 }
 
+pub fn compilers(speeds: &[(usize, u64)]) -> Option<usize> {
+    const FEWEST: usize = 3;
+    let fastest = speeds.iter().map(|(_, speed)| *speed).max()?;
+    let fast = speeds.iter().filter(|(_, speed)| speed * 2 > fastest);
+    let count = fast.count();
+    (count < speeds.len()).then_some(count.max(FEWEST))
+}
+
 pub fn allowed(thread: i32) -> Option<Set> {
     unsafe {
         let mut set: libc::cpu_set_t = std::mem::zeroed();
@@ -55,6 +63,17 @@ mod tests {
         assert_eq!(allowed(0), Some(all));
         assert!(!allow(0, 0));
         assert_eq!(allowed(i32::MAX), None);
+    }
+
+    #[test]
+    fn shaders_leave_the_fast_processors_to_the_game() {
+        let count =
+            |speeds: &[u64]| compilers(&speeds.iter().copied().enumerate().collect::<Vec<_>>());
+        assert_eq!(count(&[325, 325, 325, 325, 870, 870, 870, 1024]), Some(4));
+        assert_eq!(count(&[280, 280, 820, 820, 820, 700, 700, 1024]), Some(6));
+        assert_eq!(count(&[762, 762, 762, 762, 762, 762, 1024, 1024]), None);
+        assert_eq!(count(&[300, 300, 300, 300, 300, 300, 1024, 1024]), Some(3));
+        assert_eq!(count(&[]), None);
     }
 
     #[test]

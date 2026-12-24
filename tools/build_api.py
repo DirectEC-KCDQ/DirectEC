@@ -38,6 +38,11 @@ PUBLISHERS = (
     "https://download.microsoft.com/download/",
     "https://download.visualstudio.microsoft.com/download/",
     "https://dl.winehq.org/wine/wine-mono/",
+    "https://github.com/microsoft/DirectXShaderCompiler/releases/download/",
+    "https://api.nuget.org/v3-flatcontainer/microsoft.",
+    "https://github.com/libsdl-org/",
+    "https://www.libsdl.org/release/",
+    "https://github.com/kcat/openal-soft/releases/download/",
     "https://github.com/optiscaler/OptiScaler/releases/download/",
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
