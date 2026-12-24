@@ -153,7 +153,7 @@ impl Links {
         shader: Option<(vk::ShaderStageFlags, Shader)>,
     ) -> bool {
         let mut code = [0x0723_0203, 0x0001_0000, 0, 0, 0];
-        let mut name = [0; 4];
+        let name;
         let mut stages = Vec::new();
         let mut module;
         let mut identifier;
