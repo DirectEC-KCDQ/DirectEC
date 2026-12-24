@@ -107,9 +107,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun Modifier.laid(shape: Shape): Modifier {
-    val shade = LocalLight.current.shade
+    val light = LocalLight.current
+    val shade = light.shade
     val color = MaterialTheme.colorScheme.surfaceContainer
-    val lifted = if (shade.alpha == 0f) this else shadow(8.dp, shape, ambientColor = shade.copy(alpha = 0.14f), spotColor = shade.copy(alpha = 0.14f))
+    if (light.cover < 1f) return background(color.copy(alpha = light.cover), shape)
+    val lifted = if (!light.isDay) this else shadow(8.dp, shape, ambientColor = shade.copy(alpha = 0.14f), spotColor = shade.copy(alpha = 0.14f))
     return lifted.background(color, shape)
 }
 
@@ -216,7 +218,7 @@ fun SwitchRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, help: S
 private fun Toggle(isOn: Boolean) {
     val colors = MaterialTheme.colorScheme
     val place by animateFloatAsState(if (isOn) 1f else 0f, label = "toggle")
-    val isDay = LocalLight.current.shade.alpha > 0f
+    val isDay = LocalLight.current.isDay
     val track = lerp(if (isDay) colors.outlineVariant else colors.surfaceContainerHighest, colors.primary, place)
     val thumb = lerp(if (isDay) Color.White else colors.onSurfaceVariant, Color.White, place)
     Canvas(Modifier.size(48.dp, 28.dp)) {
@@ -248,7 +250,7 @@ fun ProgressLine(share: Float?, modifier: Modifier = Modifier) {
 private const val RUNNER = 0.35f
 
 @Composable
-fun LinkRow(label: String, help: String, onClick: () -> Unit) {
+fun LinkRow(label: String, help: String, onClick: () -> Unit, picture: @Composable () -> Unit = {}) {
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier
@@ -263,6 +265,7 @@ fun LinkRow(label: String, help: String, onClick: () -> Unit) {
             Text(label, style = MaterialTheme.typography.titleMedium)
             Help(help)
         }
+        picture()
         Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

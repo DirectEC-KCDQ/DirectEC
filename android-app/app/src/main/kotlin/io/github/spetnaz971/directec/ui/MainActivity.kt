@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +66,7 @@ import io.github.spetnaz971.directec.core.phoneLocales
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Rotation
+import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.session.PlayGame
 import io.github.spetnaz971.directec.session.SessionLaunch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -142,9 +144,18 @@ fun App(model: AppModel, isCovered: Boolean = false) {
     }
     LaunchedEffect(notice) { if (notice != null) model.sounds.play(Sound.Alert) }
     val states = rememberSaveableStateHolder()
-    Ambient(model, screen)
-    CompositionLocalProvider(LocalTipAnchors provides anchors) {
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    val options by model.preferences.options.collectAsStateWithLifecycle()
+    val motion = remember { WallpaperMotion() }
+    val light = LocalLight.current
+    val isPlain = options.wallpaper == Wallpaper.Plain
+    if (isPlain) {
+        Ambient(model, screen)
+    } else {
+        WallpaperView(options.wallpaper, isMenuInFront(screen) || notice != null, options.movesWallpaper, motion)
+    }
+    val panes = if (isPlain) light else light.copy(cover = if (light.isDay) 0.82f else 0.80f)
+    CompositionLocalProvider(LocalTipAnchors provides anchors, LocalLight provides panes) {
+        BoxWithConstraints(Modifier.fillMaxSize().followed(motion).safeDrawingPadding()) {
             val isWide = maxWidth > maxHeight && maxWidth >= 600.dp
             states.SaveableStateProvider(screen.toString()) {
                 if (screen is Screen.Main) {
@@ -191,6 +202,7 @@ private fun Content(
         Screen.Device -> DeviceScreen(model)
         Screen.Storage -> StorageScreen(model)
         Screen.Feedback -> FeedbackScreen(model)
+        Screen.Personalize -> PersonalizeScreen(model)
         Screen.Updates -> UpdatesScreen(model)
         is Screen.Legal -> LegalScreen(model, screen.text)
     }
@@ -207,6 +219,13 @@ private fun TabLabel(tab: Tab, isCurrent: Boolean) = Text(
     tab.label, maxLines = 1, softWrap = false, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
     autoSize = TextAutoSize.StepBased(9.sp, 12.sp, 0.5.sp),
 )
+
+@Composable
+private fun Modifier.barrier(): Modifier {
+    if (LocalLight.current.cover == 1f) return this
+    val color = MaterialTheme.colorScheme.background.copy(alpha = 0.86f)
+    return drawBehind { drawRect(color, size = size.copy(height = size.height * 2)) }
+}
 
 @Composable
 private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content: @Composable () -> Unit) {
@@ -236,7 +255,7 @@ private fun Tabs(current: Tab, isWide: Boolean, onSelect: (Tab) -> Unit, content
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f)) { content() }
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.surfaceContainerHigh))
-            NavigationBar(Modifier.tip(Tip.Navigate), containerColor = Color.Transparent) {
+            NavigationBar(Modifier.tip(Tip.Navigate).barrier(), containerColor = Color.Transparent) {
                 for (tab in Tab.entries) {
                     NavigationBarItem(
                         selected = tab == current,

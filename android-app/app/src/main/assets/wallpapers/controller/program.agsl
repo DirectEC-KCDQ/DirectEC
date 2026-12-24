@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+vec2 padH(vec2 p){
+  vec2 a = rot(.17) * (p - vec2(.325, -.215));
+  float dpad = smin(box(a, vec2(.225, .076), .030), box(a, vec2(.076, .225), .030), .030);
+  float rd = length(a);
+  float dDish = -.30 * smoothstep(.100, 0., rd);
+  vec2 bp = abs(rot(.17) * (p - vec2(.800, .050)));
+  float rb = min(length(bp - vec2(.158, 0.)), length(bp - vec2(0., .158)));
+  float four = rb - .084;
+  float td = clamp(rb / .064, 0., 1.);
+  float bDish = -.46 * (1. - td * td) * (1. - td * td);
+  float d = min(dpad, four);
+  float t = clamp(-d / .030, 0., 1.);
+  return vec2(d, sqrt(max(0., 1. - (1. - t) * (1. - t))) + (dpad < four ? dDish : bDish) * smoothstep(-.008, -.028, d));
+}
+vec3 controller(vec2 p){
+  vec2 q = p - .016 * M;
+  vec2 lamp = mix(vec2(.52, .40) + vec2(.50, .32) * M + vec2(.10 * sin(T * .23), .05 * cos(T * .31)), P.xy, clamp(P.z, 0., 1.));
+  float glow = bell((p - lamp) * vec2(.72, 1.), 2.8);
+  vec3 c = mix(BG_N + vec3(.58, .205, .040) * glow * .34, BG_D - vec3(0., .060, .115) * (1. - glow) * smoothstep(-.25, .75, p.x), D);
+  vec2 h0 = padH(q);
+  float d = h0.x;
+  float m = smoothstep(.0020, -.0020, d);
+  vec2 toL = lamp - q;
+  float far = length(toL);
+  vec2 away = -toL / max(far, .001);
+  float fall = smoothstep(.080, -.030, padH(q - away * (.022 + .030 * min(far, 1.))).x);
+  float ao = exp(-42. * max(0., d));
+  c *= mix(vec3(1. - .66 * fall) * (1. - .45 * ao), 1. - fall * vec3(.040, .105, .165) - ao * vec3(.030, .080, .125), D);
+  vec2 e = vec2(.0030, 0.);
+  vec2 s = vec2(padH(q + e.xy).y - h0.y, padH(q + e.yx).y - h0.y) / .0030 * .030;
+  vec3 n = normalize(vec3(-s, 1.));
+  vec3 l = normalize(vec3(toL, .36));
+  float dif = max(0., dot(n, l));
+  float wrap = clamp((dot(n, l) + .25) / 1.25, 0., 1.);
+  float hd = max(0., dot(n, normalize(l + vec3(0., 0., 1.))));
+  float s2 = hd * hd, s4 = s2 * s2, s8 = s4 * s4, s16 = s8 * s8;
+  float near = bell(q - lamp, 1.7);
+  float slope = 1. - n.z;
+  vec3 night = vec3(.060, .053, .051) + vec3(.150, .092, .062) * wrap * wrap * (.45 + .75 * near)
+             + OR * (slope * dif * (.55 + 2.0 * near) + s16 * (.05 + .20 * near))
+             + CR * s16 * s16 * (.05 + .50 * near) * smoothstep(.01, .18, slope);
+  vec3 day = mix(vec3(.93, .775, .655), vec3(1., .985, .970), smoothstep(.12, .90, wrap)) - vec3(.02, .09, .15) * slope * (1. - dif) * .8 + vec3(1.) * s16 * .04;
+  return mix(c, mix(night, day, D), m);
+}
+half4 main(vec2 at) { return finish(controller(place(at)), at); }

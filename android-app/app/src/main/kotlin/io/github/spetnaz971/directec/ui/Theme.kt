@@ -87,7 +87,10 @@ data class Light(
     val glow: Color,
     val shade: Color,
     val chosen: Color,
-)
+    val cover: Float = 1f,
+) {
+    val isDay: Boolean get() = shade.alpha > 0f
+}
 
 val NightLight = Light(glow = Color(0x33FF6B0A), shade = Color.Transparent, chosen = Color(0xFF3A2212))
 
