@@ -1,8 +1,8 @@
 # Project status
 
 Append to the journal, never rewrite it. A line is only marked as working with the
-proof named next to it. "Tested" means automated tests; nothing has run on a phone
-yet. "The bench" is the user space of Android 16 on an ARM64 server, with Wine, FEX and a
+proof named next to it. "Tested" means automated tests; what ran on a phone, a Redmagic 11
+Pro, says so. "The bench" is the user space of Android 16 on an ARM64 server, with Wine, FEX and a
 software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 
 ## Components
@@ -30,7 +30,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | Windows modules on demand | tested on the bench | with every module chosen, a program for x86-64 loads 189 libraries of Microsoft and one for x86 loads 192, all of them; a shader is compiled, XAudio 2.7, XACT 2.10 and 3.7 are created. Pictures of the screens. No game tried yet |
 | Commands and places of the buttons of the screen | tested on a computer | unit tests of what each control sends: a command of the controller, a key, a click, or four keys for a stick; each control is placed freely, the arrows one by one if the player wants; pictures. Never used over a running game |
 | Animated emojis | tested on a computer | pictures of the screens; the animation itself not seen on a phone yet |
-| Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white; no figure read on a phone by DirectEC yet |
+| Figures over the game (HUD), heat guard | tested on a computer | unit tests of each reading and of each decision, pictures over black and white. Images a second, load and temperatures read on a Redmagic 11 Pro during a game; the three designs, the turn and the pinch were only seen on a computer |
 | Steady speed | tested on a computer | unit tests on a simulated phone that throttles: at least five sudden drops per hour alone, none with it; screen tests. Never tried on a phone |
 | `session` | tested on the bench | whole sessions with Wine; the output to a real Android screen only builds |
 | `saves` | tested | unit tests, including archives made to escape their folder; the test of links only runs on Linux |
@@ -41,11 +41,11 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | FSR in the place of DLSS | tested on the bench | a small Direct3D 12 program asks for DLSS on an ARM64 server with a software driver, started as the application does: FSR 3.1 gives 36.2 dB and the light model of FSR 4 gives 34.9 dB, where a stretched image gives 26.4 dB. Unit tests of the choices and of the files given back. No real game, no driver of a phone |
 | `bcn` | tested on the bench | textures BC1 to BC7 decoded by the GPU while the game copies them, for the drivers that do not read them. Compared with two real drivers, pixel by pixel: BC6 and BC7 are the same, BC1 to BC5 within 2 steps of 255 of Mesa. Programs for Direct3D 9, 11 and 12 draw a BC1 texture right on an ARM64 server through DXVK and VKD3D-Proton. Never seen on a Mali, nor with a game |
 | `pagefile` | tested on the bench | in `ntdll` (patch 16 of Wine). The 32 programs of the bench, for x86-64, give the same results with every big block in the file. The same with the file on a FAT32 disk, for x86-64 and x86. exFAT and full disks: only with the test of the patch. Neither the speed of a phone nor its storage was measured |
-| DirectEC Cores | in part | crate `cores`, always running, without a network (ADR 10). The Nano Engine works in the game: priorities of the threads whose role is known, time taken by the processor and by the graphics processor told to Android, with warnings before heavy work. The Pico Engine works in the session: holds the frequency of an Adreno when it is worth it. Unit tests with a fake Android and a fake graphics processor only: nothing was measured on a phone yet. Missing: lowering the quality by itself for Unity and Unreal Engine, the launcher of EA, a session of performance for the compositor |
+| DirectEC Cores | in part | crate `cores`, always running, without a network (ADR 10). The Nano Engine works in the game: priorities of the threads whose role is known, time taken by the processor and by the graphics processor told to Android, with warnings before heavy work. The Pico Engine works in the session: holds the frequency of an Adreno when it is worth it. Unit tests with a fake Android and a fake graphics processor. On a Redmagic 11 Pro, the choice of the variables is measured (journal, 2026-12-24); the frequency held by the Pico Engine is not effective during a game with Turnip V41, which stays between 282 and 500 MHz. Missing: lowering the quality by itself for Unity and Unreal Engine, the launcher of EA, a session of performance for the compositor |
 | `cores64` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account, even while this repository is private. Its example is checked by VERIFY and read by the tests of the application |
-| Wine | tested on the bench | Proton 11 with seventeen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
+| Wine | tested on the bench | Proton 11 with eighteen patches, built by `wine.yml`; starts the test programs of the bench. Hosted with its complete source code, and in the catalogue |
 | FEX | hosted | built by `fex.yml` from FEX 2612 with one patch: a division by zero raises its exception. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, up to its title screen |
 
@@ -109,8 +109,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 
 1. The settings that have no effect yet, then `cores64`
    (accepted only once it meets [CORES64.md](CORES64.md)).
-2. `DevilMayCry4SpecialEdition.exe` on the Redmagic 11 Pro, once the code is complete
-   and pushed.
+2. `DevilMayCry4SpecialEdition.exe` runs on the Redmagic 11 Pro. The fourth scene of its own
+   performance test does not reach 120 images a second yet.
+3. A Direct3D 11 game and a Direct3D 12 game on the same phone, then Steam.
 
 ## Journal
 
@@ -451,3 +452,26 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   jour ». No version was published yet: the installation was never seen on a phone.
 - 2026-12-24: the icon of a program fills its cover, on an enlarged copy of itself. A game without
   a cover shows the background it was shipped with, those of Unreal Engine and Unity included.
+- 2026-12-24: the main thread of some games waits with an endless loop of turns given up, which kept
+  a processor at its highest frequency. After 100 microseconds of it, Wine now sleeps 50
+  microseconds each time (patch 18, `DIRECTEC_REST=0` turns it off). In `proton-11.0-3-directec7`,
+  tried on a phone and not in the published catalogue yet.
+- 2026-12-24: recipes of shaders mixed the parts of two pipelines: 3,163 of 8,345 for one game. The
+  driver crashed on them and their preparation was given up. The recorder forgets a handle whose
+  pipeline cannot be kept, and the replayer refuses incoherent parts. Recipes recorded before
+  this must never be shared, and have to be cleared by hand on a phone that has some.
+- 2026-12-24: the whole performance test of Devil May Cry 4 Special Edition, Redmagic 11 Pro,
+  1280x720, averages of its scenes 1 to 4. Turnip V41 Patched with `directec5`: 95, 96, 95 and
+  71. WN-Turnip 1.19 with `directec7` and the preset « Extrême » of FEX: 149, 138, 175 and 87 in a run
+  made by hand. The two differ by more than the driver, so they do not rank the drivers.
+  WN-Turnip is offered in the catalogue as a choice, V41 remains the one used.
+- 2026-12-24: tried and removed: the two busiest threads of a game kept alone on the two fastest
+  processors. The threads that they start inherit those two processors for ever, compilers of
+  shaders included. Scenes 2 to 4 went down from 136, 168 and 84 to 106, 169 and 75.
+- 2026-12-24: where the time of the thread of DXVK goes during scene 4, from a profile: 71 % in x86
+  code translated by FEX, 18 % in Turnip, 5 % in `winevulkan`.
+- 2026-12-24: the screens have flat panels, one family of letters and one plain orange button each.
+  No button and no menu moved. The HUD has three designs with the same figures, turned by a
+  touch and resized by a pinch. Seen on pictures made on a computer, not checked on a phone yet.
+- 2026-12-24: the fonts Chakra Petch and Oxanium have no Cyrillic letters: in Russian, the HUD uses
+  the font of the phone.
