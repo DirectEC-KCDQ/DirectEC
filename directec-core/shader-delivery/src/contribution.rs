@@ -83,7 +83,7 @@ impl Description {
     fn check(&self) -> Result<()> {
         let bad = |reason: &str| Err(Error::BadArchive(reason.into()));
         if self.schema != SCHEMA {
-            return bad("made by another version of DirectEC");
+            return Err(Error::OtherVersion);
         }
         let is_app = ["steam-", "exe-"].iter().any(|kind| {
             let rest = self.game.app.strip_prefix(kind);
@@ -128,7 +128,7 @@ pub fn export(
         Err(Error::Busy) => None,
         editor => Some(editor?),
     };
-    for stack in library.stacks()? {
+    for stack in library.current(&[])? {
         let Some(device) = stack.device() else {
             continue;
         };
@@ -333,6 +333,37 @@ pub(crate) mod tests {
         drop(editor);
         assert_eq!(share().unwrap().pipelines, 2);
         assert!(!session.exists());
+    }
+
+    #[test]
+    fn only_what_the_present_translators_can_use_is_shared() {
+        let folder = tempfile::tempdir().unwrap();
+        let stacks = [
+            ("dxvk-2.4.1", 1),
+            ("dxvk-3.2.1", 3),
+            ("dxvk-2.7.1", 2),
+            ("vkd3d-3.2", 0),
+        ];
+        for (name, day) in stacks {
+            let stack = folder.path().join("shaders").join(name);
+            fs::create_dir_all(&stack).unwrap();
+            let device = stack.join("device.txt");
+            fs::write(&device, DEVICE).unwrap();
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(day * 86_400);
+            let file = File::options().write(true).open(&device).unwrap();
+            file.set_modified(time).unwrap();
+            archive(stack.join("recorded.1.foz"), [day as u32 + 1]);
+        }
+        let output = folder.path().join("a.zip");
+        let work = folder.path().join("work");
+        let library = Library::new(folder.path());
+        export(&library, "one", game(), "Android 16", &work, &output).unwrap();
+        let read = Contribution::open(&output, &folder.path().join("in")).unwrap();
+        let mut names: Vec<_> = (read.description.shares.iter())
+            .map(|share| share.stack.as_str())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["dxvk-3.2.1", "vkd3d-3.2"]);
     }
 
     #[test]

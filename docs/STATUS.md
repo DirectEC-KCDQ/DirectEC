@@ -585,3 +585,12 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   line waits after each one that is added, several can be pasted at once, a wrong one is explained, and one button removes all
   those that are marked. They were a single text whose next line nobody could guess.
 - 2026-12-24: this version of the application is 1.8.1, number chosen by the owner: 10801 for Android.
+- 2026-12-24: the first two contributions to Direct Shaders Delivery failed. The first had no file. The second had a good
+  one, which GitHub did not give to the workflow because this repository was private, and the answer accused the file.
+  It was also damaged by the export written over a longer one, corrected above. The library, its form and its
+  workflow are now those of DirectEC-API, which is public. The text around the file is free, a
+  missing or wrong file can be replaced in the same issue, and each refusal says its reason. Only the versions of
+  DXVK and VKD3D-Proton in use are exported. Tried in a container with the file of the second contribution: 2,906
+  pipelines accepted, 2,059 shaders valid, published at the third player. Problems told from the application go there too.
+- 2026-12-24: the switches of « Moteur PC » answer at once. They waited for the engine to work out the settings again, and
+  a second touch in that instant was lost: found by a test that failed once on a busy computer.
