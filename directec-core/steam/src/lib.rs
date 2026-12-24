@@ -5,7 +5,7 @@
 
 mod achievements;
 mod downloads;
-mod vdf;
+pub mod vdf;
 
 pub use achievements::{Achievement, Progress};
 pub use downloads::Speed;
@@ -19,6 +19,7 @@ use vdf::{Table, Value};
 const REDISTRIBUTABLES: u32 = 228_980;
 const FULLY_INSTALLED: u32 = 1 << 2;
 const LARGEST_FILE: u64 = 64 << 20;
+pub const COMPLETE: &str = "package/steam_client_win64.installed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -55,6 +56,7 @@ pub struct App {
     pub bytes: u64,
     pub bytes_to_download: u64,
     pub bytes_downloaded: u64,
+    pub build: u64,
     pub last_played: u64,
     pub cloud: Cloud,
     pub achievements: Option<Progress>,
@@ -62,6 +64,15 @@ pub struct App {
 
 pub struct Steam {
     root: PathBuf,
+    program: PathBuf,
+}
+
+pub fn program_in(root: &Path) -> Option<PathBuf> {
+    let is_program = |path: &PathBuf| {
+        let name = path.file_name().unwrap_or_default();
+        name.eq_ignore_ascii_case("steam.exe") && path.is_file()
+    };
+    children(root).find(is_program)
 }
 
 fn read(path: &Path) -> Option<Table> {
@@ -90,11 +101,16 @@ fn is_plain_name(name: &str) -> bool {
 impl Steam {
     pub fn open(root: impl Into<PathBuf>) -> Option<Self> {
         let root = root.into();
-        root.join("steam.exe").is_file().then_some(Self { root })
+        let program = program_in(&root)?;
+        Some(Self { root, program })
     }
 
-    pub fn program(&self) -> PathBuf {
-        self.root.join("steam.exe")
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.root.join(COMPLETE).is_file()
     }
 
     pub fn apps(&self, locate: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<App> {
@@ -198,6 +214,7 @@ fn read_app(steamapps: &Path, manifest: &Path) -> Option<App> {
         bytes: state.number("SizeOnDisk").unwrap_or(0),
         bytes_to_download: state.number("BytesToDownload").unwrap_or(0),
         bytes_downloaded: state.number("BytesDownloaded").unwrap_or(0),
+        build: state.number("buildid").unwrap_or(0),
         last_played: state.number("LastPlayed").unwrap_or(0),
         cloud: Cloud::Unknown,
         achievements: None,
@@ -328,7 +345,11 @@ mod tests {
             total: 3,
         };
         assert_eq!(steam.apps(&locate)[1].achievements, Some(expected));
+        assert!(!steam.is_complete());
         assert!(Steam::open(root.path()).is_none());
+        write(root.path().join("New/Steam.exe"), "");
+        let new = Steam::open(root.path().join("New")).unwrap();
+        assert_eq!(new.program(), root.path().join("New/Steam.exe"));
     }
 
     #[test]

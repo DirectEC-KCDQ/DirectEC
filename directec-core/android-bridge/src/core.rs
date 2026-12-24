@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::{doctor, shaders};
+use crate::{doctor, shaders, steam};
 use directec_auto_profiler::{
     find_background, find_cover, find_executables, icon, inspect, product_name, GameReport,
     Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
@@ -25,7 +25,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -174,10 +174,15 @@ pub fn check_page_file(settings: &mut Settings) {
 }
 
 #[derive(Default)]
-struct Job {
+pub(crate) struct Job {
     stage: Mutex<&'static str>,
-    bytes: AtomicU64,
-    is_cancelled: AtomicBool,
+    pub(crate) progress: directec_content::Progress,
+}
+
+impl Job {
+    pub(crate) fn show(&self, stage: &'static str) {
+        *lock(&self.stage) = stage;
+    }
 }
 
 pub struct Core {
@@ -185,13 +190,14 @@ pub struct Core {
     store: Store,
     profiles: ProfileDb,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
+    pub(crate) sign_in: steam::Waiting,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn read<T: DeserializeOwned>(request: &str) -> Result<T, Failure> {
+pub(crate) fn read<T: DeserializeOwned>(request: &str) -> Result<T, Failure> {
     serde_json::from_str(request).map_err(|error| Failure::new("bad-request", error))
 }
 
@@ -238,6 +244,7 @@ impl Core {
             store: Store::open(layout.components())?,
             profiles: ProfileDb::builtin()?,
             jobs: Mutex::default(),
+            sign_in: Mutex::default(),
             layout,
         })
     }
@@ -313,16 +320,19 @@ impl Core {
                 let JobName { job } = read(request)?;
                 let job = lock(&self.jobs).get(&job).cloned();
                 Ok(job.map_or(Value::Null, |job| {
+                    let progress = &job.progress;
+                    let is_checking = progress.is_checking.load(Ordering::Relaxed);
                     json!({
-                        "stage": *lock(&job.stage),
-                        "bytes": job.bytes.load(Ordering::Relaxed),
+                        "stage": if is_checking { "verifying" } else { *lock(&job.stage) },
+                        "bytes": progress.done.load(Ordering::Relaxed),
+                        "total": progress.total.load(Ordering::Relaxed),
                     })
                 }))
             }
             "jobs/cancel" => {
                 let JobName { job } = read(request)?;
                 if let Some(job) = lock(&self.jobs).get(&job) {
-                    job.is_cancelled.store(true, Ordering::Relaxed);
+                    job.progress.cancel();
                 }
                 Ok(Value::Null)
             }
@@ -467,13 +477,23 @@ impl Core {
             }
             #[cfg(target_os = "android")]
             "hardware/probe" => answer(crate::hardware::probe()),
-            _ => Err(Failure::new("unknown-method", method)),
+            _ => steam::dispatch(self, method, request)
+                .unwrap_or_else(|| Err(Failure::new("unknown-method", method))),
         }
     }
 
-    fn install(&self, request: Install) -> Result<Value, Failure> {
+    pub(crate) fn start_job(&self, name: &str) -> Arc<Job> {
         let job = Arc::new(Job::default());
-        lock(&self.jobs).insert(request.job.clone(), job.clone());
+        lock(&self.jobs).insert(name.to_owned(), job.clone());
+        job
+    }
+
+    pub(crate) fn end_job(&self, name: &str) {
+        lock(&self.jobs).remove(name);
+    }
+
+    fn install(&self, request: Install) -> Result<Value, Failure> {
+        let job = self.start_job(&request.job);
         let result = self.store.install(
             &InstallRequest {
                 archive: &request.archive,
@@ -483,18 +503,18 @@ impl Core {
                 kind_hint: request.kind,
             },
             &mut |progress| {
-                *lock(&job.stage) = match progress {
+                job.show(match progress {
                     Progress::Verifying => "verifying",
                     Progress::Unpacking { bytes } => {
-                        job.bytes.store(bytes, Ordering::Relaxed);
+                        job.progress.done.store(bytes, Ordering::Relaxed);
                         "unpacking"
                     }
                     Progress::Finishing => "finishing",
-                };
-                !job.is_cancelled.load(Ordering::Relaxed)
+                });
+                !job.progress.is_cancelled.load(Ordering::Relaxed)
             },
         );
-        lock(&self.jobs).remove(&request.job);
+        self.end_job(&request.job);
         answer(result?)
     }
 
@@ -517,7 +537,7 @@ impl Core {
         }))
     }
 
-    fn steam_folder(&self) -> PathBuf {
+    pub(crate) fn steam_folder(&self) -> PathBuf {
         let prefix = self.layout.prefixes().join(STEAM_PREFIX);
         prefix.join("drive_c/Program Files (x86)/Steam")
     }
@@ -532,7 +552,12 @@ impl Core {
             .iter()
             .map(|app| json!({ "app": app, "picture": steam.cover(app.id, STEAM_LANGUAGE) }))
             .collect();
-        json!({ "is_installed": true, "program": steam.program(), "apps": apps })
+        json!({
+            "is_installed": true,
+            "is_complete": steam.is_complete(),
+            "program": steam.program(),
+            "apps": apps,
+        })
     }
 
     fn epic_status(&self) -> Value {
@@ -976,6 +1001,7 @@ mod tests {
                     read::<TaskChoice>(&text).map(drop)
                 }
                 "tasks/list" | "hardware/probe" => Ok(()),
+                _ if steam::is_online(&method) => steam::understand(&method, &text),
                 _ => f.core.dispatch(&method, &text).map(drop),
             };
             if let Err(failure) = result {

@@ -432,7 +432,7 @@ fn target_arguments(
             app_id,
             page,
         } => {
-            arguments.push(STEAM.into());
+            arguments.extend([STEAM.into(), "-no-cef-sandbox".into()]);
             if *big_picture {
                 arguments.push("-gamepadui".into());
             }
@@ -977,10 +977,16 @@ mod tests {
                 page: None,
             },
         );
-        assert_eq!(steam.arguments[2..], ["-gamepadui", "-applaunch", "329050"]);
+        assert_eq!(
+            steam.arguments[2..],
+            ["-no-cef-sandbox", "-gamepadui", "-applaunch", "329050"]
+        );
         let asked = r#"{"type":"steam","big_picture":false,"page":"downloads"}"#;
         let downloads = launch(&Settings::default(), &serde_json::from_str(asked).unwrap());
-        assert_eq!(downloads.arguments[2..], ["steam://open/downloads"]);
+        assert_eq!(
+            downloads.arguments[2..],
+            ["-no-cef-sandbox", "steam://open/downloads"]
+        );
         let manager = launch(&Settings::default(), &Target::TaskManager);
         assert_eq!(manager.arguments[1..], ["taskmgr.exe"]);
         let exit = launch(&Settings::default(), &Target::SteamExit);
