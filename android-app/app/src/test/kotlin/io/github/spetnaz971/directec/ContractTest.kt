@@ -90,6 +90,7 @@ class ContractTest {
         { cancel("1") },
         { remove(json.decodeFromString<Component>("""{"id":"dxvk-3.2.1","kind":"dxvk","version":"3.2.1"}""")) },
         { executables("/games/dmc4") },
+        { installed("dmc4") },
         { inspect("/games/dmc4/a.exe") },
         { resolve(game, hardware, none) },
         { artwork("/games/dmc4", "a.exe", "/tmp/icon.png") },

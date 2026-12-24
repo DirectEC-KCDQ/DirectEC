@@ -67,7 +67,7 @@ fun AddGameScreen(model: AppModel) {
 private fun PickFolder(model: AppModel) {
     val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { it?.let(model::locate) }
     Panel(Modifier.fillMaxWidth(), tr("Dossier du jeu")) {
-        Text(tr("Choisis le dossier qui contient le fichier .exe et toutes les données du jeu."))
+        Text(tr("Choisis le dossier qui contient le fichier .exe ou .msi et toutes les données du jeu."))
         ActionButton(tr("Parcourir"), { picker.launch(null) }, Modifier.tip(Tip.Browse), isMain = true, icon = R.drawable.ic_folder)
     }
 }

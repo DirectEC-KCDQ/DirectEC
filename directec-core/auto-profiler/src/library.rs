@@ -29,6 +29,14 @@ const TOOLS: [&str; 18] = [
     "webhelper",
 ];
 
+const OF_WINDOWS: [&str; 5] = [
+    "common files",
+    "internet explorer",
+    "windows media player",
+    "windows nt",
+    "installshield installation information",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Executable {
     pub path: String,
@@ -37,6 +45,29 @@ pub struct Executable {
 }
 
 pub fn find_executables(folder: &Path) -> io::Result<Vec<Executable>> {
+    search(folder, MAX_DEPTH, &[".exe", ".msi"], |_| true)
+}
+
+pub fn find_installed(drive: &Path) -> io::Result<Vec<Executable>> {
+    search(drive, MAX_DEPTH + 3, &[".exe"], |path| {
+        let path = path.to_ascii_lowercase();
+        let mut names = path.split('/');
+        match (names.next(), names.next()) {
+            (Some("windows" | "programdata"), _) => false,
+            (Some("program files" | "program files (x86)"), Some(name)) => {
+                !OF_WINDOWS.contains(&name)
+            }
+            _ => !path.ends_with("/temp"),
+        }
+    })
+}
+
+fn search(
+    folder: &Path,
+    max_depth: usize,
+    endings: &[&str],
+    enters: impl Fn(&str) -> bool,
+) -> io::Result<Vec<Executable>> {
     let mut found = Vec::new();
     let mut entries = 0;
     let mut pending = vec![(folder.to_path_buf(), String::new(), 0)];
@@ -58,13 +89,14 @@ pub fn find_executables(folder: &Path) -> io::Result<Vec<Executable>> {
                 continue;
             };
             let path = format!("{prefix}{name}");
-            if kind.is_dir() && depth < MAX_DEPTH {
+            let lower = path.to_ascii_lowercase();
+            if kind.is_dir() && depth < max_depth && enters(&path) {
                 pending.push((entry.path(), format!("{path}/"), depth + 1));
-            } else if kind.is_file() && name.to_ascii_lowercase().ends_with(".exe") {
-                let lower = path.to_ascii_lowercase();
+            } else if kind.is_file() && endings.iter().any(|ending| lower.ends_with(ending)) {
                 found.push(Executable {
                     bytes: entry.metadata().map_or(0, |metadata| metadata.len()),
-                    is_tool: TOOLS.iter().any(|tool| lower.contains(tool)),
+                    is_tool: lower.ends_with(".msi")
+                        || TOOLS.iter().any(|tool| lower.contains(tool)),
                     path,
                 });
             }
@@ -113,5 +145,43 @@ mod tests {
         assert_eq!(found[0].bytes, 300);
         assert!(found[3].is_tool && !found[2].is_tool);
         assert!(find_executables(&folder.path().join("absent")).is_err());
+    }
+
+    #[test]
+    fn packages_are_installers_and_what_they_install_is_found() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |path: &str| {
+            let path = folder.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        };
+        write("Otter.MSI");
+        write("notes.txt");
+        let found = find_executables(folder.path()).unwrap();
+        assert_eq!((found.len(), found[0].path.as_str()), (1, "Otter.MSI"));
+        assert!(found[0].is_tool);
+
+        for path in [
+            "windows/notepad.exe",
+            "ProgramData/Package Cache/otter.exe",
+            "Program Files/Internet Explorer/iexplore.exe",
+            "Program Files (x86)/Common Files/helper.exe",
+            "users/steamuser/AppData/Local/Temp/otter.exe",
+            "Program Files/Otter/bin/Otter.exe",
+            "Program Files/Otter/unins000.exe",
+            "users/steamuser/AppData/Local/Programs/Heron/heron.exe",
+        ] {
+            write(&format!("c/{path}"));
+        }
+        let found = find_installed(&folder.path().join("c")).unwrap();
+        let paths: Vec<&str> = found.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "Program Files/Otter/bin/Otter.exe",
+                "users/steamuser/AppData/Local/Programs/Heron/heron.exe",
+                "Program Files/Otter/unins000.exe",
+            ]
+        );
     }
 }

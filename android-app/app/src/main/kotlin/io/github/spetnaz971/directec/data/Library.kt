@@ -32,6 +32,7 @@ data class Game(
     val impossibleAntiCheats: List<String> = emptyList(),
     val player: JsonObject = JsonObject(emptyMap()),
     val isCopied: Boolean = false,
+    val installer: String? = null,
     val lastPlayed: Long = 0,
     val playedSeconds: Long = 0,
     val cover: String? = null,
@@ -44,6 +45,10 @@ data class Game(
     val ownEpic: EpicInstall? = null,
 ) {
     val hasAntiCheat: Boolean get() = !(inspection["anti_cheats"] as? JsonArray).isNullOrEmpty()
+
+    val isInstaller: Boolean get() = !isFromStore && executable.substringAfterLast('/').lowercase().let { name ->
+        name.endsWith(".msi") || INSTALLERS.any { it in name }
+    }
 
     val isFromStore: Boolean get() = isFromSteam || isFromEpic
 
@@ -60,6 +65,8 @@ data class Game(
 
 @Serializable
 data class EpicGame(val id: String, val folder: String)
+
+private val INSTALLERS = listOf("setup", "install")
 
 const val STEAM_PREFIX = "steam"
 const val EPIC_PREFIX = "epic"

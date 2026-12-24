@@ -609,6 +609,34 @@ class ScreensTest {
     }
 
     @Test
+    fun `a package installs a program, which takes its place`() {
+        val core = FakeCore.ready()
+        val otter = dmc.copy(id = "otter", name = "Otter", folder = "/games/otter", executable = "Otter.msi", isCopied = true)
+        val model = show(core, Theme.Night, listOf(otter))
+        model.open(Screen.GamePage(otter.id))
+        waitFor("Installer")
+        compose.onAllNodes(hasText("Programme installé")).assertCountEquals(0)
+        core.installed = """{"folder":"/prefixes/otter/drive_c","executables":[
+            {"path":"Program Files/Otter/bin/Otter.exe","bytes":9000000,"is_tool":false},
+            {"path":"Program Files/Otter/unins000.exe","bytes":900000,"is_tool":true}]}"""
+        model.back()
+        waitUntil { compose.onAllNodes(hasText("Installer")).fetchSemanticsNodes().isEmpty() }
+        model.open(Screen.GamePage(otter.id))
+        waitFor("Programme installé")
+        picture("installed-program-night")
+        compose.onAllNodes(hasText("unins000.exe")).assertCountEquals(0)
+        compose.onNode(hasText("Choisir")).performClick()
+        waitUntil { model.library.games.value.single().executable == "bin/Otter.exe" }
+        val game = model.library.games.value.single()
+        assertEquals("/prefixes/otter/drive_c/Program Files/Otter", game.folder)
+        assertEquals("/games/otter", game.installer)
+        assertEquals("otter", game.prefix)
+        assertFalse(game.isCopied)
+        waitFor("Jouer")
+        compose.onAllNodes(hasText("Programme installé")).assertCountEquals(0)
+    }
+
+    @Test
     fun `variables are added one after the other and removed together`() {
         val model = show(FakeCore.ready(), Theme.Night, games)
         fun kept(key: String) = model.library.games.value.first { it.id == dmc.id }.player[key]?.toString()
@@ -1308,6 +1336,13 @@ class ScreensTest {
         waitUntil { launches.isNotEmpty() }
         assertEquals("extreme", core.steamSpeed)
         assertEquals("downloads", launches.single().request.target["page"]?.jsonPrimitive?.content)
+        scrollTo("Résolution vue par les jeux lancés depuis Big Picture. Une valeur plus basse allège le GPU.")
+        click("720p")
+        picture("steam-resolution-night")
+        launches.clear()
+        model.openSteam(true) { launches += it }
+        waitUntil { launches.isNotEmpty() }
+        assertEquals("720", launches.single().request.settings["height"]?.jsonPrimitive?.content)
 
         core.achievements = """{"changed":5,"achievements":[
             {"id":"A","name":"Chasseur de démons","description":"Terminer la mission 1.","is_hidden":false,"is_unlocked":true,"unlocked_at":1735277857},
@@ -1385,6 +1420,24 @@ class ScreensTest {
         core.epic = """{"is_installed":true,"program":"/epic/EpicGamesLauncher.exe","apps":[]}"""
         model.refreshEpic()
         waitUntil { model.library.games.value.isEmpty() }
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the player may sign in to Epic with a browser`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.EpicSignIn)
+        waitFor("www.epicgames.com")
+        compose.onNode(hasText("Navigateur")).performClick()
+        waitFor("dernière page")
+        compose.onAllNodes(hasText("www.epicgames.com")).assertCountEquals(0)
+        type("Bonjour")
+        waitFor("ne contient pas de code")
+        type("""{"authorizationCode":"0123456789abcdef0123456789abcdef","sid":null}""")
+        picture("epic-browser-night")
+        click("Se connecter")
+        waitUntil { model.epicAccount.state.value == SignIn.In("Otter") }
+        assertTrue(Screen.EpicSignIn !in model.screens.value)
     }
 
     @Test

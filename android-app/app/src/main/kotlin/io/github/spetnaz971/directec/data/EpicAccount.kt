@@ -52,6 +52,12 @@ fun epicCodeOf(text: String): String? = try {
     null
 }
 
+private val CODE_IN_PAGE = Regex("\"authorizationCode\"\\s*:\\s*\"(\\w+)\"")
+private val CODE_ALONE = Regex("\\w{20,}")
+
+fun pastedEpicCode(text: String): String? =
+    CODE_IN_PAGE.find(text)?.groupValues?.get(1) ?: text.trim().trim('"').takeIf(CODE_ALONE::matches)
+
 suspend fun Vault.epicPlayer(): EpicSession? = read(SECRET)?.let { decoded<EpicSession>(it) }
 
 private inline fun <reified T> decoded(text: String): T? = try {

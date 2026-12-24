@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::pe::{Arch, PeError, PeInfo};
+use crate::pe::{is_installer_package, Arch, PeError, PeInfo};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -183,7 +183,10 @@ pub fn anti_cheats_in(root: &Path) -> Option<BTreeSet<AntiCheat>> {
 }
 
 pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
-    let pe = PeInfo::read(executable)?;
+    let pe = match PeInfo::read(executable) {
+        Err(PeError::NotPe) if is_installer_package(executable)? => PeInfo::of_windows_installer(),
+        other => other?,
+    };
     let name = executable
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
@@ -533,6 +536,25 @@ mod tests {
         assert_eq!(needed, ["sdl2", "xgameruntime"]);
         assert!(report.libraries.contains("sdl2.dll"));
         assert!(!report.libraries.contains("libogg_64.dll"));
+    }
+
+    #[test]
+    fn a_package_of_windows_installer_can_be_started() {
+        let mut package = vec![0; 600];
+        package[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+        let dir = folder(&[
+            ("EpicInstaller.msi", &package),
+            ("letter.doc", &package),
+            ("false.msi", b"hello"),
+        ]);
+        let report = inspect(&dir.path().join("EpicInstaller.msi")).unwrap();
+        assert!(!report.is_32bit());
+        assert_eq!(report.main_api(), None);
+        assert_eq!(report.fingerprint.len(), 24);
+        for name in ["letter.doc", "false.msi"] {
+            let error = inspect(&dir.path().join(name)).unwrap_err();
+            assert!(matches!(error, PeError::NotPe), "{name}: {error}");
+        }
     }
 
     #[test]

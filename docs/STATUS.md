@@ -667,3 +667,18 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-24: during that test, a controller nobody touched took up to 0.8 of a processor: its sticks tremble by 0.05 %, hundreds
   of times a second, and each time wakes Windows, the client of Steam and the game. Movements under 0.2 % are no longer sent,
   except at the middle and at the ends. Unit tests; the gain is not measured on the phone yet.
+- 2026-12-24, 20:20: the player reached 55 images per second, steady, in the same benchmark on a Snapdragon 8 Elite, at 720p, with another
+  application. That is the mark to beat. Ours is known at 2688x1216 only, with nearly four times as many pixels: nothing can be compared yet.
+  Games started from Big Picture now see 1080, 900 or 720 lines if the player asks for it in « Boutiques »; not tried on the phone.
+- 2026-12-24: leaving Big Picture opened the desktop window of Steam and its shop, 2 GB of memory. DirectEC now closes the client when Big
+  Picture is left and no game runs. Tested on Linux with a client made for it; not tried on the phone.
+- 2026-12-24: DirectEC Cores told Android that the processor had been working while it was waiting for the graphics processor, in
+  every version until now. Both are told apart after thirty images in a row. Unit tests; neither the heat nor the speed is measured yet.
+- 2026-12-24, 20:27: the page of Microsoft for a lost password stayed blank in the sign-in to Epic Games. Measured on the phone: the page was
+  told that its window had no height, and was one pixel high. The view now has the size of its place; not seen on the phone yet.
+  The player may also sign in with their own browser, and paste what the last page says.
+- 2026-12-24: the launcher of Epic Games never installed on the phone: its package was received, then refused as « not a program », since
+  DirectEC only knew `.exe` files. Packages of Windows Installer now go to `msiexec`. The same package installs to its end in the
+  Wine 10 of a computer, with the options of DirectEC; not tried on the phone yet.
+- 2026-12-24: any `.msi` can be added like a game. After it, the page of the game lists what it installed, and the player chooses what
+  « Jouer » starts. Tests of the core and of the screens; no real package was installed on the phone.

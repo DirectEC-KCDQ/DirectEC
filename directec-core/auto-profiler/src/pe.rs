@@ -199,9 +199,33 @@ pub fn is_arm64ec(path: &Path) -> Result<bool, PeError> {
     Ok(headers.arch == Arch::X64 && sections.any(|s| &s.name == b".a64xrm\0"))
 }
 
+pub fn is_installer_package(path: &Path) -> std::io::Result<bool> {
+    const COMPOUND_FILE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    let mut magic = Vec::with_capacity(COMPOUND_FILE.len());
+    File::open(path)?.take(8).read_to_end(&mut magic)?;
+    let is_named = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("msi"));
+    Ok(is_named && magic == COMPOUND_FILE)
+}
+
 impl PeInfo {
     pub fn read(path: &Path) -> Result<Self, PeError> {
         Self::parse(File::open(path)?)
+    }
+
+    pub(crate) fn of_windows_installer() -> Self {
+        Self {
+            arch: Arch::X64,
+            console: false,
+            dll: false,
+            dotnet: false,
+            large_address_aware: true,
+            timestamp: 0,
+            size_of_image: 0,
+            imports: Vec::new(),
+            steam_drm: false,
+        }
     }
 
     pub fn parse(file: impl Read + Seek) -> Result<Self, PeError> {

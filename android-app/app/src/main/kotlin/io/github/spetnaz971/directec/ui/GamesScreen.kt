@@ -107,7 +107,7 @@ private fun isLyingDown() = LocalConfiguration.current.orientation == Configurat
 @Composable
 private fun Welcome() = Panel(Modifier.fillMaxWidth(), tr("Bienvenue")) {
     Text(tr("Ajoute le dossier d'un jeu Windows. DirectEC le configure automatiquement."))
-    Help(tr("Tout dossier contenant un fichier .exe et ses données. Sans compte ni publicité."))
+    Help(tr("Tout dossier contenant un fichier .exe ou .msi et ses données. Sans compte ni publicité."))
 }
 
 @Composable

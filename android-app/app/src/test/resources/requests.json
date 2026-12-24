@@ -177,6 +177,9 @@
  "games/inspect": {
   "path": "/games/dmc4/a.exe"
  },
+ "games/installed": {
+  "prefix": "dmc4"
+ },
  "games/resolve": {
   "game": {
    "executable": "a.exe",

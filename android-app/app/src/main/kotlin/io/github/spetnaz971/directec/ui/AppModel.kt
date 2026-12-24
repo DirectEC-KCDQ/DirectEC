@@ -25,6 +25,7 @@ import io.github.spetnaz971.directec.core.EpicStatus
 import io.github.spetnaz971.directec.core.Executable
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Hardware
+import io.github.spetnaz971.directec.core.Installed
 import io.github.spetnaz971.directec.core.NativeBackend
 import io.github.spetnaz971.directec.core.Probe
 import io.github.spetnaz971.directec.core.Remedy
@@ -398,7 +399,7 @@ class AppModel @JvmOverloads constructor(
         try {
             val executables = core.executables(folder.path)
             if (executables.isEmpty()) {
-                mutableNotice.value = Notice(tr("Aucun jeu trouvé"), tr("Ce dossier ne contient aucun fichier .exe."))
+                mutableNotice.value = Notice(tr("Aucun jeu trouvé"), tr("Ce dossier ne contient aucun fichier .exe ou .msi."))
                 mutableImport.value = Import.Picking
             } else {
                 mutableImport.value = Import.Choosing(folder, isCopied, executables)
@@ -430,6 +431,40 @@ class AppModel @JvmOverloads constructor(
         back()
         open(Screen.GamePage(game.id))
         shelf.dress(game)
+    }
+
+    suspend fun installedBy(game: Game): Installed? = try {
+        val found = core.installed(game.prefix)
+        found.copy(executables = found.executables.filter { !it.isTool }.ifEmpty { found.executables })
+            .takeIf { it.executables.isNotEmpty() }
+    } catch (_: CoreException) {
+        null
+    }
+
+    fun useInstalled(game: Game, installed: Installed, executable: Executable) = attempt(tr("Jeu non ajouté")) {
+        val names = executable.path.split('/')
+        val depth = if (names.size > 3 && names[0].startsWith("Program Files")) 2 else names.size - 1
+        val folder = (listOf(installed.folder) + names.take(depth)).joinToString("/")
+        val path = names.drop(depth).joinToString("/")
+        val inspection = core.inspect("$folder/$path")
+        core.clearCache(game.prefix, game.fingerprint)
+        val name = shelf.nameOf(folder, path) ?: readableName(path)
+        library.update(game.id) {
+            it.copy(
+                name = name,
+                folder = folder,
+                executable = path,
+                fingerprint = inspection.game.getValue("fingerprint").jsonPrimitive.content,
+                inspection = inspection.game,
+                is32Bit = inspection.is32Bit,
+                api = inspection.mainApi,
+                impossibleAntiCheats = inspection.impossibleAntiCheats,
+                isCopied = false,
+                installer = game.folder.takeIf { game.isCopied },
+                isCoverSearched = false,
+            )
+        }
+        library.games.value.find { it.id == game.id }?.let { shelf.dress(it) }
     }
 
     private val presets = viewModelScope.async(start = CoroutineStart.LAZY) { core.translationPresets() }
@@ -471,9 +506,9 @@ class AppModel @JvmOverloads constructor(
         library.remove(game.id)
         game.cover?.let { covers.remove(it) }
         core.forget(game.prefix, game.fingerprint)
-        if (game.isCopied) {
+        for (copy in listOfNotNull(game.folder.takeIf { game.isCopied }, game.installer)) {
             withContext(Dispatchers.IO) {
-                if (!File(game.folder).deleteRecursively()) throw IOException("cannot delete ${game.folder}")
+                if (!File(copy).deleteRecursively()) throw IOException("cannot delete $copy")
             }
         }
     }
@@ -687,8 +722,11 @@ class AppModel @JvmOverloads constructor(
             put("page", page)
         }
         prepareSteam()
-        val isExtreme = preferences.options.value.steamSpeed == SteamSpeed.Extreme
-        val choices = if (isExtreme) mapOf("power_mode" to JsonPrimitive("performance")) else emptyMap()
+        val options = preferences.options.value
+        val choices = buildMap {
+            if (options.steamSpeed == SteamSpeed.Extreme) put("power_mode", JsonPrimitive("performance"))
+            if (isBigPicture) put("height", JsonPrimitive(options.bigPictureLines))
+        }
         startClient(STEAM_CLIENT, STEAM_PREFIX, "Steam", target, program, choices, start)
     }
 

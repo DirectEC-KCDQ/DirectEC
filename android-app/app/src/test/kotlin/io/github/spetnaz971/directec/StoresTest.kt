@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec
 
 import android.app.Application
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
@@ -27,7 +28,9 @@ import io.github.spetnaz971.directec.data.SteamAccount
 import io.github.spetnaz971.directec.data.Vault
 import io.github.spetnaz971.directec.data.epicCodeOf
 import io.github.spetnaz971.directec.data.isEndOfEpicSignIn
+import io.github.spetnaz971.directec.data.pastedEpicCode
 import io.github.spetnaz971.directec.session.complete
+import io.github.spetnaz971.directec.ui.pageOf
 import java.io.File
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineScope
@@ -235,6 +238,24 @@ class StoresTest {
         assertEquals("0123abcd", epicCodeOf(given("""{"redirectUrl":"https://localhost/","authorizationCode":"0123abcd","sid":null}""")))
         for (text in listOf("""{"authorizationCode":null}""", """{"authorizationCode":""}""", "{}", "[]", "Sorry")) assertNull(text, epicCodeOf(given(text)))
         assertNull(epicCodeOf("null"))
+    }
+
+    @Test
+    fun `the code may come from a browser`() {
+        val code = "0123456789abcdef0123456789abcdef"
+        for (text in listOf(
+            """{"warning":"Do not share it","redirectUrl":"https://localhost/","authorizationCode":"$code","sid":null}""",
+            "{\n  \"authorizationCode\" : \"$code\"\n}", " $code\n", "\"$code\"",
+        )) assertEquals(text, code, pastedEpicCode(text))
+        for (text in listOf("", "hello", """{"authorizationCode":null}""", EPIC_SIGN_IN, "$code $code")) assertNull(text, pastedEpicCode(text))
+    }
+
+    @Test
+    fun `the page of Epic knows the height of its window`() {
+        val page = pageOf(ApplicationProvider.getApplicationContext(), {}, {}, {})
+        assertEquals(MATCH_PARENT, page.layoutParams.width)
+        assertEquals(MATCH_PARENT, page.layoutParams.height)
+        page.destroy()
     }
 
     @Test

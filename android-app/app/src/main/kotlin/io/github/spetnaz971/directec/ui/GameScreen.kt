@@ -26,20 +26,25 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Installed
 import io.github.spetnaz971.directec.core.Resolved
 import io.github.spetnaz971.directec.core.Usage
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.powerEffects
 import io.github.spetnaz971.directec.data.powerModes
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -116,8 +121,9 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
         }
     }
     if (resolved != null) MissingModules(model, game, resolved)
+    if (game.isInstaller) InstalledPrograms(model, game)
     ActionButton(
-        tr("Jouer"),
+        if (game.isInstaller) tr("Installer") else tr("Jouer"),
         { play(game) },
         Modifier.fillMaxWidth().heightIn(min = 72.dp).tip(Tip.Play),
         isMain = true,
@@ -140,6 +146,29 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     }
     ShadersPanel(model, game)
     Management(model, game)
+}
+
+@Composable
+private fun InstalledPrograms(model: AppModel, game: Game) {
+    val scope = rememberCoroutineScope()
+    var installed by remember(game.id) { mutableStateOf<Installed?>(null) }
+    LifecycleResumeEffect(game.id) {
+        val search = scope.launch { installed = model.installedBy(game) }
+        onPauseOrDispose { search.cancel() }
+    }
+    val found = installed ?: return
+    Panel(Modifier.fillMaxWidth(), tr("Programme installé")) {
+        Help(tr("Choisis celui que « Jouer » lancera."))
+        Ruled(found.executables) { executable ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(executable.path.substringAfterLast('/'), style = MaterialTheme.typography.titleMedium)
+                    Help(executable.path.substringBeforeLast('/', ""))
+                }
+                ActionButton(tr("Choisir"), { model.useInstalled(game, found, executable) })
+            }
+        }
+    }
 }
 
 @Composable

@@ -33,6 +33,9 @@ data class Executable(
 )
 
 @Serializable
+data class Installed(val folder: String, val executables: List<Executable>)
+
+@Serializable
 data class Inspection(
     val game: JsonObject,
     @SerialName("is_32bit") val is32Bit: Boolean,

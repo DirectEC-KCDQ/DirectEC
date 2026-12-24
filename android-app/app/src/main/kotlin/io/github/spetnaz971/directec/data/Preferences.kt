@@ -75,6 +75,7 @@ data class Options(
     val playsDownloadSound: Boolean = true,
     val timbre: Timbre = Timbre.Crystal,
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
+    val bigPictureLines: Int = 0,
     val announcesAchievements: Boolean = true,
     val staysCurrent: Boolean = true,
     val warnsOfProblems: Boolean = true,
@@ -111,6 +112,7 @@ class Preferences(context: Context) {
             putBoolean("download-sound", options.playsDownloadSound)
             putString("timbre", options.timbre.name)
             putString("steam-speed", options.steamSpeed.name)
+            putInt("big-picture-lines", options.bigPictureLines)
             putBoolean("achievements", options.announcesAchievements)
             putBoolean("automatic-updates", options.staysCurrent)
             putBoolean("problem-alerts", options.warnsOfProblems)
@@ -138,6 +140,7 @@ class Preferences(context: Context) {
             playsPadSounds = store.getBoolean("pad-sounds", default.playsPadSounds),
             playsDownloadSound = store.getBoolean("download-sound", default.playsDownloadSound),
             timbre = Timbre.entries.find { it.name == store.getString("timbre", null) } ?: default.timbre,
+            bigPictureLines = store.getInt("big-picture-lines", default.bigPictureLines),
             steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
             announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
             staysCurrent = store.getBoolean("automatic-updates", default.staysCurrent),

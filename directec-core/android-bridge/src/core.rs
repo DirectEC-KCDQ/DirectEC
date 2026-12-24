@@ -3,8 +3,8 @@
 
 use crate::{doctor, epic, shaders, steam};
 use directec_auto_profiler::{
-    find_background, find_cover, find_executables, icon, inspect, product_name, GameReport,
-    Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
+    find_background, find_cover, find_executables, find_installed, icon, inspect, product_name,
+    GameReport, Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
 };
 use directec_components::{
     Component, Error as ComponentError, InstallRequest, Kind, Progress, Store,
@@ -307,6 +307,11 @@ impl Core {
             player: Map<String, Value>,
         }
         #[derive(Deserialize)]
+        struct InPrefix {
+            prefix: String,
+        }
+
+        #[derive(Deserialize)]
         struct Data {
             prefix: String,
             fingerprint: String,
@@ -362,6 +367,16 @@ impl Core {
             "games/find" => {
                 let Location { path } = read(request)?;
                 answer(find_executables(&path)?)
+            }
+            "games/installed" => {
+                let place: InPrefix = read(request)?;
+                let prefix = self.layout.prefixes().join(check_name(&place.prefix)?);
+                let drive = prefix.join("drive_c");
+                let executables = match find_installed(&drive) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                    found => found?,
+                };
+                Ok(json!({ "folder": drive, "executables": executables }))
             }
             "games/inspect" => {
                 let Location { path } = read(request)?;
@@ -682,10 +697,14 @@ pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
         let scaled = (full * scale / 100) & !1;
         i32::try_from(scaled.clamp(320, 7680)).unwrap_or(1920)
     };
-    (
-        length(settings.width, panel.0),
-        length(settings.height, panel.1),
-    )
+    let width = match (settings.width, settings.height) {
+        (0, lines) if lines > 0 && panel.1 > 0 => {
+            let width = i64::from(panel.0) * i64::from(lines) / i64::from(panel.1);
+            u32::try_from(width).unwrap_or(0)
+        }
+        (width, _) => width,
+    };
+    (length(width, panel.0), length(settings.height, panel.1))
 }
 
 #[derive(Deserialize)]
@@ -1265,6 +1284,8 @@ mod tests {
         settings.render_scale = 100;
         (settings.width, settings.height) = (1280, 720);
         assert_eq!(monitor_size(&settings, panel), (1280, 720));
+        settings.width = 0;
+        assert_eq!(monitor_size(&settings, (2688, 1216)), (1590, 720));
         assert_eq!(monitor_size(&Settings::default(), (0, 0)), (320, 320));
     }
 

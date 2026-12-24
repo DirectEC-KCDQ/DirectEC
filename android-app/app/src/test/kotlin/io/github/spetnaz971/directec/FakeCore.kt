@@ -22,6 +22,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
 
     var picture: File? = null
+    var installed = """{"folder":"/prefixes/otter/drive_c","executables":[]}"""
     var steam = """{"is_installed":false,"apps":[]}"""
     var epic = """{"is_installed":false,"apps":[]}"""
     var epicGames = "[]"
@@ -155,6 +156,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
             """[{"path":"DevilMayCry4SpecialEdition.exe","bytes":28311552,"is_tool":false},
                 {"path":"_CommonRedist/vcredist_x86.exe","bytes":6500000,"is_tool":true}]""",
         )
+        "games/installed" -> parse(installed)
         "games/inspect" -> parse(
             """{"is_32bit":true,"main_api":"d3d11","impossible_anti_cheats":[],
                 "game":{"fingerprint":"0123456789abcdef"}}""",

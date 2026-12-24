@@ -49,10 +49,11 @@ class SetupTest {
 
     @Test
     fun `the choices about Steam are kept`() {
-        Preferences(application).change { it.copy(steamSpeed = SteamSpeed.Extreme, announcesAchievements = false) }
+        Preferences(application).change { it.copy(steamSpeed = SteamSpeed.Extreme, announcesAchievements = false, bigPictureLines = 720) }
         val kept = Preferences(application).options.value
         assertEquals(SteamSpeed.Extreme, kept.steamSpeed)
         assertFalse(kept.announcesAchievements)
+        assertEquals(720, kept.bigPictureLines)
     }
 
     @Test

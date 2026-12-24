@@ -116,6 +116,8 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun executables(folder: String): List<Executable> = ask("games/find") { put("path", folder) }
 
+    suspend fun installed(prefix: String): Installed = ask("games/installed") { put("prefix", prefix) }
+
     suspend fun inspect(executable: String): Inspection = ask("games/inspect") { put("path", executable) }
 
     suspend fun resolve(game: JsonObject, hardware: Hardware, player: JsonObject): Resolved = ask("games/resolve") {

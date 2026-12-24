@@ -84,7 +84,6 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
                         DownloadActions(model, it)
                     }
                 }
-                Help(tr("Au premier lancement, Steam demande aussi ta connexion dans sa fenêtre."))
             }
         }
         if (status.isInstalled) item { SteamOptions(model) }
@@ -93,6 +92,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
             val app = entry.app
             SteamRow(model, entry, games.find { it.isFromSteam && it.steamApp == app.id }, owned.find { it.id == app.id }, byKey[steamKey(app.id)])
         }
+        if (status.isInstalled) item { BigPictureOptions(model) }
         item(key = "account") { SteamAccountPanel(model) }
         val present = status.apps.map { it.app.id }.toSet()
         val others = owned.filter { it.id !in present && it.folder.isNotEmpty() }
@@ -116,6 +116,18 @@ private fun SteamOptions(model: AppModel) {
             { isOn -> model.preferences.change { it.copy(announcesAchievements = isOn) } },
             tr("Pendant la partie, pour les jeux lancés depuis DirectEC."),
         )
+    }
+}
+
+@Composable
+private fun BigPictureOptions(model: AppModel) {
+    val options by model.preferences.options.collectAsStateWithLifecycle()
+    Panel(Modifier.fillMaxWidth(), "Big Picture") {
+        Choice(
+            listOf(0 to tr("Écran"), 1080 to "1080p", 900 to "900p", 720 to "720p"), options.bigPictureLines,
+            { lines -> model.preferences.change { it.copy(bigPictureLines = lines) } },
+        )
+        Help(tr("Résolution vue par les jeux lancés depuis Big Picture. Une valeur plus basse allège le GPU."))
     }
 }
 

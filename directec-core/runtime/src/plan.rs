@@ -450,6 +450,10 @@ pub fn steam_words<'a>(safe_mode: Option<&'a str>, settings: &'a Settings) -> Ve
     words.filter(|words| !words.trim().is_empty()).collect()
 }
 
+fn is_package(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".msi")
+}
+
 fn target_arguments(
     target: &Target,
     settings: &Settings,
@@ -460,6 +464,9 @@ fn target_arguments(
     match target {
         Target::Program { folder, executable } => {
             let relative = executable.replace('/', "\\");
+            if is_package(&relative) {
+                arguments.extend(["msiexec".into(), "/i".into()]);
+            }
             arguments.push(format!("G:\\{}", relative.trim_start_matches('\\')));
             arguments.extend(split_arguments(&settings.arguments));
             arguments.extend(split_arguments(&settings.engine_arguments));
@@ -474,7 +481,7 @@ fn target_arguments(
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if name.to_ascii_lowercase().ends_with(".msi") {
+            if is_package(&name) {
                 arguments.extend(["msiexec".into(), "/i".into()]);
             }
             arguments.push(format!("G:\\{name}"));
@@ -1110,6 +1117,17 @@ mod tests {
             },
         );
         assert_eq!(msi.arguments[1..], ["msiexec", "/i", "G:\\setup.MSI"]);
+        let imported = launch(
+            &Settings::default(),
+            &Target::Program {
+                folder: "/games/otter".into(),
+                executable: "disk 1/Otter.msi".into(),
+            },
+        );
+        assert_eq!(
+            imported.arguments[1..],
+            ["msiexec", "/i", "G:\\disk 1\\Otter.msi"]
+        );
         let steam = launch(
             &Settings::default(),
             &Target::Steam {

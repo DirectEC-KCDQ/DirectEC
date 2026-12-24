@@ -45,6 +45,10 @@ and the menus are three processes, and Android only lets a process speak of its 
   by itself if DirectEC dies.
 - **The variables of the graphics libraries depend on the phone**, in one table grouped by library.
   Those of the player win.
+- **Only work is told as work.** When thirty images in a row are handed over while the graphics
+  processor still draws the one before, the game waits for it. Android is then told the time its
+  threads really worked, and aims at the pace of the graphics processor, a tenth slower. The first
+  image that does not wait ends it.
 - **Nothing needs root** (ADR 7): after five refusals in a row, the frequency is left to the phone.
 - **The log of the session says what works**: whether Android follows the threads of the game, and
   whether the graphics processor is held.

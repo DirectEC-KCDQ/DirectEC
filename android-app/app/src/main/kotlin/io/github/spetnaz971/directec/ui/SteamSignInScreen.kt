@@ -109,7 +109,7 @@ private fun ByApplication(model: AppModel, state: SignIn, side: Dp, modifier: Mo
         if (isMissing) Help(tr("L'application Steam n'est pas installée sur ce téléphone."))
     }
 
-private fun Context.show(address: String): Boolean = try {
+internal fun Context.show(address: String): Boolean = try {
     startActivity(Intent(Intent.ACTION_VIEW, address.toUri()))
     true
 } catch (_: ActivityNotFoundException) {
@@ -150,7 +150,7 @@ private fun ByPassword(model: AppModel, state: SignIn, modifier: Modifier) = Col
 }
 
 @Composable
-private fun Named(name: String, field: @Composable (Modifier) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+internal fun Named(name: String, field: @Composable (Modifier) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(
         name, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
