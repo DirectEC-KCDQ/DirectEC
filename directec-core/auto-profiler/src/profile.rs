@@ -345,25 +345,32 @@ mod tests {
     }
 
     #[test]
-    fn mali_devices_get_a_bounded_memory_budget() {
+    fn the_memory_announced_depends_on_the_phone() {
         let db = ProfileDb::builtin().unwrap();
-        let mali = Hardware {
-            gpu: "Mali-G715".into(),
-            ram_mb: 12_000,
-            ..Default::default()
+        let game = game(Arch::X64, &[GraphicsApi::D3d12], Engine::Unreal);
+        let announced = |gpu: &str, ram_mb: u32| {
+            let phone = Hardware {
+                gpu: gpu.into(),
+                ram_mb,
+                ..Default::default()
+            };
+            let resolved = db.resolve(&game, &phone, &Map::new()).unwrap();
+            assert!(resolved
+                .decisions
+                .iter()
+                .any(|d| d.key == "vram_limit_mb" && !d.by_player));
+            resolved.settings.vram_limit_mb
         };
-        let resolved = db
-            .resolve(
-                &game(Arch::X64, &[GraphicsApi::D3d12], Engine::Unreal),
-                &mali,
-                &Map::new(),
-            )
-            .unwrap();
-        assert_eq!(resolved.settings.vram_limit_mb, 4096);
-        assert!(resolved
-            .decisions
-            .iter()
-            .any(|d| d.key == "vram_limit_mb" && !d.by_player));
+        for gpu in ["Adreno (TM) 650", "Mali-G78", "Mali-G610 MC6"] {
+            assert_eq!(announced(gpu, 11_300), 4096);
+        }
+        for gpu in ["Adreno (TM) 750", "Samsung Xclipse 950"] {
+            assert_eq!(announced(gpu, 15_200), 6144);
+        }
+        assert_eq!(announced("Immortalis-G720", 15_200), 4096);
+        assert_eq!(announced("Adreno (TM) 840", 23_216), 8192);
+        assert_eq!(announced("Mali-G610 MC6", 7_400), 2048);
+        assert_eq!(announced("Adreno (TM) 650", 5_500), 2048);
     }
 
     #[test]

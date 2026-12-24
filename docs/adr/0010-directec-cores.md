@@ -24,6 +24,15 @@ and the menus are three processes, and Android only lets a process speak of its 
 - **The advice on speed is looked up when it runs.** Nothing below Android 14, which only hears
   of the time of the processor, as its sessions only follow threads; processor, graphics
   processor and total time from Android 15; warnings from Android 16, at most one every 500 ms.
+- **An image may take 8.3 ms when nothing limits the game**, even on a screen held at 60 Hz. With
+  the 16.7 ms of that screen, Android finds the game twice too fast and leaves its threads on slow
+  processors.
+- **Android shares the processors out, DirectEC corrects it.** `places.rs` orders the processors
+  by the speed that Linux gives, whoever made the chip. It acts when images are late three times
+  in a row, every two seconds, while the thread they wait for stays on a slow processor. That
+  thread, and the second one if the chip has enough big processors, gets a fast one for itself;
+  the others share the rest. All is given back once nothing is heavy. What a game chose for its
+  own threads is kept.
 - **SSBS is always allowed**, as GHLP Cores does, and left « Moteur PC ». It is asked for by the
   trampoline at the start of every program of Windows, whose threads inherit it. GHLP Cores only
   asked with an Adreno: it is a matter of processor, so DirectEC lets the kernel answer.
@@ -53,4 +62,6 @@ and the menus are three processes, and Android only lets a process speak of its 
   Android.
 - `setNativeSurfaces` of Android 16 is not used: the surface belongs to the session, not to the
   game, whose threads are followed.
+- The sharing was measured on a Snapdragon 8 Elite Gen 5 only. The other chips are simulated in
+  tests, from the frequencies that their makers give.
 - Lowering the quality of Unity and Unreal Engine games remains to be done.

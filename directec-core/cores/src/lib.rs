@@ -9,6 +9,10 @@ mod kgsl;
 pub mod nano;
 #[cfg(unix)]
 pub mod pico;
+#[cfg(unix)]
+mod places;
+#[cfg(unix)]
+mod processors;
 #[cfg(any(target_os = "android", target_os = "linux"))]
 pub mod speculation;
 #[cfg(unix)]
