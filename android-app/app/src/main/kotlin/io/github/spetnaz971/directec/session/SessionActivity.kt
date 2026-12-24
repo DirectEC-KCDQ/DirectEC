@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -184,10 +183,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         root.addView(figures)
         root.addView(overlay)
         setContentView(root)
-        ViewCompat.setOnApplyWindowInsetsListener(game) { _, insets ->
-            follow(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
-            insets
-        }
+        followKeyboard(game, ::follow)
         game.requestFocus()
 
         controllers = Controllers(

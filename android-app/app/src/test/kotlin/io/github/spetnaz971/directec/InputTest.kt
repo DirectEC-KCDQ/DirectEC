@@ -15,6 +15,8 @@ import android.view.Surface
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
@@ -54,6 +56,7 @@ import io.github.spetnaz971.directec.session.XboxMotor
 import io.github.spetnaz971.directec.session.XboxPad
 import io.github.spetnaz971.directec.session.arrange
 import io.github.spetnaz971.directec.session.codeOf
+import io.github.spetnaz971.directec.session.followKeyboard
 import io.github.spetnaz971.directec.session.keyNames
 import io.github.spetnaz971.directec.session.nameOf
 import io.github.spetnaz971.directec.session.touchButtons
@@ -734,6 +737,33 @@ class TextTest {
         writing.point(false)
         writing.point(true)
         assertEquals(emptyList<Boolean>(), shown)
+    }
+
+    @Test
+    fun `the buttons of the screen may leave when the keyboard arrives`() {
+        val screen = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val root = FrameLayout(screen)
+        val game = View(screen)
+        val buttons = View(screen)
+        listOf(game, buttons, View(screen)).forEach(root::addView)
+        screen.setContentView(root)
+        shadowOf(Looper.getMainLooper()).idle()
+        val heights = mutableListOf<Int>()
+        followKeyboard(game) {
+            heights += it
+            if (it > 0) root.removeView(buttons) else if (buttons.parent == null) root.addView(buttons, 1)
+        }
+        fun arrive(height: Int) {
+            val keyboard = Insets.of(0, 0, 0, height)
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), keyboard).build()
+            root.dispatchApplyWindowInsets(insets.toWindowInsets()!!)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        arrive(600)
+        assertNull(buttons.parent)
+        arrive(0)
+        assertEquals(root, buttons.parent)
+        assertEquals(listOf(600, 0), heights.takeLast(2))
     }
 
     @Test

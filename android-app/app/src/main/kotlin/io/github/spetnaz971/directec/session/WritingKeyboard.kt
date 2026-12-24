@@ -2,6 +2,17 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.session
 
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+internal fun followKeyboard(view: View, follow: (Int) -> Unit) =
+    ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+        val height = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        view.post { follow(height) }
+        insets
+    }
+
 internal const val SETTLE_MS = 250L
 
 internal const val PATIENCE_FOR_POINTER_MS = 1_500L
