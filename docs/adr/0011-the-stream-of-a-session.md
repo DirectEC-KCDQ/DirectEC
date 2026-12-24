@@ -17,7 +17,8 @@ developers of Android.
   the game all add to it, with the same clock. The game finds the file through `DIRECTEC_FLUX`.
 - **The game never waits.** A line goes to a thread of low priority, which writes every 50 ms. Lines
   that would not fit are counted, and the count is written.
-- **What is in it**: touches, keys and controllers; phases of the session and its settings; each image,
+- **What is in it**: touches, keys and controllers, as the phone gives them: a button of the screen is a
+  touch, and what the on-screen keyboard writes is never told; phases of the session and its settings; each image,
   with the time spent by the game and by the graphics processor, and when it was seen; calls to the
   driver that may wait, with their number and their time; shaders compiled; decisions of DirectEC
   Cores; every thread at work, with its processor; clocks, heat, memory; the log of Windows.

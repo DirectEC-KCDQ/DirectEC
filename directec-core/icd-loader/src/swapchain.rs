@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::calls::{self, Work};
 use crate::chain;
 use crate::entry::Device;
 use crate::finishing::{Finishing, Shown};
@@ -405,8 +406,10 @@ impl Swapchain {
             .wait_dst_stage_mask(&stages)
             .signal_semaphores(&signals);
         let rendered = unsafe {
-            self.device.raw.queue_submit(queue, &[submit], done)?;
-            slot.rendered(&self.device)?
+            calls::measure(Work::Submit, || {
+                self.device.raw.queue_submit(queue, &[submit], done)
+            })?;
+            calls::measure(Work::Fence, || slot.rendered(&self.device))?
         };
         if self.link.is_none() {
             return self.take_back(index, rendered);

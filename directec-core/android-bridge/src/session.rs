@@ -43,7 +43,7 @@ pub struct Session {
     is_impatient: Arc<AtomicBool>,
     manager: LaunchPlan,
     thread: Option<JoinHandle<()>>,
-    watch: Option<Watch>,
+    stream: Option<Stream>,
 }
 
 struct Saves {
@@ -137,7 +137,16 @@ fn describe(exit: Option<Exit>) -> Value {
     }
 }
 
-fn follow(folder: &Path, started: u64, request: &SessionRequest, panel: &Panel) -> Option<Watch> {
+struct Stream(Option<Watch>);
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.0 = None;
+        directec_flux::close();
+    }
+}
+
+fn follow(folder: &Path, started: u64, request: &SessionRequest, panel: &Panel) -> Option<Stream> {
     directec_flux::open(folder, started).ok()?;
     let settings = json!(request.settings).to_string();
     tell!(
@@ -150,11 +159,11 @@ fn follow(folder: &Path, started: u64, request: &SessionRequest, panel: &Panel) 
         height = panel.size.1,
         refresh_mhz = panel.refresh
     );
-    Some(Watch::start(|| {
+    Some(Stream(Some(Watch::start(|| {
         let mut watched = processes(&is_guest);
         watched.push(std::process::id() as i32);
         watched
-    }))
+    }))))
 }
 
 impl Session {
@@ -171,7 +180,7 @@ impl Session {
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |time| time.as_millis() as u64);
-        let watch = phone
+        let stream = phone
             .is_developer
             .then(|| follow(&layout.logs().join("flux"), started, &request, &panel))
             .flatten();
@@ -301,7 +310,7 @@ impl Session {
             is_impatient,
             manager,
             thread: Some(thread),
-            watch,
+            stream,
         })
     }
 
@@ -337,7 +346,6 @@ impl Drop for Session {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
-        self.watch = None;
-        directec_flux::close();
+        self.stream = None;
     }
 }

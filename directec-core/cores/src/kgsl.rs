@@ -70,6 +70,12 @@ struct Free {
 }
 
 #[repr(C)]
+struct End {
+    context: u32,
+    timestamp: u32,
+}
+
+#[repr(C)]
 #[derive(Default)]
 struct Commands {
     offset: u64,
@@ -119,6 +125,8 @@ const CONTEXT_FLAGS: u32 = 0x4050_88d2;
 const MARKER: u64 = 0x2;
 const HAS_COMMANDS: u64 = 0x4;
 const RENEW_CONSTRAINT: u64 = 0x800;
+const FREE_ON_EVENT: u64 = 0x1;
+const EVENT_TIMESTAMP: u32 = 1;
 const LIST_OF_COMMANDS: u32 = 0x1;
 const NOTHING: [u32; 2] = [0x7010_0001, 0];
 
@@ -129,6 +137,7 @@ struct Context {
     number: u32,
     is_constrained: bool,
     timestamp: u32,
+    accepted: u32,
     nothing: Option<Commands>,
 }
 
@@ -153,6 +162,7 @@ impl Context {
             number: create.context,
             is_constrained: false,
             timestamp: 0,
+            accepted: 0,
             nothing,
         })
     }
@@ -196,8 +206,33 @@ impl Context {
         }
         match call(&self.device, GPU_COMMAND, &mut command) {
             Err(error) if error.raw_os_error() == Some(libc::EPROTO) => Ok(()),
-            result => result,
+            Err(error) => Err(error),
+            Ok(()) => {
+                self.accepted = self.timestamp;
+                Ok(())
+            }
         }
+    }
+
+    fn free_commands(&mut self) -> io::Result<()> {
+        let Some(nothing) = self.nothing.take() else {
+            return Ok(());
+        };
+        if self.accepted == 0 {
+            return free(&self.device, nothing.number);
+        }
+        let mut end = End {
+            context: self.number,
+            timestamp: self.accepted,
+        };
+        let mut free = Free {
+            flags: FREE_ON_EVENT,
+            private: std::ptr::from_mut(&mut end) as u64,
+            number: nothing.number,
+            kind: EVENT_TIMESTAMP,
+            length: size_of::<End>() as u32,
+        };
+        call(&self.device, FREE, &mut free)
     }
 }
 
@@ -206,22 +241,20 @@ impl Drop for Context {
         if self.is_constrained {
             let _ = self.constrain(false);
         }
+        let _ = self.free_commands();
         let mut destroy = Destroy {
             context: self.number,
         };
         let _ = call(&self.device, DESTROY_CONTEXT, &mut destroy);
-        if let Some(nothing) = &self.nothing {
-            free(&self.device, nothing.number);
-        }
     }
 }
 
-fn free(device: &File, number: u32) {
+fn free(device: &File, number: u32) -> io::Result<()> {
     let mut free = Free {
         number,
         ..Default::default()
     };
-    let _ = call(device, FREE, &mut free);
+    call(device, FREE, &mut free)
 }
 
 fn nothing(device: &File) -> io::Result<Commands> {
@@ -231,7 +264,9 @@ fn nothing(device: &File) -> io::Result<Commands> {
         ..Default::default()
     };
     call(device, ALLOCATE, &mut memory)?;
-    fill(device, &memory, page).inspect_err(|_| free(device, memory.number))
+    fill(device, &memory, page).inspect_err(|_| {
+        let _ = free(device, memory.number);
+    })
 }
 
 fn fill(device: &File, memory: &Allocate, page: u64) -> io::Result<Commands> {
@@ -350,6 +385,24 @@ mod tests {
     }
 
     #[test]
+    fn an_adreno_takes_the_commands_and_gives_their_memory_back() {
+        let Some(mut gpu) = Adreno::find() else {
+            return;
+        };
+        for _ in 0..3 {
+            gpu.try_hold().unwrap();
+            gpu.try_hold().unwrap();
+            let context = gpu.context.as_mut().unwrap();
+            assert_eq!((context.timestamp, context.accepted), (2, 2));
+            let number = context.nothing.as_ref().unwrap().number;
+            context.free_commands().unwrap();
+            assert!(free(&context.device, number).is_err());
+            gpu.release();
+        }
+        println!("tried on an Adreno");
+    }
+
+    #[test]
     fn requests_are_those_of_the_kernel() {
         assert_eq!(SET_PROPERTY, 0x4018_0932);
         assert_eq!(CREATE_CONTEXT, 0xc008_0913);
@@ -359,6 +412,7 @@ mod tests {
         assert_eq!(DESCRIBE, 0xc030_0947);
         assert_eq!(GPU_COMMAND, 0xc040_094a);
         assert_eq!(size_of::<Commands>(), 32);
+        assert_eq!(size_of::<End>(), 8);
         assert_eq!(size_of::<Constraint>(), 24);
     }
 }

@@ -72,6 +72,7 @@ fn parse(stat: &str) -> Option<Thread> {
 
 struct Watched {
     used: HashMap<(i32, i32), u64>,
+    waited: HashMap<(i32, i32), u64>,
     looked: Instant,
     zones: Vec<(String, PathBuf)>,
     clocks: Vec<(String, PathBuf)>,
@@ -119,6 +120,7 @@ impl Watched {
             .collect();
         Self {
             used: HashMap::new(),
+            waited: HashMap::new(),
             looked: Instant::now(),
             zones,
             clocks,
@@ -129,6 +131,7 @@ impl Watched {
         let elapsed = self.looked.elapsed();
         self.looked = Instant::now();
         let mut used = HashMap::new();
+        let mut waited = HashMap::new();
         let mut threads = String::from("[");
         for &process in processes {
             for (id, thread) in threads_of(process) {
@@ -138,10 +141,18 @@ impl Watched {
                 if share < LEAST_SHARE {
                     continue;
                 }
+                let queue = fs::read_to_string(format!("/proc/{process}/task/{id}/schedstat"))
+                    .ok()
+                    .and_then(|times| waiting(&times))
+                    .unwrap_or(0);
+                waited.insert((process, id), queue);
+                let former = self.waited.get(&(process, id)).copied().unwrap_or(queue);
+                let starved =
+                    u128::from(queue.saturating_sub(former)) * 100 / elapsed.as_nanos().max(1);
                 let comma = if threads.len() > 1 { "," } else { "" };
                 let _ = write!(
                     threads,
-                    "{comma}[{process},{id},\"{}\",{share},{},\"{}\",{}]",
+                    "{comma}[{process},{id},\"{}\",{share},{},\"{}\",{},{starved}]",
                     thread.name.replace(['"', '\\'], ""),
                     thread.processor,
                     thread.state,
@@ -151,6 +162,7 @@ impl Watched {
         }
         threads.push(']');
         self.used = used;
+        self.waited = waited;
         tell!("threads", all = Value::Raw(&threads));
         self.machine(processes);
     }
@@ -199,6 +211,10 @@ fn busy(text: &str) -> Option<i64> {
     (total > 0).then(|| busy * 100 / total)
 }
 
+fn waiting(times: &str) -> Option<u64> {
+    times.split_ascii_whitespace().nth(1)?.parse().ok()
+}
+
 fn kilobytes(text: &str, name: &str) -> Option<i64> {
     let line = text.lines().find_map(|line| line.strip_prefix(name))?;
     line.trim().strip_suffix("kB")?.trim().parse().ok()
@@ -233,6 +249,8 @@ mod tests {
         assert_eq!((thread.state, thread.used), ('S', 780));
         assert_eq!((thread.nice, thread.processor), (-10, 6));
         assert_eq!(parse("nothing"), None);
+        assert_eq!(waiting("2631093 2302711 18\n"), Some(2_302_711));
+        assert_eq!(waiting(""), None);
     }
 
     #[test]

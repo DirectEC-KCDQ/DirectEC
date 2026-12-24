@@ -38,6 +38,7 @@ class FluxTest {
         File(folder, "000000000000002.jsonl").writeText("one\ntwo\n")
         File(folder, "000000000000001.jsonl").writeText("zero\n")
         File(folder, "private.txt").writeText("no")
+        File(folder, "game.jsonl").writeText("no")
         File(context.filesDir, "logs/session.log").writeText("no")
     }
 
@@ -85,7 +86,7 @@ class FluxTest {
     @Test
     fun nothingElseIsGiven() {
         openOptions(true)
-        for (path in listOf("private.txt/0", "..%2Fsession.log/0", "000000000000002.jsonl", "000000000000002.jsonl/-1", "000000000000002.jsonl/x")) {
+        for (path in listOf("private.txt/0", "game.jsonl/0", "..%2Fsession.log/0", "000000000000002.jsonl", "000000000000002.jsonl/-1", "000000000000002.jsonl/x")) {
             assertThrows(path, FileNotFoundException::class.java) { read(path) }
         }
         val whole = Uri.withAppendedPath(address, "000000000000002.jsonl/0")

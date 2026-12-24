@@ -23,7 +23,7 @@ class FluxProvider : ContentProvider() {
 
     private fun streams(): List<File> {
         val context = context?.takeIf(::isDeveloper) ?: return emptyList()
-        return File(context.filesDir, "logs/flux").listFiles().orEmpty().filter { it.extension == "jsonl" }.sortedBy { it.name }
+        return File(context.filesDir, "logs/flux").listFiles().orEmpty().filter(::isStream).sortedBy { it.name }
     }
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, arguments: Array<String>?, order: String?): Cursor {
@@ -78,6 +78,9 @@ class FluxProvider : ContentProvider() {
 }
 
 private const val LARGEST = 1 shl 16
+private val NAME = Regex("""\d{15}\.jsonl""")
+
+private fun isStream(file: File) = NAME.matches(file.name) && file.isFile && file.canonicalFile.name == file.name && file.canonicalFile.parentFile == file.parentFile?.canonicalFile
 
 internal fun copyLive(file: RandomAccessFile, output: OutputStream, waits: () -> Boolean) {
     val buffer = ByteArray(LARGEST)

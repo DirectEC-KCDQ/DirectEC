@@ -12,7 +12,7 @@ const PERIOD: Duration = Duration::from_millis(500);
 
 struct Call {
     name: &'static str,
-    driver: AtomicUsize,
+    next: AtomicUsize,
     meter: Meter,
 }
 
@@ -20,7 +20,7 @@ impl Call {
     const fn new(name: &'static str) -> Self {
         Self {
             name,
-            driver: AtomicUsize::new(0),
+            next: AtomicUsize::new(0),
             meter: Meter::new(),
         }
     }
@@ -32,26 +32,26 @@ macro_rules! followed {
             static $call: Call = Call::new(stringify!($function));
 
             unsafe extern "system" fn $function($($argument: $kind),*) -> vk::Result {
-                let address = $call.driver.load(Ordering::Relaxed);
-                let driver = unsafe { std::mem::transmute::<usize, vk::$type>(address) };
-                $call.meter.measure(|| unsafe { driver($($argument),*) })
+                let address = $call.next.load(Ordering::Relaxed);
+                let next = unsafe { std::mem::transmute::<usize, vk::$type>(address) };
+                $call.meter.measure(|| unsafe { next($($argument),*) })
             }
         )*
 
         static CALLS: &[&Call] = &[$(&$call),*];
 
-        pub fn follow(name: &[u8], driver: vk::PFN_vkVoidFunction) -> vk::PFN_vkVoidFunction {
-            let address = driver? as usize;
+        pub fn follow(name: &[u8], next: vk::PFN_vkVoidFunction) -> vk::PFN_vkVoidFunction {
+            let address = next? as usize;
             if !directec_flux::is_on() {
-                return driver;
+                return next;
             }
             $(
                 if [$($name.as_slice()),+].contains(&name) {
-                    $call.driver.store(address, Ordering::Relaxed);
+                    $call.next.store(address, Ordering::Relaxed);
                     return Some(erase!($function, vk::$type));
                 }
             )*
-            driver
+            next
         }
     };
 }
@@ -74,6 +74,27 @@ followed! {
     END end PFN_vkEndCommandBuffer [b"vkEndCommandBuffer"] (commands: vk::CommandBuffer);
 }
 
+#[derive(Clone, Copy)]
+pub enum Work {
+    Present,
+    Submit,
+    Fence,
+}
+
+static OURS: [(&str, Meter); 3] = [
+    ("present", Meter::new()),
+    ("present_submit", Meter::new()),
+    ("present_fence", Meter::new()),
+];
+
+pub fn measure<T>(work: Work, call: impl FnOnce() -> T) -> T {
+    if directec_flux::is_on() {
+        OURS[work as usize].1.measure(call)
+    } else {
+        call()
+    }
+}
+
 static REPORTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn report() {
@@ -89,6 +110,9 @@ pub fn report() {
     *reported = Some(Instant::now());
     for call in CALLS {
         call.meter.report(call.name);
+    }
+    for (name, meter) in &OURS {
+        meter.report(name);
     }
 }
 

@@ -1356,7 +1356,7 @@ unsafe extern "system" fn queue_present(
                 if let Some(&mode) = modes.get(position) {
                     swapchain.set_mode(mode);
                 }
-                let result = unsafe {
+                let result = calls::measure(calls::Work::Present, || unsafe {
                     swapchain.present(
                         queue,
                         index,
@@ -1364,7 +1364,7 @@ unsafe extern "system" fn queue_present(
                         fences.get(position).copied().unwrap_or_default(),
                         ids.get(position).copied().unwrap_or_default(),
                     )
-                };
+                });
                 result.err().unwrap_or(vk::Result::SUCCESS)
             }
             None => vk::Result::ERROR_OUT_OF_DATE_KHR,
