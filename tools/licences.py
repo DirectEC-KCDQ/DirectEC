@@ -25,7 +25,7 @@ NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 INCLUDED = (
     "MIT-Fossilize", "MIT-miniz", "MIT-RapidJSON", "MIT-volk", "MIT-SPIRV-Headers",
     "MIT-Fluent-Emoji", "MIT-FidelityFX",
-    "OFL-Outfit", "OFL-Montserrat",
+    *sorted(text.stem for text in (ROOT / "licenses").glob("OFL-*.txt")),
 )
 COMMON = {
     "LGPL-2.1-or-later": ("LGPL-VKD3D-Proton",),

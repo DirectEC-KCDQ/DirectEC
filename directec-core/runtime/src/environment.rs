@@ -112,6 +112,14 @@ pub(crate) fn box64(preset: TranslationPreset, cache: &str, env: &mut Env) {
     );
 }
 
+pub(crate) fn mesa_size(mb: u32) -> String {
+    if mb % 1024 == 0 {
+        format!("{}G", mb / 1024)
+    } else {
+        format!("{mb}M")
+    }
+}
+
 pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     let level = if settings.direct_debug {
         "info"

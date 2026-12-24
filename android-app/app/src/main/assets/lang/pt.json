@@ -814,6 +814,8 @@
  "Échec du démarrage de Windows. Détails dans le journal Direct Debug.": "Falha ao iniciar o Windows. Detalhes no registro Direct Debug.",
  "Réduit la fréquence de l'écran et l'usage des cœurs les plus puissants.": "Reduz a frequência da tela e o uso dos núcleos mais potentes.",
  "Prépare les shaders avant la partie pour réduire les saccades.": "Prepara os shaders antes da partida para reduzir os engasgos.",
+ "Taille du cache de shaders": "Tamanho do cache de shaders",
+ "Espace réservé aux shaders déjà compilés de ce jeu. Pilotes Turnip uniquement.": "Espaço reservado para os shaders já compilados deste jogo. Somente com drivers Turnip.",
  "Pourcentage de la résolution calculé par le jeu, agrandi ensuite à la taille de l'écran.": "Porcentagem da resolução calculada pelo jogo e ampliada para o tamanho da tela.",
  "« Net » affine les contours de l'image agrandie, pour un coût très faible. « Simple » étire l'image.": "“Nítida” refina os contornos da imagem ampliada com custo muito baixo. “Simples” estica a imagem.",
  "Pour l'agrandissement « Net ». Une valeur élevée accentue le grain.": "Para a ampliação “Nítida”. Um valor alto acentua o granulado.",

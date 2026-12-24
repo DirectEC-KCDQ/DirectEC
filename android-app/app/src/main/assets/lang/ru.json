@@ -814,6 +814,8 @@
  "Échec du démarrage de Windows. Détails dans le journal Direct Debug.": "Не удалось запустить Windows. Подробности в журнале Direct Debug.",
  "Réduit la fréquence de l'écran et l'usage des cœurs les plus puissants.": "Снижает частоту экрана и нагрузку на самые мощные ядра.",
  "Prépare les shaders avant la partie pour réduire les saccades.": "Готовит шейдеры до начала игры, чтобы уменьшить рывки.",
+ "Taille du cache de shaders": "Размер кэша шейдеров",
+ "Espace réservé aux shaders déjà compilés de ce jeu. Pilotes Turnip uniquement.": "Место для уже скомпилированных шейдеров этой игры. Только для драйверов Turnip.",
  "Pourcentage de la résolution calculé par le jeu, agrandi ensuite à la taille de l'écran.": "Доля разрешения, рассчитываемая игрой и увеличиваемая до размера экрана.",
  "« Net » affine les contours de l'image agrandie, pour un coût très faible. « Simple » étire l'image.": "«Чёткое» уточняет контуры увеличенного изображения почти без затрат. «Простое» растягивает изображение.",
  "Pour l'agrandissement « Net ». Une valeur élevée accentue le grain.": "Для увеличения «Чёткое». Высокое значение усиливает зернистость.",

@@ -447,7 +447,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   table (`cores/src/variables.rs`). Those of Zink have no effect yet, as OpenGL does not go through
   it; `MESA_VK_ENABLE_SUBMIT_THREAD` has none with the driver of Adreno for Android, nor
   `WINEESYNC` in our Wine, which has `fsync` and takes NTSYNC when Android gives it. DirectEC
-  itself keeps the single file of Mesa under 512 MB.
+  itself keeps the single file of Mesa under the size chosen in « Moteur PC »: 512 MB, 1 or 2 GB.
 - 2026-12-24: DirectEC looks for a new version when it opens, and downloads it on Wi-Fi with the
   components it now prefers. The player installs it in one press, or turns this off in « Mises à
   jour ». No version was published yet: the installation was never seen on a phone.
@@ -482,7 +482,8 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-24: the stream of a session, in Rust (crate `flux`, ADR 11), and `tools/flux.py` to follow it
   from a computer.
 - 2026-12-24: the Pico Engine sends a real command that does nothing with its wish, every 50 ms: the
-  kernel may end a mark by itself, and forget the frequency that it carries. Not measured yet.
+  kernel may end a mark by itself, and forget the frequency that it carries. In scene 4 of Devil May Cry 4, the graphics processor
+  then runs at 826 to 1200 MHz, 1040 on average over 3 seconds; it was at 282 to 500 before.
 - 2026-12-24: with `VK_EXT_descriptor_buffer`, which DXVK leaves off on Turnip, the scenes of Devil May
   Cry 4 gave 139, 130, 168 and 79. It ran while two threads were still kept on two processors, so it
   only compares with 106, 169 and 75 for the last three. Measured again without them: 146, 140, 163
@@ -508,3 +509,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the slow processors.
 - 2026-12-24: the same again with the sharing of the processors by DirectEC Cores, and no trial setting:
   168, 158, 178 and 99. That thread is then on a fast processor for the whole of scene 4.
+- 2026-12-24: the same test three times with nothing changed gives 99, 97 and 99 in scene 4, and 168,
+  167 and 172, then 158, 161 and 156, then 178, 185 and 171 in the others.
+- 2026-12-24: the menus of Devil May Cry 4 and its page of results stay at 120 images a second by the
+  game's own limit. Its performance test goes above, up to 226, and the HUD has no limit.

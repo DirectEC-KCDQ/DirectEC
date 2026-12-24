@@ -346,6 +346,12 @@ class ScreensTest {
         waitFor("Auto")
         click("Auto")
         waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
+        list.performScrollToNode(hasText("Taille du cache de shaders"))
+        click("1G")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["shader_cache_mb"].toString() == "1024" }
+        waitFor("Auto")
+        click("Auto")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player.isEmpty() }
         list.performScrollToNode(hasText("Agrandissement de l'image"))
         click("75 %")
         waitFor("Auto")

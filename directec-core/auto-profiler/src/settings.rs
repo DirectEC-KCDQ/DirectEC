@@ -120,6 +120,7 @@ pub struct Settings {
     pub ubwc: Tristate,
     pub async_cache: bool,
     pub shader_delivery: bool,
+    pub shader_cache_mb: u32,
     pub gpu_turbo: bool,
     pub vram_limit_mb: u32,
     pub bcn_mode: BcnMode,
@@ -171,6 +172,7 @@ impl Default for Settings {
             ubwc: Tristate::Auto,
             async_cache: true,
             shader_delivery: true,
+            shader_cache_mb: 512,
             gpu_turbo: false,
             vram_limit_mb: 0,
             bcn_mode: BcnMode::Auto,
@@ -205,6 +207,7 @@ impl Settings {
         self.width = self.width.min(7680);
         self.height = self.height.min(7680);
         self.pagefile_mb = self.pagefile_mb.min(65_536);
+        self.shader_cache_mb = self.shader_cache_mb.clamp(512, 2048);
         self
     }
 }

@@ -322,6 +322,10 @@ pub fn plan(
         has_one_queue: !matches!(stack.gpu, GpuFamily::Xclipse | GpuFamily::Other),
     };
     env.extend(variables::for_phone(graphics).map(|(k, v)| (k.to_owned(), v.to_owned())));
+    if is_mesa {
+        let size = environment::mesa_size(settings.shader_cache_mb);
+        env.insert("MESA_SHADER_CACHE_MAX_SIZE".into(), size);
+    }
     environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
     if settings.shader_delivery {
         env.insert("DIRECTEC_SHADERS".into(), text(&cache.join("shaders")));
@@ -854,6 +858,19 @@ mod tests {
         let plan = launch(&settings, &dmc4());
         assert_eq!(plan.environment["DIRECTEC_HDR"], "1");
         assert_eq!(plan.environment["DXVK_HDR"], "1");
+    }
+
+    #[test]
+    fn the_player_sizes_the_shader_cache() {
+        let size = |shader_cache_mb| {
+            let settings = Settings {
+                shader_cache_mb,
+                ..Default::default()
+            };
+            launch(&settings, &dmc4()).environment["MESA_SHADER_CACHE_MAX_SIZE"].clone()
+        };
+        assert_eq!([512, 1024, 2048].map(size), ["512M", "1G", "2G"]);
+        assert_eq!(Settings::default().shader_cache_mb, 512);
     }
 
     #[test]

@@ -146,7 +146,7 @@ impl Launch {
             std::fs::create_dir_all(cache)?;
         }
         let shaders = self.layout.cache(&self.fingerprint).join("gpu");
-        if let Err(error) = trim_shaders(&shaders) {
+        if let Err(error) = trim_shaders(&shaders, self.settings.shader_cache_mb) {
             host.note(&format!("shader cache not trimmed: {error}"));
         }
         if update.needs_boot {

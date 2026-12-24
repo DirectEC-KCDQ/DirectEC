@@ -116,6 +116,12 @@ val engineSettings get() = listOf(
                 "Direct Shaders Delivery",
                 tr("Prépare les shaders avant la partie pour réduire les saccades."),
             ),
+            choice(
+                "shader_cache_mb",
+                tr("Taille du cache de shaders"),
+                tr("Espace réservé aux shaders déjà compilés de ce jeu. Pilotes Turnip uniquement."),
+                512 to "512M", 1024 to "1G", 2048 to "2G",
+            ),
         ),
     ),
     SettingGroup(
