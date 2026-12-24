@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+vec3 pixels(vec2 p){
+  vec2 l2 = normalize(vec2(.52, .68) + .35 * M);
+  float light = bell((p - vec2(.95, -.30) - .03 * M) * vec2(.62, 1.), 2.6);
+  vec3 c = mix(BG_N + vec3(.62, .20, .035) * light * .32, BG_D - vec3(0., .085, .16) * light, D);
+  float g = .0375;
+  vec2 q = (p - .010 * M) / g, id = floor(q), f = fract(q) - .5;
+  vec2 w = (id + .5) * g;
+  float reach = w.x * .66 - w.y * .80 - .22;
+  float drift = vn(id * .16 + vec2(-T * .13, T * .04)) * .62 + vn(id * .47 + vec2(T * .08, 3.)) * .38;
+  float v = smoothstep(.14, 1.12, reach + drift * .52);
+  v *= smoothstep(.06, .34, h21(id * 1.31) + reach * .95);
+  float wave = .5 + .5 * sin(w.x * 2.6 - w.y * 3.6 - T * .36 + drift * 1.4);
+  wave *= wave * wave;
+  v *= smoothstep(-.20, .22, reach + .30);
+  v = clamp(v * (.90 + .12 * wave) + .62 * P.z * bell(w - P.xy, 30.), 0., 1.);
+  float size = .09 + .325 * v, rad = size * .34;
+  vec3 dn = boxDN(f, vec2(size), rad);
+  float d = dn.x;
+  float fall = smoothstep(.20, -.06, box(f + l2 * (.05 + .13 * v), vec2(size), rad)) * smoothstep(.04, .30, v);
+  c *= mix(vec3(1. - .58 * fall), 1. - fall * smoothstep(.15, .6, v) * vec3(.030, .085, .135), D);
+  float rim = smoothstep(.15, 0., -d);
+  vec3 n = normalize(vec3(f * .55 / max(size, .1) * .42 + dn.yz * rim * .75, .85));
+  vec3 l = normalize(vec3(l2 + (P.xy - w) * .5 * P.z, .85));
+  float dif = mix(.80, max(0., dot(n, l)), smoothstep(.10, .45, v));
+  float edge = rim * max(0., dot(dn.yz, l2));
+  float hot = smoothstep(.62, 1., v) * wave;
+  vec3 night = mix(vec3(.26, .092, .022), OR * .96, smoothstep(.12, .82, v)) * (.34 + .78 * dif) + CR * edge * (.05 + .34 * v * v) + vec3(1., .62, .34) * hot * .16;
+  vec3 day = mix(vec3(1., .885, .795), mix(vec3(1., .715, .490), vec3(.955, .50, .18), smoothstep(.55, 1., v) * .55 + hot * .25), smoothstep(.12, .92, v)) * (.90 + .13 * dif) + vec3(.6, .8, 1.) * edge * .16;
+  float m = smoothstep(.045, -.045, d) * smoothstep(0., .10, v);
+  return mix(c, mix(night, day, D), m * mix(.24 + .76 * v, .35 + .65 * v, D));
+}
+half4 main(vec2 at) { return finish(pixels(place(at)), at); }

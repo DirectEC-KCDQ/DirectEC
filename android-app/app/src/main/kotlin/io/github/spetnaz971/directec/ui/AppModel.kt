@@ -151,6 +151,8 @@ sealed interface Screen {
 
     data object Feedback : Screen
 
+    data object Personalize : Screen
+
     data object Updates : Screen
 
     data class Legal(val text: LegalText) : Screen

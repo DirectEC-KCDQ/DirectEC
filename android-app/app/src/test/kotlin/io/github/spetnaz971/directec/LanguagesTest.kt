@@ -33,6 +33,7 @@ import io.github.spetnaz971.directec.data.Preferences
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Theme
+import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.session.ControlActions
 import io.github.spetnaz971.directec.session.Part
@@ -158,6 +159,7 @@ class LanguagesTest {
         context.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val model = AppModel(context, FakeCore.ready(), SteamStore { throw IOException("offline") }) { throw IOException("not a picture") }
         model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
+        model.preferences.change { it.copy(wallpaper = Wallpaper.Plain) }
         runBlocking { model.library.save(game) }
         compose.setContent {
             DirectEcTheme(Theme.Night) {
@@ -172,7 +174,7 @@ class LanguagesTest {
         val screens = Tab.entries.map { Screen.Main(it) } + listOf(
             Screen.GamePage(game.id), Screen.Engine(game.id), Screen.Modules(game.id), Screen.Saves(game.id), Screen.Shaders(game.id),
             Screen.AddGame, Screen.Log, Screen.About, Screen.ComponentLicences, Screen.Device, Screen.Storage, Screen.Feedback,
-            Screen.Updates, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy),
+            Screen.Updates, Screen.Legal(LegalText.Terms), Screen.Legal(LegalText.Privacy), Screen.Personalize,
         )
         val found = translated.flatMap { language ->
             compose.runOnUiThread { speak(language) }
@@ -214,6 +216,7 @@ class LanguagesTest {
         context.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val model = AppModel(context, FakeCore.ready(), SteamStore { throw IOException("offline") }) { throw IOException("not a picture") }
         model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
+        model.preferences.change { it.copy(wallpaper = Wallpaper.Plain) }
         runBlocking { model.library.save(game) }
         speak(language)
         compose.setContent {

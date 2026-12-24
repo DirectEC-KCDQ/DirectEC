@@ -160,6 +160,7 @@ impl Stack {
             modules: select_modules(installed, settings),
             mono: default(Kind::Mono, &|_| true),
             upscaler: None,
+            opengl: default(Kind::Opengl, &|_| true),
         })
     }
 }

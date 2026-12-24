@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+// Copyright (c) 2026 Spetnaz971. All rights reserved.
+uniform float2 R;
+uniform float2 M;
+uniform float3 P;
+uniform float T;
+uniform float D;
+
+const vec3 BG_N = vec3(.039, .039, .043);
+const vec3 BG_D = vec3(1., .984, .973);
+const vec3 OR   = vec3(1., .478, .102);
+const vec3 CR   = vec3(1., .851, .749);
+
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(h21(i), h21(i + vec2(1., 0.)), f.x), mix(h21(i + vec2(0., 1.)), h21(i + vec2(1., 1.)), f.x), f.y); }
+float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return min(max(q.x, q.y), 0.) + length(max(q, 0.)) - r; }
+vec3 boxDN(vec2 q, vec2 b, float r){
+  vec2 w = abs(q) - b + r;
+  vec2 k = max(w, 0.);
+  float l = length(k);
+  float d = min(max(w.x, w.y), 0.) + l - r;
+  vec2 s = vec2(q.x < 0. ? -1. : 1., q.y < 0. ? -1. : 1.);
+  vec2 g = w.x > w.y ? vec2(1., 0.) : vec2(0., 1.);
+  return vec3(d, s * (l > 1e-4 ? k / l : g));
+}
+mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
+float bell(vec2 p, float k){ return exp(-k * dot(p, p)); }
+float smin(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
+
+vec2 place(vec2 at){
+  vec2 p = vec2(at.x - .5 * R.x, .5 * R.y - at.y) / R.y;
+  float tall = clamp((1.2 - R.x / R.y) / .7, 0., 1.);
+  return p * (1. + .95 * tall) + vec2(.60, .30) * tall;
+}
+half4 finish(vec3 c, vec2 at){
+  c += (h21(vec2(at.x, R.y - at.y) * .731) - .5) / 170.;
+  return half4(half3(clamp(c, 0., 1.)), 1.);
+}

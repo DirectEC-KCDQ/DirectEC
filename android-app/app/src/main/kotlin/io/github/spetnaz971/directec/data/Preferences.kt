@@ -40,6 +40,17 @@ enum class Rotation(private val french: String) {
     val label: String get() = tr(french)
 }
 
+enum class Wallpaper(private val french: String) {
+    Plain("Uni"),
+    Panes("Vitres"),
+    Pixels("Pixels"),
+    Veil("Voile"),
+    Controller("Manette"),
+    ;
+
+    val label: String get() = tr(french)
+}
+
 @Serializable
 data class Options(
     val language: Language = Language.French,
@@ -57,6 +68,8 @@ data class Options(
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
     val announcesAchievements: Boolean = true,
     val staysCurrent: Boolean = true,
+    val wallpaper: Wallpaper = Wallpaper.Panes,
+    val movesWallpaper: Boolean = true,
 )
 
 class Preferences(context: Context) {
@@ -89,6 +102,8 @@ class Preferences(context: Context) {
             putString("steam-speed", options.steamSpeed.name)
             putBoolean("achievements", options.announcesAchievements)
             putBoolean("automatic-updates", options.staysCurrent)
+            putString("wallpaper", options.wallpaper.name)
+            putBoolean("moving-wallpaper", options.movesWallpaper)
             options.looksForCovers?.let { putBoolean("online-covers", it) }
             options.receivesShaders?.let { putBoolean("online-shaders", it) }
         }
@@ -113,6 +128,8 @@ class Preferences(context: Context) {
             steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
             announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
             staysCurrent = store.getBoolean("automatic-updates", default.staysCurrent),
+            wallpaper = Wallpaper.entries.find { it.name == store.getString("wallpaper", null) } ?: default.wallpaper,
+            movesWallpaper = store.getBoolean("moving-wallpaper", default.movesWallpaper),
         )
     }
 }

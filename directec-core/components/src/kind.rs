@@ -17,10 +17,11 @@ pub enum Kind {
     WindowsModules,
     Mono,
     Upscaler,
+    Opengl,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Wine,
         Kind::Dxvk,
         Kind::Vkd3d,
@@ -33,6 +34,7 @@ impl Kind {
         Kind::WindowsModules,
         Kind::Mono,
         Kind::Upscaler,
+        Kind::Opengl,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -49,6 +51,7 @@ impl Kind {
             Kind::WindowsModules => "windows-modules",
             Kind::Mono => "mono",
             Kind::Upscaler => "upscaler",
+            Kind::Opengl => "opengl",
         }
     }
 
@@ -67,6 +70,7 @@ impl Kind {
             "box64ec" => Kind::Box64ec,
             "turnip" | "driver" | "gpu-driver" | "adrenotools" => Kind::GpuDriver,
             "runtime-libs" => Kind::RuntimeLibs,
+            "opengl" => Kind::Opengl,
             _ => return None,
         })
     }

@@ -22,6 +22,7 @@ const MESA_CACHE: Group = &[
 const MESA_VULKAN: Group = &[("MESA_VK_ENABLE_SUBMIT_THREAD", "true")];
 
 const ZINK: Group = &[
+    ("MESA_LOADER_DRIVER_OVERRIDE", "zink"),
     ("mesa_glthread", "true"),
     ("ZINK_DEBUG", "compact"),
     ("ZINK_DESCRIPTORS", "lazy"),
@@ -88,6 +89,7 @@ mod tests {
         for phone in [variables(true, true), variables(false, false)] {
             assert_eq!((phone["WINEFSYNC"], phone["WINEESYNC"]), ("1", "1"));
             assert_eq!(phone["MESA_VK_WSI_PRESENT_MODE"], "mailbox");
+            assert_eq!(phone["MESA_LOADER_DRIVER_OVERRIDE"], "zink");
         }
     }
 }

@@ -7,11 +7,14 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +24,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
@@ -47,6 +52,13 @@ fun OptionsScreen(model: AppModel) {
     val change = model.preferences::change
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Paramètres"), onBack = null) }
+        item {
+            Panel(Modifier.fillMaxWidth()) {
+                LinkRow(tr("Personnaliser"), tr("Fond d'écran du menu"), { model.open(Screen.Personalize) }) {
+                    Image(rememberTile(options.wallpaper), null, Modifier.size(80.dp, 36.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+                }
+            }
+        }
         item {
             Panel(Modifier.fillMaxWidth(), tr("Mode de rotation")) {
                 Choice(Rotation.entries.map { it to it.label }, options.rotation, { change { old -> old.copy(rotation = it) } })

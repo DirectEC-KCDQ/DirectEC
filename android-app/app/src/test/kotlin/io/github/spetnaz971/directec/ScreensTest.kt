@@ -93,6 +93,7 @@ import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Theme
+import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.gameSpaces
 import io.github.spetnaz971.directec.session.Arranging
@@ -177,6 +178,7 @@ class ScreensTest {
         showsTips: Boolean = false,
         store: SteamStore = offline,
         feed: String = NOWHERE,
+        wallpaper: Wallpaper = Wallpaper.Plain,
     ): AppModel {
         val application = ApplicationProvider.getApplicationContext<Application>()
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
@@ -184,6 +186,7 @@ class ScreensTest {
             BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")
         }
         if (!showsTips) model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
+        model.preferences.change { it.copy(wallpaper = wallpaper) }
         runBlocking { games.forEach { model.library.save(it) } }
         compose.setContent {
             DirectEcTheme(theme) {
@@ -243,6 +246,72 @@ class ScreensTest {
         show(FakeCore.ready(), Theme.Day, games)
         waitFor("Hollow Knight")
         picture("games-portrait-day")
+    }
+
+    @Test
+    fun `a wallpaper is chosen in the settings`() {
+        val model = show(FakeCore.ready(), Theme.Night, games, wallpaper = Wallpaper.Panes)
+        fun options() = model.preferences.options.value
+        model.open(Screen.Main(Tab.Options))
+        waitFor("Paramètres")
+        picture("options-night")
+        click("Personnaliser")
+        waitFor("Fond d'écran")
+        picture("personalize-night")
+        for (wallpaper in Wallpaper.entries.minus(Wallpaper.Panes) + Wallpaper.Panes) {
+            click(wallpaper.label)
+            waitUntil { options().wallpaper == wallpaper }
+        }
+        click("Fond animé")
+        waitUntil { !options().movesWallpaper }
+    }
+
+    @Test
+    fun `every wallpaper is drawn behind the games`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        waitFor("Hollow Knight")
+        for (wallpaper in Wallpaper.entries) {
+            model.preferences.change { it.copy(wallpaper = wallpaper) }
+            picture("wallpaper-${wallpaper.name.lowercase()}-night")
+        }
+    }
+
+    @Test
+    fun `every wallpaper is drawn by day`() {
+        val model = show(FakeCore.ready(), Theme.Day, games)
+        waitFor("Hollow Knight")
+        for (wallpaper in Wallpaper.entries) {
+            model.preferences.change { it.copy(wallpaper = wallpaper) }
+            picture("wallpaper-${wallpaper.name.lowercase()}-day")
+        }
+        model.open(Screen.Personalize)
+        waitFor("Fond d'écran")
+        picture("personalize-day")
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `every wallpaper is drawn upright`() {
+        val model = show(FakeCore.ready(), Theme.Night, games)
+        waitFor("Hollow Knight")
+        for (wallpaper in Wallpaper.entries) {
+            model.preferences.change { it.copy(wallpaper = wallpaper) }
+            picture("wallpaper-${wallpaper.name.lowercase()}-portrait-night")
+        }
+        model.open(Screen.Personalize)
+        waitFor("Fond d'écran")
+        picture("personalize-portrait-night")
+    }
+
+    @Test
+    @Config(sdk = [32])
+    fun `an older android shows a picture of the wallpaper`() {
+        val model = show(FakeCore.ready(), Theme.Night, games, wallpaper = Wallpaper.Panes)
+        waitFor("Hollow Knight")
+        picture("wallpaper-older-night")
+        model.open(Screen.Personalize)
+        waitFor("Fond d'écran")
+        compose.onAllNodes(hasText("Fond animé")).assertCountEquals(0)
     }
 
     @Test
