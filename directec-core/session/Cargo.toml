@@ -12,6 +12,7 @@ directec-auto-profiler = { path = "../auto-profiler" }
 directec-components = { path = "../components" }
 directec-cores = { path = "../cores" }
 directec-direct-debug = { path = "../direct-debug" }
+directec-flux = { path = "../flux" }
 directec-runtime = { path = "../runtime" }
 directec-shader-delivery = { path = "../shader-delivery" }
 libc.workspace = true

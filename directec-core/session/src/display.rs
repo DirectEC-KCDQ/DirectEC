@@ -8,6 +8,7 @@ use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Fit, SurfaceId};
 use directec_compositor::server::{Finishing, FrameRate, Monitor, PointerState, Server};
 use directec_cores::pico::{Pico, Stage, Wishes};
+use directec_flux::{tell, Series};
 use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use std::fs::File;
@@ -209,6 +210,8 @@ struct Loop {
     stage: Stage,
     has_menu: bool,
     is_detached: bool,
+    last: u64,
+    shown: Series<1>,
 }
 
 impl Loop {
@@ -243,6 +246,8 @@ impl Loop {
             stage: Stage::Loading,
             has_menu: false,
             is_detached: false,
+            last: 0,
+            shown: Series::new("shown", ["step"]),
         })
     }
 
@@ -292,6 +297,7 @@ impl Loop {
     fn enter(&mut self, stage: Stage) {
         if stage != self.stage {
             self.stage = stage;
+            tell!("stage", now = &format!("{stage:?}"));
             self.pico.enter(stage);
         }
     }
@@ -374,6 +380,8 @@ impl Loop {
     }
 
     fn count(&mut self, surface: SurfaceId, time: u64) {
+        let step = time.saturating_sub(std::mem::replace(&mut self.last, time));
+        self.shown.push([step as i64 / 1000]);
         let frames = &self.status.frames;
         let mut frames = frames.lock().unwrap_or_else(PoisonError::into_inner);
         let is_late = frames.push(surface, time);

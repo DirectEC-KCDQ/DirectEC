@@ -124,7 +124,7 @@ class ContractTest {
         assertEquals(written.map { it.groupValues[1] }.toSortedSet(), recorder.requests.keys.toSortedSet())
         recorder.requests["session/start"] = buildJsonObject {
             put("request", json.encodeToJsonElement(session))
-            put("phone", json.encodeToJsonElement(Phone("fr", "fr-FR", listOf("192.0.2.1"))))
+            put("phone", json.encodeToJsonElement(Phone("fr", "fr-FR", listOf("192.0.2.1"), isDeveloper = true)))
         }
         val known = json.parseToJsonElement(File("src/test/resources/requests.json").readText()).jsonObject
         assertEquals("requests.json must say", known, JsonObject(recorder.requests))

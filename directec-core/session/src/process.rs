@@ -57,6 +57,9 @@ impl Program {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(path) = directec_flux::path() {
+            command.env(directec_flux::VARIABLE, path);
+        }
         let mut child = std::thread::scope(|scope| {
             let starter = std::thread::Builder::new()
                 .name("directec-start".into())
@@ -148,7 +151,7 @@ pub fn is_running(is_guest: impl Fn(&Path) -> bool, part: &str) -> bool {
     })
 }
 
-pub(crate) fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
+pub fn processes(is_guest: &impl Fn(&Path) -> bool) -> Vec<libc::pid_t> {
     let Ok(entries) = fs::read_dir("/proc") else {
         return Vec::new();
     };

@@ -134,6 +134,8 @@ pub struct Phone {
     pub keyboard: String,
     pub language: String,
     pub dns: Vec<String>,
+    #[serde(default)]
+    pub is_developer: bool,
 }
 
 impl Phone {

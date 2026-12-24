@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::calls;
 use crate::driver::{self, Driver};
 use crate::pipelines::{Keeper, Store, QUIET};
 use crate::platform;
@@ -367,6 +368,7 @@ unsafe extern "system" fn create_instance(
     let Some(driver) = driver::current() else {
         return vk::Result::ERROR_INCOMPATIBLE_DRIVER;
     };
+    directec_flux::join_from_environment();
     let mut info = unsafe { *info };
     let requested = unsafe {
         names(
@@ -1650,5 +1652,6 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(
     };
     let decoded = textures::intercept_device(bytes).filter(|_| data.textures.is_some());
     let ours = decoded.map(Interception::Wrapped);
-    choose(ours.or_else(|| intercept_device(bytes)), driver)
+    let chosen = choose(ours.or_else(|| intercept_device(bytes)), driver);
+    calls::follow(bytes, chosen)
 }

@@ -292,6 +292,7 @@ dependencies = [
  "directec-direct-debug",
  "directec-direct-doctor",
  "directec-epic",
+ "directec-flux",
  "directec-gamepad-hub",
  "directec-hardware-buffer",
  "directec-presenter",
@@ -354,6 +355,7 @@ dependencies = [
 name = "directec-cores"
 version = "0.1.0"
 dependencies = [
+ "directec-flux",
  "libc",
 ]
 
@@ -361,6 +363,7 @@ dependencies = [
 name = "directec-direct-debug"
 version = "0.1.0"
 dependencies = [
+ "directec-flux",
  "serde",
 ]
 
@@ -380,6 +383,15 @@ name = "directec-epic"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "directec-flux"
+version = "0.1.0"
+dependencies = [
+ "libc",
  "serde_json",
  "tempfile",
 ]
@@ -408,6 +420,7 @@ dependencies = [
  "directec-buffer-protocol",
  "directec-compositor",
  "directec-cores",
+ "directec-flux",
  "directec-frame-pacer",
  "directec-hardware-buffer",
  "directec-optiframegen",
@@ -481,6 +494,7 @@ dependencies = [
  "directec-compositor",
  "directec-cores",
  "directec-direct-debug",
+ "directec-flux",
  "directec-presenter",
  "directec-runtime",
  "directec-shader-delivery",

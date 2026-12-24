@@ -8,16 +8,26 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.provider.Settings
 import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class Phone(val keyboard: String, val language: String, val dns: List<String>)
+data class Phone(
+    val keyboard: String,
+    val language: String,
+    val dns: List<String>,
+    @SerialName("is_developer") val isDeveloper: Boolean = false,
+)
+
+fun isDeveloper(context: Context): Boolean =
+    Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
 
 fun phoneForWindows(context: Context, keyboard: KeyboardLayout): Phone {
     val network = context.getSystemService(ConnectivityManager::class.java)
@@ -26,6 +36,7 @@ fun phoneForWindows(context: Context, keyboard: KeyboardLayout): Phone {
         keyboard = keyboard.code,
         language = Locale.getDefault().stripExtensions().toLanguageTag(),
         dns = servers.mapNotNull { it.hostAddress },
+        isDeveloper = isDeveloper(context),
     )
 }
 

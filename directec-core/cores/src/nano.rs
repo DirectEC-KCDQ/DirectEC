@@ -3,6 +3,7 @@
 
 use crate::threads::role;
 use crate::{adpf, Power};
+use directec_flux::{tell, Series, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -20,6 +21,7 @@ const MOST_THREADS: usize = 8;
 const LONGEST_WORK: Nanos = 500_000_000;
 const PATIENCE: Duration = Duration::from_millis(50);
 const COMPILATION: Duration = Duration::from_millis(3);
+const WORTH_TELLING: Duration = Duration::from_millis(1);
 const WARNING_PERIOD: Duration = Duration::from_millis(500);
 
 #[derive(Debug)]
@@ -66,6 +68,9 @@ fn running() -> MutexGuard<'static, Vec<(u64, SyncSender<News>)>> {
 }
 
 pub fn compiled(took: Duration) {
+    if took >= WORTH_TELLING {
+        tell!("compiled", us = took.as_micros() as u64);
+    }
     if took < COMPILATION {
         return;
     }
@@ -151,6 +156,8 @@ struct Engine<S> {
     warned: Option<Instant>,
     placed: HashSet<i32>,
     may_place: bool,
+    last: Nanos,
+    images: Series<4>,
 }
 
 fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicBool) {
@@ -165,6 +172,8 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
         warned: None,
         placed: HashSet::new(),
         may_place: true,
+        last: 0,
+        images: images(),
     };
     let mut before = usage();
     engine.place(&before, &raise);
@@ -202,6 +211,13 @@ impl<S: System> Engine<S> {
             };
             if self.placed.insert(thread) {
                 self.may_place = raise(thread, role.nice());
+                tell!(
+                    "placed",
+                    thread = thread,
+                    name = name,
+                    nice = role.nice(),
+                    done = self.may_place
+                );
             }
         }
     }
@@ -215,6 +231,11 @@ impl<S: System> Engine<S> {
                 let count = threads.len();
                 eprintln!("directec-cores: Android follows {count} threads of the game");
             }
+            tell!(
+                "followed",
+                threads = Value::Raw(&format!("{threads:?}")),
+                target_us = target / 1000
+            );
             self.followed = threads;
             self.target = target;
         }
@@ -223,6 +244,13 @@ impl<S: System> Engine<S> {
     fn report(&mut self, image: &Image, drawn: Option<Nanos>) {
         let cpu = image.end - image.start;
         let former = std::mem::replace(&mut self.drawn, drawn.unwrap_or(image.end));
+        let step = image.end - std::mem::replace(&mut self.last, image.end);
+        self.images.push([
+            step / 1000,
+            cpu / 1000,
+            drawn.map_or(-1, |drawn| (drawn - former.max(image.start)).max(0) / 1000),
+            drawn.map_or(-1, |drawn| (drawn - image.end).max(0) / 1000),
+        ]);
         if self.followed.is_empty() {
             return;
         }
@@ -257,10 +285,15 @@ impl<S: System> Engine<S> {
             return;
         }
         self.warned = Some(Instant::now());
+        tell!("warned", change = &format!("{change:?}"));
         self.system
             .iter_mut()
             .for_each(|system| system.warn(change));
     }
+}
+
+fn images() -> Series<4> {
+    Series::new("images", ["step", "cpu", "gpu", "late"])
 }
 
 fn wait_for(drawn: &OwnedFd, is_closing: &AtomicBool) -> Option<Nanos> {
@@ -409,6 +442,8 @@ mod tests {
             warned: None,
             placed: HashSet::new(),
             may_place: true,
+            last: 0,
+            images: images(),
         }
     }
 

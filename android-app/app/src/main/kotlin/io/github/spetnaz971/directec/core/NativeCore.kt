@@ -66,6 +66,10 @@ object NativeCore {
 
     external fun touch(action: Int, finger: Int, x: Float, y: Float, time: Long)
 
+    external fun tellTouch(action: Int, finger: Int, x: Int, y: Int, time: Long)
+
+    external fun tellKey(code: Int, isPressed: Boolean, time: Long)
+
     external fun gamepad(
         slot: Int,
         vendor: Int,

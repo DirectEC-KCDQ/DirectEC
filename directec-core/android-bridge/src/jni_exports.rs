@@ -5,6 +5,7 @@ use crate::core::{Core, Failure};
 use crate::session::{Panel, Session};
 use directec_compositor::input::InputEvent;
 use directec_compositor::server::{Finishing, FrameRate};
+use directec_flux::{tell, Value as Told};
 use directec_gamepad_hub::{axis, Pad};
 use directec_presenter::Window;
 use jni::objects::{JObject, JShortArray, JString};
@@ -404,6 +405,43 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_touch(
 }
 
 #[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_tellTouch(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+    action: jint,
+    finger: jint,
+    x: jint,
+    y: jint,
+    time: jlong,
+) {
+    let action = match action {
+        0 => "down",
+        1 => "up",
+        2 => "move",
+        _ => "cancel",
+    };
+    tell!(
+        "touch",
+        now = action,
+        finger = finger,
+        x = x,
+        y = y,
+        at_ms = time
+    );
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_tellKey(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+    code: jint,
+    is_pressed: jboolean,
+    time: jlong,
+) {
+    tell!("key", code = code, down = is_pressed != 0, at_ms = time);
+}
+
+#[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_gamepad(
     mut env: JNIEnv<'_>,
     _: JObject<'_>,
@@ -430,6 +468,12 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_gamepad(
         axes: values,
         name,
     };
+    tell!(
+        "pad",
+        slot = slot,
+        buttons = pad.buttons,
+        axes = Told::Raw(&format!("{:?}", pad.axes))
+    );
     with(|session| {
         let slot = usize::try_from(slot).unwrap_or(usize::MAX);
         session.pads.update(slot, Some(pad));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::calls;
 use crate::images::Presented;
 use crate::platform::{block_signals, Buffer};
 use crate::swapchain::Shared;
@@ -116,6 +117,7 @@ impl Timeline {
         let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
         let drawn = rendered.and_then(|fence| fence.try_clone().ok());
         self.nano.present(time, target, drawn);
+        calls::report();
     }
 
     fn pass(&mut self, time: Nanos, rendered: Option<&OwnedFd>) -> Option<OwnedFd> {

@@ -207,7 +207,8 @@
    "language": "fr-FR",
    "dns": [
     "192.0.2.1"
-   ]
+   ],
+   "is_developer": true
   }
  },
  "shaders/delete": {

@@ -8,6 +8,8 @@ pub mod memory;
 pub mod pipelines;
 
 #[cfg(unix)]
+mod calls;
+#[cfg(unix)]
 mod driver;
 #[cfg(unix)]
 mod entry;

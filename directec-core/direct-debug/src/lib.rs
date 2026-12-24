@@ -159,6 +159,8 @@ impl Capture {
         let visible: Vec<u8> = raw.iter().copied().filter(|&b| b != 0).collect();
         let text = String::from_utf8_lossy(&visible);
         let text = redact(text.trim_end_matches(['\r', '\n']));
+        #[cfg(unix)]
+        directec_flux::tell!("log", line = &*text);
         let line = parse_line(&text);
 
         let mut state = self.lock();

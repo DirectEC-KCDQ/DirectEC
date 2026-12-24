@@ -41,6 +41,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | FSR in the place of DLSS | tested on the bench | a small Direct3D 12 program asks for DLSS on an ARM64 server with a software driver, started as the application does: FSR 3.1 gives 36.2 dB and the light model of FSR 4 gives 34.9 dB, where a stretched image gives 26.4 dB. Unit tests of the choices and of the files given back. No real game, no driver of a phone |
 | `bcn` | tested on the bench | textures BC1 to BC7 decoded by the GPU while the game copies them, for the drivers that do not read them. Compared with two real drivers, pixel by pixel: BC6 and BC7 are the same, BC1 to BC5 within 2 steps of 255 of Mesa. Programs for Direct3D 9, 11 and 12 draw a BC1 texture right on an ARM64 server through DXVK and VKD3D-Proton. Never seen on a Mali, nor with a game |
 | `pagefile` | tested on the bench | in `ntdll` (patch 16 of Wine). The 32 programs of the bench, for x86-64, give the same results with every big block in the file. The same with the file on a FAT32 disk, for x86-64 and x86. exFAT and full disks: only with the test of the patch. Neither the speed of a phone nor its storage was measured |
+| `flux` | tested on a computer | everything that a session does, in one file (ADR 11). Unit tests, and those of the reader on a fake Android. No game was recorded on a phone yet |
 | DirectEC Cores | in part | crate `cores`, always running, without a network (ADR 10). The Nano Engine works in the game: priorities of the threads whose role is known, time taken by the processor and by the graphics processor told to Android, with warnings before heavy work. The Pico Engine works in the session: holds the frequency of an Adreno when it is worth it. Unit tests with a fake Android and a fake graphics processor. On a Redmagic 11 Pro, the choice of the variables is measured (journal, 2026-12-24); the frequency held by the Pico Engine is not effective during a game with Turnip V41, which stays between 282 and 500 MHz. Missing: lowering the quality by itself for Unity and Unreal Engine, the launcher of EA, a session of performance for the compositor |
 | `cores64` | not started | |
 | `android-bridge` | requests tested | unit tests of the JSON requests; the JNI functions only build for Android |
@@ -475,3 +476,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   touch and resized by a pinch. Seen on pictures made on a computer, not checked on a phone yet.
 - 2026-12-24: the fonts Chakra Petch and Oxanium have no Cyrillic letters: in Russian, the HUD uses
   the font of the phone.
+- 2026-12-24: the application is called `com.direct.EC`. Android sees another application: what was
+  installed as `io.github.spetnaz971.directec` keeps its data, which has to be copied, and the
+  whole paths inside of the Windows folders corrected. The code keeps its packages.
+- 2026-12-24: the stream of a session, in Rust (crate `flux`, ADR 11), and `tools/flux.py` to follow it
+  from a computer.
+- 2026-12-24: the Pico Engine sends a real command that does nothing with its wish, every 50 ms: the
+  kernel may end a mark by itself, and forget the frequency that it carries. Not measured yet.
+- 2026-12-24: with `VK_EXT_descriptor_buffer`, which DXVK leaves off on Turnip, the scenes of Devil May
+  Cry 4 gave 139, 130, 168 and 79. It ran while two threads were still kept on two processors, so it
+  only compares with 106, 169 and 75 for the last three. To be measured again without them.

@@ -13,6 +13,7 @@ members = [
     "direct-debug",
     "direct-doctor",
     "epic",
+    "flux",
     "frame-pacer",
     "gamepad-hub",
     "hardware-buffer",
