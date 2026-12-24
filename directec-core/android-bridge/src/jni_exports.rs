@@ -181,7 +181,7 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_finishImag
     sharpness: jint,
 ) {
     let finishing = Finishing {
-        images: u32::try_from(images).unwrap_or(1).clamp(1, 4),
+        images: u32::try_from(images).unwrap_or(1).min(4),
         sharpness: u32::try_from(sharpness)
             .ok()
             .map(|percent| percent.min(100)),

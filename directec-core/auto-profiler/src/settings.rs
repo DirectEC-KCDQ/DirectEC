@@ -72,6 +72,7 @@ pub enum AudioBackend {
 #[serde(rename_all = "kebab-case")]
 pub enum FrameGen {
     Off,
+    Adaptive,
     X2,
     X3,
     X4,

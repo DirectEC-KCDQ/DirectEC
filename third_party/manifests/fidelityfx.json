@@ -1,0 +1,9 @@
+{
+  "name": "FidelityFX SDK 1.1.4",
+  "url": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
+  "commit": "c6efa6bf7f2027b3ec94f28578bb5965eabb9e55",
+  "file": "sdk/include/FidelityFX/gpu/opticalflow/ffx_opticalflow_compute_optical_flow_v5.h",
+  "sha256": "8360c1840cb067b47485cbef4853392eae5f8826e9de17fa50af746502acb7a0",
+  "license": "MIT",
+  "used_as": "directec-core/optiframegen/shaders/search.wgsl, rewritten"
+}

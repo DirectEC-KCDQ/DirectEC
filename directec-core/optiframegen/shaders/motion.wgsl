@@ -89,21 +89,6 @@ fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
         consider(at, seeds[3], size);
         consider(at, seeds[4], size);
         consider(at, vec2<f32>(0.0), size);
-        let start = best.xy;
-        for (var y = -1; y <= 1; y++) {
-            for (var x = -1; x <= 1; x++) {
-                if x != 0 || y != 0 {
-                    consider(at, start + vec2<f32>(f32(x), f32(y)) * size, size);
-                }
-            }
-        }
-    }
-    if pass_.seeded < 0.5 || size >= 16.0 {
-        for (var y = -3; y <= 3; y++) {
-            for (var x = -3; x <= 3; x++) {
-                consider(at, vec2<f32>(f32(x), f32(y)) * size, size);
-            }
-        }
     }
     let settled = best.xy + settle(at, best.xy, size);
     let left = difference(at, settled);

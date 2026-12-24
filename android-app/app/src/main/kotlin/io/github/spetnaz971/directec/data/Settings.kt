@@ -70,7 +70,10 @@ val powerEffects get() = mapOf(
 
 val sharpnesses get() = listOf(0 to tr("Aucune"), 30 to tr("Légère"), 60 to tr("Forte"), 100 to tr("Maximale"))
 
-val generatedImages get() = listOf(1 to tr("Désactivé"), 2 to tr("× 2"), 3 to tr("× 3"), 4 to tr("× 4"))
+const val ADAPTIVE = 0
+
+val generatedImages get() =
+    listOf(1 to tr("Désactivé"), ADAPTIVE to tr("Adaptatif"), 2 to tr("× 2"), 3 to tr("× 3"), 4 to tr("× 4"))
 
 data class Finishing(
     val images: Int = 1,
@@ -79,7 +82,14 @@ data class Finishing(
 ) {
     fun changesFrom(before: Finishing): JsonObject = JsonObject(
         buildMap {
-            if (images != before.images) put("frame_gen", JsonPrimitive(if (images == 1) "off" else "x$images"))
+            if (images != before.images) {
+                val name = when (images) {
+                    ADAPTIVE -> "adaptive"
+                    1 -> "off"
+                    else -> "x$images"
+                }
+                put("frame_gen", JsonPrimitive(name))
+            }
             if (isEnlarged != before.isEnlarged) put("upscaler", JsonPrimitive(if (isEnlarged) "spatial" else "off"))
             if (sharpness != before.sharpness) put("sharpness", JsonPrimitive(sharpness))
         },
@@ -89,7 +99,7 @@ data class Finishing(
         fun of(settings: JsonObject): Finishing {
             fun text(id: String) = settings[id]?.jsonPrimitive?.contentOrNull
             return Finishing(
-                images = text("frame_gen")?.removePrefix("x")?.toIntOrNull() ?: 1,
+                images = text("frame_gen")?.let { if (it == "adaptive") ADAPTIVE else it.removePrefix("x").toIntOrNull() } ?: 1,
                 isEnlarged = text("upscaler") == "spatial",
                 sharpness = text("sharpness")?.toIntOrNull() ?: 30,
             )

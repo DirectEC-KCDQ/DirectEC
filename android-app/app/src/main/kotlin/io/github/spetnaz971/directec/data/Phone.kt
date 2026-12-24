@@ -69,7 +69,7 @@ fun modeFor(display: Display, limit: Int = 0, savesPower: Boolean = false): Disp
 
 fun coolingModeFor(display: Display, mode: Display.Mode, factor: Int): Pair<Int, Display.Mode> {
     val modes = modesOf(display)
-    val (limit, refresh) = coolingFor(modes.map(Display.Mode::getRefreshRate), mode.refreshRate, factor)
+    val (limit, refresh) = coolingFor(modes.map(Display.Mode::getRefreshRate), mode.refreshRate, factor.coerceAtLeast(1))
     return limit to (modes.find { it.refreshRate == refresh } ?: mode)
 }
 

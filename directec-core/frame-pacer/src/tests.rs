@@ -385,3 +385,143 @@ fn nothing_is_generated_across_a_stall() {
     assert_eq!(pacer.plan_filled(later, 2).len(), 1);
     assert_eq!(pacer.plan_filled(later + 14_000_000, 2).len(), 2);
 }
+
+fn simulate_flowing(
+    pacer: &mut Pacer,
+    most: u32,
+    mut cost: impl FnMut(usize) -> Nanos,
+) -> Vec<(Nanos, f64)> {
+    let mut now: Nanos = 1_000_000_000;
+    pacer.on_vsync(now);
+    let mut shown = Vec::new();
+    for frame in 0..600 {
+        now += cost(frame);
+        for image in pacer.plan_flowing(now, most) {
+            assert!(image.plan.present_at > now, "displayed before it is ready");
+            assert!(image.time > 0.0 && image.time <= 1.0, "{}", image.time);
+            shown.push((
+                image.plan.present_at,
+                frame as f64 - 1.0 + f64::from(image.time),
+            ));
+            pacer.on_presented(image.plan.frame_id, image.plan.present_at);
+        }
+    }
+    shown
+}
+
+#[test]
+fn a_game_at_any_rate_fills_the_screen() {
+    for rate in [31.0, 45.0, 50.0, 72.0, 90.0, 100.0] {
+        let cost = (1e9 / rate) as Nanos;
+        let shown = simulate_flowing(&mut at_120_hz(), 6, |_| cost);
+        for pair in shown[200..].windows(2) {
+            assert!(
+                (pair[1].0 - pair[0].0 - HZ120).abs() < 1_000,
+                "{rate}: {pair:?}"
+            );
+            let motion = (pair[1].1 - pair[0].1) * 120.0 / rate;
+            assert!((motion - 1.0).abs() < 0.12, "{rate}: {pair:?} {motion}");
+        }
+    }
+}
+
+#[test]
+fn a_flowing_game_never_gets_more_images_than_wanted() {
+    let shown = simulate_flowing(&mut at_120_hz(), 2, |_| 33_333_333);
+    let per_frame = shown.len() as f64 / 600.0;
+    assert!((1.95..=2.0).contains(&per_frame), "{per_frame}");
+}
+
+#[test]
+fn an_uneven_game_keeps_going_forward() {
+    let mut noise = Noise(0x9E37_79B9_7F4A_7C15);
+    let shown = simulate_flowing(&mut at_120_hz(), 6, |_| {
+        18_000_000 + (noise.next() * 6e6) as Nanos
+    });
+    let settled = &shown[200..];
+    assert!(settled.windows(2).all(|pair| pair[1].0 > pair[0].0));
+    assert!(settled.windows(2).all(|pair| pair[1].1 > pair[0].1));
+    let holes = (settled.windows(2))
+        .filter(|pair| pair[1].0 - pair[0].0 > HZ120 + 1_000)
+        .count();
+    assert!(holes * 50 < settled.len(), "{holes} of {}", settled.len());
+}
+
+#[test]
+fn a_game_as_fast_as_the_screen_flows_without_generated_images() {
+    let shown = simulate_flowing(&mut at_120_hz(), 6, |_| HZ120);
+    let generated = (shown[200..].iter())
+        .filter(|(_, moment)| moment.fract().abs() > 1e-6)
+        .count();
+    assert_eq!(generated, 0);
+}
+
+#[test]
+fn a_slow_game_flows_as_well() {
+    for time in [50_500_000, 83_333_333] {
+        let shown = simulate_flowing(&mut at_120_hz(), 6, |_| time);
+        let per_frame = shown.len() as f64 / 600.0;
+        assert!((5.9..=6.0).contains(&per_frame), "{time}: {per_frame}");
+    }
+}
+
+#[test]
+fn a_hitch_of_a_flowing_game_is_not_its_rhythm() {
+    let mut pacer = at_120_hz();
+    simulate_flowing(&mut pacer, 6, |frame| {
+        if frame == 599 {
+            90_000_000
+        } else {
+            20_000_000
+        }
+    });
+    assert!(pacer.interval.mean < 21e6, "{}", pacer.interval.mean);
+}
+
+#[test]
+fn a_flowing_game_starts_again_after_a_stall() {
+    let mut pacer = at_120_hz();
+    simulate_flowing(&mut pacer, 6, |_| 20_000_000);
+    let later = 1_000_000_000_000;
+    let alone = pacer.plan_flowing(later, 6);
+    assert_eq!(alone.len(), 1);
+    assert_eq!(alone[0].time, 1.0);
+    assert!(pacer.plan_flowing(later + 20_000_000, 6).len() >= 2);
+}
+
+#[test]
+fn a_flowing_game_leaves_time_to_the_graphics_processor() {
+    const DRAWING: Nanos = 14_000_000;
+    let mut pacer = at_120_hz();
+    let mut now: Nanos = 1_000_000_000;
+    pacer.on_vsync(now);
+    let (mut late, mut count) = (0, 0);
+    for frame in 0..2_000 {
+        now += 25_000_000;
+        for image in pacer.plan_flowing(now, 6) {
+            let soonest = pacer.vsync_after(now + DRAWING);
+            let shown = image.plan.present_at.max(soonest);
+            pacer.on_presented(image.plan.frame_id, shown);
+            if frame > 200 {
+                count += 1;
+                late += u32::from(shown > image.plan.present_at);
+            }
+        }
+    }
+    assert!(count > 5_000, "{count}");
+    assert!(late * 25 < count, "{late} of {count}");
+}
+
+#[test]
+fn a_game_faster_than_the_screen_is_ahead() {
+    let mut pacer = at_120_hz();
+    assert!(!pacer.is_ahead());
+    for frame in 1..100 {
+        pacer.pass(frame * 5_000_000);
+    }
+    assert!(pacer.is_ahead());
+    for frame in 1..100 {
+        pacer.pass(500_000_000 + frame * 12_000_000);
+    }
+    assert!(!pacer.is_ahead());
+}

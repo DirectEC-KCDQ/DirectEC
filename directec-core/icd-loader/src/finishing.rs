@@ -64,7 +64,7 @@ pub struct Finishing {
     generator: Option<Generator>,
     enlarger: Option<Enlarger>,
     sharpness: f32,
-    images: u32,
+    choice: Choice,
     inputs: usize,
     slots: Vec<Slot>,
     shared: Arc<Shared>,
@@ -87,7 +87,8 @@ pub struct Larger {
 
 struct Drawn {
     output: usize,
-    between: Option<(f32, PresentPlan)>,
+    time: Option<f32>,
+    plan: Option<PresentPlan>,
 }
 
 impl Finishing {
@@ -105,7 +106,7 @@ impl Finishing {
         create: &vk::ImageCreateInfo<'_>,
         images: &[vk::Image],
     ) -> Result<Self, vk::Result> {
-        let generated = choice.images as usize - 1;
+        let generated = choice.images as usize - usize::from(!choice.is_flowing);
         let panel = std::env::var("DIRECTEC_PANEL").ok();
         let enlargement = Enlargement::from(choice, panel.as_deref());
         let size = vk::Extent2D {
@@ -115,6 +116,7 @@ impl Finishing {
         let shown = enlargement.map_or(size, |wanted| wanted.size(size, link.monitor()));
         let count = match (generated, enlargement) {
             (0, Some(_)) => FREE_IMAGES as usize,
+            _ if choice.is_flowing => generated + COPIES + usize::from(enlargement.is_some()),
             _ => COPIES * (generated + usize::from(enlargement.is_some())),
         };
         let mut new = Self {
@@ -122,7 +124,7 @@ impl Finishing {
             generator: None,
             enlarger: None,
             sharpness: enlargement.map_or(0.0, |wanted| wanted.sharpness),
-            images: choice.images,
+            choice,
             inputs: images.len(),
             slots: Vec::with_capacity(count),
             shared: Shared::new(count),
@@ -195,7 +197,7 @@ impl Finishing {
                 let signalled =
                     vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED);
                 turn.over = raw.create_fence(&signalled, None)?;
-                for _ in 0..self.images {
+                for _ in 0..self.choice.images {
                     turn.released
                         .push(raw.create_semaphore(&Default::default(), None)?);
                 }
@@ -225,27 +227,30 @@ impl Finishing {
     }
 
     fn choose(&self, link: &Link) -> (Vec<(Drawn, Option<OwnedFd>)>, Option<PresentPlan>) {
-        let mut chosen = Vec::new();
-        if self.enlarger.is_some() {
-            let patience = Duration::from_nanos(PATIENCE);
-            if let Some((output, fence)) = self.shared.wait_free(patience) {
-                let between = None;
-                chosen.push((Drawn { output, between }, fence));
-            }
+        let mut instead = (self.enlarger.as_ref())
+            .and_then(|_| self.shared.wait_free(Duration::from_nanos(PATIENCE)));
+        let generator = self.generator.as_ref();
+        let mut plans = generator.map_or_else(Vec::new, |_| link.plan_filled(self.choice));
+        let last = plans.pop();
+        let is_ready = generator.is_some_and(Generator::is_ready);
+        let time = last
+            .map(|last| last.time)
+            .filter(|&time| is_ready && time < 1.0);
+        if time.is_some() && instead.is_none() {
+            instead = self.shared.images().acquire();
         }
-        let Some(generator) = &self.generator else {
-            return (chosen, None);
-        };
-        let mut plans = link.plan_filled(self.images);
-        let last = plans.pop().map(|between| between.plan);
-        for between in plans.into_iter().filter(|_| generator.is_ready()) {
+        let plan = None;
+        let mut chosen: Vec<_> = (instead.into_iter())
+            .map(|(output, fence)| (Drawn { output, time, plan }, fence))
+            .collect();
+        for between in plans.into_iter().filter(|_| is_ready) {
             let Some((output, fence)) = self.shared.images().acquire() else {
                 break;
             };
-            let between = Some((between.time, between.plan));
-            chosen.push((Drawn { output, between }, fence));
+            let (time, plan) = (Some(between.time), Some(between.plan));
+            chosen.push((Drawn { output, time, plan }, fence));
         }
-        (chosen, last)
+        (chosen, last.map(|last| last.plan))
     }
 
     unsafe fn draw_and_show(
@@ -280,7 +285,7 @@ impl Finishing {
             drawn.push(one);
         }
         let wanted: Vec<_> = (drawn.iter())
-            .filter_map(|one| Some((one.output, one.between?.0)))
+            .filter_map(|one| Some((one.output, one.time?)))
             .enumerate()
             .map(|(own, (output, time))| match self.enlarger {
                 Some(_) => (own, time),
@@ -303,7 +308,7 @@ impl Finishing {
             if let Some(enlarger) = &self.enlarger {
                 let mut own = self.inputs..;
                 for one in &drawn {
-                    let input = match one.between {
+                    let input = match one.time {
                         Some(_) => own.next().unwrap_or_default(),
                         None => index as usize,
                     };
@@ -326,8 +331,8 @@ impl Finishing {
                 index: one.output,
                 rendered,
             };
-            match one.between {
-                Some((_, plan)) => {
+            match one.plan {
+                Some(plan) => {
                     let submission = self.submission(larger, 0)?;
                     link.present_at(submission, plan)
                         .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?;

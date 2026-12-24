@@ -85,7 +85,8 @@
       <description summary="the player changed what is added to the images">
         Replaces the choice the program was started with, for the next chain of images.
       </description>
-      <arg name="images" type="uint" summary="displayed for each one of the game, 1 to 4"/>
+      <arg name="images" type="uint"
+        summary="displayed for each one of the game, 1 to 4, or 0 for as many as the screen shows"/>
       <arg name="sharpness" type="int"
         summary="of images enlarged to the screen, 0 to 100, or -1 to leave their size"/>
     </event>

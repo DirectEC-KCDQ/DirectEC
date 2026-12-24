@@ -76,6 +76,7 @@ import io.github.spetnaz971.directec.data.AchievementNews
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
+import io.github.spetnaz971.directec.data.ADAPTIVE
 import io.github.spetnaz971.directec.data.Finishing
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
@@ -1153,6 +1154,9 @@ class ScreensTest {
         val changes = mapOf("frame_gen" to JsonPrimitive("off"), "upscaler" to JsonPrimitive("spatial"), "sharpness" to JsonPrimitive(30))
         assertEquals(changes, finishing.changesFrom(Finishing.of(settings)).toMap())
         assertEquals(finishing, Finishing.of(finishing.changesFrom(Finishing.of(settings))))
+        val adaptive = Finishing(images = ADAPTIVE)
+        assertEquals("adaptive", adaptive.changesFrom(Finishing())["frame_gen"]?.jsonPrimitive?.content)
+        assertEquals(adaptive, Finishing.of(adaptive.changesFrom(Finishing())))
         assertEquals(emptyMap<String, Any>(), finishing.changesFrom(finishing).toMap())
     }
 

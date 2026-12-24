@@ -23,6 +23,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | SPIRV-Headers | https://github.com/KhronosGroup/SPIRV-Headers | `496543121ce6419f23d6fa5d7194ba66c36212d2` | MIT | Headers compiled with Fossilize | `licenses/MIT-SPIRV-Headers.txt` |
 | ed25519-dalek | https://github.com/dalek-cryptography/curve25519-dalek | see `directec-core/Cargo.lock` | BSD-3-Clause | Linked into `libdirectec.so` | `licenses/BSD-ed25519-dalek.txt` |
 | lzxd | https://github.com/Lonami/lzxd | see `directec-core/Cargo.lock` | MIT OR Apache-2.0 | Linked into `libdirectec.so` | `licenses/MIT-lzxd.txt` |
+| FidelityFX SDK 1.1.4 of AMD (optical flow of FSR 3.1) | https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK | `c6efa6bf7f2027b3ec94f28578bb5965eabb9e55` | MIT | The search of the motion, rewritten in WGSL: `directec-core/optiframegen/shaders/search.wgsl`, inside `libdirectec_vulkan.so` | `licenses/MIT-FidelityFX.txt` |
 | Outfit (font) | https://github.com/google/fonts | `c6f965a0afa8fa6ceb9909884fc9a6c035b5a29f` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Outfit.txt` |
 | Chakra Petch (font) | https://github.com/google/fonts | `ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-ChakraPetch.txt` |
 | Oxanium (font) | https://github.com/google/fonts | `ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9` | OFL 1.1 | Resource of the application, unmodified | `licenses/OFL-Oxanium.txt` |

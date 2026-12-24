@@ -42,6 +42,7 @@ pub struct Submission<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub images: u32,
+    pub is_flowing: bool,
     pub sharpness: Option<u32>,
 }
 
@@ -49,9 +50,16 @@ impl Choice {
     pub fn from(read: impl Fn(&str) -> Option<String>) -> Self {
         let number = |name| read(name)?.trim().parse::<u32>().ok();
         let is_enlarged = read("DIRECTEC_UPSCALER").is_some_and(|name| name == "spatial");
+        let sharpness = number("DIRECTEC_SHARPNESS").filter(|_| is_enlarged);
+        Self::new(number("DIRECTEC_FRAMEGEN").unwrap_or(1), sharpness)
+    }
+
+    fn new(images: u32, sharpness: Option<u32>) -> Self {
+        let is_flowing = images == 0;
         Self {
-            images: number("DIRECTEC_FRAMEGEN").unwrap_or(1).clamp(1, 4),
-            sharpness: number("DIRECTEC_SHARPNESS").filter(|_| is_enlarged),
+            images: if is_flowing { MOST } else { images.min(4) },
+            is_flowing,
+            sharpness,
         }
     }
 
@@ -60,6 +68,8 @@ impl Choice {
     }
 }
 
+const MOST: u32 = 6;
+
 fn limit_from(value: Option<&str>) -> u32 {
     value
         .and_then(|value| value.trim().parse().ok())
@@ -67,7 +77,8 @@ fn limit_from(value: Option<&str>) -> u32 {
 }
 
 fn share_of(rate: u32, choice: Choice) -> Option<f64> {
-    (rate > 0).then_some(f64::from(rate) / f64::from(choice.images))
+    let images = if choice.is_flowing { 1 } else { choice.images };
+    (rate > 0).then_some(f64::from(rate) / f64::from(images))
 }
 
 const MOST_UNDRAWN: usize = 2;
@@ -85,9 +96,15 @@ fn waits_for_screen(mode: Option<&str>) -> bool {
     matches!(mode.map(str::trim), Some("fifo" | "relaxed"))
 }
 
+const FREE_PACE: Nanos = 8_333_333;
+
 fn time_for(refresh_period: Nanos, target_fps: Option<f64>, images: u32) -> Nanos {
     let limit = target_fps.map_or(0, |rate| (1e9 / rate) as Nanos);
-    limit.max(refresh_period * Nanos::from(images))
+    let shown = match images {
+        1 => refresh_period.min(FREE_PACE),
+        _ => refresh_period * Nanos::from(images),
+    };
+    limit.max(shown)
 }
 
 struct Timeline {
@@ -114,19 +131,31 @@ impl Timeline {
 
     fn made(&mut self, time: Nanos, rendered: Option<&OwnedFd>) {
         let config = self.pacer.config();
-        let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
+        let images = if self.choice.is_flowing {
+            1
+        } else {
+            self.choice.images
+        };
+        let target = time_for(config.refresh_period, config.target_fps, images);
         let drawn = rendered.and_then(|fence| fence.try_clone().ok());
         self.nano.present(time, target, drawn);
         calls::report();
     }
 
     fn pass(&mut self, time: Nanos, rendered: Option<&OwnedFd>) -> Option<OwnedFd> {
-        let step = (self.pacer.config().target_fps).map(|rate| (1e9 / rate) as Nanos);
-        self.turn = step.map(|step| (self.turn.unwrap_or(time) + step).max(time));
+        self.take_turn(time);
+        if self.choice.is_flowing {
+            self.pacer.pass(time);
+        }
         self.undrawn
             .extend(rendered.and_then(|fence| fence.try_clone().ok()));
         let is_full = self.undrawn.len() > MOST_UNDRAWN;
         is_full.then(|| self.undrawn.pop_front()).flatten()
+    }
+
+    fn take_turn(&mut self, time: Nanos) {
+        let step = (self.pacer.config().target_fps).map(|rate| (1e9 / rate) as Nanos);
+        self.turn = step.map(|step| (self.turn.unwrap_or(time) + step).max(time));
     }
 
     fn reconfigure(&mut self, change: impl FnOnce(&mut PacerConfig)) {
@@ -259,6 +288,9 @@ impl Link {
         let time = now();
         timeline.made(time, frame.rendered.as_ref());
         if self.waits || suits_screen(timeline.pacer.config()) {
+            if timeline.choice.is_flowing {
+                timeline.take_turn(time);
+            }
             let plan = timeline.pacer.plan(time);
             self.commit(timeline, frame, Some(plan))?;
         } else {
@@ -273,11 +305,18 @@ impl Link {
         Ok(())
     }
 
-    pub fn plan_filled(&self, images: u32) -> Vec<Between> {
+    pub fn plan_filled(&self, choice: Choice) -> Vec<Between> {
         let mut timeline = self.common.timeline();
+        if choice.is_flowing && timeline.pacer.is_ahead() && !self.waits {
+            return Vec::new();
+        }
         let time = now();
         timeline.made(time, None);
-        timeline.pacer.plan_filled(time, images)
+        if !choice.is_flowing {
+            return timeline.pacer.plan_filled(time, choice.images);
+        }
+        timeline.take_turn(time);
+        timeline.pacer.plan_flowing(time, choice.images)
     }
 
     pub fn present_at(&self, frame: Submission<'_>, plan: PresentPlan) -> Result<(), WaylandError> {
@@ -295,7 +334,9 @@ impl Link {
         timeline.presented.expect(commit, frame.present_id);
         timeline.is_free = plan.is_none();
         if let Some(plan) = plan {
-            timeline.turn = None;
+            if !timeline.choice.is_flowing {
+                timeline.turn = None;
+            }
             timeline.undrawn.clear();
             timeline.planned.push_back((commit, plan.frame_id));
             let time = u64::try_from(plan.desired_present_time).unwrap_or(0);
@@ -461,10 +502,7 @@ impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
             }
             directec_surface_sync_v1::Event::Finishing { images, sharpness } => {
                 let mut timeline = events.common.timeline();
-                timeline.choice = Choice {
-                    images: images.clamp(1, 4),
-                    sharpness: u32::try_from(sharpness).ok(),
-                };
+                timeline.choice = Choice::new(images, u32::try_from(sharpness).ok());
                 timeline.reconfigure(|_| ());
                 timeline.pacer.restart();
             }
@@ -537,7 +575,19 @@ wayland_client::delegate_noop!(Events: DirectecBufferManagerV1);
 
 #[cfg(test)]
 mod tests {
-    use super::{time_for, waits_for_screen};
+    use super::{share_of, time_for, waits_for_screen, Choice, FREE_PACE};
+
+    #[test]
+    fn a_game_at_its_own_rhythm_has_the_whole_limit() {
+        let fixed = Choice::new(3, None);
+        assert_eq!((fixed.images, fixed.is_flowing), (3, false));
+        assert_eq!(share_of(120, fixed), Some(40.0));
+        let flowing = Choice::new(0, Some(30));
+        assert_eq!((flowing.images, flowing.is_flowing), (6, true));
+        assert_eq!(share_of(120, flowing), Some(120.0));
+        assert_eq!(share_of(0, flowing), None);
+        assert_eq!(Choice::new(9, None).images, 4);
+    }
 
     #[test]
     fn a_game_only_waits_for_the_screen_if_asked_to() {
@@ -559,5 +609,9 @@ mod tests {
         assert_eq!(time_for(refresh, None, 2), 2 * refresh);
         assert_eq!(time_for(refresh, Some(60.0), 1), 16_666_666);
         assert_eq!(time_for(refresh, Some(240.0), 1), refresh);
+        assert_eq!(time_for(16_666_667, None, 1), FREE_PACE);
+        assert_eq!(time_for(16_666_667, Some(120.0), 1), FREE_PACE);
+        assert_eq!(time_for(16_666_667, Some(60.0), 1), 16_666_666);
+        assert_eq!(time_for(16_666_667, None, 2), 2 * 16_666_667);
     }
 }

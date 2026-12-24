@@ -779,6 +779,12 @@ mod tests {
         let plan = launch(&settings, &Target::Boot);
         assert_eq!(plan.environment["DIRECTEC_FRAMEGEN"], "2");
         assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "120");
+        let settings = Settings {
+            frame_gen: FrameGen::Adaptive,
+            ..Settings::default()
+        };
+        let plan = launch(&settings, &Target::Boot);
+        assert_eq!(plan.environment["DIRECTEC_FRAMEGEN"], "0");
     }
 
     #[test]
