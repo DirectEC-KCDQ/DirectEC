@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec
 
-import io.github.spetnaz971.directec.data.ADAPTIVE
 import io.github.spetnaz971.directec.session.Heat
 import io.github.spetnaz971.directec.session.SteadySpeed
 import io.github.spetnaz971.directec.session.Step
@@ -64,15 +63,14 @@ class SteadySpeedTest {
         assertEquals(listOf(Step(120, 1), Step(60, 1), Step(40, 1), Step(60, 2)), ladderOf(listOf(120, 60, 40, 30), 1))
         assertEquals(listOf(Step(60, 1), Step(60, 2)), ladderOf(listOf(60, 30, 20, 15), 1))
         assertEquals(listOf(Step(144, 2), Step(72, 2)), ladderOf(rates, 2))
-        assertEquals(listOf(Step(144, 4)), ladderOf(rates, 4))
+        assertEquals(listOf(Step(144, 3)), ladderOf(rates, 3))
     }
 
     @Test
-    fun `an adaptive choice gives up to a fixed one`() {
-        assertEquals(listOf(Step(144, 2), Step(144, 3), Step(144, 4)), ladderOf(rates, ADAPTIVE))
-        val speed = SteadySpeed(rates)
-        assertEquals(Step(144, 2), speed.after(0, 5, Heat(93), fps = 144.0, images = ADAPTIVE))
-        assertEquals(Step(144, 4), speed.after(5, 20, Heat(93), fps = 96.0, images = ADAPTIVE))
+    fun `nothing is generated without a neural processor`() {
+        assertEquals(listOf(Step(144, 1), Step(72, 1), Step(48, 1), Step(36, 1)), ladderOf(rates, 1, canGenerate = false))
+        assertEquals(Step(48, 1), SteadySpeed(rates, canGenerate = false).after(0, 5, Heat(93), fps = 60.0))
+        assertEquals(Step(36, 1), SteadySpeed(rates, canGenerate = false).after(0, 5, Heat(93), fps = 47.0))
     }
 
     private fun SteadySpeed.after(from: Int, seconds: Int, heat: Heat, fps: Double, wanted: Int = 0, images: Int = 1): Step? {

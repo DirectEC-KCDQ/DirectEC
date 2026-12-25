@@ -42,10 +42,10 @@ PUBLISHERS = (
     "https://github.com/microsoft/DirectXShaderCompiler/releases/download/",
     "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.directstorage/",
     "https://api.nuget.org/v3-flatcontainer/microsoft.xaudio2.redist/",
+    "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/",
     "https://github.com/libsdl-org/",
     "https://www.libsdl.org/release/",
     "https://github.com/kcat/openal-soft/releases/download/",
-    "https://github.com/optiscaler/OptiScaler/releases/download/",
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
 

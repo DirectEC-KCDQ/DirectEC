@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-mod enlarge;
+mod guide;
 mod resources;
 
 use ash::vk;
-pub use enlarge::{Enlarger, Enlarging};
+pub use directec_npu::{Motion, Size};
+use guide::Guide;
+pub use guide::Luma;
 use resources::{Resources, Target};
 
 mod shaders {
@@ -19,6 +21,7 @@ const LEVELS: usize = 6;
 const FINEST: usize = 0;
 const BLOCKS: usize = 1;
 const STRIDE: u32 = 4;
+const AROUND: f32 = 2.0;
 const LUMA: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const MOTION: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
 
@@ -31,6 +34,21 @@ pub struct Setup<'a> {
     pub inputs: &'a [vk::Image],
     pub outputs: &'a [vk::Image],
     pub idle: vk::ImageLayout,
+    pub followed: &'a [Followed],
+    pub turns: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Followed {
+    pub size: Size,
+    pub is_light: bool,
+}
+
+#[derive(Default)]
+pub struct Turn<'a> {
+    pub index: usize,
+    pub follow: Option<usize>,
+    pub motions: Option<&'a [Motion]>,
 }
 
 struct Side {
@@ -40,6 +58,13 @@ struct Side {
     search: Vec<vk::DescriptorSet>,
     scene: vk::DescriptorSet,
     blend: vk::DescriptorSet,
+    guided: Vec<Guided>,
+}
+
+struct Guided {
+    luma: vk::DescriptorSet,
+    passes: Vec<(usize, vk::DescriptorSet, f32)>,
+    scene: vk::DescriptorSet,
 }
 
 struct Pipelines {
@@ -64,6 +89,7 @@ pub struct Generator {
     pipelines: Pipelines,
     last: usize,
     has_last: bool,
+    guides: Vec<Guide>,
 }
 
 fn levels(size: vk::Extent2D) -> Vec<vk::Extent2D> {
@@ -94,7 +120,7 @@ impl Generator {
         let steps: Vec<(usize, bool)> = ((BLOCKS..count).rev().map(|level| (level, true)))
             .chain((FINEST..=BLOCKS).rev().map(|level| (level, false)))
             .collect();
-        let sets = setup.inputs.len() + 2 * (count + steps.len() + 2);
+        let sets = setup.inputs.len() + 2 * (count + steps.len() + 2 + 4 * setup.followed.len());
         let mut all = unsafe { Resources::new(device, memory, sets as u32, CONSTANTS)? };
 
         let color_pass = all.render_pass(format, read)?;
@@ -141,6 +167,9 @@ impl Generator {
                 targets.push(all.target(luma_pass, view, size)?);
             }
         }
+        let guides = (setup.followed.iter())
+            .map(|&followed| Guide::new(&mut all, followed, setup.turns, size, shaders::REDUCE))
+            .collect::<Result<Vec<_>>>()?;
         let mut side = |now: usize| -> Result<Side> {
             let (new, old) = (&views[now], &views[1 - now]);
             let reduce = (new[..count].iter())
@@ -155,7 +184,31 @@ impl Generator {
                 .collect::<Result<_>>()?;
             let finest = motion_views[motion_views.len() - 1];
             let blocks = motion_views[count - BLOCKS - 1];
+            let guided = (guides.iter())
+                .map(|guide| -> Result<Guided> {
+                    let mut seed = guide.view;
+                    let mut pass = |all: &mut Resources, level: usize, reach: f32| {
+                        let step = steps.len() - 1 - (level - FINEST);
+                        let set = all.set([old[1 + level], new[1 + level], seed, seed])?;
+                        seed = motion_views[step];
+                        Ok((step, set, reach))
+                    };
+                    let passes = match guide.is_light {
+                        true => vec![pass(&mut all, FINEST, guide.reach(sizes[FINEST], 1.0))?],
+                        false => vec![
+                            pass(&mut all, BLOCKS, guide.reach(sizes[BLOCKS], 1.5))?,
+                            pass(&mut all, FINEST, AROUND)?,
+                        ],
+                    };
+                    Ok(Guided {
+                        luma: all.set([new[1 + BLOCKS]; 4])?,
+                        passes,
+                        scene: all.set([old[1 + FINEST], new[1 + FINEST], finest, finest])?,
+                    })
+                })
+                .collect::<Result<_>>()?;
             Ok(Side {
+                guided,
                 copy: targets[now][0],
                 lumas: targets[now][1..].to_vec(),
                 reduce,
@@ -190,7 +243,12 @@ impl Generator {
             pipelines,
             last: 0,
             has_last: false,
+            guides,
         })
+    }
+
+    pub fn luma(&self, follow: usize, turn: usize) -> Luma {
+        self.guides[follow].luma(turn)
     }
 
     pub fn is_ready(&self) -> bool {
@@ -202,33 +260,54 @@ impl Generator {
         commands: vk::CommandBuffer,
         input: usize,
         wanted: &[(usize, f32)],
+        turn: &Turn<'_>,
     ) {
         let now = 1 - self.last;
         let side = &self.sides[now];
         let (image, set) = self.inputs[input];
         unsafe {
             self.resources.lend(commands, image, self.idle);
-            self.draw(commands, side.copy, self.pipelines.copy, set, 0.0, false);
+            self.draw(commands, side.copy, self.pipelines.copy, set, 0.0, 0.0);
             self.resources.take_back(commands, image, self.idle);
             for (index, (&target, &set)) in side.lumas.iter().zip(&side.reduce).enumerate() {
                 let pipeline = match index {
                     0 => self.pipelines.luma,
                     _ => self.pipelines.reduce,
                 };
-                self.draw(commands, target, pipeline, set, 0.0, false);
+                self.draw(commands, target, pipeline, set, 0.0, 0.0);
+            }
+            let guide = (turn.follow).map(|follow| (&self.guides[follow], &side.guided[follow]));
+            if let Some((guide, guided)) = guide {
+                let (target, pipeline) = (guide.luma, guide.pipeline);
+                self.draw(commands, target, pipeline, guided.luma, 0.0, 0.0);
+                guide.give(&self.resources, commands, turn.index);
             }
             let is_wanted = self.has_last && !wanted.is_empty();
-            if is_wanted {
-                for (step, (&motion, &set)) in self.motions.iter().zip(&side.search).enumerate() {
-                    let (target, has_blocks) = motion;
-                    let pipeline = match has_blocks {
-                        true => self.pipelines.search,
-                        false => self.pipelines.motion,
-                    };
-                    self.draw(commands, target, pipeline, set, 0.5, step > 0);
+            match guide.zip(turn.motions).filter(|_| is_wanted) {
+                Some(((guide, guided), motions)) => {
+                    guide.take(&self.resources, commands, turn.index, motions);
+                    for &(step, set, reach) in &guided.passes {
+                        let (target, _) = self.motions[step];
+                        self.draw(commands, target, self.pipelines.motion, set, 0.5, reach);
+                    }
+                    let pipeline = self.pipelines.scene;
+                    self.draw(commands, self.scene, pipeline, guided.scene, 0.5, 0.0);
                 }
-                let pipeline = self.pipelines.scene;
-                self.draw(commands, self.scene, pipeline, side.scene, 0.5, true);
+                None if is_wanted => {
+                    for (step, (&motion, &set)) in self.motions.iter().zip(&side.search).enumerate()
+                    {
+                        let (target, has_blocks) = motion;
+                        let pipeline = match has_blocks {
+                            true => self.pipelines.search,
+                            false => self.pipelines.motion,
+                        };
+                        let seeded = if step > 0 { AROUND } else { 0.0 };
+                        self.draw(commands, target, pipeline, set, 0.5, seeded);
+                    }
+                    let pipeline = self.pipelines.scene;
+                    self.draw(commands, self.scene, pipeline, side.scene, 0.5, 0.0);
+                }
+                None => {}
             }
             for &(output, time) in wanted.iter().filter(|_| is_wanted) {
                 let target = self.outputs[output];
@@ -238,7 +317,7 @@ impl Generator {
                     self.pipelines.blend,
                     side.blend,
                     time,
-                    true,
+                    0.0,
                 );
             }
         }
@@ -253,7 +332,7 @@ impl Generator {
         pipeline: vk::Pipeline,
         set: vk::DescriptorSet,
         time: f32,
-        is_seeded: bool,
+        seeded: f32,
     ) {
         let constants: [f32; CONSTANTS as usize / 4] = [
             1.0 / target.size.width as f32,
@@ -261,7 +340,7 @@ impl Generator {
             1.0 / self.size.width as f32,
             1.0 / self.size.height as f32,
             time,
-            f32::from(u8::from(is_seeded)),
+            seeded,
         ];
         unsafe { (self.resources).draw(commands, target, pipeline, set, &constants) }
     }

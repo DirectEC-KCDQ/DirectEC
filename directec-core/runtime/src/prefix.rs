@@ -413,7 +413,7 @@ fn template_entry(path: &Path) -> Option<PathBuf> {
         .then(|| inner.to_path_buf())
 }
 
-fn remove_if_present(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_if_present(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -558,6 +558,8 @@ mod tests {
             modules: Vec::new(),
             mono: None,
             upscaler: None,
+            dlss: directec_auto_profiler::Dlss::Off,
+            identity: None,
             opengl: None,
             compilers: None,
         };

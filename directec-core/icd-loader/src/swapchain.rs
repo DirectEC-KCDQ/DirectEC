@@ -41,18 +41,6 @@ impl Shared {
         self.images.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn wait_free(&self, limit: Duration) -> Option<(usize, Option<OwnedFd>)> {
-        let mut free = None;
-        let images = self.images();
-        let _images = (self.changed)
-            .wait_timeout_while(images, limit, |images| {
-                free = images.acquire();
-                free.is_none()
-            })
-            .unwrap_or_else(PoisonError::into_inner);
-        free
-    }
-
     pub fn release(&self, index: usize, fence: Option<OwnedFd>) {
         self.images().release(index, fence);
         self.changed.notify_one();
@@ -285,7 +273,8 @@ impl Swapchain {
             return false;
         };
         let mut choice = self.choice.lock().unwrap_or_else(PoisonError::into_inner);
-        choice.take_if(|choice| *choice != link.choice()).is_some()
+        let images = link.choice().images;
+        choice.take_if(|choice| choice.images != images).is_some()
     }
 
     pub fn acquire(
@@ -395,7 +384,8 @@ impl Swapchain {
                 let shown =
                     unsafe { finishing.present(link, (queue, family), slot, index, waits, done) };
                 if let Some(shown) = shown {
-                    return self.hand_over_finished(&finishing, slot, index, shown?, present_id);
+                    let Shown { rendered, plan } = shown?;
+                    return self.hand_over(slot, index, rendered, present_id, plan);
                 }
             }
         }
@@ -426,25 +416,6 @@ impl Swapchain {
             std::thread::sleep(HIDDEN_PERIOD);
         }
         Ok(())
-    }
-
-    fn hand_over_finished(
-        &self,
-        finishing: &Finishing,
-        slot: &Slot,
-        index: u32,
-        shown: Shown,
-        present_id: u64,
-    ) -> Result<(), vk::Result> {
-        let Some(larger) = shown.instead else {
-            return self.hand_over(slot, index, shown.rendered, present_id, shown.plan);
-        };
-        if !self.shared.images().present(index as usize) {
-            return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
-        }
-        self.shared.release(index as usize, shown.rendered);
-        let submission = finishing.submission(larger, present_id)?;
-        self.send(submission, shown.plan)
     }
 
     fn is_paced(&self) -> bool {

@@ -8,6 +8,7 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
+directec-npu = { path = "../npu" }
 ash = { version = "0.38", default-features = false, features = ["debug", "std"] }
 
 [build-dependencies]

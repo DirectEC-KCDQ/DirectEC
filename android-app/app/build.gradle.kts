@@ -27,8 +27,8 @@ android {
         applicationId = "com.direct.EC"
         minSdk = 31
         targetSdk = 36
-        versionCode = 20701
-        versionName = "2.7.1"
+        versionCode = 20703
+        versionName = "2.7.3"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -45,9 +45,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             isDebuggable = providers.gradleProperty("directec.debuggable").isPresent
-            isShrinkResources = true
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
@@ -59,7 +59,7 @@ android {
     }
 
     packaging.jniLibs.useLegacyPackaging = true
-    packaging.jniLibs.keepDebugSymbols += "**/libdirectec_steam.so"
+    packaging.jniLibs.keepDebugSymbols += listOf("**/libdirectec_steam.so", "**/libdirectec_ngx.so")
 
     testOptions.unitTests {
         isIncludeAndroidResources = true
@@ -99,6 +99,7 @@ dependencies {
     implementation(libs.lifecycle.runtime)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.serialization.json)
+    implementation(libs.webkit)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

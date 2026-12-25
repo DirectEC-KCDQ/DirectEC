@@ -22,6 +22,8 @@ fun epicSession(refresh: String) =
 class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
 
+    val cancelled = mutableListOf<String>()
+
     var picture: File? = null
     var installed = """{"folder":"/prefixes/otter/drive_c","executables":[]}"""
     var steam = """{"is_installed":false,"apps":[]}"""
@@ -90,6 +92,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     @Synchronized
     private fun call(method: String, body: JsonObject): String {
         calls += method
+        if (method == "jobs/cancel") cancelled += body.getValue("job").jsonPrimitive.content
         refusals[method]?.let { return """{"error":{"code":"$it","detail":""}}""" }
         val answer = answer(method, body)
             ?: return """{"error":{"code":"unknown-method","detail":"$method"}}"""
@@ -249,7 +252,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         val needed = (game["needed_modules"] as? JsonArray).orEmpty()
         val modules = JsonObject(needed.associate { it.jsonPrimitive.content to JsonPrimitive(true) } + player["modules"]?.jsonObject.orEmpty())
         val chosen = parse(
-            """{"power_mode":"balanced","fps_cap":0,"width":0,"height":0,"render_scale":100,"vram_limit_mb":8192,
+            """{"power_mode":"balanced","fps_cap":0,"width":1280,"height":720,"exclusive_screen":true,"vram_limit_mb":8192,
                 "ubwc":"auto","bcn_mode":"auto","shader_delivery":true,"shader_cache_mb":512,"async_cache":false,"use_wined3d":false,"translation_preset":"stable",
                 "translator32":"fex","translator64":"auto","force_ssbs":"auto","translation_base":"stable","translation_env":{},"gpu_driver":"",
                 "wine":"","dxvk":"","vkd3d":"","d7vk":"","fex":"","wowbox64":"","box64ec":"","audio":"auto",

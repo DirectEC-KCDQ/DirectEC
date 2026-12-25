@@ -243,7 +243,10 @@ class Steering(
     fun lean(event: MotionEvent) {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.action != MotionEvent.ACTION_MOVE) return
         val hasZ = event.device?.getMotionRange(MotionEvent.AXIS_RZ, InputDevice.SOURCE_JOYSTICK) != null
-        val lean = event.getAxisValue(if (hasZ) MotionEvent.AXIS_RZ else MotionEvent.AXIS_RY)
+        lean(event.getAxisValue(if (hasZ) MotionEvent.AXIS_RZ else MotionEvent.AXIS_RY))
+    }
+
+    fun lean(lean: Float) {
         val wasStill = speed == 0f
         speed = if (abs(lean) < DEAD_ZONE) 0f else lean * SPEED
         if (wasStill && speed != 0f) {

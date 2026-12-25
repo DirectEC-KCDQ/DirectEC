@@ -19,6 +19,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+const val READING = 1
+
 @Serializable
 data class Game(
     val id: String,
@@ -30,6 +32,7 @@ data class Game(
     val is32Bit: Boolean,
     val api: String? = null,
     val impossibleAntiCheats: List<String> = emptyList(),
+    val reading: Int = 0,
     val player: JsonObject = JsonObject(emptyMap()),
     val isCopied: Boolean = false,
     val installer: String? = null,

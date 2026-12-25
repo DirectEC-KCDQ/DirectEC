@@ -25,7 +25,30 @@ pub struct GameDepot {
     pub extension: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub released: u32,
+    pub tags: Vec<u32>,
+    pub categories: Vec<u32>,
+    pub icon: Option<String>,
+    pub hero: Option<String>,
+    pub logo: Option<String>,
+    pub logo_place: Option<LogoPlace>,
+    pub pictures: u32,
+    pub metacritic: Option<u32>,
+    pub review: Option<u32>,
+    pub review_percent: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogoPlace {
+    pub corner: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Game {
     pub id: u32,
     pub name: String,
@@ -43,6 +66,8 @@ pub struct Game {
     pub depots: Vec<GameDepot>,
     #[serde(default)]
     pub safe_mode: Option<String>,
+    #[serde(default)]
+    pub look: Option<Look>,
 }
 
 impl Game {
@@ -195,6 +220,7 @@ impl Library {
                 .or_else(|| Some(common.at(&["header_image"])?.text("english")?.to_owned())),
             depots,
             safe_mode: safe_mode(table),
+            look: Some(look(common)),
         })
     }
 
@@ -261,6 +287,42 @@ impl Library {
         }
         depots.sort_by_key(|depot| depot.id);
         depots
+    }
+}
+
+fn look(common: &Table) -> Look {
+    let image = |name: &str| {
+        let image = common.at(&["library_assets_full", name, "image"])?;
+        image.text("english").map(str::to_owned)
+    };
+    let date = |name| common.number(name).filter(|date| *date != 0);
+    let categories = common.at(&["category"]);
+    let categories = categories.into_iter().flat_map(Table::entries);
+    let tags = common.at(&["store_tags"]);
+    let names = tags.into_iter().flat_map(Table::entries);
+    let place = common.at(&["library_assets_full", "library_logo", "logo_position"]);
+    Look {
+        released: date("original_release_date")
+            .or_else(|| date("steam_release_date"))
+            .unwrap_or(0),
+        tags: names.filter_map(|(name, _)| tags?.number(name)).collect(),
+        categories: categories
+            .filter_map(|(name, _)| name.strip_prefix("category_")?.parse().ok())
+            .collect(),
+        icon: common.text("icon").map(str::to_owned),
+        hero: image("library_hero"),
+        logo: image("library_logo"),
+        logo_place: place.and_then(|place| {
+            Some(LogoPlace {
+                corner: place.text("pinned_position")?.to_owned(),
+                width: place.number("width_pct")?,
+                height: place.number("height_pct")?,
+            })
+        }),
+        pictures: common.number("store_asset_mtime").unwrap_or(0),
+        metacritic: common.number("metacritic_score"),
+        review: common.number("review_score"),
+        review_percent: common.number("review_percentage"),
     }
 }
 
@@ -424,7 +486,13 @@ mod tests {
 
     const GAME: &str = r#""appinfo" { "appid" "10" "public_only" "1"
         "common" { "name" "Otter Quest" "type" "Game" "oslist" "windows,linux"
-            "library_assets_full" { "library_capsule" { "image" { "english" "ab/library_600x900.jpg" } } }
+            "library_assets_full" { "library_capsule" { "image" { "english" "ab/library_600x900.jpg" } }
+                "library_hero" { "image" { "english" "ab/hero.jpg" } }
+                "library_logo" { "image" { "english" "logo.png" } "logo_position" {
+                    "pinned_position" "BottomLeft" "width_pct" "77.5" "height_pct" "43" } } }
+            "icon" "abcd" "category" { "category_2" "1" "category_28" "1" }
+            "store_tags" { "0" "19" "1" "21" } "steam_release_date" "911462400"
+            "store_asset_mtime" "1745368459" "review_score" "9" "review_percentage" "96"
             "header_image" { "english" "header.jpg" } }
         "extended" { "listofdlc" "20,21" }
         "config" { "installdir" "Otter Quest" }
@@ -595,6 +663,24 @@ mod tests {
         );
         assert_eq!(game.cover.as_deref(), Some("ab/library_600x900.jpg"));
         assert_eq!(game.banner.as_deref(), Some("header.jpg"));
+        let look = Look {
+            released: 911_462_400,
+            tags: vec![19, 21],
+            categories: vec![2, 28],
+            icon: Some("abcd".into()),
+            hero: Some("ab/hero.jpg".into()),
+            logo: Some("logo.png".into()),
+            logo_place: Some(LogoPlace {
+                corner: "BottomLeft".into(),
+                width: 77.5,
+                height: 43.0,
+            }),
+            pictures: 1_745_368_459,
+            metacritic: None,
+            review: Some(9),
+            review_percent: Some(96),
+        };
+        assert_eq!(game.look, Some(look));
         let found: Vec<_> = (game.depots.iter())
             .map(|depot| (depot.id, depot.app, depot.manifest, depot.extension))
             .collect();

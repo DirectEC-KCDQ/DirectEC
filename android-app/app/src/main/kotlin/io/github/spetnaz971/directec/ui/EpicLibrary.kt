@@ -192,7 +192,7 @@ private fun ProductRow(model: AppModel, game: EpicProduct, download: Download?) 
         }
         when {
             download != null -> DownloadActions(model, download)
-            game.otherLauncher == null -> ActionButton(tr("Installer"), { model.download(game) })
+            game.otherLauncher == null -> InstallButton(model, game.name, null) { model.download(game, on = it) }
         }
     }
 }

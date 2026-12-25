@@ -5,14 +5,22 @@ package io.github.spetnaz971.directec
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.core.Backend
+import io.github.spetnaz971.directec.core.BatteryNews
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
 import io.github.spetnaz971.directec.core.EpicProduct
 import io.github.spetnaz971.directec.core.EpicSession
 import io.github.spetnaz971.directec.core.EpicStart
+import io.github.spetnaz971.directec.core.GameStep
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.Language
+import io.github.spetnaz971.directec.core.Machine
+import io.github.spetnaz971.directec.core.NetworkNews
+import io.github.spetnaz971.directec.core.PadNews
+import io.github.spetnaz971.directec.core.PageGame
+import io.github.spetnaz971.directec.core.PhoneNews
+import io.github.spetnaz971.directec.core.RoomNews
 import io.github.spetnaz971.directec.core.SessionRequest
 import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.StoreSession
@@ -23,6 +31,7 @@ import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.session.Phone
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -81,6 +90,26 @@ class ContractTest {
             "extensions":[{"app":"Night","item":"i2","version":"1","namespace":"n1","name":"Night Springs"}]}""",
     )
 
+    private val machine = Machine(
+        "french", "2.7.2", "Otter", "Android 16", "Qualcomm SM8850", 8, 4_600, 24_000, "Adreno (TM) 840", "Turnip", 8_192, "1.4.335", 2_688, 1_216,
+        144, "Europe/Paris",
+    )
+    private val news = PhoneNews(
+        BatteryNews(64, isPlugged = true, isCharging = true, isFull = true, seconds = 60),
+        NetworkNews("wifi", isOnline = true, strength = 3, name = "Wi-Fi", hasWifi = true),
+        RoomNews(10, 4),
+        listOf(PadNews(1, 0x045E, 0x028E, "Otter", 80, isCharging = true, trembles = true)),
+        listOf(
+            PageGame(
+                45_700, "Devil May Cry 4", true, 1_700_000_000, "library_600x900.jpg", "header.jpg", 10,
+                json.parseToJsonElement("""{"released":1,"tags":[19],"logo_place":{"corner":"BottomLeft","width":50.0,"height":50.0}}""").jsonObject,
+                "downloading", 12,
+            ),
+        ),
+        listOf(GameStep(45_700, "checking", 13)),
+        speed = 5,
+    )
+
     private val questions: List<suspend Core.() -> Unit> = listOf(
         { components() },
         { modules() },
@@ -114,10 +143,24 @@ class ContractTest {
         { steamGames(account, Language.entries.first()) },
         { handOverSteam(account, Language.entries.first()) },
         { forgetSteam("otter") },
-        { installSteamGame("1", account, owned, Language.entries.first(), SteamSpeed.entries.first(), isRepair = true) },
+        { installSteamGame("1", account, owned, Language.entries.first(), SteamSpeed.entries.first(), isRepair = true, disk = "/storage/1234-ABCD/Steam") },
         { removeSteamGame(45_700, "Devil May Cry 4") },
         { installSteamClient("1") },
         { achievements(45_700, Language.entries.first(), 1) },
+        { bigPicture() },
+        { downloadBigPicture("1") },
+        { openBigPicture(machine, account, "FR", "Retour Direct'EC") },
+        { fileOfBigPicture("https://steamloopback.host/index.html") },
+        { hearBigPicture(listOf("""{"p":"User.StartShutdown"}""")) },
+        { nextOfBigPicture() },
+        { tellBigPicture(news) },
+        { holdInBigPicture(0, 1, listOf(0, 0, 0, 0, 0, 0)) },
+        { tellOfShop(1, "set-title", JsonArray(listOf(JsonPrimitive("Otter")))) },
+        { followInBigPicture("steam://run/45700") },
+        { cookiesOfBigPicture() },
+        { restBigPicture(true) },
+        { hurryBigPicture() },
+        { closeBigPicture() },
         { tasks() },
         { threads(1) },
         { stack(1, 2) },
@@ -161,7 +204,7 @@ class ContractTest {
                 assertEquals("recorded", error.failure.code)
             }
         }
-        val written = Regex("\"([a-z]+/[a-z-]+)\"").findAll(File("src/main/kotlin/io/github/spetnaz971/directec/core/Core.kt").readText())
+        val written = Regex("\"([a-z-]+/[a-z-]+)\"").findAll(File("src/main/kotlin/io/github/spetnaz971/directec/core/Core.kt").readText())
         assertEquals(written.map { it.groupValues[1] }.toSortedSet(), recorder.requests.keys.toSortedSet())
         recorder.requests["session/start"] = buildJsonObject {
             val who = mapOf("session" to json.encodeToJsonElement(epicAccount), "is_offline" to JsonPrimitive(true))

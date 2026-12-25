@@ -3,7 +3,7 @@
 
 use crate::game::{Engine, GameReport, GraphicsApi};
 use crate::pe::Arch;
-use crate::settings::Settings;
+use crate::settings::{Settings, RETIRED};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -77,6 +77,7 @@ struct Condition {
     fingerprint: Vec<String>,
     engine: Vec<Engine>,
     api: Vec<GraphicsApi>,
+    without_api: Vec<GraphicsApi>,
     arch: Option<Arch>,
     gpu: Vec<GpuFamily>,
     soc: Vec<String>,
@@ -96,6 +97,7 @@ impl Condition {
             && listed(&self.fingerprint, &game.fingerprint)
             && listed(&self.engine, &game.engine)
             && (self.api.is_empty() || self.api.iter().any(|a| game.apis.contains(a)))
+            && !self.without_api.iter().any(|a| game.apis.contains(a))
             && self.arch.is_none_or(|a| a == game.pe.arch)
             && listed(&self.gpu, &hardware.gpu_family())
             && listed(&self.soc, &hardware.soc)
@@ -218,6 +220,9 @@ impl ProfileDb {
             ]);
         for (set, reason, by_player) in sources {
             for (key, value) in set {
+                if RETIRED.contains(&key.as_str()) {
+                    continue;
+                }
                 match (combined.get_mut(key), value) {
                     (Some(Value::Object(current)), Value::Object(added)) => {
                         current.extend(added.clone());
@@ -262,7 +267,7 @@ mod tests {
     use super::*;
     use crate::game::AntiCheat;
     use crate::pe::PeInfo;
-    use crate::settings::{BcnMode, TranslationPreset, Translator};
+    use crate::settings::{BcnMode, FrameGen, TranslationPreset, Translator};
     use ed25519_dalek::{Signer, SigningKey};
     use std::collections::BTreeSet;
 
@@ -384,6 +389,16 @@ mod tests {
     }
 
     #[test]
+    fn a_64_bit_game_computes_with_every_digit() {
+        let db = ProfileDb::builtin().unwrap();
+        for (arch, is_exact) in [(Arch::X64, true), (Arch::X86, false)] {
+            let game = game(arch, &[GraphicsApi::D3d11], Engine::Unknown);
+            let resolved = db.resolve(&game, &redmagic(), &Map::new()).unwrap();
+            assert_eq!(resolved.settings.exact_x87, is_exact);
+        }
+    }
+
+    #[test]
     fn nothing_is_hidden_from_an_anti_cheat() {
         let db = ProfileDb::builtin().unwrap();
         let variables = r#"{"FEX_HIDEHYPERVISORBIT":"1","FEX_MAXINST":"500"}"#;
@@ -488,6 +503,44 @@ mod tests {
     }
 
     #[test]
+    fn old_games_are_shown_as_borderless_gaming_does() {
+        use GraphicsApi::*;
+        let db = ProfileDb::builtin().unwrap();
+        let is_exclusive = |apis: &[GraphicsApi], player: &str| {
+            let game = game(Arch::X86, apis, Engine::Unknown);
+            let player = serde_json::from_str(player).unwrap();
+            let resolved = db.resolve(&game, &Hardware::default(), &player).unwrap();
+            resolved.settings.exclusive_screen
+        };
+        for old in [&[Ddraw][..], &[D3d8], &[D3d9], &[D3d9, Opengl]] {
+            assert!(!is_exclusive(old, "{}"), "{old:?}");
+        }
+        for recent in [&[D3d11][..], &[D3d9, D3d11], &[D3d12], &[Vulkan], &[]] {
+            assert!(is_exclusive(recent, "{}"), "{recent:?}");
+        }
+        assert!(is_exclusive(&[D3d9], r#"{"exclusive_screen":true}"#));
+    }
+
+    #[test]
+    fn choices_of_older_versions_are_still_understood() {
+        let db = ProfileDb::builtin().unwrap();
+        let game = game(Arch::X64, &[GraphicsApi::D3d11], Engine::Unity);
+        let resolve = |player: &str| {
+            let resolved = db.resolve(&game, &redmagic(), &object(player));
+            resolved.unwrap()
+        };
+        let old = resolve(
+            r#"{"render_scale":67,"upscaler":"spatial","sharpness":60,"frame_gen":"adaptive"}"#,
+        );
+        assert_eq!(old.settings.frame_gen, FrameGen::X2);
+        assert!(!(old.decisions.iter()).any(|made| RETIRED.contains(&made.key.as_str())));
+        assert_eq!(
+            resolve(r#"{"frame_gen":"x4"}"#).settings.frame_gen,
+            FrameGen::X3
+        );
+    }
+
+    #[test]
     fn out_of_range_values_are_clamped() {
         let db: ProfileDb =
             serde_json::from_str(r#"{"schema":1,"revision":1,"rules":[]}"#).unwrap();
@@ -495,11 +548,11 @@ mod tests {
             .resolve(
                 &game(Arch::X64, &[], Engine::Unknown),
                 &redmagic(),
-                &object(r#"{"render_scale":5000,"sharpness":900,"bcn_mode":"none"}"#),
+                &object(r#"{"fps_cap":5000,"shader_cache_mb":1,"bcn_mode":"none"}"#),
             )
             .unwrap();
-        assert_eq!(resolved.settings.render_scale, 200);
-        assert_eq!(resolved.settings.sharpness, 100);
+        assert_eq!(resolved.settings.fps_cap, 480);
+        assert_eq!(resolved.settings.shader_cache_mb, 512);
         assert_eq!(resolved.settings.bcn_mode, BcnMode::None);
     }
 }

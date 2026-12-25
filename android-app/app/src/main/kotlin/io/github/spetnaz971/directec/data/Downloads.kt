@@ -51,7 +51,11 @@ sealed interface Order {
 
     @Serializable
     @SerialName("steam-game")
-    data class SteamFiles(val game: SteamGame, val isRepair: Boolean = false) : Order {
+    data class SteamFiles(
+        val game: SteamGame,
+        val isRepair: Boolean = false,
+        val disk: String? = null,
+    ) : Order {
         override val key get() = steamKey(game.id)
         override val name get() = game.name
     }

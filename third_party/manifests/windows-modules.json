@@ -1018,6 +1018,21 @@
       ]
     },
     {
+      "id": "vb6",
+      "category": "system",
+      "name": "Visual Basic 6",
+      "note": "Jeux créés avec Visual Basic 6.",
+      "packages": [
+        "vb6"
+      ],
+      "detect": [
+        "vb6"
+      ],
+      "files": [
+        "msvbvm60.dll"
+      ]
+    },
+    {
       "id": "dotnet",
       "category": "system",
       "name": ".NET Framework et XNA",

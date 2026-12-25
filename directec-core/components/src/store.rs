@@ -558,22 +558,23 @@ mod tests {
     }
 
     #[test]
-    fn optiscaler_is_known_by_its_files() {
+    fn the_fsr_of_amd_is_known_by_its_file() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path().join("components")).unwrap();
         let files = [
-            ("OptiScaler.dll", ""),
-            ("amd_fidelityfx_dx12.dll", ""),
             ("amd_fidelityfx_upscaler_dx12.dll", ""),
+            ("LICENSE-AMD.txt", ""),
         ];
-        let archive = package(dir.path(), "opti.wcp", &files);
+        let archive = package(dir.path(), "fsr.zip", &files);
         let request = InstallRequest {
-            label: Some("optiscaler-0.9.5"),
+            label: Some("fsr-4.1.2-amd"),
             ..request(&archive)
         };
         let component = store.install(&request, &mut |_| true).unwrap();
         assert_eq!(component.info.kind, Kind::Upscaler);
-        assert_eq!(component.id, "optiscaler-0.9.5");
+        assert_eq!(component.id, "fsr-4.1.2-amd");
+        let library = component.info.library.as_deref();
+        assert_eq!(library, Some("amd_fidelityfx_upscaler_dx12.dll"));
     }
 
     #[test]

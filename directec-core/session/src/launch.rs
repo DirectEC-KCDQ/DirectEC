@@ -4,14 +4,15 @@
 use crate::big_picture::BigPicture;
 use crate::process::{Exit, Program};
 use crate::steam::{Played, Player};
-use directec_auto_profiler::Settings;
+use directec_auto_profiler::{anti_cheats_in, Settings};
 use directec_runtime::{
-    plan, take_back, trim_shaders, LaunchPlan, Layout, Prefix, PrefixError, Replacement, Stack,
-    Target,
+    plan, take_back, trim_shaders, CodeCache, LaunchPlan, Layout, Lesson, Prefix, PrefixError,
+    Replacement, Stack, Target, TranslationCache,
 };
 use directec_steam::choices;
 use directec_steam_agent::end::End;
 use directec_steam_agent::saves::{Differing, Keep};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -20,7 +21,8 @@ const BOOT_LIMIT: Duration = Duration::from_secs(300);
 pub(crate) const TICK: Duration = Duration::from_millis(100);
 const STEAM: &str = "\\steam.exe";
 pub(crate) const STEAM_GAMES: &str = "\\steamapps\\common\\";
-const TRANSLATION_LIMIT: Duration = Duration::from_secs(300);
+const STARTED: Duration = Duration::from_secs(60);
+const TRANSLATION_LIMIT: Duration = Duration::from_secs(1800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -83,6 +85,7 @@ pub struct Launch {
     pub panel: (i32, i32),
     pub dlss: Option<Replacement>,
     pub player: Option<Player>,
+    pub games: BTreeMap<String, String>,
 }
 
 pub trait Host {
@@ -96,11 +99,17 @@ pub trait Host {
     fn is_impatient(&self) -> bool {
         false
     }
+    fn shaders_patience(&self) -> Duration {
+        Duration::from_secs(10)
+    }
     fn last_words(&self) -> Result<Vec<String>, LaunchError> {
         Ok(Vec::new())
     }
     fn kept_saves(&self) -> Option<Keep> {
         None
+    }
+    fn falls(&self) -> u32 {
+        0
     }
     fn note(&self, _text: &str) {}
     fn created(&self) {}
@@ -124,6 +133,13 @@ impl Launch {
         );
         let (width, height) = self.panel;
         (plan.environment).insert("DIRECTEC_PANEL".into(), format!("{width}x{height}"));
+        if matches!(target, Target::Steam { .. }) && !self.games.is_empty() {
+            let line = |(folder, name): (&String, &String)| {
+                format!("{folder}\t{}", self.layout.cache(name).display())
+            };
+            let lines: Vec<_> = self.games.iter().map(line).collect();
+            (plan.environment).insert("DIRECTEC_GAMES".into(), lines.join("\n"));
+        }
         plan
     }
 
@@ -160,7 +176,7 @@ impl Launch {
         let model = self.layout.model(&self.stack.wine.id);
         let was_missing = prefix.create(&self.stack.wine, &model)?;
         prefix.map_drives(self.folder())?;
-        let mut plan = self.plan(&self.target);
+        let plan = self.plan(&self.target);
         let update = prefix.update(&self.stack, &self.settings, &plan)?;
         for directory in ["cpu", "gpu"] {
             let cache = self.layout.cache(&self.fingerprint).join(directory);
@@ -188,6 +204,13 @@ impl Launch {
             }
         }
         prefix.register_modules(&self.stack)?;
+        let answered = match &self.dlss {
+            Some(dlss) => dlss.place(&self.prefix),
+            None => Replacement::withdraw(&self.prefix),
+        };
+        if let Err(error) = answered {
+            host.note(&format!("DLSS not replaced: {error}"));
+        }
         for module in self.stack.missing_modules(&self.settings) {
             host.note(&format!("module chosen but not installed: {module}"));
         }
@@ -197,19 +220,63 @@ impl Launch {
         if host.is_cancelled() {
             return Ok(None);
         }
-        self.translate(&plan, host);
+        self.arrange_code(&plan, host);
+        let _shaders = crate::shaders::prepare(self, &plan, host, Some(host.shaders_patience()));
         if host.is_cancelled() {
             return Ok(None);
-        }
-        let _shaders = crate::shaders::prepare(self, &plan, host);
-        if host.is_cancelled() {
-            return Ok(None);
-        }
-        if let Some(Err(error)) = self.dlss.as_ref().map(|dlss| dlss.place(&self.prefix)) {
-            host.note(&format!("DLSS not replaced: {error}"));
         }
         if let Target::Steam { app_id, .. } = self.target {
             self.tell_steam(app_id, host);
+        }
+        self.play_as_it_wants(&plan, host)
+    }
+
+    fn play_as_it_wants(
+        &self,
+        plan: &LaunchPlan,
+        host: &impl Host,
+    ) -> Result<Option<Exit>, LaunchError> {
+        let cache = self.layout.cache(&self.fingerprint);
+        let mut lesson = Lesson::load(&cache);
+        loop {
+            let mut plan = plan.clone();
+            if let Some(identity) = lesson.identity.filter(|_| self.stack.identity.is_none()) {
+                identity.tell(&mut plan.environment);
+            }
+            let falls = host.falls();
+            let start = Instant::now();
+            let exit = self.play(plan, host)?;
+            let lived = start.elapsed().saturating_sub(host.patience());
+            let is_failure = matches!(exit, Some(Exit::Code(1..) | Exit::Signal(_)));
+            let has_fallen = is_failure && host.falls() > falls && lived < STARTED;
+            let is_silent = matches!(exit, Some(Exit::Unknown) | None);
+            let is_known = self.stack.identity.is_some() || lesson.is_settled();
+            if host.is_cancelled() || is_silent || is_known || !self.may_be_another_card() {
+                return Ok(exit);
+            }
+            let is_again = lesson.learn(!has_fallen, self.stack.gpu);
+            if let Err(error) = lesson.save(&cache) {
+                host.note(&format!("the card of this game is not kept: {error}"));
+            }
+            if !is_again {
+                return Ok(exit);
+            }
+            host.note(&format!("the game fell: again as {:?}", lesson.identity));
+            host.stop_all();
+        }
+    }
+
+    fn may_be_another_card(&self) -> bool {
+        match &self.target {
+            Target::Program { folder, .. } => {
+                anti_cheats_in(folder).is_some_and(|found| found.is_empty())
+            }
+            _ => false,
+        }
+    }
+
+    fn play(&self, mut plan: LaunchPlan, host: &impl Host) -> Result<Option<Exit>, LaunchError> {
+        if matches!(self.target, Target::Steam { .. }) {
             if let Played::Done(exit) = self.play_without_windows(host)? {
                 return Ok(exit);
             }
@@ -269,17 +336,41 @@ impl Launch {
         }
     }
 
+    pub fn prepare_ahead(&self, host: &impl Host) {
+        let plan = self.plan(&self.target);
+        if Prefix::new(&self.prefix).exists() {
+            self.translate(&plan, host);
+        }
+        if !host.is_cancelled() {
+            crate::shaders::prepare(self, &plan, host, None);
+        }
+    }
+
+    fn arrange_code(&self, plan: &LaunchPlan, host: &impl Host) -> bool {
+        if let Some(Err(error)) = plan
+            .translation_cache
+            .as_ref()
+            .map(TranslationCache::prepare)
+        {
+            host.note(&format!("translated code not sorted: {error}"));
+        }
+        match plan.code_cache.as_ref().map(CodeCache::prepare) {
+            Some(Ok(())) => true,
+            Some(Err(error)) => {
+                host.note(&format!("code cache not ready: {error}"));
+                false
+            }
+            None => false,
+        }
+    }
+
     fn translate(&self, plan: &LaunchPlan, host: &impl Host) {
-        let Some(cache) = &plan.code_cache else {
+        if !self.arrange_code(plan, host) {
+            return;
+        }
+        let Some(cache) = plan.code_cache.as_ref().filter(|cache| cache.has_news()) else {
             return;
         };
-        if let Err(error) = cache.prepare() {
-            host.note(&format!("code cache not ready: {error}"));
-            return;
-        }
-        if !cache.has_news() {
-            return;
-        }
         host.enter(Phase::Translating);
         let compiler = match host.start(&self.plan(&Target::CodeCompiler)) {
             Ok(compiler) => compiler,
@@ -289,7 +380,7 @@ impl Launch {
             }
         };
         let start = Instant::now();
-        while !host.is_cancelled() && !host.is_impatient() && start.elapsed() < TRANSLATION_LIMIT {
+        while !host.is_cancelled() && start.elapsed() < TRANSLATION_LIMIT {
             if let Some(exit) = compiler.wait(TICK) {
                 host.note(&format!(
                     "code translated in {} s: {exit:?}",
@@ -300,6 +391,7 @@ impl Launch {
                         host.note(&format!("code cache still used: {error}"));
                     }
                 }
+                host.stop_all();
                 return;
             }
         }

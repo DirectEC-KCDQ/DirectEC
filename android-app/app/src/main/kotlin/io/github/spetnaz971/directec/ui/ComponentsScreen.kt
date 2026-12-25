@@ -116,7 +116,8 @@ fun ComponentsScreen(model: AppModel) {
             val components = installed?.filter { it.kind == kind && isFound(search, title, published.titleOf(it), describeTraits(it.traits), files(it.id)) }.orEmpty()
                 .sortedByDescending { it.key in fresh }
             val available = catalog.filter { it.kind == kind && isFound(search, title, tr(it.name), describeTraits(it.traits), it.note?.let(::tr), files(it.id)) }
-            if (components.isEmpty() && available.isEmpty()) continue
+            val isBuiltIn = kind == "upscaler" && isFound(search, title, "Opti'FrameGen", "SGSR 2", null, "")
+            if (components.isEmpty() && available.isEmpty() && !isBuiltIn) continue
             isEmpty = false
             val rows = @Composable { present: List<Component>, others: List<CatalogEntry> ->
                 Ruled(present) { component ->
@@ -129,6 +130,10 @@ fun ComponentsScreen(model: AppModel) {
             item(key = kind) {
                 Panel(Modifier.fillMaxWidth(), title) {
                     if (users.isEmpty()) {
+                        if (isBuiltIn) {
+                            Line("Opti'FrameGen", tr("SGSR 2 compris. Fonctionne avec DXVK et VKD3D-Proton Direct'EC.")) { Badge(tr("Intégré")) }
+                            if (components.isNotEmpty() || available.isNotEmpty()) Rule()
+                        }
                         rows(components, available)
                         val traits = components.flatMap { it.traits } + available.flatMap { it.traits }
                         Legend(buildTraits(traits).map { it.explanation })
@@ -176,7 +181,7 @@ fun ComponentsScreen(model: AppModel) {
 fun usersOf(component: Component, games: List<Game>, modules: List<WindowsModule>): List<Game> {
     if (component.kind != "windows-modules") {
         if (component.kind == "upscaler") {
-            return games.filter { ((it.player["dlss"] as? JsonPrimitive)?.contentOrNull ?: "off") != "off" }
+            return games.filter { (it.player["dlss"] as? JsonPrimitive)?.contentOrNull in listOf("fsr31", "fsr4") }
         }
         val setting = component.kind.replace('-', '_')
         return games.filter { (it.player[setting] as? JsonPrimitive)?.contentOrNull == component.id }

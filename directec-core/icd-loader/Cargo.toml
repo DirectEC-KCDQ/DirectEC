@@ -20,6 +20,7 @@ directec-buffer-protocol = { path = "../buffer-protocol", features = ["client"] 
 directec-cores = { path = "../cores" }
 directec-flux = { path = "../flux" }
 directec-frame-pacer = { path = "../frame-pacer" }
+directec-npu = { path = "../npu" }
 directec-optiframegen = { path = "../optiframegen" }
 directec-shader-engine = { path = "../shader-engine" }
 libc.workspace = true

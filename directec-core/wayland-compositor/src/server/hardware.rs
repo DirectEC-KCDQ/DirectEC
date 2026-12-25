@@ -166,8 +166,7 @@ fn tell_rate(sync: &DirectecSurfaceSyncV1, rate: FrameRate) {
 
 fn tell_finishing(sync: &DirectecSurfaceSyncV1, finishing: Finishing) {
     if sync.version() >= directec_surface_sync_v1::EVT_FINISHING_SINCE {
-        let sharpness = finishing.sharpness.map_or(-1, |percent| percent as i32);
-        sync.finishing(finishing.images, sharpness);
+        sync.finishing(finishing.images, finishing.flow);
     }
 }
 

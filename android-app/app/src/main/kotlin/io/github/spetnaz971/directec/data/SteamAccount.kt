@@ -119,8 +119,8 @@ class SteamAccount(private val core: Core, private val vault: Vault, private val
         withContext(Dispatchers.IO) { memory.writeText(json.encodeToString(games)) }
     }
 
-    suspend fun install(job: String, game: SteamGame, language: Language, speed: SteamSpeed, isRepair: Boolean) =
-        signedIn { core.installSteamGame(job, it, game, language, speed, isRepair) }
+    suspend fun install(order: Order.SteamFiles, language: Language, speed: SteamSpeed) =
+        signedIn { core.installSteamGame(order.key, it, order.game, language, speed, order.isRepair, order.disk) }
 
     suspend fun handOver(language: Language) {
         open()

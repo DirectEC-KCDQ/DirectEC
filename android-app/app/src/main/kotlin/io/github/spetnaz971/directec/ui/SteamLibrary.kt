@@ -13,7 +13,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,9 +29,11 @@ import io.github.spetnaz971.directec.core.SteamGame
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.DownloadState
+import io.github.spetnaz971.directec.data.InstallPlace
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.isActive
 import io.github.spetnaz971.directec.data.isPending
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SteamAccountPanel(model: AppModel) {
@@ -58,9 +64,40 @@ internal fun OwnedRow(model: AppModel, game: SteamGame, download: Download?) = P
             if (game.isShared) Badge(tr("Partage familial"))
             if (download == null) Help(readableSize(game.bytes)) else DownloadProgress(download)
         }
-        if (download == null) ActionButton(tr("Installer"), { model.download(game) }) else DownloadActions(model, download)
+        if (download == null) InstallButton(model, game.name, game.bytes) { model.download(game, on = it) } else DownloadActions(model, download)
     }
 }
+
+@Composable
+internal fun InstallButton(model: AppModel, name: String, bytes: Long?, install: (InstallPlace?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var places by remember { mutableStateOf<List<InstallPlace>>(emptyList()) }
+    val options by model.preferences.options.collectAsStateWithLifecycle()
+    ActionButton(tr("Installer"), { scope.launch { model.places().let { if (it.size > 1) places = it else install(null) } } })
+    if (places.isNotEmpty()) PlaceDialog(name, bytes, places, options.lastPlace, { places = emptyList() }) {
+        places = emptyList()
+        install(it)
+    }
+}
+
+@Composable
+internal fun PlaceDialog(name: String, bytes: Long?, places: List<InstallPlace>, last: String?, onClose: () -> Unit, onChoice: (InstallPlace) -> Unit) = Window(
+    onDismissRequest = onClose,
+    title = { Text(tr("Où l'installer ?")) },
+    text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(listOfNotNull(name, bytes?.let(::readableSize)).joinToString("  ·  "))
+            for (place in places) {
+                val hasRoom = place.free > (bytes ?: 0)
+                ActionButton(
+                    place.name, { onChoice(place) }, Modifier.fillMaxWidth(), isMain = place.volume == last, isEnabled = hasRoom,
+                    detail = if (hasRoom) tr("{0} libres", readableSize(place.free)) else tr("{0} libres, pas assez", readableSize(place.free)),
+                )
+            }
+        }
+    },
+    confirmButton = { ActionButton(tr("Annuler"), onClose) },
+)
 
 @Composable
 internal fun DownloadProgress(download: Download) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {

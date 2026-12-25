@@ -369,7 +369,7 @@ fn symptoms_are_enough_to_begin_and_the_player_concludes() {
     let next = &clinic.consult(Some("slow")).causes[0].treatments;
     assert!(next
         .iter()
-        .all(|treatment| treatment.key != "render_scale=75"));
+        .all(|treatment| treatment.key != "height=540,width=960"));
 }
 
 #[test]

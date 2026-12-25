@@ -96,7 +96,7 @@ fun SessionOverlay(
 ) {
     Box(Modifier.fillMaxSize()) {
         val message = messageOf(state)
-        val isPreparing = state is SessionState.Active && state.phase in setOf("translating", "shaders") && !state.isClosing
+        val isPreparing = state is SessionState.Active && state.phase == "shaders" && !state.isClosing
         if (message != null) {
             val progress = (state as? SessionState.Active)?.shaders?.takeIf { isPreparing && it.total > 0 }
             val saves = (state as? SessionState.Active)?.saves?.takeIf { !state.isClosing }
@@ -123,7 +123,6 @@ internal fun messageOf(state: SessionState): String? = when {
     state.isClosing -> tr("Fermeture du jeu…")
     state.phase == "preparing" -> tr("Préparation des composants…")
     state.phase == "booting" -> tr("Premier démarrage de Windows…\nUne seule fois par jeu.")
-    state.phase == "translating" -> tr("Traduction du code du jeu…\nPour une partie plus fluide.")
     state.phase == "shaders" -> tr("Préparation des shaders…\nPour une partie plus fluide.")
     state.phase == "connecting" -> tr("Connexion à Steam…")
     state.phase == "greeting" -> tr("Connexion à Epic Games…")
@@ -145,8 +144,8 @@ private fun Starting(
 ) = Horizon(dawn, sky) { top ->
     val isWide = maxWidth > maxHeight
     Column(
-        Modifier.fillMaxWidth().height(top).padding(horizontal = 32.dp).padding(bottom = if (isWide) 88.dp else 128.dp),
-        Arrangement.spacedBy(10.dp, Alignment.Bottom),
+        Modifier.fillMaxWidth().height(top).padding(32.dp, SAFE_EDGE, 32.dp, if (isWide) 40.dp else 128.dp),
+        Arrangement.spacedBy(10.dp, if (isWide) Alignment.CenterVertically else Alignment.Bottom),
         Alignment.CenterHorizontally,
     ) {
         when (platform) {
@@ -155,7 +154,7 @@ private fun Starting(
             null -> {}
         }
         Text(
-            name, color = Color.White, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            name, Modifier.weight(1f, fill = false), Color.White, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading, lineHeight = 1.12.em),
             autoSize = TextAutoSize.StepBased(24.sp, 40.sp, 2.sp),
         )
@@ -169,6 +168,7 @@ private fun Starting(
     ) { more() }
 }
 
+private val SAFE_EDGE = 32.dp
 private val Night = NightColors.background
 private val Veil = Color(0xD1050506)
 

@@ -29,11 +29,7 @@ const TRANSLATORS: [(&str, Kind); 4] = [
 
 const MONO: [&str; 2] = ["bin/libmono-2.0-x86_64.dll", "support/winemono-support.msi"];
 
-const OPTISCALER: [&str; 3] = [
-    "OptiScaler.dll",
-    "amd_fidelityfx_dx12.dll",
-    "amd_fidelityfx_upscaler_dx12.dll",
-];
+const FSR: &str = "amd_fidelityfx_upscaler_dx12.dll";
 
 fn names(folder: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
@@ -55,8 +51,8 @@ pub(crate) fn read(directory: &Path, name: &str) -> Result<Option<PackageInfo>> 
         min_api: None,
     };
     let has_all = |files: &[&str]| files.iter().all(|file| directory.join(file).is_file());
-    if has_all(&OPTISCALER) {
-        return Ok(Some(info(Kind::Upscaler, Vec::new(), Some(OPTISCALER[0]))));
+    if has_all(&[FSR]) {
+        return Ok(Some(info(Kind::Upscaler, Vec::new(), Some(FSR))));
     }
     if has_all(&MONO) {
         return Ok(Some(info(Kind::Mono, Vec::new(), Some(MONO[0]))));

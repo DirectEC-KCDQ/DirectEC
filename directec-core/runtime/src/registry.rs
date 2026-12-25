@@ -8,6 +8,7 @@ use std::path::Path;
 pub enum Value {
     String(String),
     Dword(u32),
+    Binary(Vec<u8>),
 }
 
 impl Value {
@@ -15,6 +16,10 @@ impl Value {
         match self {
             Self::String(s) => format!("\"{}\"", escape(s)),
             Self::Dword(n) => format!("dword:{n:08x}"),
+            Self::Binary(bytes) => {
+                let bytes: Vec<_> = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+                format!("hex:{}", bytes.join(","))
+            }
         }
     }
 }

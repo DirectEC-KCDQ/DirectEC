@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec.data
 
 import io.github.spetnaz971.directec.core.tr
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -100,40 +101,68 @@ val powerEffects get() = mapOf(
     "performance" to tr("Le jeu passe avant les autres applications."),
 )
 
-val sharpnesses get() = listOf(0 to tr("Aucune"), 30 to tr("Légère"), 60 to tr("Forte"), 100 to tr("Maximale"))
+val generatedImages get() = listOf(1 to tr("Désactivé"), 2 to tr("× 2"), 3 to tr("× 3"))
 
-const val ADAPTIVE = 0
+enum class Upscaler(val setting: String, val label: String) {
+    Sgsr2("sgsr2", "SGSR 2"),
+    Fsr31("fsr31", "FSR 3.1"),
+    Fsr4("fsr4", "FSR 4.1.2 Lite"),
+    ;
 
-val generatedImages get() =
-    listOf(1 to tr("Désactivé"), ADAPTIVE to tr("Adaptatif"), 2 to tr("× 2"), 3 to tr("× 3"), 4 to tr("× 4"))
+    companion object {
+        fun named(setting: String?): Upscaler? = entries.firstOrNull { it.setting == setting }
+    }
+}
+
+enum class FramePreset(val setting: String, val flow: Int) {
+    Eco("eco", 20),
+    Balanced("balanced", 60),
+    Sharp("sharp", 80),
+    ;
+
+    fun upscalerFor(gpu: String): Upscaler = when (this) {
+        Eco -> if ("xclipse" in gpu.lowercase()) Upscaler.Fsr31 else Upscaler.Sgsr2
+        Balanced -> Upscaler.Fsr31
+        Sharp -> Upscaler.Fsr4
+    }
+}
+
+@Serializable
+data class UpscalerState(val choice: String, val model: String, val direct3d: Int)
+
+val framePresets get() = listOf(
+    FramePreset.Eco to tr("Éco"),
+    FramePreset.Balanced to tr("Équilibré"),
+    FramePreset.Sharp to tr("Netteté"),
+)
 
 data class Finishing(
     val images: Int = 1,
-    val isEnlarged: Boolean = false,
-    val sharpness: Int = 30,
+    val preset: FramePreset = FramePreset.Balanced,
+    val upscaler: Upscaler? = null,
 ) {
+    fun with(preset: FramePreset, gpu: String): Finishing = copy(preset = preset, upscaler = upscaler?.let { preset.upscalerFor(gpu) })
+
     fun changesFrom(before: Finishing): JsonObject = JsonObject(
         buildMap {
-            if (images != before.images) {
-                val name = when (images) {
-                    ADAPTIVE -> "adaptive"
-                    1 -> "off"
-                    else -> "x$images"
-                }
-                put("frame_gen", JsonPrimitive(name))
-            }
-            if (isEnlarged != before.isEnlarged) put("upscaler", JsonPrimitive(if (isEnlarged) "spatial" else "off"))
-            if (sharpness != before.sharpness) put("sharpness", JsonPrimitive(sharpness))
+            if (images != before.images) put("frame_gen", JsonPrimitive(if (images == 1) "off" else "x$images"))
+            if (preset != before.preset) put("frame_preset", JsonPrimitive(preset.setting))
+            if (upscaler != before.upscaler) put("dlss", JsonPrimitive(upscaler?.setting ?: "off"))
         },
     )
 
     companion object {
         fun of(settings: JsonObject): Finishing {
-            fun text(id: String) = settings[id]?.jsonPrimitive?.contentOrNull
+            val images = when (settings["frame_gen"]?.jsonPrimitive?.contentOrNull) {
+                "x2", "adaptive" -> 2
+                "x3", "x4" -> 3
+                else -> 1
+            }
+            val preset = settings["frame_preset"]?.jsonPrimitive?.contentOrNull
             return Finishing(
-                images = text("frame_gen")?.let { if (it == "adaptive") ADAPTIVE else it.removePrefix("x").toIntOrNull() } ?: 1,
-                isEnlarged = text("upscaler") == "spatial",
-                sharpness = text("sharpness")?.toIntOrNull() ?: 30,
+                images,
+                FramePreset.entries.firstOrNull { it.setting == preset } ?: FramePreset.Balanced,
+                Upscaler.named(settings["dlss"]?.jsonPrimitive?.contentOrNull),
             )
         }
     }
@@ -176,31 +205,19 @@ val engineSettings get() = listOf(
                 listOf("width", "height"),
                 tr("Résolution vue par le jeu"),
                 tr("« Écran » offre l'image la plus nette. Une valeur plus basse allège le GPU."),
-                listOf(resolution(0, 0), resolution(1280, 720), resolution(1600, 900), resolution(1920, 1080), resolution(2560, 1440)),
+                listOf(resolution(0, 0), resolution(960, 540), resolution(1280, 720), resolution(1600, 900), resolution(1920, 1080), resolution(2560, 1440)),
             ),
             choice(
-                "render_scale",
-                tr("Échelle de rendu"),
-                tr("Pourcentage de la résolution calculé par le jeu, agrandi ensuite à la taille de l'écran."),
-                50 to "50 %", 67 to "67 %", 75 to "75 %", 85 to "85 %", 100 to "100 %",
-            ),
-            choice(
-                "upscaler",
-                tr("Agrandissement de l'image"),
-                tr("« Net » affine les contours de l'image agrandie, pour un coût très faible. « Simple » étire l'image."),
-                "off" to tr("Simple"), "spatial" to tr("Net"),
-            ),
-            choice(
-                "sharpness",
-                tr("Netteté"),
-                tr("Pour l'agrandissement « Net ». Une valeur élevée accentue le grain."),
-                *sharpnesses.toTypedArray(),
+                "exclusive_screen",
+                tr("Affichage"),
+                tr("« Borderless Gaming » convient aux jeux DirectX 9 et plus anciens. DirectEC Cores choisit le bon mode au départ."),
+                true to tr("Plein écran exclusif"), false to "Borderless Gaming",
             ),
             choice(
                 "dlss",
                 tr("Remplacer le DLSS"),
-                tr("Remplace le DLSS par le FSR d'AMD ; le jeu détecte une GeForce RTX 2060. Nécessite OptiScaler et les versions « officiel, x86 » de DXVK et VKD3D-Proton. FSR 4 est plus net, mais plus lourd. Indisponible avec un anti-triche."),
-                "off" to tr("Désactivé"), "fsr31" to "FSR 3.1", "fsr4" to "FSR 4 Lite",
+                tr("Opti'FrameGen répond à la place du DLSS ; le jeu détecte une GeForce RTX 2060. SGSR 2 est le plus léger. FSR 4.1.2 Lite ne tourne que sur les puces acceptées par AMD ; ailleurs, FSR 3.1 le remplace. Indisponible avec un anti-triche."),
+                "off" to tr("Désactivé"), "sgsr2" to "SGSR 2", "fsr31" to "FSR 3.1", "fsr4" to "FSR 4.1.2 Lite",
             ),
             automatic(
                 "vram_limit_mb",

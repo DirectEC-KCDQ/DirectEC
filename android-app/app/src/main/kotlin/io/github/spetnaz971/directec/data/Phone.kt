@@ -56,9 +56,6 @@ private fun modesOf(display: Display): List<Display.Mode> {
         .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
 }
 
-fun heldRate(asked: Float, real: Float, limit: Int): Int? =
-    real.roundToInt().takeIf { it < asked.roundToInt() - 1 && (limit == 0 || limit > it) }
-
 fun refreshRatesOf(display: Display): List<Float> = modesOf(display).map(Display.Mode::getRefreshRate)
 
 fun modeFor(display: Display, limit: Int = 0, savesPower: Boolean = false): Display.Mode {

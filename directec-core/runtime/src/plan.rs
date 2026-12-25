@@ -2,11 +2,14 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 use crate::clients::ClientOptions;
 use crate::code_cache::CodeCache;
+use crate::dlss;
 use crate::environment::{self, Env};
+use crate::identity::Identity;
 use crate::layout::Layout;
 use crate::prefix::HOME;
+use crate::translation_cache::TranslationCache;
 use directec_auto_profiler::{
-    GpuFamily, PowerMode, Settings, TranslationPreset, Translator, Tristate,
+    Dlss, GpuFamily, PowerMode, Settings, TranslationPreset, Translator, Tristate,
 };
 use directec_components::{Component, Kind};
 use directec_cores::variables::{self, Graphics};
@@ -30,6 +33,8 @@ pub struct Stack {
     pub modules: Vec<Component>,
     pub mono: Option<Component>,
     pub upscaler: Option<Component>,
+    pub dlss: Dlss,
+    pub identity: Option<Identity>,
     pub opengl: Option<Component>,
     pub compilers: Option<usize>,
 }
@@ -142,6 +147,8 @@ pub struct LaunchPlan {
     pub power: PowerMode,
     #[serde(skip)]
     pub code_cache: Option<CodeCache>,
+    #[serde(skip)]
+    pub translation_cache: Option<TranslationCache>,
     #[serde(skip)]
     pub client_options: Option<ClientOptions>,
 }
@@ -314,6 +321,9 @@ pub fn plan(
             &text(&translated.join("fex")),
             &mut env,
         );
+        if settings.exact_x87 {
+            env.insert("FEX_X87REDUCEDPRECISION".into(), "0".into());
+        }
     }
     let translator32 = if box32 {
         "wowbox64.dll"
@@ -335,17 +345,19 @@ pub fn plan(
     };
     env.extend(variables::for_phone(graphics).map(|(k, v)| (k.to_owned(), v.to_owned())));
     if let Some(threads) = stack.compilers {
-        let dxvk = env.entry("DXVK_CONFIG".into()).or_default();
-        if !dxvk.is_empty() {
-            dxvk.push(';');
-        }
-        dxvk.push_str(&format!("dxvk.numCompilerThreads = {threads}"));
+        environment::tell_dxvk(&format!("dxvk.numCompilerThreads = {threads}"), &mut env);
     }
     if is_mesa {
         let size = environment::mesa_size(settings.shader_cache_mb);
         env.insert("MESA_SHADER_CACHE_MAX_SIZE".into(), size);
     }
     environment::graphics(settings, &text(&cache.join("gpu")), &mut env);
+    if let Some(identity) = stack.identity {
+        identity.tell(&mut env);
+    }
+    if let Some(name) = dlss::name(stack.dlss) {
+        env.insert(dlss::CHOICE.into(), name.into());
+    }
     if settings.shader_delivery {
         env.insert("DIRECTEC_SHADERS".into(), text(&cache.join("shaders")));
     }
@@ -389,6 +401,8 @@ pub fn plan(
 
     let fex = stack.fex.as_ref().filter(|_| !(box32 && box64));
     let code_cache = CodeCache::choose(fex, &translated.join("code"), &mut env);
+    let version = fex.map(|fex| fex.id.as_str());
+    let translation_cache = TranslationCache::choose(version, &translated.join("fex"), &mut env);
     if *target == Target::CodeCompiler {
         CodeCache::quieten(&mut env);
     }
@@ -410,6 +424,7 @@ pub fn plan(
         translator64: translator64.into(),
         power: settings.power_mode,
         code_cache,
+        translation_cache,
         client_options,
     }
 }
@@ -525,6 +540,9 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
         .filter_map(|file| file.library().strip_suffix(".dll"))
         .collect();
     entries.extend(names.into_iter().map(|name| (name.into(), "n,b".into())));
+    if stack.dlss != Dlss::Off {
+        entries.extend(dlss::MODULES.map(|name| (name.into(), "n".into())));
+    }
     entries.push(("winemenubuilder.exe".into(), "d".into()));
     entries.push(("mshtml".into(), "d".into()));
     if !settings.media_codecs {
@@ -598,6 +616,8 @@ mod tests {
             modules: Vec::new(),
             mono: None,
             upscaler: None,
+            dlss: Dlss::Off,
+            identity: None,
             opengl: None,
             compilers: None,
             box64ec: None,
@@ -830,6 +850,22 @@ mod tests {
     }
 
     #[test]
+    fn a_64_bit_game_keeps_every_digit_unless_the_player_says_otherwise() {
+        let precision = |settings: &Settings| {
+            launch(settings, &dmc4()).environment["FEX_X87REDUCEDPRECISION"].clone()
+        };
+        let mut settings = Settings {
+            translation_preset: TranslationPreset::Extreme,
+            ..Default::default()
+        };
+        assert_eq!(precision(&settings), "1");
+        settings.exact_x87 = true;
+        assert_eq!(precision(&settings), "0");
+        settings.env = [("FEX_X87REDUCEDPRECISION".to_owned(), "1".to_owned())].into();
+        assert_eq!(precision(&settings), "1");
+    }
+
+    #[test]
     fn the_client_of_a_store_does_not_take_the_options_of_the_game() {
         let steam = Target::Steam {
             big_picture: false,
@@ -875,8 +911,10 @@ mod tests {
     #[test]
     fn translated_code_is_kept_with_the_caches_of_the_game() {
         let plan = launch(&Settings::default(), &dmc4());
-        let folder = &plan.environment["FEX_DISKCACHEPATH"];
-        assert!(folder.ends_with("/cpu/fex/"), "{folder}");
+        let folder = plan.environment["FEX_DISKCACHEPATH"].replace('\\', "/");
+        assert!(folder.contains("/cpu/fex/options-"), "{folder}");
+        assert!(folder.ends_with('/'), "{folder}");
+        assert!(plan.translation_cache.is_some());
     }
 
     #[test]
@@ -918,13 +956,10 @@ mod tests {
         };
         let plan = launch(&settings, &Target::Boot);
         assert_eq!(plan.environment["DIRECTEC_FRAMEGEN"], "2");
+        assert_eq!(plan.environment["DIRECTEC_FLOW"], "60");
         assert_eq!(plan.environment["DIRECTEC_FPS_CAP"], "120");
-        let settings = Settings {
-            frame_gen: FrameGen::Adaptive,
-            ..Settings::default()
-        };
-        let plan = launch(&settings, &Target::Boot);
-        assert_eq!(plan.environment["DIRECTEC_FRAMEGEN"], "0");
+        let plan = launch(&Settings::default(), &Target::Boot);
+        assert!(!plan.environment.contains_key("DIRECTEC_FRAMEGEN"));
     }
 
     #[test]

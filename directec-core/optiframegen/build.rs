@@ -7,8 +7,8 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 use std::path::PathBuf;
 use std::{env, fs};
 
-const SHADERS: [&str; 8] = [
-    "copy", "luma", "reduce", "search", "motion", "scene", "blend", "enlarge",
+const SHADERS: [&str; 7] = [
+    "copy", "luma", "reduce", "search", "motion", "scene", "blend",
 ];
 
 fn compile(source: &str) -> Vec<u32> {

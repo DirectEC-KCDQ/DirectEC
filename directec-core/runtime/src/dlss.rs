@@ -1,23 +1,37 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::identity::Identity;
 use crate::layout::replace_link;
 use crate::plan::{Stack, Target};
+use crate::prefix::remove_if_present;
+use crate::registry::{RegistryFile, Value};
+use crate::select::newest;
 use directec_auto_profiler::{anti_cheats_in, inspect, Arch, Dlss, GameReport, Settings};
-use directec_components::Component;
-use std::collections::BTreeSet;
-use std::fs::{self, File, OpenOptions};
+use directec_components::{Component, Kind};
+use serde::Serialize;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-const PLACES: [&str; 6] = ["dxgi", "winmm", "version", "dbghelp", "wininet", "winhttp"];
 const OF_THE_GAME: &str = "nvngx_dlss.dll";
-const LIBRARY: &str = "OptiScaler.dll";
-const SETTINGS: &str = "OptiScaler.ini";
+const LIBRARY: &str = "libdirectec_ngx.so";
+const NAMES: [&str; 2] = ["nvngx.dll", "_nvngx.dll"];
+const SYSTEM: &str = "drive_c/windows/system32";
+const FSR: &str = "amd_fidelityfx_upscaler_dx12.dll";
 const COMPANIONS: &str = "drive_c/directec/upscaler";
+const WANTED: &str = "drive_c/directec/upscaler-choice";
+const ANSWERED: &str = "drive_c/directec/upscaler-state";
 const RECORD: &str = "directec-upscaler.json";
 const MAX_DEPTH: usize = 32;
 const MAX_ENTRIES: usize = 200_000;
+
+const CORE: (&str, &str) = ("Software\\NVIDIA Corporation\\Global\\NGXCore", "FullPath");
+const UNSIGNED: &str = "{41FCC608-8496-4DEF-B43E-7D9BD675A6FF}";
+const UNSIGNED_KEYS: [&str; 2] = [
+    "Software\\NVIDIA Corporation\\Global",
+    "System\\ControlSet001\\Services\\nvlddmkm",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
@@ -25,8 +39,6 @@ pub enum Refusal {
     Unsure,
     NotOffered,
     Not64Bit,
-    Occupied,
-    Components,
     OfAStore,
     Unreadable,
 }
@@ -40,10 +52,6 @@ impl std::fmt::Display for Refusal {
             }
             Self::NotOffered => "DLSS not replaced: the game does not offer it",
             Self::Not64Bit => "DLSS not replaced: the game is not a 64-bit one",
-            Self::Occupied => "DLSS not replaced: the game already holds such a library",
-            Self::Components => {
-                "DLSS not replaced: it needs OptiScaler, and DXVK and VKD3D-Proton for x86-64"
-            }
             Self::OfAStore => "DLSS not replaced: the game is started by its store",
             Self::Unreadable => "DLSS not replaced: the program cannot be read",
         })
@@ -52,19 +60,18 @@ impl std::fmt::Display for Refusal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
-    component: PathBuf,
-    folder: PathBuf,
-    place: &'static str,
-    settings: String,
+    library: PathBuf,
+    dlss: Dlss,
+    fsr: Option<PathBuf>,
 }
 
 impl Stack {
     pub fn replace_dlss(
         &mut self,
         installed: &[Component],
-        settings: &mut Settings,
+        settings: &Settings,
         target: &Target,
-        prefix: &Path,
+        libraries: &Path,
     ) -> Result<Option<Replacement>, Refusal> {
         if settings.dlss == Dlss::Off {
             return Ok(None);
@@ -74,96 +81,132 @@ impl Stack {
         };
         let program = folder.join(executable.replace('\\', "/"));
         let report = inspect(&program).map_err(|_| Refusal::Unreadable)?;
-        let mut hooked = self.clone();
-        let component = hooked.allow_hooks(installed, settings)?;
-        let chosen = settings.dlss;
-        let ours = recorded(prefix).unwrap_or_default();
-        let replacement = Replacement::new(&component, chosen, &report, folder, executable, &ours)?;
-        replacement.complete(settings);
-        hooked.upscaler = Some(component);
-        *self = hooked;
+        check(&report, folder)?;
+        let holds_it = |component: &&Component| {
+            let info = &component.info;
+            info.kind == Kind::Upscaler && info.library.as_deref() == Some(FSR)
+        };
+        let fsr = newest(installed.iter().filter(holds_it));
+        let replacement = Replacement {
+            library: libraries.join(LIBRARY),
+            dlss: settings.dlss,
+            fsr: fsr.map(|component| component.path.clone()),
+        };
+        self.upscaler = fsr.filter(|_| settings.dlss != Dlss::Sgsr2).cloned();
+        self.dlss = settings.dlss;
+        self.identity = Some(Identity::Nvidia);
         Ok(Some(replacement))
     }
 }
 
-impl Replacement {
-    fn new(
-        component: &Component,
-        chosen: Dlss,
-        report: &GameReport,
-        root: &Path,
-        executable: &str,
-        ours: &[PathBuf],
-    ) -> Result<Self, Refusal> {
-        let elsewhere = anti_cheats_in(root).ok_or(Refusal::Unsure)?;
-        if !report.anti_cheats.is_empty() || !elsewhere.is_empty() {
-            return Err(Refusal::AntiCheat);
-        }
-        if report.pe.arch != Arch::X64 {
-            return Err(Refusal::Not64Bit);
-        }
-        let model = find(root).ok_or(Refusal::NotOffered)?;
-        let path = root.join(executable.replace('\\', "/"));
-        let folder = path.parent().unwrap_or(root).to_path_buf();
-        let present: BTreeSet<String> = fs::read_dir(&folder)
-            .map(|entries| {
-                let theirs = entries.flatten().filter(|e| !ours.contains(&e.path()));
-                theirs
-                    .map(|e| e.file_name().to_string_lossy().to_ascii_lowercase())
-                    .collect()
-            })
-            .unwrap_or_default();
-        if present.contains(&SETTINGS.to_ascii_lowercase()) {
-            return Err(Refusal::Occupied);
-        }
-        Ok(Self {
-            component: component.path.clone(),
-            folder,
-            place: place(&report.pe.imports, &present).ok_or(Refusal::Occupied)?,
-            settings: settings_text(chosen, &model),
-        })
+fn check(report: &GameReport, root: &Path) -> Result<(), Refusal> {
+    let elsewhere = anti_cheats_in(root).ok_or(Refusal::Unsure)?;
+    if !report.anti_cheats.is_empty() || !elsewhere.is_empty() {
+        return Err(Refusal::AntiCheat);
     }
-
-    fn complete(&self, settings: &mut Settings) {
-        let orders = [(self.place, "n,b"), ("amdxc64", "")];
-        for (library, order) in orders {
-            (settings.dll_overrides).insert(library.into(), order.into());
-        }
+    if report.pe.arch != Arch::X64 {
+        return Err(Refusal::Not64Bit);
     }
+    is_offered(root).then_some(()).ok_or(Refusal::NotOffered)
+}
 
-    pub fn place(&self, prefix: &Path) -> io::Result<()> {
-        take_back(prefix)?;
-        let library = self.folder.join(format!("{}.dll", self.place));
-        let settings = self.folder.join(SETTINGS);
-        let mut original = File::open(self.component.join(LIBRARY))?;
-        for path in [&library, &settings] {
-            if path.symlink_metadata().is_ok() {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    path.display().to_string(),
-                ));
-            }
-        }
-        let companions = prefix.join(COMPANIONS);
-        if let Some(parent) = companions.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        replace_link(&self.component, &companions)?;
-        let mut files = recorded(prefix)?;
-        files.extend([library.clone(), settings.clone()]);
-        record(prefix, &files)?;
-        let result = create(&settings)
-            .and_then(|mut file| file.write_all(self.settings.as_bytes()))
-            .and_then(|()| io::copy(&mut original, &mut create(&library)?));
-        if result.is_err() {
-            take_back(prefix)?;
-        }
-        result.map(drop)
+pub(crate) const CHOICE: &str = "DIRECTEC_UPSCALER";
+pub(crate) const MODULES: [&str; 2] = ["nvngx", "_nvngx"];
+
+pub(crate) fn name(dlss: Dlss) -> Option<&'static str> {
+    match dlss {
+        Dlss::Off => None,
+        Dlss::Sgsr2 => Some("sgsr2"),
+        Dlss::Fsr31 => Some("fsr31"),
+        Dlss::Fsr4 => Some("fsr4"),
     }
 }
 
-fn create(path: &Path) -> io::Result<File> {
-    OpenOptions::new().write(true).create_new(true).open(path)
+impl Replacement {
+    pub fn place(&self, prefix: &Path) -> io::Result<()> {
+        let system = prefix.join(SYSTEM);
+        fs::create_dir_all(&system)?;
+        for name in NAMES {
+            let path = system.join(name);
+            remove_if_present(&path)?;
+            fs::copy(&self.library, &path)?;
+        }
+        if let Some(fsr) = &self.fsr {
+            let companions = prefix.join(COMPANIONS);
+            if let Some(parent) = companions.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            replace_link(fsr, &companions)?;
+        }
+        remove_if_present(&prefix.join(ANSWERED))?;
+        choose(prefix, self.dlss)?;
+        change_registry(prefix, |registry| {
+            let folder = Value::String("C:\\windows\\system32".into());
+            registry.set(CORE.0, CORE.1, &folder);
+            for key in UNSIGNED_KEYS {
+                registry.set(key, UNSIGNED, &Value::Binary(vec![1]));
+            }
+        })
+    }
+
+    pub fn withdraw(prefix: &Path) -> io::Result<()> {
+        let system = prefix.join(SYSTEM);
+        if !NAMES.iter().any(|name| system.join(name).exists()) {
+            return Ok(());
+        }
+        change_registry(prefix, |registry| {
+            registry.remove(CORE.0, CORE.1);
+            for key in UNSIGNED_KEYS {
+                registry.remove(key, UNSIGNED);
+            }
+        })?;
+        for name in NAMES {
+            remove_if_present(&system.join(name))?;
+        }
+        Ok(())
+    }
+}
+
+pub fn choose(prefix: &Path, dlss: Dlss) -> io::Result<()> {
+    let Some(name) = name(dlss) else {
+        return Ok(());
+    };
+    let path = prefix.join(WANTED);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let new = path.with_extension("new");
+    fs::write(&new, name)?;
+    fs::rename(new, path)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Answered {
+    pub choice: String,
+    pub model: String,
+    pub direct3d: u32,
+}
+
+pub fn answered(prefix: &Path) -> Option<Answered> {
+    let text = fs::read_to_string(prefix.join(ANSWERED)).ok()?;
+    let mut words = text.split_whitespace();
+    let mut word = || words.next().map(str::to_owned);
+    Some(Answered {
+        choice: word()?,
+        model: word()?,
+        direct3d: word()?.parse().ok()?,
+    })
+}
+
+fn change_registry(prefix: &Path, change: impl FnOnce(&mut RegistryFile)) -> io::Result<()> {
+    let path = prefix.join("system.reg");
+    let mut registry = RegistryFile::load(&path)?;
+    let before = registry.to_text();
+    change(&mut registry);
+    if registry.to_text() == before {
+        return Ok(());
+    }
+    registry.save(&path)
 }
 
 fn recorded(prefix: &Path) -> io::Result<Vec<PathBuf>> {
@@ -198,70 +241,45 @@ fn record(prefix: &Path, files: &[PathBuf]) -> io::Result<()> {
     file.sync_all()
 }
 
-fn place(imports: &[String], present: &BTreeSet<String>) -> Option<&'static str> {
-    let is_free = |name: &&&str| !present.contains(&format!("{name}.dll"));
-    let is_loaded = |name: &&&str| {
-        imports
-            .iter()
-            .any(|import| *import == format!("{name}.dll"))
-    };
-    let mut free = PLACES.iter().filter(is_free);
-    let common = (!present.contains("dxgi.dll")).then_some("dxgi");
-    free.find(is_loaded).copied().or(common)
-}
-
-fn find(root: &Path) -> Option<String> {
+fn is_offered(root: &Path) -> bool {
     let mut left = MAX_ENTRIES;
-    let mut level = vec![(root.to_path_buf(), String::new())];
+    let mut level = vec![root.to_path_buf()];
     for _ in 0..MAX_DEPTH {
         let mut next = Vec::new();
-        for (folder, prefix) in level {
+        for folder in level {
             for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-                left = left.checked_sub(1)?;
-                let name = entry.file_name().to_string_lossy().into_owned();
+                if left == 0 {
+                    return false;
+                }
+                left -= 1;
                 match entry.file_type() {
-                    Ok(kind) if kind.is_file() && name.eq_ignore_ascii_case(OF_THE_GAME) => {
-                        return Some(prefix + &name);
+                    Ok(kind)
+                        if kind.is_file()
+                            && entry.file_name().eq_ignore_ascii_case(OF_THE_GAME) =>
+                    {
+                        return true;
                     }
-                    Ok(kind) if kind.is_dir() => {
-                        next.push((entry.path(), format!("{prefix}{name}\\")));
-                    }
+                    Ok(kind) if kind.is_dir() => next.push(entry.path()),
                     _ => {}
                 }
             }
         }
         level = next;
     }
-    None
-}
-
-fn settings_text(chosen: Dlss, model: &str) -> String {
-    let (index, update, int8) = match chosen {
-        Dlss::Fsr4 => (0, true, 3),
-        Dlss::Off | Dlss::Fsr31 => (1, false, 0),
-    };
-    format!(
-        "[Upscalers]\r\nDx12Upscaler=fsr31\r\n\
-         [FSR]\r\nUpscalerIndex={index}\r\nFsr4Update={update}\r\nFsr4ForceEnableInt8={int8}\r\n\
-         [Libraries]\r\nOptiDllPath=C:\\directec\\upscaler\r\nNvngxPath=G:\\{model}\r\n\
-         [Spoofing]\r\nSpoofedVendorId=0x10de\r\nSpoofedDeviceId=0x1f08\r\n\
-         SpoofedGPUName=NVIDIA GeForce RTX 2060\r\n\
-         [Menu]\r\nOverlayMenu=false\r\n\
-         [Hotfix]\r\nCheckForUpdate=false\r\n"
-    )
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::select::tests::component;
     use directec_auto_profiler::{AntiCheat, GpuFamily};
-    use directec_components::{FileMapping, Kind, PackageInfo};
     use tempfile::TempDir;
 
     struct Fixture {
         directory: TempDir,
-        component: Component,
-        report: GameReport,
+        installed: Vec<Component>,
+        settings: Settings,
     }
 
     const EXECUTABLE: &str = "Game\\Binaries\\Win64\\Game.exe";
@@ -282,38 +300,32 @@ mod tests {
     fn fixture() -> Fixture {
         let directory = tempfile::tempdir().unwrap();
         let at = |path: &str| directory.path().join(path);
-        for folder in ["game/Game/Binaries/Win64", "game/Engine/NVIDIA/Win64"] {
+        for folder in [
+            "game/Game/Binaries/Win64",
+            "game/Engine/NVIDIA/Win64",
+            "fsr",
+            "lib",
+            "prefix",
+        ] {
             fs::create_dir_all(at(folder)).unwrap();
         }
-        fs::create_dir_all(at("opti")).unwrap();
-        fs::create_dir_all(at("prefix")).unwrap();
         let program = image(b".text\0\0\0");
         fs::write(at("game/Game/Binaries/Win64/Game.exe"), program).unwrap();
         fs::write(at("game/Engine/NVIDIA/Win64/NVNGX_dlss.dll"), b"dlss").unwrap();
-        fs::write(at("opti/OptiScaler.dll"), b"optiscaler").unwrap();
-        let info = PackageInfo {
-            kind: Kind::Upscaler,
-            version: "optiscaler".into(),
-            description: String::new(),
-            files: Vec::new(),
-            wine: None,
-            library: Some(LIBRARY.into()),
-            min_api: None,
-        };
-        let component = Component {
-            id: "optiscaler".into(),
-            info,
-            sha256: String::new(),
-            unpacked_bytes: 0,
-            traits: None,
-            imported: false,
-            path: at("opti"),
-        };
-        let report = inspect(&at("game/Game/Binaries/Win64/Game.exe")).unwrap();
+        fs::write(at("lib").join(LIBRARY), b"ours").unwrap();
+        let mut fsr = component(Kind::Upscaler, "fsr-2.4.0", false);
+        fsr.info.library = Some(FSR.into());
+        fsr.path = at("fsr");
+        let mut optiscaler = component(Kind::Upscaler, "optiscaler-9", false);
+        optiscaler.info.library = Some("OptiScaler.dll".into());
+        let wine = component(Kind::Wine, "wine", false);
         Fixture {
             directory,
-            component,
-            report,
+            installed: vec![wine, optiscaler, fsr],
+            settings: Settings {
+                dlss: Dlss::Fsr31,
+                ..Settings::default()
+            },
         }
     }
 
@@ -322,55 +334,111 @@ mod tests {
             self.directory.path().join(path)
         }
 
-        fn replacement(&self) -> Result<Replacement, Refusal> {
-            let root = self.at("game");
-            let ours = recorded(&self.at("prefix")).unwrap();
-            let chosen = Dlss::Fsr31;
-            Replacement::new(
-                &self.component,
-                chosen,
-                &self.report,
-                &root,
-                EXECUTABLE,
-                &ours,
-            )
+        fn replace(&self) -> (Result<Option<Replacement>, Refusal>, Stack) {
+            let family = GpuFamily::Adreno8xx;
+            let mut stack = Stack::select(&self.installed, &self.settings, family).unwrap();
+            let target = Target::Program {
+                folder: self.at("game"),
+                executable: EXECUTABLE.into(),
+            };
+            let result =
+                stack.replace_dlss(&self.installed, &self.settings, &target, &self.at("lib"));
+            (result, stack)
         }
 
-        #[cfg(unix)]
-        fn names(&self) -> Vec<String> {
-            let folder = fs::read_dir(self.at("game/Game/Binaries/Win64")).unwrap();
-            let names = folder.map(|e| e.unwrap().file_name().into_string().unwrap());
-            let mut names: Vec<_> = names.collect();
-            names.sort();
-            names
+        fn refusal(&self) -> Option<Refusal> {
+            let (result, stack) = self.replace();
+            assert!(result.is_ok() || (stack.identity.is_none() && stack.dlss == Dlss::Off));
+            result.err()
         }
     }
 
     #[test]
+    fn windows_has_it_only_as_long_as_it_is_wanted() {
+        let mut f = fixture();
+        f.settings.dlss = Dlss::Sgsr2;
+        let (result, stack) = f.replace();
+        assert_eq!(stack.identity, Some(Identity::Nvidia));
+        assert!(stack.upscaler.is_none());
+        let replacement = result.unwrap().unwrap();
+        let prefix = f.at("prefix");
+        let empty = "WINE REGISTRY Version 2\n\n#arch=win64\n\n[Software\\\\Else] 1\n\"a\"=\"b\"\n";
+        fs::write(prefix.join("system.reg"), empty).unwrap();
+        for _ in 0..2 {
+            replacement.place(&prefix).unwrap();
+        }
+        for name in NAMES {
+            assert_eq!(fs::read(prefix.join(SYSTEM).join(name)).unwrap(), b"ours");
+        }
+        let registry = || fs::read_to_string(prefix.join("system.reg")).unwrap();
+        assert!(registry().contains("\"FullPath\"=\"C:\\\\windows\\\\system32\""));
+        assert_eq!(
+            registry()
+                .matches(&format!("\"{UNSIGNED}\"=hex:01"))
+                .count(),
+            2
+        );
+
+        Replacement::withdraw(&prefix).unwrap();
+        assert!(!registry().contains("FullPath") && !registry().contains(UNSIGNED));
+        assert!(registry().contains("\"a\"=\"b\""));
+        assert!(NAMES
+            .iter()
+            .all(|name| !prefix.join(SYSTEM).join(name).exists()));
+        Replacement::withdraw(&prefix).unwrap();
+    }
+
+    #[test]
     #[cfg(unix)]
-    fn the_folder_of_the_game_is_given_back() {
+    fn the_library_of_amd_stays_in_its_package() {
         let f = fixture();
-        let replacement = f.replacement().unwrap();
-        let mut settings = Settings::default();
-        replacement.complete(&mut settings);
-        assert_eq!(settings.dll_overrides["dxgi"], "n,b");
-        assert_eq!(settings.dll_overrides["amdxc64"], "");
-
-        replacement.place(&f.at("prefix")).unwrap();
-        assert_eq!(f.replacement().as_ref(), Ok(&replacement));
-        replacement.place(&f.at("prefix")).unwrap();
-        assert_eq!(f.names(), ["Game.exe", "OptiScaler.ini", "dxgi.dll"]);
-        let folder = f.at("game/Game/Binaries/Win64");
-        assert_eq!(fs::read(folder.join("dxgi.dll")).unwrap(), b"optiscaler");
-        let text = fs::read_to_string(folder.join("OptiScaler.ini")).unwrap();
-        assert!(text.contains("NvngxPath=G:\\Engine\\NVIDIA\\Win64\\NVNGX_dlss.dll\r\n"));
-        assert!(text.contains("CheckForUpdate=false"));
+        let (result, stack) = f.replace();
+        assert_eq!(stack.upscaler.unwrap().id, "fsr-2.4.0");
+        result.unwrap().unwrap().place(&f.at("prefix")).unwrap();
         let companions = f.at("prefix").join(COMPANIONS);
-        assert_eq!(fs::read_link(companions).unwrap(), f.at("opti"));
+        assert_eq!(fs::read_link(companions).unwrap(), f.at("fsr"));
+        let folder = fs::read_dir(f.at("game/Game/Binaries/Win64")).unwrap();
+        assert_eq!(folder.count(), 1);
+    }
 
-        take_back(&f.at("prefix")).unwrap();
-        assert_eq!(f.names(), ["Game.exe"]);
-        take_back(&f.at("prefix")).unwrap();
+    #[test]
+    fn fsr_is_only_the_library_of_amd() {
+        let mut f = fixture();
+        f.installed.pop();
+        let (result, stack) = f.replace();
+        assert_eq!(result.unwrap().unwrap().fsr, None);
+        assert!(stack.upscaler.is_none());
+        f.settings.dlss = Dlss::Sgsr2;
+        assert_eq!(f.refusal(), None);
+        f.settings.dlss = Dlss::Off;
+        assert_eq!(f.replace().0, Ok(None));
+    }
+
+    #[test]
+    fn the_model_changes_while_the_game_runs() {
+        let mut f = fixture();
+        f.settings.dlss = Dlss::Sgsr2;
+        let prefix = f.at("prefix");
+        fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+        let wanted = || fs::read_to_string(prefix.join(WANTED)).unwrap();
+        let replacement = f.replace().0.unwrap().unwrap();
+        assert_eq!(replacement.fsr, Some(f.at("fsr")));
+        replacement.place(&prefix).unwrap();
+        assert_eq!((wanted().as_str(), answered(&prefix)), ("sgsr2", None));
+
+        choose(&prefix, Dlss::Fsr4).unwrap();
+        assert_eq!(wanted(), "fsr4");
+        fs::write(prefix.join(ANSWERED), "fsr4 fsr31 12").unwrap();
+        let expected = Answered {
+            choice: "fsr4".into(),
+            model: "fsr31".into(),
+            direct3d: 12,
+        };
+        assert_eq!(answered(&prefix), Some(expected));
+        fs::write(prefix.join(ANSWERED), "fsr4 ").unwrap();
+        assert_eq!(answered(&prefix), None);
+        replacement.place(&prefix).unwrap();
+        assert_eq!((wanted().as_str(), answered(&prefix)), ("sgsr2", None));
     }
 
     #[test]
@@ -388,132 +456,25 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
-    fn a_file_of_the_player_is_never_replaced_nor_removed() {
-        let f = fixture();
-        let replacement = f.replacement().unwrap();
-        let theirs = f.at("game/Game/Binaries/Win64/dxgi.dll");
-        fs::write(&theirs, b"a mod").unwrap();
-        let error = replacement.place(&f.at("prefix")).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
-        assert!(!f.at("prefix").join(COMPANIONS).exists());
-        take_back(&f.at("prefix")).unwrap();
-        assert_eq!(fs::read(&theirs).unwrap(), b"a mod");
-        assert_eq!(f.names(), ["Game.exe", "dxgi.dll"]);
-        assert_eq!(f.replacement(), Err(Refusal::Occupied));
-    }
-
-    #[test]
     fn it_is_refused_where_it_cannot_or_must_not_work() {
-        let mut f = fixture();
-        f.report.anti_cheats.insert(AntiCheat::EasyAntiCheat);
-        assert_eq!(f.replacement(), Err(Refusal::AntiCheat));
-        f.report.anti_cheats.clear();
+        let f = fixture();
+        let program = f.at("game/Game/Binaries/Win64/Game.exe");
+        let mut report = inspect(&program).unwrap();
+        let root = f.at("game");
+        assert_eq!(check(&report, &root), Ok(()));
+        report.anti_cheats.insert(AntiCheat::EasyAntiCheat);
+        assert_eq!(check(&report, &root), Err(Refusal::AntiCheat));
+        report.anti_cheats.clear();
         let service = f.at("game/EasyAntiCheat");
         fs::create_dir(&service).unwrap();
         fs::write(service.join("EasyAntiCheat_EOS_Setup.exe"), b"").unwrap();
-        assert!(f.report.anti_cheats.is_empty());
-        assert_eq!(f.replacement(), Err(Refusal::AntiCheat));
+        assert!(report.anti_cheats.is_empty());
+        assert_eq!(check(&report, &root), Err(Refusal::AntiCheat));
+        assert_eq!(f.refusal(), Some(Refusal::AntiCheat));
         fs::remove_dir_all(service).unwrap();
-        f.report.pe.arch = Arch::X86;
-        assert_eq!(f.replacement(), Err(Refusal::Not64Bit));
-        f.report.pe.arch = Arch::X64;
+        report.pe.arch = Arch::X86;
+        assert_eq!(check(&report, &root), Err(Refusal::Not64Bit));
         fs::remove_file(f.at("game/Engine/NVIDIA/Win64/NVNGX_dlss.dll")).unwrap();
-        assert_eq!(f.replacement(), Err(Refusal::NotOffered));
-    }
-
-    #[test]
-    fn versions_that_can_be_hooked_are_used_for_this_only() {
-        let f = fixture();
-        let library = |kind, id: &str, section| {
-            fs::create_dir_all(f.at(id)).unwrap();
-            fs::write(f.at(id).join("a.dll"), image(section)).unwrap();
-            let mut component = f.component.clone();
-            component.info.kind = kind;
-            component.info.files = vec![FileMapping {
-                source: "a.dll".into(),
-                target: directec_components::Target::System32,
-                name: "a.dll".into(),
-            }];
-            component.id = id.into();
-            component.path = f.at(id);
-            component
-        };
-        let mut installed = vec![f.component.clone()];
-        for (kind, native, translated) in [
-            (Kind::Dxvk, "dxvk-3.2.1-arm64ec", "dxvk-3.2.1"),
-            (Kind::Vkd3d, "vkd3d-3.2-arm64ec", "vkd3d-3.2"),
-        ] {
-            installed.push(library(kind, native, b".a64xrm\0"));
-            installed.push(library(kind, translated, b".text\0\0\0"));
-        }
-        let mut wine = f.component.clone();
-        wine.info.kind = Kind::Wine;
-        installed.push(wine);
-        let target = Target::Program {
-            folder: f.at("game"),
-            executable: EXECUTABLE.into(),
-        };
-        let replace = |installed: &[Component], settings: &mut Settings| {
-            let family = GpuFamily::Adreno8xx;
-            let mut stack = Stack::select(installed, settings, family).unwrap();
-            let result = stack.replace_dlss(installed, settings, &target, &f.at("prefix"));
-            let id = |c: &Option<Component>| c.as_ref().unwrap().id.clone();
-            (
-                result.map(|r| r.is_some()),
-                id(&stack.dxvk),
-                id(&stack.vkd3d),
-            )
-        };
-        let native = (
-            "dxvk-3.2.1-arm64ec".to_owned(),
-            "vkd3d-3.2-arm64ec".to_owned(),
-        );
-        let translated = ("dxvk-3.2.1".to_owned(), "vkd3d-3.2".to_owned());
-
-        let mut settings = Settings::default();
-        let (result, dxvk, vkd3d) = replace(&installed, &mut settings);
-        assert_eq!((result, (dxvk, vkd3d)), (Ok(false), native.clone()));
-
-        settings.dlss = Dlss::Fsr31;
-        let (result, dxvk, vkd3d) = replace(&installed, &mut settings.clone());
-        assert_eq!((result, (dxvk, vkd3d)), (Ok(true), translated));
-
-        settings.dxvk = "dxvk-3.2.1-arm64ec".into();
-        let mut asked = settings.clone();
-        let (result, dxvk, vkd3d) = replace(&installed, &mut asked);
-        assert_eq!((result, (dxvk, vkd3d)), (Err(Refusal::Components), native));
-        assert_eq!(asked, settings);
-
-        settings.dxvk.clear();
-        let without = &installed[1..];
-        assert_eq!(replace(without, &mut settings).0, Err(Refusal::Components));
-    }
-
-    #[test]
-    fn it_stands_for_a_library_the_game_loads() {
-        let imports = |names: &[&str]| -> Vec<String> {
-            names.iter().map(|name| format!("{name}.dll")).collect()
-        };
-        let present = |names: &[&str]| -> BTreeSet<String> { imports(names).into_iter().collect() };
-        assert_eq!(
-            place(&imports(&["version", "winmm"]), &present(&[])),
-            Some("winmm")
-        );
-        assert_eq!(
-            place(&imports(&["dxgi", "version"]), &present(&["dxgi"])),
-            Some("version")
-        );
-        assert_eq!(place(&imports(&["kernel32"]), &present(&[])), Some("dxgi"));
-        assert_eq!(place(&imports(&["kernel32"]), &present(&["dxgi"])), None);
-    }
-
-    #[test]
-    fn the_player_chooses_the_version() {
-        let text = settings_text(Dlss::Fsr31, "nvngx_dlss.dll");
-        assert!(text.contains("UpscalerIndex=1\r\nFsr4Update=false\r\nFsr4ForceEnableInt8=0"));
-        let text = settings_text(Dlss::Fsr4, "nvngx_dlss.dll");
-        assert!(text.contains("UpscalerIndex=0\r\nFsr4Update=true\r\nFsr4ForceEnableInt8=3"));
-        assert!(text.contains("SpoofedDeviceId=0x1f08"));
+        assert_eq!(f.refusal(), Some(Refusal::NotOffered));
     }
 }

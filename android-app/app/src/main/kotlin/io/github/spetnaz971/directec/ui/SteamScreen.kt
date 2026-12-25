@@ -27,9 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
+import io.github.spetnaz971.directec.bigpicture.BigPictureActivity
 import io.github.spetnaz971.directec.core.SteamApp
 import io.github.spetnaz971.directec.core.SteamEntry
 import io.github.spetnaz971.directec.core.SteamGame
@@ -59,6 +61,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
     val downloads by model.downloads.list.collectAsStateWithLifecycle()
     val searched = rememberTextFieldState()
     val search = searched.content
+    val context = LocalContext.current
     LaunchedEffect(Unit) { model.refreshSteam() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         header()
@@ -69,7 +72,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
             Panel(Modifier.fillMaxWidth()) {
                 SteamLogo(28.dp, Modifier.padding(bottom = 6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton("Big Picture", { model.openSteam(true, start = start) }, isMain = true, icon = R.drawable.ic_play)
+                    ActionButton("Big Picture", { model.openBigPicture(start) { BigPictureActivity.open(context) } }, isMain = true, icon = R.drawable.ic_play)
                     ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start = start) })
                     ActionButton(tr("Téléchargements"), { model.open(Screen.Downloads) })
                     ActionButton(tr("Boutique"), { model.openSteam(false, "store", start) })
@@ -123,6 +126,15 @@ private fun SteamOptions(model: AppModel) {
 private fun BigPictureOptions(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
     Panel(Modifier.fillMaxWidth(), "Big Picture") {
+        Choice(
+            listOf(false to tr("Natif"), true to tr("Client Windows")), options.usesSteamClient,
+            { isOn -> model.preferences.change { it.copy(usesSteamClient = isOn) } },
+        )
+        if (!options.usesSteamClient) {
+            Help(tr("Ouverture rapide, avec la batterie, le réseau et la manette. Chaque jeu garde ses réglages."))
+            return@Panel
+        }
+        Help(tr("Le client Steam complet, avec le Workshop et le chat vocal. Ouverture plus longue."))
         Choice(
             listOf(0 to tr("Écran"), 1080 to "1080p", 900 to "900p", 720 to "720p"), options.bigPictureLines,
             { lines -> model.preferences.change { it.copy(bigPictureLines = lines) } },
@@ -190,6 +202,7 @@ private fun SteamRow(model: AppModel, entry: SteamEntry, game: Game?, owned: Ste
 private fun SteamFacts(app: SteamApp, owned: SteamGame?) {
     if (app.isInstalled) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (app.isAway) Badge(tr("Disque débranché"), true)
             cloudLabel(app.cloud)?.let { (label, isWarning) -> Badge(label, isWarning) }
             app.achievements?.let { Badge(tr("{0}/{1} succès", it.unlocked, it.total)) }
             if (hasUpdate(app, owned)) Badge(tr("Mise à jour disponible"))

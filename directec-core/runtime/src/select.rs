@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::dlss::Refusal;
 use crate::plan::Stack;
-use directec_auto_profiler::{is_arm64ec, GpuFamily, Settings};
-use directec_components::{modules, Component, Kind, Module, Target};
+use directec_auto_profiler::{Dlss, GpuFamily, Settings};
+use directec_components::{modules, Component, Kind, Module};
 use std::cmp::Ordering;
 
 pub const SYSTEM_DRIVER: &str = "system";
@@ -53,25 +52,13 @@ fn is_ours(id: &str) -> bool {
     })
 }
 
-fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Component> {
+pub(crate) fn newest<'a>(components: impl Iterator<Item = &'a Component>) -> Option<&'a Component> {
     components.max_by(|a, b| {
         let order = b.imported.cmp(&a.imported);
         order
             .then_with(|| is_ours(&a.id).cmp(&is_ours(&b.id)))
             .then_with(|| compare_versions(&a.id, &b.id))
     })
-}
-
-fn can_be_hooked(component: &Component) -> bool {
-    let files = component.info.files.iter();
-    let mut libraries = files
-        .filter(|file| file.target == Target::System32)
-        .peekable();
-    libraries.peek().is_some()
-        && libraries.all(|file| {
-            let library = component.path.join(&file.source);
-            is_arm64ec(&library).is_ok_and(|is_native| !is_native)
-        })
 }
 
 fn chosen_modules(settings: &Settings) -> impl Iterator<Item = &'static Module> + '_ {
@@ -96,27 +83,6 @@ fn select_modules(installed: &[Component], settings: &Settings) -> Vec<Component
 }
 
 impl Stack {
-    pub(crate) fn allow_hooks(
-        &mut self,
-        installed: &[Component],
-        settings: &Settings,
-    ) -> Result<Component, Refusal> {
-        let of_kind = |kind| installed.iter().filter(move |c| c.info.kind == kind);
-        let replace = |slot: &Option<Component>, kind, chosen: &str| {
-            if slot.as_ref().is_some_and(can_be_hooked) {
-                return Ok(slot.clone());
-            }
-            let other = newest(of_kind(kind).filter(|component| can_be_hooked(component)));
-            let other = other.filter(|_| chosen.is_empty());
-            other.cloned().map(Some).ok_or(Refusal::Components)
-        };
-        let upscaler = newest(of_kind(Kind::Upscaler)).ok_or(Refusal::Components)?;
-        let dxvk = replace(&self.dxvk, Kind::Dxvk, &settings.dxvk)?;
-        let vkd3d = replace(&self.vkd3d, Kind::Vkd3d, &settings.vkd3d)?;
-        (self.dxvk, self.vkd3d) = (dxvk, vkd3d);
-        Ok(upscaler.clone())
-    }
-
     pub fn missing_modules(&self, settings: &Settings) -> Vec<&'static str> {
         let is_missing = |module: &&Module| {
             let mut files = self.modules.iter().flat_map(|package| &package.info.files);
@@ -169,6 +135,8 @@ impl Stack {
             modules: select_modules(installed, settings),
             mono: default(Kind::Mono, &|_| true),
             upscaler: None,
+            dlss: Dlss::Off,
+            identity: None,
             opengl: default(Kind::Opengl, &|_| true),
             compilers: None,
         })
@@ -176,11 +144,11 @@ impl Stack {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use directec_components::{FileMapping, PackageInfo, Target};
 
-    fn component(kind: Kind, id: &str, imported: bool) -> Component {
+    pub(crate) fn component(kind: Kind, id: &str, imported: bool) -> Component {
         Component {
             id: id.into(),
             info: PackageInfo {

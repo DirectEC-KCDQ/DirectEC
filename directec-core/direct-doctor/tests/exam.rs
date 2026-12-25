@@ -296,7 +296,7 @@ const SESSIONS: &[Session] = &[
         symptom: Some("slow"),
         cause: "slow",
         certainty: Certainty::Possible,
-        treatment: "render_scale=75",
+        treatment: "height=540,width=960",
         ..SESSION
     },
     Session {

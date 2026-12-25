@@ -215,7 +215,7 @@ record! {
             ..
         } => Some(format!("presented {commit} at {seconds_low}.{nanoseconds:09}")),
         directec_surface_sync_v1::Event::FrameRate { limit, refresh } => Some(format!("limit {limit} at {refresh}")),
-        directec_surface_sync_v1::Event::Finishing { images, sharpness } => Some(format!("finishing {images} at {sharpness}")),
+        directec_surface_sync_v1::Event::Finishing { images, flow } => Some(format!("finishing {images}, flow {flow}")),
         _ => None,
     };
     xdg_toplevel::XdgToplevel => |_, event| match event {
@@ -1006,14 +1006,19 @@ fn what_is_added_to_the_images_can_change_during_a_game() {
     let handle = session.queue.handle();
     let _sync = session.buffers.get_surface_sync(&surface, &handle, ());
     session.log();
-    let finishing = |images, sharpness| Finishing { images, sharpness };
-    session.server.finish_images(finishing(2, None));
-    assert_eq!(session.log(), ["finishing 2 at -1"]);
-    session.server.finish_images(finishing(1, Some(30)));
-    assert_eq!(session.log(), ["finishing 1 at 30"]);
+    session.server.finish_images(Finishing {
+        images: 2,
+        flow: 60,
+    });
+    assert_eq!(session.log(), ["finishing 2, flow 60"]);
+    session.server.finish_images(Finishing {
+        images: 1,
+        flow: 20,
+    });
+    assert_eq!(session.log(), ["finishing 1, flow 20"]);
     let other = session.surface();
     let _other = session.buffers.get_surface_sync(&other, &handle, ());
-    assert_eq!(session.log(), ["finishing 1 at 30"]);
+    assert_eq!(session.log(), ["finishing 1, flow 20"]);
 }
 
 #[test]

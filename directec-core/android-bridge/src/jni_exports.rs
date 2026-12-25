@@ -13,7 +13,8 @@ use jni::objects::{JObject, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 static CORE: OnceLock<Core> = OnceLock::new();
@@ -116,6 +117,7 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_startSessi
         if current.is_some() {
             return Err(Failure::new("already-running", "a session is running"));
         }
+        crate::preparation::stop();
         let session = Session::start(core()?, request, panel, phone)?;
         *current = Some(Arc::new(session));
         Ok(())
@@ -141,6 +143,42 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_cancelSess
     _: JObject<'_>,
 ) {
     with(Session::cancel);
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_prepareGame(
+    mut env: JNIEnv<'_>,
+    _: JObject<'_>,
+    request: JString<'_>,
+    phone: JString<'_>,
+) -> jstring {
+    let result = (|| {
+        let request = serde_json::from_str(&text(&mut env, &request)?)
+            .map_err(|error| Failure::new("bad-request", error))?;
+        let phone = serde_json::from_str(&text(&mut env, &phone)?)
+            .map_err(|error| Failure::new("bad-request", error))?;
+        if current().is_some() {
+            return Err(Failure::new("already-running", "a session is running"));
+        }
+        crate::preparation::run(core()?, request, &phone).map(drop)
+    })();
+    outcome(&env, result)
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_preparation(
+    env: JNIEnv<'_>,
+    _: JObject<'_>,
+) -> jstring {
+    give(&env, &crate::preparation::progress().to_string())
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_stopPreparing(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+) {
+    crate::preparation::stop();
 }
 
 #[no_mangle]
@@ -190,19 +228,55 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_limitFrame
 }
 
 #[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_hasNpu(
+    _: JNIEnv<'_>,
+    _: JObject<'_>,
+) -> jboolean {
+    const PATIENCE: Duration = Duration::from_millis(1500);
+    static ANSWER: OnceLock<bool> = OnceLock::new();
+    let answer = ANSWER.get_or_init(|| {
+        let (tell, told) = mpsc::channel();
+        let asked = thread::Builder::new()
+            .name("directec-npu".into())
+            .spawn(move || tell.send(directec_npu::is_there()));
+        asked.is_ok() && told.recv_timeout(PATIENCE).unwrap_or(false)
+    });
+    (*answer).into()
+}
+
+#[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_finishImages(
     _: JNIEnv<'_>,
     _: JObject<'_>,
     images: jint,
-    sharpness: jint,
+    flow: jint,
 ) {
     let finishing = Finishing {
-        images: u32::try_from(images).unwrap_or(1).min(4),
-        sharpness: u32::try_from(sharpness)
-            .ok()
-            .map(|percent| percent.min(100)),
+        images: u32::try_from(images).unwrap_or(1).clamp(1, 3),
+        flow: u32::try_from(flow).unwrap_or(60).clamp(20, 100),
     };
     with(|session| session.display.finish_images(finishing));
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_chooseUpscaler(
+    mut env: JNIEnv<'_>,
+    _: JObject<'_>,
+    model: JString<'_>,
+) {
+    let chosen = text(&mut env, &model).map(|name| serde_json::from_value(json!(name)));
+    if let Ok(Ok(dlss)) = chosen {
+        with(|session| session.choose_upscaler(dlss));
+    }
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_upscaler(
+    env: JNIEnv<'_>,
+    _: JObject<'_>,
+) -> jstring {
+    let answered = with(|session| session.upscaler()).flatten();
+    give(&env, &json!(answered).to_string())
 }
 
 #[no_mangle]

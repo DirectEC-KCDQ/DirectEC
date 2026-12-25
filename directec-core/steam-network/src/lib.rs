@@ -6,7 +6,9 @@
 mod account;
 mod client;
 mod content;
+mod interface;
 mod library;
+mod live;
 mod manifest;
 mod messages;
 mod official;
@@ -15,8 +17,10 @@ mod socket;
 pub use account::{Guard, GuardKind, Session, SignIn, Step};
 pub use client::Client;
 pub use content::{Choice, Depots, Installation};
-pub use directec_content::Web;
-pub use library::{Game, GameDepot, Library};
+pub use directec_content::{Progress, Web};
+pub use interface::{Interface, Place};
+pub use library::{Game, GameDepot, Library, LogoPlace, Look};
+pub use live::{Event, Letter, Live, PlayTime, WebSession};
 pub use official::Official;
 
 use directec_content as pieces;
@@ -26,11 +30,15 @@ pub struct Code(pub i32);
 
 impl Code {
     const OK: Self = Self(1);
+    const NO_CONNECTION: Self = Self(3);
     const INVALID_PASSWORD: Self = Self(5);
     const LOGGED_ELSEWHERE: Self = Self(6);
     const FILE_NOT_FOUND: Self = Self(9);
     const ACCESS_DENIED: Self = Self(15);
+    const TIMEOUT: Self = Self(16);
+    const SERVICE_UNAVAILABLE: Self = Self(20);
     const EXPIRED: Self = Self(27);
+    const TRY_ANOTHER_SERVER: Self = Self(48);
     const DUPLICATE_REQUEST: Self = Self(29);
     const INVALID_CODE: Self = Self(65);
     const RATE_LIMIT: Self = Self(84);
@@ -53,6 +61,20 @@ pub enum Error {
 }
 
 impl Error {
+    fn is_passing(&self) -> bool {
+        match self {
+            Self::Network(_) => true,
+            Self::Steam(code, _) => [
+                Code::NO_CONNECTION,
+                Code::TIMEOUT,
+                Code::SERVICE_UNAVAILABLE,
+                Code::TRY_ANOTHER_SERVER,
+            ]
+            .contains(code),
+            _ => false,
+        }
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             Self::Network(_) | Self::Content(pieces::Error::Network(_)) => "offline",
@@ -68,6 +90,9 @@ impl Error {
             Self::Unexpected(_) => "store-changed",
             Self::Content(error) => match error {
                 pieces::Error::NoRoom(_) => "storage-full",
+                pieces::Error::Io(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
+                    "file-too-large"
+                }
                 pieces::Error::Cancelled => "cancelled",
                 pieces::Error::Refused(_) => "steam-refused",
                 pieces::Error::Io(_) => "io",

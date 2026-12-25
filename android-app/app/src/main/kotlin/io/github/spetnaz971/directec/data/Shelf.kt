@@ -32,6 +32,25 @@ class Shelf(
     suspend fun nameOf(folder: String, executable: String): String? =
         mutex.withLock { core.artwork(folder, executable, icon.path).name }
 
+    suspend fun readAgain() {
+        for (game in library.games.value.filter { it.reading < READING }) {
+            val found = try {
+                core.inspect(File(game.folder, game.executable).path)
+            } catch (_: CoreException) {
+                continue
+            }
+            library.update(game.id) {
+                it.copy(
+                    inspection = found.game,
+                    is32Bit = found.is32Bit,
+                    api = found.mainApi,
+                    impossibleAntiCheats = found.impossibleAntiCheats,
+                    reading = READING,
+                )
+            }
+        }
+    }
+
     suspend fun dressAll() {
         for ((id) in library.games.value) {
             mutex.withLock {
@@ -168,6 +187,7 @@ class Shelf(
             is32Bit = inspection.is32Bit,
             api = inspection.mainApi,
             impossibleAntiCheats = inspection.impossibleAntiCheats,
+            reading = READING,
         )
     }
 }

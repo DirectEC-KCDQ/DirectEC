@@ -275,12 +275,11 @@ impl Depots {
 
     pub fn install(
         &self,
-        steamapps: &Path,
+        place: &Installation,
         pace: Pace,
         is_repair: bool,
         progress: &Progress,
     ) -> Result<PathBuf> {
-        let place = Installation::new(steamapps, self.game.id, &self.game.folder)?;
         Download {
             folder: &place.folder,
             record: &place.record,
@@ -290,7 +289,7 @@ impl Depots {
         .run(&self.plan, &self.servers, progress)?;
         let played = place.played();
         place.write(&self.described(played))?;
-        Ok(place.folder)
+        Ok(place.folder.clone())
     }
 
     fn described(&self, played: u64) -> String {
@@ -383,6 +382,16 @@ fn files_of(
     Err(failure)
 }
 
+#[cfg(unix)]
+fn link(real: &Path, name: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(real, name)
+}
+
+#[cfg(not(unix))]
+fn link(_real: &Path, _name: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 pub struct Installation {
     folder: PathBuf,
     described: PathBuf,
@@ -402,6 +411,27 @@ impl Installation {
             described: steamapps.join(format!("appmanifest_{app}.acf")),
             record: steamapps.join(format!("directec/{app}.txt")),
         })
+    }
+
+    pub fn put_on(&self, disk: &Path) -> io::Result<()> {
+        let name = self.folder.file_name().unwrap_or_default();
+        let real = disk.join(name);
+        match fs::read_link(&self.folder) {
+            Ok(known) if known == real => fs::create_dir_all(real),
+            Ok(_) => Ok(()),
+            Err(_) if self.folder.exists() => Ok(()),
+            Err(_) => {
+                fs::create_dir_all(&real)?;
+                if let Some(folder) = self.folder.parent() {
+                    fs::create_dir_all(folder)?;
+                }
+                link(&real, &self.folder)
+            }
+        }
+    }
+
+    pub fn is_away(&self) -> bool {
+        fs::read_link(&self.folder).is_ok() && !self.folder.exists()
     }
 
     pub fn has_started(&self) -> bool {
@@ -426,9 +456,21 @@ impl Installation {
 
     pub fn remove(&self) -> io::Result<()> {
         let is_missing = |error: &io::Error| error.kind() == io::ErrorKind::NotFound;
+        let files = match fs::read_link(&self.folder) {
+            Ok(real) => fs::remove_dir_all(real)
+                .or_else(|error| {
+                    if is_missing(&error) {
+                        Ok(())
+                    } else {
+                        Err(error)
+                    }
+                })
+                .and_then(|()| fs::remove_file(&self.folder)),
+            Err(_) => fs::remove_dir_all(&self.folder),
+        };
         for result in [
             fs::remove_file(&self.described),
-            fs::remove_dir_all(&self.folder),
+            files,
             fs::remove_file(&self.record),
         ] {
             result.or_else(|error| {
@@ -486,6 +528,7 @@ mod tests {
             cover: None,
             banner: None,
             safe_mode: None,
+            look: None,
             depots: vec![depot(11, 111, None), depot(12, 112, Some(20))],
         }
     }
@@ -519,6 +562,32 @@ mod tests {
             servers: Servers::new(Vec::new(), Web::new(1)),
             game,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_can_be_on_another_disk() {
+        let all = tempfile::tempdir().unwrap();
+        let (steamapps, disk) = (all.path().join("steamapps"), all.path().join("disk"));
+        let place = Installation::new(&steamapps, 10, "Otter").unwrap();
+        place.put_on(&disk).unwrap();
+        fs::write(steamapps.join("common/Otter/otter.exe"), "x").unwrap();
+        assert!(disk.join("Otter/otter.exe").is_file());
+        assert!(!place.is_away());
+        place.put_on(&all.path().join("other")).unwrap();
+        assert!(!all.path().join("other").exists());
+
+        fs::rename(&disk, all.path().join("unplugged")).unwrap();
+        assert!(place.is_away());
+        fs::rename(all.path().join("unplugged"), &disk).unwrap();
+        fs::write(disk.join("photo.jpg"), "x").unwrap();
+        place.remove().unwrap();
+        assert!(!disk.join("Otter").exists() && disk.join("photo.jpg").is_file());
+        assert!(fs::symlink_metadata(steamapps.join("common/Otter")).is_err());
+        place.remove().unwrap();
+        fs::create_dir_all(steamapps.join("common/Otter")).unwrap();
+        place.put_on(&disk).unwrap();
+        assert!(!disk.join("Otter").exists());
     }
 
     #[test]

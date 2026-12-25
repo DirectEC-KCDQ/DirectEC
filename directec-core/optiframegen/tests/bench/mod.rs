@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 use ash::vk;
+use directec_optiframegen::{Followed, Motion};
 use std::sync::Mutex;
 
 pub const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
@@ -320,4 +321,22 @@ pub fn keep_picture(name: &str, pixels: &[u8], size: vk::Extent2D) {
         file.extend(pixels.chunks(4).flat_map(|pixel| &pixel[..3]));
         std::fs::write(path, file).unwrap();
     }
+}
+
+pub fn followed(size: vk::Extent2D) -> Followed {
+    let flow = std::env::var("DIRECTEC_FLOW").ok();
+    followed_at(size, flow.and_then(|flow| flow.parse().ok()).unwrap_or(0.6))
+}
+
+pub fn followed_at(size: vk::Extent2D, flow: f32) -> Followed {
+    Followed {
+        size: directec_npu::size_for(size.width, size.height, flow),
+        is_light: flow < 0.5,
+    }
+}
+
+pub fn follow_lumas(size: directec_optiframegen::Size, one: &[u8], other: &[u8]) -> Vec<Motion> {
+    let searches = directec_npu::searches(size);
+    let mut engine = directec_npu::follow::Reference(searches);
+    directec_npu::predict(&mut engine, &searches, one, other).unwrap()
 }

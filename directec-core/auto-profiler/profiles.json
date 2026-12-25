@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "rules": [
     {
       "when": { "arch": "x86" },
@@ -11,6 +11,11 @@
       "when": { "arch": "x64" },
       "set": { "translator64": "fex" },
       "reason": "Jeu 64 bits : FEX ARM64EC, seules les instructions du jeu sont traduites"
+    },
+    {
+      "when": { "arch": "x64" },
+      "set": { "exact_x87": true },
+      "reason": "Jeu 64 bits : calculs x87 exacts, dont dépendent des jeux récents"
     },
     {
       "when": { "bc_textures": true },
@@ -71,6 +76,14 @@
       "when": { "steam_drm": true },
       "set": { "translation_preset": "compatible" },
       "reason": "Exécutable protégé par Steam : traduction stricte pour que la vérification réussisse"
+    },
+    {
+      "when": {
+        "api": ["ddraw", "d3d8", "d3d9"],
+        "without_api": ["d3d10", "d3d11", "d3d12", "vulkan"]
+      },
+      "set": { "exclusive_screen": false },
+      "reason": "Jeu DirectX 9 ou plus ancien : « Borderless Gaming » l'affiche en plein écran sans changer de mode."
     }
   ]
 }

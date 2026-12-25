@@ -74,7 +74,7 @@ fn main(@location(0) at: vec2<f32>) -> @location(0) vec4<f32> {
     best = vec3<f32>(0.0, 0.0, 1e9);
     expected = vec2<f32>(0.0);
     if pass_.seeded > 0.5 {
-        let around = pass_.texel * 2.0;
+        let around = pass_.seeded * pass_.texel;
         let seeds = array<vec2<f32>, 5>(
             textureSampleLevel(third, linear, at, 0.0).xy,
             textureSampleLevel(third, linear, at + vec2<f32>(around.x, 0.0), 0.0).xy,

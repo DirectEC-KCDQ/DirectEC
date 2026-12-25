@@ -7,6 +7,7 @@ pub mod kind {
     pub const MULTI: u32 = 1;
     pub const SERVICE_ANSWER: u32 = 147;
     pub const SERVICE_CALL: u32 = 151;
+    pub const HEARTBEAT: u32 = 703;
     pub const LOG_OFF: u32 = 706;
     pub const LOG_ON_ANSWER: u32 = 751;
     pub const LOGGED_OFF: u32 = 757;
@@ -419,4 +420,36 @@ pub struct ManifestDetails {
     pub manifest: Option<u64>,
     #[prost(bool, optional, tag = "4")]
     pub has_encrypted_names: Option<bool>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct PlayTimes {
+    #[prost(message, repeated, tag = "1")]
+    pub games: Vec<PlayTime>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct PlayTime {
+    #[prost(int32, optional, tag = "1")]
+    pub id: Option<i32>,
+    #[prost(uint32, optional, tag = "2")]
+    pub last: Option<u32>,
+    #[prost(int32, optional, tag = "3")]
+    pub minutes_lately: Option<i32>,
+    #[prost(int32, optional, tag = "4")]
+    pub minutes: Option<i32>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct AccessTokenQuestion {
+    #[prost(string, optional, tag = "1")]
+    pub refresh_token: Option<String>,
+    #[prost(fixed64, optional, tag = "2")]
+    pub steam_id: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct AccessToken {
+    #[prost(string, optional, tag = "1")]
+    pub token: Option<String>,
 }

@@ -41,7 +41,7 @@ fun readableVersion(kind: String, version: String): String {
         last = part
     }
     val text = name.toString().replace("VKD3D Proton", "VKD3D-Proton").replace("WN Turnip", "WN-Turnip")
-    return if (family.isNotEmpty() && text.first().isDigit()) "$family $text" else text
+    return if (family.isNotEmpty() && text.firstOrNull()?.isDigit() != false) "$family $text".trim() else text
 }
 
 enum class BuildTrait(val id: String) {

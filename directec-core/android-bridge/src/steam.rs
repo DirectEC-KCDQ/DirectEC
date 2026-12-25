@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::big_picture;
 use crate::core::{answer, lock, read, Core, Failure, Job};
 use directec_content::Pace;
 use directec_runtime::{RegistryFile, Value as Registered};
@@ -17,7 +18,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-const DEVICE: &str = "DirectEC";
+pub(crate) const DEVICE: &str = "DirectEC";
 const SLOW: u64 = 1 << 20;
 
 const CLIENT: &str = "Software\\Valve\\Steam";
@@ -79,6 +80,8 @@ struct Install {
     speed: Speed,
     #[serde(default)]
     is_repair: bool,
+    #[serde(default)]
+    disk: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -217,6 +220,13 @@ fn steam_folder(core: &Core) -> Result<PathBuf, Failure> {
 
 fn install(core: &Core, request: &Install) -> Result<Value, Failure> {
     let steamapps = steam_folder(core)?.join("steamapps");
+    let place = Installation::new(&steamapps, request.game.id, &request.game.folder)?;
+    if let Some(disk) = &request.disk {
+        place.put_on(disk)?;
+    }
+    if place.is_away() {
+        return Err(Failure::new("disk-away", "the disk is not plugged in"));
+    }
     core.follow(&request.job, |job| {
         job.show("preparing");
         let pace = pace(request.speed);
@@ -227,7 +237,7 @@ fn install(core: &Core, request: &Install) -> Result<Value, Failure> {
         let depots = Depots::prepare(&mut client, &request.game, &choice, pace.connections)?;
         drop(client);
         job.show("downloading");
-        let folder = depots.install(&steamapps, pace, request.is_repair, &job.progress)?;
+        let folder = depots.install(&place, pace, request.is_repair, &job.progress)?;
         answer(folder)
     })
 }
@@ -259,6 +269,7 @@ fn hand_over(core: &Core, account: &Account) -> Result<Value, Failure> {
 }
 
 fn forget(core: &Core, name: &Name) -> Result<Value, Failure> {
+    big_picture::forget(core)?;
     let prefix = core.steam_prefix();
     if prefix.exists() {
         handover::forget(&prefix.join(LOCAL), &name.account)?;

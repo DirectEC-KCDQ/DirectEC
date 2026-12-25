@@ -6,6 +6,7 @@ use ash::vk::{self, Handle};
 use directec_compositor::scene::{Layer, SurfaceId};
 use directec_compositor::server::{Frame, Image, Monitor, Presenter, Server};
 use directec_vulkan::{install, vkGetDeviceProcAddr, vkGetInstanceProcAddr, Driver};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -46,6 +47,10 @@ pub struct Calls {
     pub semaphores: Vec<String>,
     pub fences: Vec<String>,
     pub draws: usize,
+    pub memory: HashMap<u64, Vec<u64>>,
+    pub buffers: HashMap<u64, u64>,
+    pub lumas: usize,
+    pub motions: usize,
 }
 
 pub static CALLS: Mutex<Option<Calls>> = Mutex::new(None);
@@ -255,16 +260,95 @@ unsafe extern "system" fn allocate_memory(
 ) -> vk::Result {
     unsafe {
         let info = &*info;
-        assert_eq!((info.allocation_size, info.memory_type_index), (4096, 2));
+        let size = info.allocation_size as usize;
+        assert!(
+            info.memory_type_index == 2 && (size == 4096 || size > 0 && size.is_multiple_of(8))
+        );
         let chain = kinds(info.p_next);
         if !chain.is_empty() {
             let import = vk::StructureType::IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID;
             assert!(chain.contains(&vk::StructureType::MEMORY_DEDICATED_ALLOCATE_INFO));
             assert!(chain.contains(&import));
         }
-        *output = vk::DeviceMemory::from_raw(create());
+        let memory = create();
+        let shared = vec![0u64; size.div_ceil(8)];
+        calls(|calls| calls.memory.insert(memory, shared));
+        *output = vk::DeviceMemory::from_raw(memory);
     }
     vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn map_memory(
+    _: vk::Device,
+    memory: vk::DeviceMemory,
+    _: vk::DeviceSize,
+    _: vk::DeviceSize,
+    _: vk::MemoryMapFlags,
+    output: *mut *mut c_void,
+) -> vk::Result {
+    let address = calls(|calls| calls.memory.get_mut(&memory.as_raw()).unwrap().as_mut_ptr());
+    unsafe { *output = address.cast() };
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn create_buffer(
+    _: vk::Device,
+    info: *const vk::BufferCreateInfo<'_>,
+    _: *const vk::AllocationCallbacks<'_>,
+    output: *mut vk::Buffer,
+) -> vk::Result {
+    let buffer = create();
+    unsafe {
+        calls(|calls| calls.buffers.insert(buffer, (*info).size));
+        *output = vk::Buffer::from_raw(buffer);
+    }
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn get_buffer_requirements(
+    _: vk::Device,
+    buffer: vk::Buffer,
+    output: *mut vk::MemoryRequirements,
+) {
+    let size = calls(|calls| calls.buffers[&buffer.as_raw()]);
+    unsafe {
+        *output = vk::MemoryRequirements {
+            size: size.next_multiple_of(8),
+            alignment: 8,
+            memory_type_bits: 0b100,
+        };
+    }
+}
+
+unsafe extern "system" fn bind_buffer_memory(
+    _: vk::Device,
+    _: vk::Buffer,
+    _: vk::DeviceMemory,
+    _: vk::DeviceSize,
+) -> vk::Result {
+    vk::Result::SUCCESS
+}
+
+unsafe extern "system" fn copy_to_buffer(
+    _: vk::CommandBuffer,
+    _: vk::Image,
+    _: vk::ImageLayout,
+    _: vk::Buffer,
+    _: u32,
+    _: *const vk::BufferImageCopy,
+) {
+    calls(|calls| calls.lumas += 1);
+}
+
+unsafe extern "system" fn copy_from_buffer(
+    _: vk::CommandBuffer,
+    _: vk::Buffer,
+    _: vk::Image,
+    _: vk::ImageLayout,
+    _: u32,
+    _: *const vk::BufferImageCopy,
+) {
+    calls(|calls| calls.motions += 1);
 }
 
 unsafe extern "system" fn free_memory(
@@ -273,6 +357,7 @@ unsafe extern "system" fn free_memory(
     _: *const vk::AllocationCallbacks<'_>,
 ) {
     destroy(memory.as_raw());
+    calls(|calls| calls.memory.remove(&memory.as_raw()));
 }
 
 unsafe extern "system" fn bind_image_memory(
@@ -474,7 +559,9 @@ unsafe extern "system" fn get_memory(
 ) {
     unsafe {
         (*output).memory_type_count = 3;
-        (*output).memory_types[2].property_flags = vk::MemoryPropertyFlags::DEVICE_LOCAL;
+        (*output).memory_types[2].property_flags = vk::MemoryPropertyFlags::DEVICE_LOCAL
+            | vk::MemoryPropertyFlags::HOST_VISIBLE
+            | vk::MemoryPropertyFlags::HOST_COHERENT;
     }
 }
 
@@ -569,6 +656,14 @@ unsafe extern "system" fn driver_device_function(
         b"vkDestroyImage\0" => destroy_image, vk::PFN_vkDestroyImage;
         b"vkAllocateMemory\0" => allocate_memory, vk::PFN_vkAllocateMemory;
         b"vkFreeMemory\0" => free_memory, vk::PFN_vkFreeMemory;
+        b"vkMapMemory\0" => map_memory, vk::PFN_vkMapMemory;
+        b"vkCreateBuffer\0" => create_buffer, vk::PFN_vkCreateBuffer;
+        b"vkDestroyBuffer\0" => destroy_object, Destroy;
+        b"vkGetBufferMemoryRequirements\0" => get_buffer_requirements,
+            vk::PFN_vkGetBufferMemoryRequirements;
+        b"vkBindBufferMemory\0" => bind_buffer_memory, vk::PFN_vkBindBufferMemory;
+        b"vkCmdCopyImageToBuffer\0" => copy_to_buffer, vk::PFN_vkCmdCopyImageToBuffer;
+        b"vkCmdCopyBufferToImage\0" => copy_from_buffer, vk::PFN_vkCmdCopyBufferToImage;
         b"vkBindImageMemory\0" => bind_image_memory, vk::PFN_vkBindImageMemory;
         b"vkCreateSemaphore\0" => create_semaphore, vk::PFN_vkCreateSemaphore;
         b"vkDestroySemaphore\0" => destroy_semaphore, vk::PFN_vkDestroySemaphore;

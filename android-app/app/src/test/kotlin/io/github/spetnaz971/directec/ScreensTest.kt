@@ -45,10 +45,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -86,6 +89,8 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.sun.net.httpserver.HttpServer
+import io.github.spetnaz971.directec.bigpicture.BigPicture
+import io.github.spetnaz971.directec.bigpicture.OpeningCover
 import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.Core
@@ -94,23 +99,25 @@ import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Remedy
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.SteamGame
-import io.github.spetnaz971.directec.data.ADAPTIVE
 import io.github.spetnaz971.directec.data.AchievementNews
 import io.github.spetnaz971.directec.data.Catalog
 import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Finishing
+import io.github.spetnaz971.directec.data.FramePreset
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudDesign
 import io.github.spetnaz971.directec.data.HudPlace
+import io.github.spetnaz971.directec.data.InstallPlace
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Options
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.Place
 import io.github.spetnaz971.directec.data.Preferences
+import io.github.spetnaz971.directec.data.READING
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.RumbleTarget
@@ -121,6 +128,8 @@ import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.Timbre
+import io.github.spetnaz971.directec.data.Upscaler
+import io.github.spetnaz971.directec.data.UpscalerState
 import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.epicRoots
 import io.github.spetnaz971.directec.data.frameLimits
@@ -149,6 +158,7 @@ import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import io.github.spetnaz971.directec.ui.Heard
 import io.github.spetnaz971.directec.ui.LegalText
+import io.github.spetnaz971.directec.ui.PlaceDialog
 import io.github.spetnaz971.directec.ui.Screen
 import io.github.spetnaz971.directec.ui.Sound
 import io.github.spetnaz971.directec.ui.Sounds
@@ -210,7 +220,7 @@ class ScreensTest {
     private val dmc = Game(
         id = "devil-may-cry-4", name = "Devil May Cry 4 Special Edition", folder = "/storage/emulated/0/Jeux/DMC4",
         executable = "DevilMayCry4SpecialEdition.exe", fingerprint = "0123456789abcdef",
-        inspection = JsonObject(emptyMap()), is32Bit = true, api = "d3d11", lastPlayed = 3, playedSeconds = 5_400,
+        inspection = JsonObject(emptyMap()), is32Bit = true, api = "d3d11", lastPlayed = 3, playedSeconds = 5_400, reading = READING,
     )
     private val games = listOf(
         dmc,
@@ -229,12 +239,13 @@ class ScreensTest {
         store: SteamStore = offline,
         feed: String = NOWHERE,
         wallpaper: Wallpaper = Wallpaper.Plain,
+        showsPages: Boolean = false,
     ): AppModel {
         val application = ApplicationProvider.getApplicationContext<Application>()
         application.applicationInfo.nativeLibraryDir = "/directec-libraries"
         val key = KeyGenerator.getInstance("AES").generateKey()
         val stores = Stores(application, Core(application, backend), { key })
-        val model = AppModel(application, backend, store, feedSource = feed, stores = stores) {
+        val model = AppModel(application, backend, store, feedSource = feed, stores = stores, showsPages = { showsPages }) {
             BitmapFactory.decodeByteArray(it, 0, it.size) ?: throw IOException("not a picture")
         }
         if (!showsTips) model.preferences.changeSeenTips(Tip.entries.map { it.name }.toSet())
@@ -406,10 +417,10 @@ class ScreensTest {
         compose.onAllNodes(hasText("Résolution", substring = true)).assertCountEquals(0)
         model.open(Screen.Engine(dmc.id))
         waitFor("Direct Shaders Delivery")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Échelle de rendu"))
-        click("1280 × 720")
-        waitUntil { kept() == JsonPrimitive(1280) to JsonPrimitive(720) }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Affichage"))
         click("Écran")
+        waitUntil { kept() == JsonPrimitive(0) to JsonPrimitive(0) }
+        click("1280 × 720")
         waitUntil { kept() == null to null }
     }
 
@@ -493,11 +504,11 @@ class ScreensTest {
         hasNoAuto()
         click("512M")
         waitUntil { player().isEmpty() }
-        list.performScrollToNode(hasText("Agrandissement de l'image"))
-        click("75 %")
-        waitUntil { player()["render_scale"].toString() == "75" }
+        list.performScrollToNode(hasText("Remplacer le DLSS"))
+        click("Borderless Gaming")
+        waitUntil { player()["exclusive_screen"].toString() == "false" }
         hasNoAuto()
-        click("100 %")
+        click("Plein écran exclusif")
         waitUntil { player().isEmpty() }
         list.performScrollToNode(hasText("Compression UBWC (Adreno)"))
         click("Compression UBWC (Adreno)")
@@ -1498,13 +1509,18 @@ class ScreensTest {
         waitUntil { launches.isNotEmpty() }
         assertEquals("extreme", core.steamSpeed)
         assertEquals("downloads", launches.single().request.target["page"]?.jsonPrimitive?.content)
+        assertEquals(listOf("0", "0"), listOf("width", "height").map { launches.single().request.settings[it]?.jsonPrimitive?.content })
+        scrollTo("Ouverture rapide, avec la batterie, le réseau et la manette. Chaque jeu garde ses réglages.")
+        picture("steam-big-picture-night")
+        click("Client Windows")
         scrollTo("Résolution vue par les jeux lancés depuis Big Picture. Une valeur plus basse allège le GPU.")
+        assertTrue(model.preferences.options.value.usesSteamClient)
         click("720p")
         picture("steam-resolution-night")
         launches.clear()
         model.openSteam(true) { launches += it }
         waitUntil { launches.isNotEmpty() }
-        assertEquals("720", launches.single().request.settings["height"]?.jsonPrimitive?.content)
+        assertEquals(listOf("0", "720"), listOf("width", "height").map { launches.single().request.settings[it]?.jsonPrimitive?.content })
 
         core.achievements = """{"changed":5,"achievements":[
             {"id":"A","name":"Chasseur de démons","description":"Terminer la mission 1.","is_hidden":false,"is_unlocked":true,"unlocked_at":1735277857},
@@ -1780,6 +1796,29 @@ class ScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w892dp-h402dp-xxhdpi")
+    fun `the logo of Steam is never pushed to the edge`() {
+        val actions = SessionActions({}, {}, {}, {}, {}, {})
+        var name by mutableStateOf("Black Myth: Wukong")
+        var phase by mutableStateOf("connecting")
+        compose.setContent {
+            DirectEcTheme(Theme.Night) {
+                SessionOverlay(name, SessionState.Active(phase, shaders = ShaderProgress(120, 9_000)), false, null, actions, platform = Platform.Steam)
+            }
+        }
+        val long = "The Elder Scrolls V: Skyrim Special Edition, Anniversary Upgrade and Creation Club"
+        for ((game, step) in listOf(name to "connecting", long to "connecting", name to "booting", long to "booting", long to "shaders")) {
+            name = game
+            phase = step
+            compose.waitForIdle()
+            val bounds = compose.onNode(hasContentDescription("Steam")).getUnclippedBoundsInRoot()
+            assertTrue("$game, $step: ${bounds.top}", bounds.top >= 31.5.dp)
+            assertTrue("$game, $step: ${bounds.bottom}", bounds.bottom < compose.onNode(hasText(game)).getUnclippedBoundsInRoot().top)
+        }
+        picture("session-steam-long-name")
+    }
+
+    @Test
     fun `each step of the start has its emoji`() {
         val actions = SessionActions({}, {}, {}, {}, {}, {})
         var phase by mutableStateOf("preparing")
@@ -1932,7 +1971,7 @@ class ScreensTest {
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
             showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
-            step = Step(72, 2), heldRate = 60,
+            step = Step(72, 2),
         )
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), true, sidebar(), actions) }
@@ -1953,7 +1992,6 @@ class ScreensTest {
         picture("sidebar-steady-night")
         click("Réglages de la batterie")
         show("Images par seconde")
-        waitFor("Écran limité à 60 Hz par le téléphone.")
         picture("sidebar-limit-night")
         click("40")
         waitFor("Mémoire presque pleine")
@@ -2020,40 +2058,76 @@ class ScreensTest {
 
     @Test
     fun `the side bar changes what is added to the images`() {
-        val settings = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2"), "sharpness" to JsonPrimitive(60)))
+        val settings = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2")))
         var finishing by mutableStateOf(Finishing.of(settings))
-        assertEquals(Finishing(images = 2, sharpness = 60), finishing)
+        var hasNpu by mutableStateOf(true)
+        var upscaler by mutableStateOf<UpscalerState?>(null)
+        assertEquals(Finishing(images = 2), finishing)
         val actions = SessionActions({}, {}, {}, {}, {}, {}, finishImages = { finishing = it })
         compose.setContent {
             val state = SidebarState(
                 dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
-                limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(), finishing = finishing,
+                limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+                finishing = finishing, hasNpu = hasNpu, gpu = "Adreno (TM) 840", upscaler = upscaler,
             )
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), true, state, actions) }
         }
         waitFor("Reprendre")
         click("Performances")
-        click("Opti'FrameGen et agrandissement")
-        show("Agrandissement net")
+        click("Opti'FrameGen")
+        compose.onNode(hasText("Recommandé.")).performScrollTo()
+        compose.onNode(hasText("Équilibré")).assertIsSelected()
+        show("60 %")
+        for (gone in listOf("Adaptatif", "× 4", "Agrandissement net")) compose.onAllNodes(hasText(gone)).assertCountEquals(0)
         click("× 3")
         waitUntil { finishing.images == 3 }
-        click("Agrandissement net")
-        waitFor("Netteté")
-        compose.onNode(hasText("Conservé pour ce jeu", substring = true)).performScrollTo()
-        click("Forte")
-        click("Légère")
-        waitUntil { finishing == Finishing(images = 3, isEnlarged = true, sharpness = 30) }
+        assertEquals(mapOf("frame_gen" to JsonPrimitive("x3")), finishing.changesFrom(Finishing.of(settings)).toMap())
+        for ((name, flow) in listOf("Éco" to "20 %", "Netteté" to "80 %")) {
+            click(name)
+            show(flow)
+        }
+        show("Suivi plus fin, moins d'images fantômes.")
         picture("sidebar-images-night")
-        show("Agrandissement net")
-        click("Désactivé")
-        waitUntil { finishing.images == 1 }
-        val changes = mapOf("frame_gen" to JsonPrimitive("off"), "upscaler" to JsonPrimitive("spatial"), "sharpness" to JsonPrimitive(30))
-        assertEquals(changes, finishing.changesFrom(Finishing.of(settings)).toMap())
+        assertEquals(
+            mapOf("frame_gen" to JsonPrimitive("x3"), "frame_preset" to JsonPrimitive("sharp")),
+            finishing.changesFrom(Finishing.of(settings)).toMap(),
+        )
         assertEquals(finishing, Finishing.of(finishing.changesFrom(Finishing.of(settings))))
-        val adaptive = Finishing(images = ADAPTIVE)
-        assertEquals("adaptive", adaptive.changesFrom(Finishing())["frame_gen"]?.jsonPrimitive?.content)
-        assertEquals(adaptive, Finishing.of(adaptive.changesFrom(Finishing())))
         assertEquals(emptyMap<String, Any>(), finishing.changesFrom(finishing).toMap())
+
+        assertNull(finishing.upscaler)
+
+        finishing = Finishing(images = 2, upscaler = Upscaler.Fsr31)
+        show("FSR 3.1")
+        upscaler = UpscalerState("fsr31", "fsr31", 12)
+        click("Netteté")
+        assertEquals(Upscaler.Fsr4, finishing.upscaler)
+        show("FSR\u00A03.1\u00A0→ FSR\u00A04.1.2\u00A0Lite")
+        show("Le modèle se prépare, le jeu continue.")
+        picture("sidebar-upscaler-night")
+        upscaler = UpscalerState("fsr4", "fsr4", 12)
+        show("FSR 4.1.2 Lite")
+        show("Suivi plus fin, moins d'images fantômes.")
+        upscaler = UpscalerState("fsr4", "fsr31", 12)
+        show("Ce GPU n'accepte pas FSR 4.1.2 Lite : FSR 3.1 reste actif.")
+        upscaler = UpscalerState("fsr4", "sgsr2", 11)
+        show("FSR demande un jeu DirectX 12 : SGSR 2 reste actif.")
+        click("Éco")
+        assertEquals(Upscaler.Sgsr2, finishing.upscaler)
+        assertEquals(JsonPrimitive("sgsr2"), finishing.changesFrom(Finishing(upscaler = Upscaler.Fsr31))["dlss"])
+        assertEquals(Upscaler.Fsr31, FramePreset.Eco.upscalerFor("Samsung Xclipse 950"))
+
+        hasNpu = false
+        show("Ce téléphone n'a pas de NPU compatible.")
+        for (name in listOf("× 2", "× 3")) compose.onNode(hasText(name)).assertIsNotEnabled()
+        compose.onNode(hasText("Désactivé")).assertIsSelected()
+        picture("sidebar-images-no-npu-night")
+    }
+
+    @Test
+    fun `what an older DirectEC kept is still understood`() {
+        fun kept(name: String) = Finishing.of(JsonObject(mapOf("frame_gen" to JsonPrimitive(name)))).images
+        assertEquals(listOf(2, 3, 1), listOf("adaptive", "x4", "off").map(::kept))
     }
 
     @Test
@@ -2441,5 +2515,69 @@ class ScreensTest {
         picture("feedback-portrait-night")
         click("Revoir les info-bulles")
         waitUntil { model.preferences.seenTips.value.isEmpty() && model.screens.value.last() == Screen.Main(Tab.Games) }
+    }
+
+    @Test
+    fun `a game added long ago is read again, once`() {
+        val old = dmc.copy(id = "old", api = "d3d9", reading = 0, player = JsonObject(mapOf("width" to JsonPrimitive(1920))))
+        val model = show(FakeCore.ready(), Theme.Night, listOf(old, dmc.copy(id = "new", api = "d3d12")))
+        val game = { id: String -> model.library.games.value.first { it.id == id } }
+        waitUntil { game("old").reading == READING }
+        assertEquals("d3d11", game("old").api)
+        assertEquals(old.player, game("old").player)
+        assertEquals("d3d12", game("new").api)
+    }
+
+    @Test
+    fun `Big Picture opens for whoever is signed in`() {
+        val core = FakeCore.ready()
+        core.steam = """{"is_installed":true,"program":"/steam/steam.exe","apps":[]}"""
+        val model = show(core, Theme.Night, showsPages = true)
+        waitUntil { model.steam.value?.program != null && model.hardware.value != null }
+        var shows = 0
+        val launches = mutableListOf<SessionLaunch>()
+        val open = { model.openBigPicture({ launches += it }) { shows++ } }
+        open()
+        waitUntil { model.screens.value.last() == Screen.SteamSignIn }
+        assertEquals(0, shows)
+        model.back()
+        model.preferences.change { it.copy(usesSteamClient = true) }
+        open()
+        waitUntil { launches.isNotEmpty() }
+        assertEquals("true", launches.single().request.target["big_picture"]?.jsonPrimitive?.content)
+        assertEquals(0, shows)
+    }
+
+    @Test
+    fun `the wait for Big Picture tells what it waits for`() {
+        var stage by mutableStateOf<BigPicture.Stage>(BigPicture.Stage.Fetching(31_000_000, 51_573_388))
+        val done = mutableListOf<String>()
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { OpeningCover(stage, { done += "again" }, { done += "client" }, { done += "back" }) }
+        }
+        waitFor("Première ouverture")
+        picture("big-picture-first")
+        stage = BigPicture.Stage.Failed("Big Picture ne répond pas. Réessaie, ou ouvre le client Windows.")
+        waitFor("ne répond pas")
+        picture("big-picture-failed")
+        listOf("Réessayer", "Client Windows", "Retour").forEach { compose.onNode(hasText(it)).performClick() }
+        assertEquals(listOf("again", "client", "back"), done)
+        stage = BigPicture.Stage.Shown
+        compose.waitUntil { compose.onAllNodes(hasText("Réessayer")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `the player chooses the disk of a game`() {
+        val places = listOf(InstallPlace(null, "Téléphone", 120_000_000_000), InstallPlace("/storage/1", "SanDisk", 900_000_000_000), InstallPlace("/storage/2", "Carte SD", 9_000_000))
+        var chosen: InstallPlace? = null
+        compose.setContent {
+            DirectEcTheme(Theme.Night) { PlaceDialog("Black Myth: Wukong", 130_000_000_000, places, "/storage/1", {}) { chosen = it } }
+        }
+        waitFor("Où l'installer ?")
+        compose.onNode(isDialog()).captureRoboImage(File(System.getProperty("directec.pictures"), "place-night.png").path)
+        compose.onNode(hasText("Carte SD") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasText("Téléphone") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasText("SanDisk") and hasClickAction()).performClick()
+        assertEquals("/storage/1", chosen?.volume)
     }
 }

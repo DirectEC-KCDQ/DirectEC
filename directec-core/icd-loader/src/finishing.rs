@@ -2,56 +2,19 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use crate::entry::Device;
+use crate::follower::{Follower, Job};
 use crate::link::{Choice, Link, Submission};
-use crate::swapchain::{Shared, Slot, FREE_IMAGES};
+use crate::swapchain::{Shared, Slot};
 use ash::vk;
 use directec_frame_pacer::PresentPlan;
-use directec_optiframegen::{Enlarger, Enlarging, Generator, Setup, INPUT, OUTPUT, SMALLEST};
+use directec_npu::{size_for, FLOWS};
+use directec_optiframegen::{Followed, Generator, Setup, INPUT, OUTPUT, SMALLEST};
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
 use std::sync::Arc;
-use std::time::Duration;
 
 const TURNS: usize = 3;
 const PATIENCE: u64 = 2_000_000_000;
 const COPIES: usize = 3;
-const LARGEST_RATIO: f64 = 3.0;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Enlargement {
-    panel: (u32, u32),
-    sharpness: f32,
-}
-
-impl Enlargement {
-    fn from(choice: Choice, panel: Option<&str>) -> Option<Self> {
-        let (width, height) = panel?.split_once('x')?;
-        Some(Self {
-            panel: (width.parse().ok()?, height.parse().ok()?),
-            sharpness: (choice.sharpness? as f32 / 100.0).clamp(0.0, 1.0),
-        })
-    }
-
-    fn size(&self, size: vk::Extent2D, monitor: Option<(i32, i32)>) -> vk::Extent2D {
-        let float = |(width, height)| (f64::from(width), f64::from(height));
-        let panel = float(self.panel);
-        let image = float((size.width, size.height));
-        let monitor = match monitor {
-            Some((width, height)) if width > 0 && height > 0 => {
-                (f64::from(width), f64::from(height))
-            }
-            _ => image,
-        };
-        let fit = |of: (f64, f64)| (panel.0 / of.0).min(panel.1 / of.1);
-        let covers = (image.0 / image.1 / (monitor.0 / monitor.1) - 1.0).abs() < 0.02;
-        let ratio = if covers { fit(image) } else { fit(monitor) };
-        let ratio = ratio.clamp(1.0, LARGEST_RATIO);
-        vk::Extent2D {
-            width: (image.0 * ratio).round() as u32,
-            height: (image.1 * ratio).round() as u32,
-        }
-    }
-}
-
 #[derive(Default)]
 struct Turn {
     commands: vk::CommandBuffer,
@@ -62,33 +25,27 @@ struct Turn {
 pub struct Finishing {
     device: Arc<Device>,
     generator: Option<Generator>,
-    enlarger: Option<Enlarger>,
-    sharpness: f32,
     choice: Choice,
-    inputs: usize,
     slots: Vec<Slot>,
     shared: Arc<Shared>,
     size: (i32, i32),
     pool: Option<(vk::CommandPool, u32)>,
     turns: Vec<Turn>,
     next: usize,
+    followed: Vec<Followed>,
+    follower: Option<Follower>,
+    count: u64,
 }
 
 pub struct Shown {
     pub rendered: Option<OwnedFd>,
     pub plan: Option<PresentPlan>,
-    pub instead: Option<Larger>,
-}
-
-pub struct Larger {
-    index: usize,
-    rendered: Option<OwnedFd>,
 }
 
 struct Drawn {
     output: usize,
-    time: Option<f32>,
-    plan: Option<PresentPlan>,
+    time: f32,
+    plan: PresentPlan,
 }
 
 impl Finishing {
@@ -106,36 +63,34 @@ impl Finishing {
         create: &vk::ImageCreateInfo<'_>,
         images: &[vk::Image],
     ) -> Result<Self, vk::Result> {
-        let generated = choice.images as usize - usize::from(!choice.is_flowing);
-        let panel = std::env::var("DIRECTEC_PANEL").ok();
-        let enlargement = Enlargement::from(choice, panel.as_deref());
+        let generated = choice.images as usize - 1;
         let size = vk::Extent2D {
             width: create.extent.width,
             height: create.extent.height,
         };
-        let shown = enlargement.map_or(size, |wanted| wanted.size(size, link.monitor()));
-        let count = match (generated, enlargement) {
-            (0, Some(_)) => FREE_IMAGES as usize,
-            _ if choice.is_flowing => generated + COPIES + usize::from(enlargement.is_some()),
-            _ => COPIES * (generated + usize::from(enlargement.is_some())),
-        };
+        let count = COPIES * generated;
         let mut new = Self {
             device,
             generator: None,
-            enlarger: None,
-            sharpness: enlargement.map_or(0.0, |wanted| wanted.sharpness),
             choice,
-            inputs: images.len(),
             slots: Vec::with_capacity(count),
             shared: Shared::new(count),
-            size: (shown.width as i32, shown.height as i32),
+            size: (size.width as i32, size.height as i32),
             pool: None,
             turns: Vec::new(),
             next: 0,
+            followed: (FLOWS.iter())
+                .map(|&flow| Followed {
+                    size: size_for(size.width, size.height, flow),
+                    is_light: flow == FLOWS[0],
+                })
+                .collect(),
+            follower: None,
+            count: 0,
         };
         let output = vk::ImageCreateInfo::default()
             .format(create.format)
-            .extent(shown.into())
+            .extent(size.into())
             .array_layers(1)
             .usage(OUTPUT);
         for index in 0..count {
@@ -149,27 +104,18 @@ impl Finishing {
         let memory = new.device.memory_properties();
         let idle = vk::ImageLayout::PRESENT_SRC_KHR;
         unsafe {
-            if enlargement.is_some() {
-                let setup = Enlarging {
-                    format: create.format,
-                    inputs: images,
-                    size,
-                    own: generated,
-                    outputs: &outputs,
-                    output_size: shown,
-                    idle,
-                };
-                new.enlarger = Some(Enlarger::new(&new.device.raw, memory, &setup)?);
-            }
             if generated > 0 {
                 let setup = Setup {
                     format: create.format,
                     size,
                     inputs: images,
-                    outputs: new.enlarger.as_ref().map_or(&outputs, Enlarger::own),
+                    outputs: &outputs,
                     idle,
+                    followed: &new.followed,
+                    turns: TURNS,
                 };
                 new.generator = Some(Generator::new(&new.device.raw, memory, &setup)?);
+                new.follower = Follower::new(new.device.raw.clone());
             }
         }
         Ok(new)
@@ -197,7 +143,7 @@ impl Finishing {
                 let signalled =
                     vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED);
                 turn.over = raw.create_fence(&signalled, None)?;
-                for _ in 0..self.choice.images {
+                for _ in 1..self.choice.images {
                     turn.released
                         .push(raw.create_semaphore(&Default::default(), None)?);
                 }
@@ -227,27 +173,17 @@ impl Finishing {
     }
 
     fn choose(&self, link: &Link) -> (Vec<(Drawn, Option<OwnedFd>)>, Option<PresentPlan>) {
-        let mut instead = (self.enlarger.as_ref())
-            .and_then(|_| self.shared.wait_free(Duration::from_nanos(PATIENCE)));
-        let generator = self.generator.as_ref();
-        let mut plans = generator.map_or_else(Vec::new, |_| link.plan_filled(self.choice));
+        let Some(generator) = &self.generator else {
+            return (Vec::new(), None);
+        };
+        let mut plans = link.plan_filled(self.choice);
         let last = plans.pop();
-        let is_ready = generator.is_some_and(Generator::is_ready);
-        let time = last
-            .map(|last| last.time)
-            .filter(|&time| is_ready && time < 1.0);
-        if time.is_some() && instead.is_none() {
-            instead = self.shared.images().acquire();
-        }
-        let plan = None;
-        let mut chosen: Vec<_> = (instead.into_iter())
-            .map(|(output, fence)| (Drawn { output, time, plan }, fence))
-            .collect();
-        for between in plans.into_iter().filter(|_| is_ready) {
+        let mut chosen = Vec::with_capacity(plans.len());
+        for between in plans.into_iter().filter(|_| generator.is_ready()) {
             let Some((output, fence)) = self.shared.images().acquire() else {
                 break;
             };
-            let (time, plan) = (Some(between.time), Some(between.plan));
+            let (time, plan) = (between.time, between.plan);
             chosen.push((Drawn { output, time, plan }, fence));
         }
         (chosen, last.map(|last| last.plan))
@@ -265,8 +201,20 @@ impl Finishing {
         unsafe {
             (self.device.raw).wait_for_fences(&[self.turns[self.next].over], true, PATIENCE)?;
         }
+        if let Some(follower) = &self.follower {
+            follower.leave(self.next);
+        }
         let (chosen, plan) = self.choose(link);
         let turn = &self.turns[self.next];
+        let flow = link.choice().flow;
+        let small = self.followed[flow].size;
+        let motions = (self.follower.as_ref())
+            .and_then(|follower| follower.take(self.count.wrapping_sub(1), small));
+        let with = directec_optiframegen::Turn {
+            index: self.next,
+            follow: self.follower.is_some().then_some(flow),
+            motions: motions.as_deref(),
+        };
         let raw = &self.device.raw;
         let mut waits = waits.to_vec();
         let mut stages = vec![vk::PipelineStageFlags::ALL_COMMANDS; waits.len()];
@@ -284,14 +232,7 @@ impl Finishing {
             signals.push(self.slots[one.output].finished);
             drawn.push(one);
         }
-        let wanted: Vec<_> = (drawn.iter())
-            .filter_map(|one| Some((one.output, one.time?)))
-            .enumerate()
-            .map(|(own, (output, time))| match self.enlarger {
-                Some(_) => (own, time),
-                None => (output, time),
-            })
-            .collect();
+        let wanted: Vec<_> = drawn.iter().map(|one| (one.output, one.time)).collect();
         let commands = [turn.commands];
         let begin = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
@@ -303,58 +244,48 @@ impl Finishing {
         let rendered = unsafe {
             raw.begin_command_buffer(turn.commands, &begin)?;
             if let Some(generator) = &mut self.generator {
-                generator.record(turn.commands, index as usize, &wanted);
-            }
-            if let Some(enlarger) = &self.enlarger {
-                let mut own = self.inputs..;
-                for one in &drawn {
-                    let input = match one.time {
-                        Some(_) => own.next().unwrap_or_default(),
-                        None => index as usize,
-                    };
-                    enlarger.record(turn.commands, input, one.output, self.sharpness);
-                }
+                generator.record(turn.commands, index as usize, &wanted, &with);
             }
             raw.end_command_buffer(turn.commands)?;
             raw.reset_fences(&[turn.over])?;
             raw.queue_submit(queue, &[submit], turn.over)?;
+            if let (Some(follower), Some(generator)) = (&self.follower, &self.generator) {
+                follower.follow(Job {
+                    turn: self.next,
+                    over: turn.over,
+                    luma: generator.luma(flow, self.next),
+                    size: small,
+                    number: self.count,
+                });
+            }
+            self.count += 1;
             if done != vk::Fence::null() {
                 raw.queue_submit(queue, &[], done)?;
             }
             slot.rendered(&self.device)?
         };
         self.next = (self.next + 1) % self.turns.len();
-        let mut instead = None;
         for one in drawn {
             let rendered = unsafe { self.slots[one.output].rendered(&self.device)? };
-            let larger = Larger {
-                index: one.output,
-                rendered,
-            };
-            match one.plan {
-                Some(plan) => {
-                    let submission = self.submission(larger, 0)?;
-                    link.present_at(submission, plan)
-                        .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?;
-                }
-                None => instead = Some(larger),
-            }
+            let submission = self.submission(one.output, rendered)?;
+            link.present_at(submission, one.plan)
+                .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?;
         }
-        Ok(Shown {
-            rendered,
-            plan,
-            instead,
-        })
+        Ok(Shown { rendered, plan })
     }
 
-    pub fn submission(&self, image: Larger, present_id: u64) -> Result<Submission<'_>, vk::Result> {
-        let slot = &self.slots[image.index];
-        self.shared.images().present(image.index);
+    fn submission(
+        &self,
+        index: usize,
+        rendered: Option<OwnedFd>,
+    ) -> Result<Submission<'_>, vk::Result> {
+        let slot = &self.slots[index];
+        self.shared.images().present(index);
         Ok(Submission {
             buffer: (slot.shared.as_ref()).ok_or(vk::Result::ERROR_OUT_OF_DATE_KHR)?,
             size: self.size,
-            rendered: image.rendered,
-            present_id,
+            rendered,
+            present_id: 0,
         })
     }
 }
@@ -380,8 +311,8 @@ impl Drop for Finishing {
             if !fences.is_empty() {
                 let _ = raw.wait_for_fences(&fences, true, PATIENCE);
             }
+            self.follower = None;
             self.generator = None;
-            self.enlarger = None;
             for turn in &self.turns {
                 raw.destroy_fence(turn.over, None);
                 for &semaphore in &turn.released {
@@ -395,58 +326,5 @@ impl Drop for Finishing {
                 slot.destroy(&self.device);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn size(width: u32, height: u32) -> vk::Extent2D {
-        vk::Extent2D { width, height }
-    }
-
-    #[test]
-    fn images_get_the_size_they_have_on_the_screen() {
-        let wanted = Enlargement {
-            panel: (2688, 1216),
-            sharpness: 0.3,
-        };
-        let monitor = Some((1800, 814));
-        assert_eq!(wanted.size(size(1800, 814), monitor), size(2688, 1216));
-        assert_eq!(
-            wanted.size(size(1280, 720), Some((1920, 1080))),
-            size(2162, 1216)
-        );
-        assert_eq!(wanted.size(size(400, 600), monitor), size(597, 896));
-        assert_eq!(
-            wanted.size(size(3840, 2160), Some((3840, 2160))),
-            size(3840, 2160)
-        );
-        assert_eq!(
-            wanted.size(size(320, 240), Some((640, 480))),
-            size(960, 720)
-        );
-    }
-
-    #[test]
-    fn images_are_only_enlarged_if_everything_is_known() {
-        let choice = |missing: &'static str| {
-            Choice::from(move |name| {
-                let value = match name {
-                    "DIRECTEC_UPSCALER" => "spatial",
-                    "DIRECTEC_SHARPNESS" => "30",
-                    _ => return None,
-                };
-                (name != missing).then(|| value.to_owned())
-            })
-        };
-        let panel = Some("2688x1216");
-        let wanted = Enlargement::from(choice("nothing"), panel).unwrap();
-        assert_eq!(wanted.panel, (2688, 1216));
-        assert!((wanted.sharpness - 0.3).abs() < 1e-6);
-        assert_eq!(Enlargement::from(choice("DIRECTEC_UPSCALER"), panel), None);
-        assert_eq!(Enlargement::from(choice("DIRECTEC_SHARPNESS"), panel), None);
-        assert_eq!(Enlargement::from(choice("nothing"), None), None);
     }
 }

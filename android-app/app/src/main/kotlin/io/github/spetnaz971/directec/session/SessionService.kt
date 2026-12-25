@@ -46,7 +46,10 @@ class SessionService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) = SessionHost.close()
 
-    override fun onDestroy() = scope.cancel()
+    override fun onDestroy() {
+        scope.cancel()
+        if (getSystemService(ActivityManager::class.java).appTasks.isEmpty()) UsbPads.revive(applicationContext)
+    }
 
     private fun notification(name: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)

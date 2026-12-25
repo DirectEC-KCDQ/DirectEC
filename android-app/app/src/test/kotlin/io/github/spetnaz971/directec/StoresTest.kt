@@ -4,6 +4,8 @@ package io.github.spetnaz971.directec
 
 import android.app.Application
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
@@ -58,6 +60,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val APPROVED = """{"session":{"account":"otter","token":"a-very-secret-token"}}"""
@@ -259,6 +262,21 @@ class StoresTest {
     }
 
     @Test
+    fun `the player signs in elsewhere when Android ends the page of Epic`() {
+        var isGone = false
+        val page = pageOf(ApplicationProvider.getApplicationContext(), {}, {}, {}, { isGone = true })
+        @Suppress("DEPRECATION")
+        val detail = object : RenderProcessGoneDetail() {
+            override fun didCrash() = false
+
+            override fun rendererPriorityAtExit() = WebView.RENDERER_PRIORITY_IMPORTANT
+        }
+        assertTrue(shadowOf(page).webViewClient.onRenderProcessGone(page, detail))
+        assertTrue(isGone)
+        page.destroy()
+    }
+
+    @Test
     fun `the player signs in to Epic once, and each authorisation is used once`() = within {
         val first = epicAccount()
         first.open()
@@ -343,11 +361,12 @@ class StoresTest {
         }
 
         suspend fun take(key: String): String? {
-            val cancels = synchronized(backend) { backend.calls.count { it == "jobs/cancel" } }
+            fun cancels() = synchronized(backend) { backend.cancelled.count { it == key } }
+            val before = cancels()
             synchronized(this) { started += key }
             while (true) {
                 synchronized(this) { ends[key]?.takeIf { it.isNotEmpty() }?.let { return it.removeFirst() } }
-                if (synchronized(backend) { backend.calls.count { it == "jobs/cancel" } } > cancels) return "cancelled"
+                if (cancels() > before) return "cancelled"
                 delay(10)
             }
         }

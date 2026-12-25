@@ -1,4 +1,134 @@
 {
+ "big-picture/close": {},
+ "big-picture/cookies": {},
+ "big-picture/download": {
+  "job": "1"
+ },
+ "big-picture/follow": {
+  "address": "steam://run/45700"
+ },
+ "big-picture/hold": {
+  "slot": 0,
+  "buttons": 1,
+  "axes": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "big-picture/hurry": {},
+ "big-picture/next": {},
+ "big-picture/open": {
+  "machine": {
+   "language": "french",
+   "version": "2.7.2",
+   "name": "Otter",
+   "system": "Android 16",
+   "processor": "Qualcomm SM8850",
+   "cores": 8,
+   "megahertz": 4600,
+   "memory": 24000,
+   "graphics": "Adreno (TM) 840",
+   "graphics_driver": "Turnip",
+   "graphics_memory": 8192,
+   "vulkan": "1.4.335",
+   "width": 2688,
+   "height": 1216,
+   "refresh_rate": 144,
+   "time_zone": "Europe/Paris"
+  },
+  "session": {
+   "account": "otter",
+   "token": "token"
+  },
+  "country": "FR",
+  "back": "Retour Direct'EC"
+ },
+ "big-picture/place": {
+  "address": "https://steamloopback.host/index.html"
+ },
+ "big-picture/receive": [
+  {
+   "p": "User.StartShutdown"
+  }
+ ],
+ "big-picture/rest": {
+  "is_resting": true
+ },
+ "big-picture/status": {},
+ "big-picture/tell": {
+  "battery": {
+   "level": 64,
+   "is_plugged": true,
+   "is_charging": true,
+   "is_full": true,
+   "seconds": 60
+  },
+  "network": {
+   "link": "wifi",
+   "is_online": true,
+   "strength": 3,
+   "name": "Wi-Fi",
+   "has_wifi": true
+  },
+  "storage": {
+   "all": 10,
+   "free": 4
+  },
+  "pads": [
+   {
+    "slot": 1,
+    "vendor": 1118,
+    "product": 654,
+    "name": "Otter",
+    "battery": 80,
+    "is_charging": true,
+    "trembles": true
+   }
+  ],
+  "games": [
+   {
+    "id": 45700,
+    "name": "Devil May Cry 4",
+    "is_shared": true,
+    "bought": 1700000000,
+    "cover": "library_600x900.jpg",
+    "banner": "header.jpg",
+    "bytes": 10,
+    "look": {
+     "released": 1,
+     "tags": [
+      19
+     ],
+     "logo_place": {
+      "corner": "BottomLeft",
+      "width": 50.0,
+      "height": 50.0
+     }
+    },
+    "state": "downloading",
+    "progress": 12
+   }
+  ],
+  "steps": [
+   {
+    "id": 45700,
+    "state": "checking",
+    "progress": 13
+   }
+  ],
+  "speed": 5
+ },
+ "big-picture/view": {
+  "id": 1,
+  "name": "set-title",
+  "values": [
+   "Otter"
+  ]
+ },
  "components/install": {
   "job": "1",
   "archive": "/tmp/a.wcp",
@@ -479,7 +609,8 @@
    "bytes": 10
   },
   "speed": "slow",
-  "is_repair": true
+  "is_repair": true,
+  "disk": "/storage/1234-ABCD/Steam"
  },
  "steam/remove": {
   "id": 45700,
