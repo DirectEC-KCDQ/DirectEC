@@ -67,7 +67,9 @@ private inline fun <reified T> decoded(text: String): T? = try {
 }
 
 suspend fun epicRoots(context: Context): List<String> =
-    listOf(File(context.filesDir, "epic").path) + volumesOf(context).mapNotNull { it.folder }.map { "$it/Epic Games" }
+    listOf(File(context.filesDir, "epic").path) + volumesOf(context).mapNotNull { it.folder }.map(::epicRootOn)
+
+fun epicRootOn(volume: String) = "$volume/Epic Games"
 
 class EpicAccount(private val core: Core, private val vault: Vault, private val memory: File) {
     private val mutableState = MutableStateFlow<SignIn>(SignIn.Unknown)

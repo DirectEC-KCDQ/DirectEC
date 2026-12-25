@@ -42,6 +42,9 @@ impl Error {
             Self::Content(error) => match error {
                 pieces::Error::Network(_) => "offline",
                 pieces::Error::NoRoom(_) => "storage-full",
+                pieces::Error::Io(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
+                    "file-too-large"
+                }
                 pieces::Error::Cancelled => "cancelled",
                 pieces::Error::Refused(_) => "epic-refused",
                 pieces::Error::Io(_) => "io",

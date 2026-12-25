@@ -3,7 +3,8 @@
 
 use crate::{Error, Result, Web};
 use serde::Deserialize;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::io;
+use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
@@ -20,6 +21,39 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 pub trait Line: Send {
     fn send(&mut self, message: Vec<u8>) -> Result<()>;
     fn receive(&mut self) -> Result<Vec<u8>>;
+    fn take(&mut self) -> Result<Option<Vec<u8>>>;
+    fn ear(&self) -> Result<Box<dyn Ear>>;
+    fn close(&mut self);
+}
+
+pub trait Ear: Send {
+    fn wait(&self, limit: Duration) -> Result<()>;
+}
+
+const AT_ONCE: Duration = Duration::from_millis(1);
+
+impl Ear for TcpStream {
+    fn wait(&self, limit: Duration) -> Result<()> {
+        self.set_read_timeout(Some(limit.max(AT_ONCE)))
+            .map_err(network)?;
+        match self.peek(&mut [0]) {
+            Err(error) if !is_late(&error) => Err(network(error)),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn is_late(error: &io::Error) -> bool {
+    use io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+    matches!(error.kind(), WouldBlock | TimedOut | Interrupted)
+}
+
+fn stream(socket: &WebSocket<MaybeTlsStream<TcpStream>>) -> Result<&TcpStream> {
+    match socket.get_ref() {
+        MaybeTlsStream::Plain(stream) => Ok(stream),
+        MaybeTlsStream::Rustls(stream) => Ok(stream.get_ref()),
+        _ => Err(Error::Network("unknown line".into())),
+    }
 }
 
 fn network(error: impl std::fmt::Display) -> Error {
@@ -100,5 +134,28 @@ impl Line for WebSocket<MaybeTlsStream<TcpStream>> {
                 _ => {}
             }
         }
+    }
+
+    fn take(&mut self) -> Result<Option<Vec<u8>>> {
+        stream(self)?
+            .set_read_timeout(Some(AT_ONCE))
+            .map_err(network)?;
+        loop {
+            match self.read() {
+                Ok(Message::Binary(bytes)) => return Ok(Some(bytes.into())),
+                Ok(Message::Close(_)) => return Err(Error::Network("closed by Steam".into())),
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(error)) if is_late(&error) => return Ok(None),
+                Err(error) => return Err(network(error)),
+            }
+        }
+    }
+
+    fn ear(&self) -> Result<Box<dyn Ear>> {
+        Ok(Box::new(stream(self)?.try_clone().map_err(network)?))
+    }
+
+    fn close(&mut self) {
+        let _ = stream(self).map(|stream| stream.shutdown(Shutdown::Both));
     }
 }

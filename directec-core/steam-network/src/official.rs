@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-const SERVER: &str = "https://client-update.fastly.steamstatic.com";
+pub(crate) const SERVER: &str = "https://client-update.fastly.steamstatic.com";
 const SYSTEM: &str = "win64";
 const REALM: &str = "steamrow";
 const ATTEMPTS: u32 = 5;
@@ -22,10 +22,10 @@ const PROGRAM_PACKAGE: &str = "steam_win64";
 const LARGEST_PROGRAM: u32 = 64 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Package {
-    name: String,
-    size: u64,
-    sha256: String,
+pub(crate) struct Package {
+    pub name: String,
+    pub size: u64,
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,8 +34,8 @@ pub struct Official {
     packages: Vec<Package>,
 }
 
-type Body = Box<dyn Read>;
-type Open<'a> = &'a dyn Fn(&str, u64) -> Result<(u16, Body)>;
+pub(crate) type Body = Box<dyn Read>;
+pub(crate) type Open<'a> = &'a dyn Fn(&str, u64) -> Result<(u16, Body)>;
 
 impl Official {
     pub fn find(web: &Web) -> Result<Self> {
@@ -107,32 +107,43 @@ impl Official {
     }
 
     fn fetch(&self, open: Open, folder: &Path, progress: &Progress, pause: Duration) -> Result<()> {
-        fs::create_dir_all(folder).map_err(pieces::Error::Io)?;
-        progress.total.store(self.size(), Ordering::Relaxed);
-        let mut before = 0;
-        for package in &self.packages {
-            let mut attempts = 0;
-            let mut had = package.already(folder);
-            loop {
-                let failure = match package.fetch(open, folder, before, progress) {
-                    Ok(()) => break,
-                    Err(
-                        error @ Error::Content(pieces::Error::Cancelled | pieces::Error::Io(_)),
-                    ) => return Err(error),
-                    Err(error) => error,
-                };
-                let has = package.already(folder);
-                attempts = if has > had { 1 } else { attempts + 1 };
-                had = has;
-                if attempts == ATTEMPTS {
-                    return Err(failure);
-                }
-                std::thread::sleep(pause);
-            }
-            before += package.size;
-        }
-        Ok(())
+        fetch(&self.packages, open, folder, progress, pause)
     }
+}
+
+pub(crate) fn fetch(
+    packages: &[Package],
+    open: Open,
+    folder: &Path,
+    progress: &Progress,
+    pause: Duration,
+) -> Result<()> {
+    fs::create_dir_all(folder).map_err(pieces::Error::Io)?;
+    let total = packages.iter().map(|package| package.size).sum();
+    progress.total.store(total, Ordering::Relaxed);
+    let mut before = 0;
+    for package in packages {
+        let mut attempts = 0;
+        let mut had = package.already(folder);
+        loop {
+            let failure = match package.fetch(open, folder, before, progress) {
+                Ok(()) => break,
+                Err(error @ Error::Content(pieces::Error::Cancelled | pieces::Error::Io(_))) => {
+                    return Err(error)
+                }
+                Err(error) => error,
+            };
+            let has = package.already(folder);
+            attempts = if has > had { 1 } else { attempts + 1 };
+            had = has;
+            if attempts == ATTEMPTS {
+                return Err(failure);
+            }
+            std::thread::sleep(pause);
+        }
+        before += package.size;
+    }
+    Ok(())
 }
 
 fn program_in(packed: Vec<u8>) -> std::result::Result<Vec<u8>, String> {

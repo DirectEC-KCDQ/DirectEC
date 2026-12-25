@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use crate::messages::{self as m, kind};
-use crate::socket::{self, Line};
+use crate::socket::{self, Ear, Line};
 use crate::{library, Code, Error, Game, Result, Session};
 use flate2::read::GzDecoder;
 use prost::Message;
 use rand_core::RngCore;
 use std::collections::VecDeque;
 use std::io::Read;
+use std::time::Duration;
 
 const PROTOCOL: u32 = 65_581;
 const PACKAGE_VERSION: u32 = 1_771;
@@ -17,6 +18,7 @@ const IS_PROTOBUF: u32 = 1 << 31;
 const SOMEONE: u64 = 0x0110_0001_0000_0000;
 const ANONYMOUS: u64 = 0x01A0_0000_0000_0000;
 const LARGEST: u64 = 256 << 20;
+const HEARTBEAT: Duration = Duration::from_secs(9);
 const MOST_OTHERS: usize = 10_000;
 
 #[derive(Debug, Clone)]
@@ -83,6 +85,8 @@ pub struct Client {
     session: i32,
     jobs: u64,
     cell: u32,
+    country: String,
+    heartbeat: Duration,
 }
 
 impl Client {
@@ -98,6 +102,8 @@ impl Client {
             session: 0,
             jobs: 0,
             cell: 0,
+            country: String::new(),
+            heartbeat: HEARTBEAT,
         };
         let hello = m::Hello {
             protocol: Some(PROTOCOL),
@@ -142,6 +148,11 @@ impl Client {
         self.steam_id = packet.header.steam_id.unwrap_or(self.steam_id);
         self.session = packet.header.session.unwrap_or(0);
         self.cell = answer.cell.unwrap_or(0);
+        self.country = answer.country.unwrap_or_default();
+        let heartbeat = answer.heartbeat.and_then(|seconds| seconds.try_into().ok());
+        if let Some(seconds @ 1..) = heartbeat {
+            self.heartbeat = Duration::from_secs(seconds);
+        }
         Ok(())
     }
 
@@ -151,6 +162,59 @@ impl Client {
 
     pub fn steam_id(&self) -> u64 {
         self.steam_id
+    }
+
+    pub(crate) fn country(&self) -> &str {
+        &self.country
+    }
+
+    pub(crate) fn heartbeat(&self) -> Duration {
+        self.heartbeat
+    }
+
+    pub(crate) fn beat(&mut self) -> Result<()> {
+        let header = self.header();
+        self.send(kind::HEARTBEAT, header, &m::Empty {})
+    }
+
+    pub(crate) fn ear(&self) -> Result<Box<dyn Ear>> {
+        self.line.ear()
+    }
+
+    pub(crate) fn post(&mut self, kind: u32, method: Option<String>, body: &[u8]) -> Result<u64> {
+        self.jobs += 1;
+        let header = m::Header {
+            job: Some(self.jobs),
+            method,
+            ..self.header()
+        };
+        self.line.send(Packet::write(kind, &header, body))?;
+        Ok(self.jobs)
+    }
+
+    pub(crate) fn take(&mut self) -> Result<VecDeque<Packet>> {
+        while let Some(message) = self.line.take()? {
+            self.keep(&message)?;
+        }
+        Ok(std::mem::take(&mut self.received))
+    }
+
+    pub(crate) fn leave(&mut self) {
+        if std::mem::take(&mut self.session) != 0 {
+            let header = self.header();
+            let _ = self.send(kind::LOG_OFF, header, &m::Empty {});
+        }
+        self.line.close();
+    }
+
+    fn keep(&mut self, message: &[u8]) -> Result<()> {
+        match Packet::read(message) {
+            Some(packet) if packet.kind == kind::MULTI => unpack(&packet.body, &mut self.received),
+            packet => {
+                self.received.extend(packet);
+                Ok(())
+            }
+        }
     }
 
     pub(crate) fn cell(&self) -> u32 {
@@ -177,12 +241,7 @@ impl Client {
         let mut looked_at = self.received.len();
         loop {
             let message = self.line.receive()?;
-            match Packet::read(&message) {
-                Some(packet) if packet.kind == kind::MULTI => {
-                    unpack(&packet.body, &mut self.received)?;
-                }
-                packet => self.received.extend(packet),
-            }
+            self.keep(&message)?;
             while looked_at < self.received.len() {
                 if suits(&self.received[looked_at]) {
                     return Ok(self.received.remove(looked_at).expect("in range"));
@@ -244,10 +303,7 @@ impl Client {
 
 impl Drop for Client {
     fn drop(&mut self) {
-        if self.session != 0 {
-            let header = self.header();
-            let _ = self.send(kind::LOG_OFF, header, &m::Empty {});
-        }
+        self.leave();
     }
 }
 
@@ -277,6 +333,28 @@ pub(crate) mod tests {
         fn receive(&mut self) -> Result<Vec<u8>> {
             let answer = self.answers.pop_front();
             answer.ok_or_else(|| Error::Network("silent".into()))
+        }
+
+        fn take(&mut self) -> Result<Option<Vec<u8>>> {
+            match self.answers.pop_front() {
+                Some(message) if message.is_empty() => Err(Error::Network("lost".into())),
+                message => Ok(message),
+            }
+        }
+
+        fn ear(&self) -> Result<Box<dyn Ear>> {
+            Ok(Box::new(FakeEar))
+        }
+
+        fn close(&mut self) {}
+    }
+
+    struct FakeEar;
+
+    impl Ear for FakeEar {
+        fn wait(&self, _: Duration) -> Result<()> {
+            std::thread::sleep(Duration::from_millis(1));
+            Ok(())
         }
     }
 
@@ -320,14 +398,14 @@ pub(crate) mod tests {
         Packet::write(kind::MULTI, &m::Header::default(), &body.encode_to_vec())
     }
 
-    fn session() -> Session {
+    pub fn session() -> Session {
         Session {
             account: "otter".into(),
             token: "secret".into(),
         }
     }
 
-    fn logged_on(question: &Packet) -> Vec<u8> {
+    pub fn logged_on(question: &Packet) -> Vec<u8> {
         let answer = m::LogOnAnswer {
             result: Some(1),
             cell: Some(4),

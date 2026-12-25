@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
+import io.github.spetnaz971.directec.core.tr
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,18 @@ private fun canWrite(folder: File): Boolean = try {
     File.createTempFile("directec", null, folder).delete()
 } catch (_: IOException) {
     false
+}
+
+data class InstallPlace(
+    val volume: String?,
+    val name: String,
+    val free: Long,
+)
+
+suspend fun placesOf(context: Context): List<InstallPlace> {
+    val (_, free) = roomOf(context)
+    val disks = volumesOf(context).mapNotNull { volume -> volume.folder?.let { InstallPlace(it, volume.name, volume.free) } }
+    return listOf(InstallPlace(null, tr("Téléphone"), free)) + disks
 }
 
 suspend fun volumesOf(context: Context): List<Volume> = withContext(Dispatchers.IO) {

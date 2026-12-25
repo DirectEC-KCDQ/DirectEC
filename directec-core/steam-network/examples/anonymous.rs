@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use directec_content::{Pace, Progress};
-use directec_steam_network::{Choice, Client, Depots, Error};
+use directec_steam_network::{Choice, Client, Depots, Error, Installation};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -33,8 +33,9 @@ fn main() -> Result<(), Error> {
         connections,
         limit: None,
     };
+    let place = Installation::new(Path::new(&folder), app, &game.folder)?;
     std::thread::scope(|scope| {
-        let work = scope.spawn(|| depots.install(Path::new(&folder), pace, false, &progress));
+        let work = scope.spawn(|| depots.install(&place, pace, false, &progress));
         let mut before = 0;
         while !work.is_finished() {
             std::thread::sleep(Duration::from_secs(1));

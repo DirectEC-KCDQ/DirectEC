@@ -56,6 +56,7 @@ pub struct App {
     pub name: String,
     pub folder: PathBuf,
     pub is_installed: bool,
+    pub is_away: bool,
     pub bytes: u64,
     pub bytes_to_download: u64,
     pub bytes_downloaded: u64,
@@ -206,13 +207,15 @@ impl Steam {
 fn read_app(steamapps: &Path, manifest: &Path) -> Option<App> {
     let file = read(manifest)?;
     let state = file.at(&["AppState"])?;
-    let folder = state
+    let name = state
         .text("installdir")
         .filter(|name| is_plain_name(name))?;
+    let folder = steamapps.join("common").join(name);
     Some(App {
+        is_away: folder.read_link().is_ok() && !folder.exists(),
         id: state.number("appid")?,
-        name: state.text("name").unwrap_or(folder).to_owned(),
-        folder: steamapps.join("common").join(folder),
+        name: state.text("name").unwrap_or(name).to_owned(),
+        folder,
         is_installed: state.number::<u32>("StateFlags")? & FULLY_INSTALLED != 0,
         bytes: state.number("SizeOnDisk").unwrap_or(0),
         bytes_to_download: state.number("BytesToDownload").unwrap_or(0),
