@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use directec_auto_profiler::{
-    AudioBackend, BcnMode, FrameGen, PowerMode, Settings, TranslationPreset, Tristate, Upscaler,
+    AudioBackend, BcnMode, FrameGen, PowerMode, Settings, TranslationPreset, Tristate,
 };
 use directec_cores::Power;
 use serde::Serialize;
@@ -144,6 +144,14 @@ pub(crate) fn mesa_size(mb: u32) -> String {
     }
 }
 
+pub(crate) fn tell_dxvk(options: &str, env: &mut Env) {
+    let all = env.entry("DXVK_CONFIG".into()).or_default();
+    if !all.is_empty() {
+        all.push(';');
+    }
+    all.push_str(options);
+}
+
 pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     let level = if settings.direct_debug {
         "info"
@@ -175,14 +183,14 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
     );
     let images = match settings.frame_gen {
         FrameGen::Off => 1,
-        FrameGen::Adaptive => 0,
         FrameGen::X2 => 2,
         FrameGen::X3 => 3,
-        FrameGen::X4 => 4,
     };
     if images != 1 {
         env.insert("DIRECTEC_FRAMEGEN".into(), images.to_string());
     }
+    let flow = settings.frame_preset.flow();
+    env.insert("DIRECTEC_FLOW".into(), flow.to_string());
     let mut dxvk: Vec<String> = env.remove("DXVK_CONFIG").into_iter().collect();
     if settings.fps_cap > 0 {
         env.insert("DIRECTEC_FPS_CAP".into(), settings.fps_cap.to_string());
@@ -222,11 +230,6 @@ pub(crate) fn graphics(settings: &Settings, cache: &str, env: &mut Env) {
         BcnMode::None => "none",
     };
     put(env, &[("DIRECTEC_BCN", bcn)]);
-
-    if settings.upscaler == Upscaler::Spatial {
-        put(env, &[("DIRECTEC_UPSCALER", "spatial")]);
-        env.insert("DIRECTEC_SHARPNESS".into(), settings.sharpness.to_string());
-    }
 }
 
 pub fn power(mode: PowerMode) -> Power {

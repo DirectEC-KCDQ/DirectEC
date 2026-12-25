@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
+# Copyright (c) 2026 Spetnaz971. All rights reserved.
+[package]
+name = "directec-ngx"
+description = "Answers the games that ask for the DLSS of NVIDIA, with SGSR 2 or FSR"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.89"
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+name = "nvngx"
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true

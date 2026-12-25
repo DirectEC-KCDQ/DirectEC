@@ -8,6 +8,7 @@ mod clients;
 mod code_cache;
 mod dlss;
 mod environment;
+mod identity;
 mod layout;
 mod plan;
 mod prefix;
@@ -22,6 +23,7 @@ pub use clients::ClientOptions;
 pub use code_cache::CodeCache;
 pub use dlss::{take_back, Refusal, Replacement};
 pub use environment::{power, Tuning};
+pub use identity::{Identity, Lesson};
 pub use layout::Layout;
 pub use plan::{
     plan, play_safe_if_asked, split_arguments, steam_request, steam_words, LaunchPlan, Stack,
