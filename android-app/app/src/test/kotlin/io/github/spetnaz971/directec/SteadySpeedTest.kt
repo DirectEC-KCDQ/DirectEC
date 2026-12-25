@@ -66,13 +66,6 @@ class SteadySpeedTest {
         assertEquals(listOf(Step(144, 3)), ladderOf(rates, 3))
     }
 
-    @Test
-    fun `nothing is generated without a neural processor`() {
-        assertEquals(listOf(Step(144, 1), Step(72, 1), Step(48, 1), Step(36, 1)), ladderOf(rates, 1, canGenerate = false))
-        assertEquals(Step(48, 1), SteadySpeed(rates, canGenerate = false).after(0, 5, Heat(93), fps = 60.0))
-        assertEquals(Step(36, 1), SteadySpeed(rates, canGenerate = false).after(0, 5, Heat(93), fps = 47.0))
-    }
-
     private fun SteadySpeed.after(from: Int, seconds: Int, heat: Heat, fps: Double, wanted: Int = 0, images: Int = 1): Step? {
         var step: Step? = null
         for (second in from until from + seconds) step = update(second * 1000L, heat, fps, wanted, images)

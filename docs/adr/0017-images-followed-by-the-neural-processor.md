@@ -18,7 +18,9 @@ its time on the graphics processor, which a game needs entirely.
 - « Éco », « Équilibré » and « Netteté » follow the images at 20, 60 and 80 % of the largest size.
   Their pipelines are ready from the start; the neural processor builds its search for the size
   in use, and changing one costs nothing to the game.
-- Without such a processor, « × 2 » and « × 3 » are greyed.
+- « × 2 » is where Opti'FrameGen starts, on every phone: without such a processor, the graphics
+  processor does the search. Only « × 3 », which draws two images for each one of the game, needs
+  it, and is greyed without it (2.7.4).
 
 ## Consequences
 

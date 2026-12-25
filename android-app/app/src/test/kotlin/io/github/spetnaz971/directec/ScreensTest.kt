@@ -2119,9 +2119,17 @@ class ScreensTest {
 
         hasNpu = false
         show("Ce téléphone n'a pas de NPU compatible.")
-        for (name in listOf("× 2", "× 3")) compose.onNode(hasText(name)).assertIsNotEnabled()
-        compose.onNode(hasText("Désactivé")).assertIsSelected()
+        compose.onNode(hasText("× 3")).assertIsNotEnabled()
+        compose.onNode(hasText("× 2")).assertIsEnabled().assertIsSelected()
         picture("sidebar-images-no-npu-night")
+        click("Désactivé")
+        waitUntil { finishing.images == 1 }
+        click("× 2")
+        waitUntil { finishing.images == 2 }
+        finishing = Finishing(images = 3)
+        compose.onNode(hasText("× 2")).assertIsSelected()
+        assertEquals(listOf(1, 2, 2), (1..3).map { Finishing(it).possible(hasNpu = false).images })
+        assertEquals(listOf(1, 2, 3), (1..3).map { Finishing(it).possible(hasNpu = true).images })
     }
 
     @Test
