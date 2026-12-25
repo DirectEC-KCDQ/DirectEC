@@ -21,6 +21,7 @@ import io.github.spetnaz971.directec.core.tr
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -33,31 +34,57 @@ private const val EVERY_MS = 1_000L
 @Serializable
 data class Preparation(@SerialName("is_code") val isCode: Boolean, val done: Int, val total: Int)
 
+internal interface Preparer {
+    fun prepare(request: String, phone: String)
+
+    fun progress(): String
+
+    fun stop()
+}
+
+private object NativePreparer : Preparer {
+    override fun prepare(request: String, phone: String) {
+        NativeCore.prepareGame(request, phone)
+    }
+
+    override fun progress(): String = NativeCore.preparation()
+
+    override fun stop() = NativeCore.stopPreparing()
+}
+
 class PreparationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private var last = 0
+
+    private var current = 0
+    private var watcher: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        last = startId
         val name = intent?.getStringExtra(EXTRA_NAME)
         val request = intent?.getStringExtra(EXTRA_REQUEST)
         val phone = intent?.getStringExtra(EXTRA_PHONE)
         if (name == null || request == null || phone == null) {
-            stop()
+            if (watcher == null) stopSelf(startId) else stop()
             return START_NOT_STICKY
         }
         show(name, null)
+        current = startId
         thread(name = "preparation") {
-            NativeCore.stopPreparing()
-            NativeCore.prepareGame(request, phone)
-            stopSelf(startId)
+            preparer.stop()
+            preparer.prepare(request, phone)
+            scope.launch { if (current == startId) stopSelf(last) }
         }
-        scope.launch {
+        watcher?.cancel()
+        watcher = scope.launch {
             val power = getSystemService(PowerManager::class.java)
             while (true) {
                 delay(EVERY_MS)
                 if (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) stop()
-                show(name, json.decodeFromString<Preparation>(NativeCore.preparation()))
+                show(name, json.decodeFromString<Preparation>(preparer.progress()))
             }
         }
         return START_NOT_STICKY
@@ -69,7 +96,7 @@ class PreparationService : Service() {
     }
 
     private fun stop() {
-        thread(name = "preparation-end") { NativeCore.stopPreparing() }
+        thread(name = "preparation-end") { preparer.stop() }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) = stop()
@@ -83,13 +110,18 @@ class PreparationService : Service() {
         private const val EXTRA_REQUEST = "request"
         private const val EXTRA_PHONE = "phone"
 
+        internal var preparer: Preparer = NativePreparer
+
+        internal fun orderFor(context: Context, name: String, request: String, phone: String): Intent =
+            Intent(context, PreparationService::class.java)
+                .putExtra(EXTRA_NAME, name)
+                .putExtra(EXTRA_REQUEST, request)
+                .putExtra(EXTRA_PHONE, phone)
+
         fun start(context: Context, launch: SessionLaunch, phone: Phone) {
             if (context.getSystemService(PowerManager::class.java).isPowerSaveMode) return
-            val intent = Intent(context, PreparationService::class.java)
-                .putExtra(EXTRA_NAME, launch.name)
-                .putExtra(EXTRA_REQUEST, json.encodeToString(launch.request.copy(epic = null)))
-                .putExtra(EXTRA_PHONE, json.encodeToString(phone))
-            context.startForegroundService(intent)
+            val request = json.encodeToString(launch.request.copy(epic = null))
+            context.startForegroundService(orderFor(context, launch.name, request, json.encodeToString(phone)))
         }
 
         internal fun notificationOf(context: Context, name: String, progress: Preparation?): Notification {
