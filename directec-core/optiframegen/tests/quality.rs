@@ -5,9 +5,10 @@ mod bench;
 
 use ash::vk;
 use bench::{
-    bytes, hash, keep_picture, landscape, Color, Exchange, Gpu, FORMAT, IDLE, ONE_AT_A_TIME,
+    bytes, follow_lumas, followed, hash, keep_picture, landscape, Color, Exchange, Gpu, FORMAT,
+    IDLE, ONE_AT_A_TIME,
 };
-use directec_optiframegen::{Generator, Setup, INPUT, OUTPUT};
+use directec_optiframegen::{Generator, Setup, Turn, INPUT, OUTPUT};
 
 const WIDTH: usize = 640;
 const HEIGHT: usize = 360;
@@ -79,27 +80,45 @@ fn likeness(one: &[u8], other: &[u8], within: impl Fn(f32, f32) -> bool) -> f64 
 }
 
 fn generate(gpu: &Gpu, before: &[u8], after: &[u8], times: &[f32]) -> Vec<Vec<u8>> {
+    generate_after(gpu, &[before, after], times)
+}
+
+fn generate_after(gpu: &Gpu, images: &[&[u8]], times: &[f32]) -> Vec<Vec<u8>> {
+    let way = followed(SIZE);
     let usage = vk::ImageUsageFlags::TRANSFER_DST | INPUT;
-    let inputs = [gpu.image(SIZE, usage), gpu.image(SIZE, usage)];
+    let inputs: Vec<_> = images.iter().map(|_| gpu.image(SIZE, usage)).collect();
     let outputs: Vec<_> = (times.iter())
         .map(|_| gpu.image(SIZE, vk::ImageUsageFlags::TRANSFER_SRC | OUTPUT))
         .collect();
     let exchange = Exchange::new(gpu, bytes(SIZE));
-    let images = |list: &[(vk::Image, _)]| list.iter().map(|&(image, _)| image).collect();
-    let (all_inputs, all_outputs): (Vec<_>, Vec<_>) = (images(&inputs), images(&outputs));
+    let handles = |list: &[(vk::Image, _)]| list.iter().map(|&(image, _)| image).collect();
+    let (all_inputs, all_outputs): (Vec<_>, Vec<_>) = (handles(&inputs), handles(&outputs));
     let setup = Setup {
         format: FORMAT,
         size: SIZE,
         inputs: &all_inputs,
         outputs: &all_outputs,
         idle: IDLE,
+        followed: &[way],
+        turns: images.len(),
     };
     let mut generator = unsafe { Generator::new(&gpu.device, gpu.memory, &setup) }.unwrap();
-    for (index, pixels) in [before, after].into_iter().enumerate() {
+    let mut lumas: Vec<Vec<u8>> = Vec::new();
+    for (index, pixels) in images.iter().enumerate() {
         exchange.upload(inputs[index].0, SIZE, pixels);
         let wanted: Vec<_> = times.iter().copied().enumerate().collect();
-        assert_eq!(generator.is_ready(), index == 1);
-        gpu.run(|commands| unsafe { generator.record(commands, index, &wanted) });
+        assert_eq!(generator.is_ready(), index > 0);
+        let motions = match lumas.as_slice() {
+            [.., before, last] => Some(follow_lumas(way.size, before, last)),
+            _ => None,
+        };
+        let turn = Turn {
+            index,
+            follow: (images.len() > 2).then_some(0),
+            motions: motions.as_deref(),
+        };
+        gpu.run(|commands| unsafe { generator.record(commands, index, &wanted, &turn) });
+        lumas.push(unsafe { generator.luma(0, index).read() });
     }
     let results = (outputs.iter())
         .map(|&(image, _)| exchange.download(image, SIZE))
@@ -111,9 +130,13 @@ fn generate(gpu: &Gpu, before: &[u8], after: &[u8], times: &[f32]) -> Vec<Vec<u8
     results
 }
 
-fn measure(gpu: &Gpu, name: &str, scene: Scene, time: f32) -> (f64, f64) {
+fn measure(gpu: &Gpu, name: &str, scene: Scene, time: f32, has_npu: bool) -> (f64, f64) {
     let (before, after, right) = (draw(scene, 0.0), draw(scene, 1.0), draw(scene, time));
-    let made = generate(gpu, &before, &after, &[time]).remove(0);
+    let earlier = has_npu.then(|| draw(scene, -1.0));
+    let images: Vec<&[u8]> = (earlier.iter().map(Vec::as_slice))
+        .chain([before.as_slice(), &after])
+        .collect();
+    let made = generate_after(gpu, &images, &[time]).remove(0);
     let mixed: Vec<u8> = (before.iter().zip(&after))
         .map(|(&a, &b)| (f32::from(a) * (1.0 - time) + f32::from(b) * time) as u8)
         .collect();
@@ -123,7 +146,7 @@ fn measure(gpu: &Gpu, name: &str, scene: Scene, time: f32) -> (f64, f64) {
     };
     let found = likeness(&made, &right, inside);
     let mix = likeness(&mixed, &right, inside);
-    eprintln!("{name} at {time:.2}: {found:.1} dB, a mix {mix:.1} dB");
+    eprintln!("{name} at {time:.2}: {found:.1} dB, a mix {mix:.1} dB, neural processor: {has_npu}");
     (found, mix)
 }
 
@@ -140,10 +163,15 @@ fn generated_images_look_like_those_of_the_game() {
     ];
     let mut bad = Vec::new();
     for (name, scene, least) in scenes {
-        for time in [0.5, 1.0 / 3.0] {
-            let (found, mix) = measure(&gpu, name, scene, time);
+        for (time, has_npu) in [
+            (0.5, false),
+            (1.0 / 3.0, false),
+            (0.5, true),
+            (1.0 / 3.0, true),
+        ] {
+            let (found, mix) = measure(&gpu, name, scene, time, has_npu);
             if found < least || found < mix + 6.0 {
-                bad.push((name, time, found, mix));
+                bad.push((name, time, has_npu, found, mix));
             }
         }
     }

@@ -4,13 +4,25 @@
 mod bench;
 
 use ash::vk;
-use bench::{bytes, landscape, Exchange, Gpu, FORMAT, IDLE, ONE_AT_A_TIME};
-use directec_optiframegen::{Generator, Setup, INPUT, OUTPUT};
+use bench::{bytes, followed, landscape, Exchange, Gpu, FORMAT, IDLE, ONE_AT_A_TIME};
+use directec_optiframegen::{Generator, Motion, Setup, Turn, INPUT, OUTPUT};
 use std::time::Instant;
 
 const TURNS: usize = 60;
 
-fn measure(gpu: &Gpu, size: vk::Extent2D, wanted: usize) -> f64 {
+fn measure(gpu: &Gpu, size: vk::Extent2D, wanted: usize, has_npu: bool) -> f64 {
+    let way = followed(size);
+    let small = way.size;
+    let motion = Motion {
+        x: -9.0 * small.width as f32 / size.width as f32,
+        ..Default::default()
+    };
+    let motions = vec![motion; small.blocks().texels()];
+    let with = Turn {
+        index: 0,
+        follow: has_npu.then_some(0),
+        motions: has_npu.then_some(&motions),
+    };
     let usage = vk::ImageUsageFlags::TRANSFER_DST | INPUT;
     let inputs = [0; 2].map(|_| gpu.image(size, usage));
     let outputs: Vec<_> = (0..wanted.max(1))
@@ -34,6 +46,8 @@ fn measure(gpu: &Gpu, size: vk::Extent2D, wanted: usize) -> f64 {
         inputs: &inputs.map(|(image, _)| image),
         outputs: &outputs.iter().map(|&(image, _)| image).collect::<Vec<_>>(),
         idle: IDLE,
+        followed: &[way],
+        turns: 1,
     };
     let mut generator = unsafe { Generator::new(&gpu.device, gpu.memory, &setup) }.unwrap();
     let plan: Vec<_> = (0..wanted)
@@ -44,7 +58,7 @@ fn measure(gpu: &Gpu, size: vk::Extent2D, wanted: usize) -> f64 {
         let start = Instant::now();
         gpu.run(|commands| {
             for turn in 0..TURNS {
-                unsafe { generator.record(commands, turn % 2, &plan) };
+                unsafe { generator.record(commands, turn % 2, &plan, &with) };
             }
         });
         least = least.min(start.elapsed().as_secs_f64() * 1000.0 / TURNS as f64);
@@ -65,9 +79,11 @@ fn the_time_of_the_images() {
     let Some(gpu) = Gpu::new() else { return };
     for (width, height) in [(1280, 720), (1920, 1080)] {
         let size = vk::Extent2D { width, height };
-        for wanted in [0, 1, 2, 5] {
-            let found = measure(&gpu, size, wanted);
-            eprintln!("{width}x{height}, {wanted} drawn: {found:.2} ms");
+        for wanted in [0, 1, 2] {
+            let [alone, helped] = [false, true].map(|has| measure(&gpu, size, wanted, has));
+            eprintln!(
+                "{width}x{height}, {wanted} drawn: {alone:.2} ms, {helped:.2} ms with a neural processor"
+            );
         }
     }
 }

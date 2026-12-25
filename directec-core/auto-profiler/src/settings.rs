@@ -81,26 +81,40 @@ pub enum AudioBackend {
 #[serde(rename_all = "kebab-case")]
 pub enum FrameGen {
     Off,
-    Adaptive,
+    #[serde(alias = "adaptive")]
     X2,
+    #[serde(alias = "x4")]
     X3,
-    X4,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Upscaler {
-    Off,
-    Spatial,
+pub enum FramePreset {
+    Eco,
+    Balanced,
+    Sharp,
+}
+
+impl FramePreset {
+    pub fn flow(self) -> u32 {
+        match self {
+            Self::Eco => 20,
+            Self::Balanced => 60,
+            Self::Sharp => 80,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Dlss {
     Off,
+    Sgsr2,
     Fsr31,
     Fsr4,
 }
+
+pub(crate) const RETIRED: [&str; 3] = ["render_scale", "sharpness", "upscaler"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -139,10 +153,8 @@ pub struct Settings {
     pub hdr: bool,
 
     pub frame_gen: FrameGen,
-    pub upscaler: Upscaler,
+    pub frame_preset: FramePreset,
     pub dlss: Dlss,
-    pub render_scale: u32,
-    pub sharpness: u32,
 
     pub audio: AudioBackend,
     pub audio_buffer_ms: u32,
@@ -172,7 +184,7 @@ impl Settings {
         self.translation_env.clear();
         self.gpu_turbo = false;
         self.frame_gen = usual.frame_gen;
-        self.upscaler = usual.upscaler;
+        self.frame_preset = usual.frame_preset;
         self.dlss = usual.dlss;
         for component in [
             &mut self.wine,
@@ -202,8 +214,8 @@ impl Default for Settings {
         Self {
             power_mode: PowerMode::Balanced,
             fps_cap: 0,
-            width: 0,
-            height: 0,
+            width: 1280,
+            height: 720,
             translator32: Translator::Auto,
             translator64: Translator::Auto,
             translation_preset: TranslationPreset::Stable,
@@ -230,10 +242,8 @@ impl Default for Settings {
             resource_type: ResourceType::Auto,
             hdr: false,
             frame_gen: FrameGen::Off,
-            upscaler: Upscaler::Off,
+            frame_preset: FramePreset::Balanced,
             dlss: Dlss::Off,
-            render_scale: 100,
-            sharpness: 30,
             audio: AudioBackend::Auto,
             audio_buffer_ms: 0,
             media_codecs: true,
@@ -256,8 +266,6 @@ impl Default for Settings {
 
 impl Settings {
     pub fn sanitised(mut self) -> Self {
-        self.render_scale = self.render_scale.clamp(33, 200);
-        self.sharpness = self.sharpness.min(100);
         self.audio_buffer_ms = self.audio_buffer_ms.min(500);
         self.fps_cap = self.fps_cap.min(480);
         self.width = self.width.min(7680);

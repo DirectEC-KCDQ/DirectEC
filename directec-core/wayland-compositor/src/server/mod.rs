@@ -69,7 +69,7 @@ pub struct FrameRate {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Finishing {
     pub images: u32,
-    pub sharpness: Option<u32>,
+    pub flow: u32,
 }
 
 pub trait Presenter: 'static {

@@ -36,6 +36,7 @@ fn open() -> Result<Driver, String> {
 
 #[cfg(target_os = "android")]
 fn open() -> Result<Driver, String> {
+    crate::caches::tell_the_driver();
     match std::env::var("DIRECTEC_ICD") {
         Ok(path) if path != "system" => android::open(&path),
         _ => android::open("/system/lib64/libvulkan.so"),

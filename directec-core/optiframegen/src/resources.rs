@@ -9,6 +9,7 @@ pub struct Resources {
     memory_types: vk::PhysicalDeviceMemoryProperties,
     images: Vec<vk::Image>,
     memory: Vec<vk::DeviceMemory>,
+    buffers: Vec<vk::Buffer>,
     views: Vec<vk::ImageView>,
     framebuffers: Vec<vk::Framebuffer>,
     render_passes: Vec<vk::RenderPass>,
@@ -18,6 +19,14 @@ pub struct Resources {
     sampler: vk::Sampler,
     pool: vk::DescriptorPool,
 }
+
+pub struct Shared {
+    pub buffer: vk::Buffer,
+    pub bytes: *mut u8,
+}
+
+unsafe impl Send for Shared {}
+unsafe impl Sync for Shared {}
 
 #[derive(Clone, Copy)]
 pub struct Target {
@@ -42,6 +51,7 @@ impl Resources {
             memory_types,
             images: Vec::new(),
             memory: Vec::new(),
+            buffers: Vec::new(),
             views: Vec::new(),
             framebuffers: Vec::new(),
             render_passes: Vec::new(),
@@ -123,20 +133,51 @@ impl Resources {
             let image = self.device.create_image(&create, None)?;
             self.images.push(image);
             let needs = self.device.get_image_memory_requirements(image);
-            let kinds = self.memory_types.memory_types_as_slice();
-            let index = (kinds.iter().enumerate())
-                .position(|(index, kind)| {
-                    needs.memory_type_bits & (1 << index) != 0
-                        && (kind.property_flags).contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
-                })
-                .ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
-            let allocate = vk::MemoryAllocateInfo::default()
-                .allocation_size(needs.size)
-                .memory_type_index(index as u32);
-            let memory = self.device.allocate_memory(&allocate, None)?;
-            self.memory.push(memory);
+            let memory = self.allocate(needs, &[vk::MemoryPropertyFlags::DEVICE_LOCAL])?;
             self.device.bind_image_memory(image, memory, 0)?;
             Ok(image)
+        }
+    }
+
+    fn allocate(
+        &mut self,
+        needs: vk::MemoryRequirements,
+        wanted: &[vk::MemoryPropertyFlags],
+    ) -> Result<vk::DeviceMemory> {
+        let kinds = self.memory_types.memory_types_as_slice();
+        let find = |&wanted: &vk::MemoryPropertyFlags| {
+            (kinds.iter().enumerate()).position(|(index, kind)| {
+                needs.memory_type_bits & (1 << index) != 0 && kind.property_flags.contains(wanted)
+            })
+        };
+        let index = (wanted.iter().find_map(find)).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+        let allocate = vk::MemoryAllocateInfo::default()
+            .allocation_size(needs.size)
+            .memory_type_index(index as u32);
+        let memory = unsafe { self.device.allocate_memory(&allocate, None) }?;
+        self.memory.push(memory);
+        Ok(memory)
+    }
+
+    pub fn shared(&mut self, bytes: usize, usage: vk::BufferUsageFlags) -> Result<Shared> {
+        let create = vk::BufferCreateInfo::default()
+            .size(bytes as u64)
+            .usage(usage);
+        let seen = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+        unsafe {
+            let buffer = self.device.create_buffer(&create, None)?;
+            self.buffers.push(buffer);
+            let needs = self.device.get_buffer_memory_requirements(buffer);
+            let quick = seen | vk::MemoryPropertyFlags::HOST_CACHED;
+            let memory = self.allocate(needs, &[quick, seen])?;
+            self.device.bind_buffer_memory(buffer, memory, 0)?;
+            let flags = vk::MemoryMapFlags::empty();
+            let bytes = (self.device).map_memory(memory, 0, vk::WHOLE_SIZE, flags)?;
+            std::ptr::write_bytes(bytes.cast::<u8>(), 0, needs.size as usize);
+            Ok(Shared {
+                buffer,
+                bytes: bytes.cast(),
+            })
         }
     }
 
@@ -327,6 +368,63 @@ impl Resources {
         unsafe { self.turn(commands, image, barrier, before, after) }
     }
 
+    pub unsafe fn hand_over(
+        &self,
+        commands: vk::CommandBuffer,
+        image: vk::Image,
+        size: vk::Extent2D,
+        buffer: vk::Buffer,
+    ) {
+        let read = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+        let (from, transfer) = (
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            vk::PipelineStageFlags::TRANSFER,
+        );
+        let barrier = vk::ImageMemoryBarrier::default()
+            .old_layout(read)
+            .new_layout(from)
+            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+            .dst_access_mask(vk::AccessFlags::TRANSFER_READ);
+        let output = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT;
+        let seen = [vk::MemoryBarrier::default()
+            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .dst_access_mask(vk::AccessFlags::HOST_READ)];
+        let (host, none) = (vk::PipelineStageFlags::HOST, vk::DependencyFlags::empty());
+        unsafe {
+            self.turn(commands, image, barrier, output, transfer);
+            (self.device).cmd_copy_image_to_buffer(commands, image, from, buffer, &[whole(size)]);
+            (self.device).cmd_pipeline_barrier(commands, transfer, host, none, &seen, &[], &[]);
+        }
+    }
+
+    pub unsafe fn receive(
+        &self,
+        commands: vk::CommandBuffer,
+        image: vk::Image,
+        size: vk::Extent2D,
+        buffer: vk::Buffer,
+    ) {
+        let (to, transfer) = (
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            vk::PipelineStageFlags::TRANSFER,
+        );
+        let shader = vk::PipelineStageFlags::FRAGMENT_SHADER;
+        let written = vk::AccessFlags::TRANSFER_WRITE;
+        let before = vk::ImageMemoryBarrier::default()
+            .new_layout(to)
+            .dst_access_mask(written);
+        let after = vk::ImageMemoryBarrier::default()
+            .old_layout(to)
+            .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .src_access_mask(written)
+            .dst_access_mask(vk::AccessFlags::SHADER_READ);
+        unsafe {
+            self.turn(commands, image, before, shader, transfer);
+            (self.device).cmd_copy_buffer_to_image(commands, buffer, image, to, &[whole(size)]);
+            self.turn(commands, image, after, transfer, shader);
+        }
+    }
+
     unsafe fn turn(
         &self,
         commands: vk::CommandBuffer,
@@ -388,6 +486,16 @@ impl Resources {
     }
 }
 
+fn whole(size: vk::Extent2D) -> vk::BufferImageCopy {
+    vk::BufferImageCopy::default()
+        .image_subresource(vk::ImageSubresourceLayers {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            layer_count: 1,
+            ..Default::default()
+        })
+        .image_extent(size.into())
+}
+
 const WHOLE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
     aspect_mask: vk::ImageAspectFlags::COLOR,
     base_mip_level: 0,
@@ -414,6 +522,9 @@ impl Drop for Resources {
             }
             for &image in &self.images {
                 device.destroy_image(image, None);
+            }
+            for &buffer in &self.buffers {
+                device.destroy_buffer(buffer, None);
             }
             for &memory in &self.memory {
                 device.free_memory(memory, None);

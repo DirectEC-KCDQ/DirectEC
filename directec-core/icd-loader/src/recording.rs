@@ -11,11 +11,8 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::LazyLock;
 
-static FOLDER: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
-    std::env::var_os("DIRECTEC_SHADERS")
-        .filter(|folder| !folder.is_empty())
-        .map(PathBuf::from)
-});
+static FOLDER: LazyLock<Option<PathBuf>> =
+    LazyLock::new(|| crate::caches::folder("DIRECTEC_SHADERS", "shaders"));
 
 pub fn is_wanted() -> bool {
     FOLDER.is_some()

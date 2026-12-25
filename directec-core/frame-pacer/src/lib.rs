@@ -94,8 +94,6 @@ pub struct Pacer {
     next_frame_id: u64,
     last_ready: Option<Nanos>,
     last_present_at: Option<Nanos>,
-    due: Option<f64>,
-    lag: f64,
     pending: Vec<Pending>,
     interval: Ewma,
     work: Ewma,
@@ -111,13 +109,7 @@ impl Pacer {
     const SLOW_VOTES: u32 = 12;
     const FAST_VOTES: u32 = 90;
     const MAX_PATIENCE: u32 = 64 * Self::FAST_VOTES;
-    const CATCH_UP: f64 = 0.20;
-    const LATE: f64 = 0.25;
-    const IN_TIME: f64 = 0.002;
-    const SAME: f64 = 0.1;
     const STALL_INTERVALS: f64 = 6.0;
-    const SLOWEST: f64 = 100e6;
-    const HITCH: f64 = 3.0;
     const MAX_DIVISOR: u32 = 8;
 
     pub fn new(config: PacerConfig) -> Self {
@@ -130,8 +122,6 @@ impl Pacer {
             next_frame_id: 1,
             last_ready: None,
             last_present_at: None,
-            due: None,
-            lag: 0.0,
             pending: Vec::with_capacity(8),
             interval: Ewma::default(),
             work: Ewma::default(),
@@ -262,64 +252,6 @@ impl Pacer {
             .collect()
     }
 
-    pub fn is_ahead(&self) -> bool {
-        self.interval.samples >= Self::SLOW_VOTES && self.interval.mean < 0.98 * self.step()
-    }
-
-    pub fn pass(&mut self, ready: Nanos) {
-        self.observe(ready);
-        self.last_present_at = None;
-        self.due = None;
-    }
-
-    fn step(&self) -> f64 {
-        self.period * f64::from(self.base_divisor())
-    }
-
-    pub fn plan_flowing(&mut self, ready: Nanos, most: u32) -> Vec<Between> {
-        self.observe(ready);
-        let step = self.step();
-        let interval = self.interval.mean.max(step);
-        let drawn = ready + self.lag as Nanos;
-        let earliest = self.vsync_after(drawn);
-        let margin = self.period * 0.5 + (self.interval.deviation * 1.5).min(interval * 0.5);
-        let wanted = drawn as f64 + margin;
-        let known = (self.due.zip(self.last_present_at))
-            .filter(|(due, _)| (wanted - due).abs() < interval * 2.0);
-        let Some((due, last)) = known else {
-            self.due = Some(wanted + interval);
-            let present_at = self.after_last(self.snap(wanted + interval).max(earliest));
-            return vec![Between {
-                plan: self.register(present_at),
-                time: 1.0,
-            }];
-        };
-        let next = due + interval + Self::CATCH_UP * (wanted - due);
-        self.due = Some(next);
-        let share = |moment: Nanos| (moment as f64 - due) / (next - due);
-        let same = Self::SAME * step / (next - due);
-        let mut moments: Vec<(Nanos, f64)> = Vec::new();
-        let mut moment = self.snap(last as f64 + step).max(earliest);
-        while share(moment) <= 1.0 + same {
-            if share(moment) > 0.0 {
-                moments.push((moment, share(moment)));
-            }
-            moment = self.snap(moment as f64 + step);
-        }
-        if moments.is_empty() {
-            moments.push((self.after_last(self.snap(next).max(earliest)), 1.0));
-        }
-        let count = moments.len();
-        let kept = count.min(most.max(1) as usize);
-        (1..=kept)
-            .map(|index| moments[index * count / kept - 1])
-            .map(|(moment, time)| Between {
-                plan: self.register(moment),
-                time: if time > 1.0 - same { 1.0 } else { time as f32 },
-            })
-            .collect()
-    }
-
     fn after_last(&self, moment: Nanos) -> Nanos {
         match self.last_present_at {
             Some(last) if (moment - last) as f64 <= self.period * 0.5 => {
@@ -373,11 +305,6 @@ impl Pacer {
         self.stats.presented += 1;
 
         let error = (actual - planned) as f64;
-        self.lag = if error > self.period * 0.5 {
-            (self.lag + Self::LATE * error).min(self.interval.mean.max(self.period) * 2.0)
-        } else {
-            (self.lag - Self::IN_TIME * self.period).max(0.0)
-        };
         if error > self.period * 0.5 {
             self.stats.late += 1;
             if let Some(last) = self.last_present_at {
@@ -397,13 +324,7 @@ impl Pacer {
         if interval <= 0.0 {
             return;
         }
-        let longest = if self.due.is_none() {
-            self.period * f64::from(self.divisor) * Self::STALL_INTERVALS
-        } else if self.interval.samples == 0 {
-            Self::SLOWEST
-        } else {
-            Self::SLOWEST.min(self.interval.mean * Self::HITCH)
-        };
+        let longest = self.period * f64::from(self.divisor) * Self::STALL_INTERVALS;
         if interval > longest {
             self.stats.resyncs += 1;
             self.last_present_at = None;

@@ -15,7 +15,6 @@ use directec_cores::nano;
 use directec_shader_engine::{Object, Pipelines as PipelineKind};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr};
-use std::path::Path;
 use std::ptr;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 use std::time::Instant;
@@ -123,15 +122,13 @@ impl Pipelines {
         physical: vk::PhysicalDevice,
         device: &ash::Device,
     ) -> Option<Self> {
-        let directory = std::env::var_os("DIRECTEC_PIPELINE_CACHE")?;
-        if directory.is_empty()
-            || KEEPS_SHADERS.contains(&driver_properties(instance, physical).driver_id)
-        {
+        let directory = crate::caches::folder("DIRECTEC_PIPELINE_CACHE", "gpu/pipelines")?;
+        if KEEPS_SHADERS.contains(&driver_properties(instance, physical).driver_id) {
             return None;
         }
         let properties = unsafe { instance.raw.get_physical_device_properties(physical) };
         let program = std::fs::read_to_string("/proc/self/comm").unwrap_or_default();
-        let mut store = Store::new(Path::new(&directory), &program, &properties)
+        let mut store = Store::new(&directory, &program, &properties)
             .inspect_err(|error| eprintln!("directec-vulkan: shaders not kept: {error}"))
             .ok()?;
         let create = |content: &[u8]| {

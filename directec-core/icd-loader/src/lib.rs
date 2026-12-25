@@ -8,6 +8,8 @@ pub mod memory;
 pub mod pipelines;
 
 #[cfg(unix)]
+mod caches;
+#[cfg(unix)]
 mod calls;
 #[cfg(unix)]
 mod driver;
@@ -15,6 +17,8 @@ mod driver;
 mod entry;
 #[cfg(unix)]
 mod finishing;
+#[cfg(unix)]
+mod follower;
 #[cfg(unix)]
 mod link;
 #[cfg(unix)]

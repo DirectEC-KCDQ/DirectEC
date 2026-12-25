@@ -83,12 +83,13 @@
     </event>
     <event name="finishing" since="3">
       <description summary="the player changed what is added to the images">
-        Replaces the choice the program was started with, for the next chain of images.
+        Replaces the choice the program was started with: at once for how images are
+        followed, for the next chain of images for how many are displayed.
       </description>
       <arg name="images" type="uint"
-        summary="displayed for each one of the game, 1 to 4, or 0 for as many as the screen shows"/>
-      <arg name="sharpness" type="int"
-        summary="of images enlarged to the screen, 0 to 100, or -1 to leave their size"/>
+        summary="displayed for each one of the game, 1 to 3"/>
+      <arg name="flow" type="uint"
+        summary="how finely the images are followed, in percent"/>
     </event>
   </interface>
 </protocol>

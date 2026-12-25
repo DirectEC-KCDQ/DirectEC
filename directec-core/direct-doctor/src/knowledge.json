@@ -216,9 +216,10 @@
      }
     },
     {
-     "label": "Rendu à 75 %",
+     "label": "Résolution 960 × 540",
      "set": {
-      "render_scale": 75
+      "width": 960,
+      "height": 540
      }
     }
    ]
@@ -247,9 +248,10 @@
      }
     },
     {
-     "label": "Rendu à 75 %",
+     "label": "Résolution 960 × 540",
      "set": {
-      "render_scale": 75
+      "width": 960,
+      "height": 540
      }
     }
    ]
@@ -490,9 +492,10 @@
      }
     },
     {
-     "label": "Rendu à 75 %",
+     "label": "Résolution 960 × 540",
      "set": {
-      "render_scale": 75
+      "width": 960,
+      "height": 540
      }
     }
    ]
@@ -755,9 +758,10 @@
    "advice": "Allège le rendu en priorité. Les premières minutes peuvent être plus lentes.",
    "treatments": [
     {
-     "label": "Rendu à 75 %",
+     "label": "Résolution 960 × 540",
      "set": {
-      "render_scale": 75
+      "width": 960,
+      "height": 540
      }
     },
     {
