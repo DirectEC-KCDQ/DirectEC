@@ -152,6 +152,7 @@ data class SteamGame(
     val depots: JsonArray = JsonArray(emptyList()),
     val bytes: Long = 0,
     @SerialName("safe_mode") val safeMode: String? = null,
+    val look: JsonObject? = null,
 )
 
 @Serializable
@@ -171,6 +172,7 @@ data class SteamApp(
     val name: String,
     val folder: String,
     @SerialName("is_installed") val isInstalled: Boolean,
+    @SerialName("is_away") val isAway: Boolean = false,
     val bytes: Long = 0,
     @SerialName("bytes_to_download") val bytesToDownload: Long = 0,
     @SerialName("bytes_downloaded") val bytesDownloaded: Long = 0,
@@ -309,6 +311,7 @@ data class SessionRequest(
     val gpu: String,
     val build: String = "",
     val epic: EpicStart? = null,
+    val games: Map<String, String> = emptyMap(),
 )
 
 @Serializable

@@ -96,6 +96,6 @@ val componentKinds get() = linkedMapOf(
     "gpu-driver" to tr("Pilote graphique"),
     "windows-modules" to tr("Modules Windows"),
     "mono" to tr("Programmes .NET (Mono)"),
-    "upscaler" to tr("Remplaçant du DLSS (OptiScaler)"),
+    "upscaler" to tr("Remplaçant du DLSS"),
     "runtime-libs" to tr("Bibliothèques système"),
 )

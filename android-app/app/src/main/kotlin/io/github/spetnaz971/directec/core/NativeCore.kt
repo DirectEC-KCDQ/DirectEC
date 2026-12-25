@@ -30,9 +30,17 @@ object NativeCore {
 
     external fun limitFrameRate(limit: Int, refresh: Int)
 
-    external fun finishImages(images: Int, sharpness: Int)
+    external fun finishImages(images: Int, flow: Int)
+
+    external fun hasNpu(): Boolean
 
     external fun showMenu(isShown: Boolean)
+
+    external fun prepareGame(request: String, phone: String): String
+
+    external fun preparation(): String
+
+    external fun stopPreparing()
 
     external fun skipShaders()
 

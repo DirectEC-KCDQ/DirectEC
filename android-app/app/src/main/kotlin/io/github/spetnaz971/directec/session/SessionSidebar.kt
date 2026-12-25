@@ -27,6 +27,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,7 +54,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -68,17 +71,18 @@ import io.github.spetnaz971.directec.core.trCore
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Finishing
+import io.github.spetnaz971.directec.data.FramePreset
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudDesign
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.framePresets
 import io.github.spetnaz971.directec.data.generatedImages
 import io.github.spetnaz971.directec.data.hudLines
 import io.github.spetnaz971.directec.data.hudPresets
 import io.github.spetnaz971.directec.data.hudSizes
 import io.github.spetnaz971.directec.data.isTurned
-import io.github.spetnaz971.directec.data.sharpnesses
 import io.github.spetnaz971.directec.ui.ActionButton
 import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Emoji
@@ -102,7 +106,6 @@ data class SidebarState(
     val limits: List<Pair<Int, String>>,
     val limit: Int,
     val coolingLimit: Int?,
-    val heldRate: Int? = null,
     val deliversShaders: Boolean,
     val findings: List<Finding>,
     val controls: Controls = Controls(),
@@ -112,6 +115,7 @@ data class SidebarState(
     val keyboard: KeyboardLayout = KeyboardLayout.French,
     val awaited: Int? = null,
     val finishing: Finishing = Finishing(),
+    val hasNpu: Boolean = true,
     val step: Step? = null,
 )
 
@@ -133,7 +137,7 @@ internal enum class Part(private val french: String) {
     Rumble("Vibrations"),
     Keyboard("Clavier"),
     Smoothness("Fluidité"),
-    Images("Opti'FrameGen et agrandissement"),
+    Images("Opti'FrameGen"),
     Debug("Direct Debug"),
     Tasks("Gestionnaire de processus"),
     Hud("HUD"),
@@ -273,21 +277,17 @@ private fun Bar(state: SidebarState, actions: SessionActions, width: Dp) {
 @Composable
 private fun PerformancePage(state: SidebarState, actions: SessionActions) {
     Section(actions.layout, Part.Smoothness) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Figure("%.0f".format(Texts.locale, state.smoothness.fps), tr("images/s"))
-            Figure("%.0f".format(Texts.locale, state.smoothness.onePercentLow), tr("1 % les plus lentes"))
-            Figure("%.1f ms".format(Texts.locale, state.smoothness.worstMs), tr("pire image"))
-        }
         Heading(tr("Images par seconde"))
         Choice(state.limits, state.limit, actions.limitFrameRate)
         Help(tr("Mémorisé pour ce jeu."))
-        if (state.heldRate != null) {
-            Text(tr("Écran limité à {0} Hz par le téléphone. À régler dans son espace de jeu.", state.heldRate), color = MaterialTheme.colorScheme.primary)
-        }
         SwitchRow(
             tr("Vitesse stable"), state.hud.steadiesSpeed,
             { actions.changeHud(state.hud.copy(steadiesSpeed = it)) },
-            tr("Ajuste progressivement la limite d'images selon la chauffe. Sous 45 images par seconde, Opti'FrameGen compense."),
+            if (state.hasNpu) {
+                tr("Ajuste progressivement la limite d'images selon la chauffe. Sous 45 images par seconde, Opti'FrameGen compense.")
+            } else {
+                tr("Ajuste progressivement la limite d'images selon la chauffe.")
+            },
         )
         state.step?.let { Text(stepLine(it), color = MaterialTheme.colorScheme.primary) }
         BatteryAdvice(state.readings, actions.openBatterySettings)
@@ -300,7 +300,7 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
             Text(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit), color = MaterialTheme.colorScheme.primary)
         }
     }
-    Section(actions.layout, Part.Images) { ImagesPanel(state.finishing, actions.finishImages) }
+    Section(actions.layout, Part.Images) { ImagesPanel(state.finishing, state.hasNpu, actions.finishImages) }
     if (state.findings.isNotEmpty()) {
         Section(actions.layout, Part.Debug) {
             for (finding in state.findings) {
@@ -325,19 +325,27 @@ private fun BatteryAdvice(readings: Readings, openSettings: () -> Unit) {
 }
 
 @Composable
-private fun ImagesPanel(finishing: Finishing, change: (Finishing) -> Unit) {
-    Heading("Opti'FrameGen")
-    Choice(generatedImages, finishing.images, { change(finishing.copy(images = it)) })
-    SwitchRow(
-        tr("Agrandissement net"), finishing.isEnlarged,
-        { change(finishing.copy(isEnlarged = it)) },
-        tr("Affine les contours de l'image agrandie."),
+private fun LoadedRow(label: String, value: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, Modifier.weight(1f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+}
+
+@Composable
+private fun ImagesPanel(finishing: Finishing, hasNpu: Boolean, change: (Finishing) -> Unit) {
+    val images = finishing.images.takeIf { hasNpu } ?: 1
+    Choice(generatedImages, images, { change(finishing.copy(images = it)) }, isEnabled = { hasNpu || it == 1 })
+    if (!hasNpu) Text(tr("Ce téléphone n'a pas de NPU compatible."), color = MaterialTheme.colorScheme.primary)
+    Text(tr("Préréglage"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Choice(framePresets, finishing.preset, { change(finishing.copy(preset = it)) })
+    HorizontalDivider()
+    if (hasNpu) LoadedRow(tr("Flux optique"), tr("{0} %", finishing.preset.flow))
+    Help(
+        when (finishing.preset) {
+            FramePreset.Eco -> tr("Le plus économe : modèle choisi selon le SoC.")
+            FramePreset.Balanced -> tr("Recommandé.")
+            FramePreset.Sharp -> tr("Suivi plus fin, moins d'images fantômes.")
+        },
     )
-    if (finishing.isEnlarged) {
-        Heading(tr("Netteté"))
-        Choice(sharpnesses, finishing.sharpness, { change(finishing.copy(sharpness = it)) })
-    }
-    Help(tr("Conservé pour ce jeu. L'image peut se figer un instant."))
 }
 
 @Composable
@@ -396,12 +404,6 @@ private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): Strin
         known.size == 1 -> tr("Actuellement : {0}", known[0].second)
         else -> known.joinToString("  ·  ") { (name, value) -> "$name $value" }
     }
-}
-
-@Composable
-private fun Figure(value: String, label: String) = Column {
-    Text(value, style = MaterialTheme.typography.headlineMedium)
-    Help(label)
 }
 
 @Composable

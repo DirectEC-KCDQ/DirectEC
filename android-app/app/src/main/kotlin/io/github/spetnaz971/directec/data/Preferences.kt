@@ -76,6 +76,8 @@ data class Options(
     val timbre: Timbre = Timbre.Prism,
     val steamSpeed: SteamSpeed = SteamSpeed.Automatic,
     val bigPictureLines: Int = 0,
+    val usesSteamClient: Boolean = false,
+    val lastPlace: String? = null,
     val announcesAchievements: Boolean = true,
     val staysCurrent: Boolean = true,
     val warnsOfProblems: Boolean = true,
@@ -113,6 +115,8 @@ class Preferences(context: Context) {
             putString("timbre", options.timbre.name)
             putString("steam-speed", options.steamSpeed.name)
             putInt("big-picture-lines", options.bigPictureLines)
+            putBoolean("big-picture-client", options.usesSteamClient)
+            putString("last-place", options.lastPlace)
             putBoolean("achievements", options.announcesAchievements)
             putBoolean("automatic-updates", options.staysCurrent)
             putBoolean("problem-alerts", options.warnsOfProblems)
@@ -141,6 +145,8 @@ class Preferences(context: Context) {
             playsDownloadSound = store.getBoolean("download-sound", default.playsDownloadSound),
             timbre = Timbre.entries.find { it.name == store.getString("timbre", null) } ?: default.timbre,
             bigPictureLines = store.getInt("big-picture-lines", default.bigPictureLines),
+            lastPlace = store.getString("last-place", null),
+            usesSteamClient = store.getBoolean("big-picture-client", default.usesSteamClient),
             steamSpeed = SteamSpeed.entries.find { it.name == store.getString("steam-speed", null) } ?: default.steamSpeed,
             announcesAchievements = store.getBoolean("achievements", default.announcesAchievements),
             staysCurrent = store.getBoolean("automatic-updates", default.staysCurrent),

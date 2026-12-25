@@ -682,6 +682,7 @@ fun <T> Choice(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     isNew: (T) -> Boolean = { false },
+    isEnabled: (T) -> Boolean = { true },
 ) {
     val scroll = rememberScrollState()
     var chosen by remember { mutableStateOf<IntRange?>(null) }
@@ -708,7 +709,7 @@ fun <T> Choice(
                 val start = it.positionInParent().x.roundToInt()
                 if (isSelected) chosen = start..start + it.size.width
             }
-            Chip(label, isSelected, { onSelect(value) }, isNew(value), place)
+            Chip(label, isSelected, { onSelect(value) }, isNew(value), isEnabled(value), place)
         }
     }
 }
@@ -779,16 +780,20 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
 private val cyrillicLetters = '\u0400'..'\u045F'
 
 @Composable
-private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew: Boolean, modifier: Modifier) {
+private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew: Boolean, isEnabled: Boolean, modifier: Modifier) {
     val source = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
     val isFocused by source.collectIsFocusedAsState()
     Surface(
-        modifier.kept(source).height(42.dp).hinted(source, shape).selectable(isSelected, source, null, role = Role.RadioButton, onClick = onClick),
+        modifier.kept(source).height(42.dp).hinted(source, shape).selectable(isSelected, source, null, isEnabled, Role.RadioButton, onClick),
         shape,
         if (isSelected) LocalLight.current.chosen else Color.Transparent,
-        if (isSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        when {
+            isSelected -> colors.onSecondaryContainer
+            isEnabled -> colors.onSurfaceVariant
+            else -> colors.onSurfaceVariant.copy(alpha = 0.38f)
+        },
         border = BorderStroke(2.dp, colors.primary).takeIf { isFocused },
     ) {
         Row(Modifier.padding(horizontal = 15.dp), Arrangement.Center, Alignment.CenterVertically) {

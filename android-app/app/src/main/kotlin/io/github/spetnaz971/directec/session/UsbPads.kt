@@ -52,7 +52,12 @@ internal class XboxMotor(private val write: (ByteArray) -> Unit) : Motor {
     }
 }
 
-class UsbPads(private val context: Context, private val controllers: Controllers, private val listener: PadListener) {
+class UsbPads(
+    private val context: Context,
+    private val controllers: Controllers,
+    private val listener: PadListener,
+    private val asks: Boolean = true,
+) {
     private inner class Held(val device: UsbDevice, private val connection: UsbDeviceConnection, private val link: XboxLink) {
         val id = -device.deviceId
         val motor = XboxMotor { connection.bulkTransfer(link.output, it, it.size, PATIENCE_MS) }
@@ -80,13 +85,13 @@ class UsbPads(private val context: Context, private val controllers: Controllers
             }
         }
 
-        fun close() {
+        fun close(isKept: Boolean) {
             isOpen = false
             keys.stop()
             thread {
                 motor.close()
                 reader.join()
-                connection.releaseInterface(link.place)
+                if (!isKept) connection.releaseInterface(link.place)
                 connection.close()
             }
         }
@@ -111,7 +116,7 @@ class UsbPads(private val context: Context, private val controllers: Controllers
         override fun onReceive(context: Context, intent: Intent) {
             for ((name, pad) in held.filterKeys { it !in usb.deviceList }) {
                 held -= name
-                pad.close()
+                pad.close(isKept = false)
                 controllers.leave(pad.id)
             }
             if (intent.action == ANSWER) pending?.let { device ->
@@ -131,25 +136,34 @@ class UsbPads(private val context: Context, private val controllers: Controllers
         look()
     }
 
-    fun stop() {
+    fun stop(isKept: Boolean = false) {
         if (!isActive) return
         isActive = false
         context.unregisterReceiver(receiver)
         for (pad in held.values) {
-            pad.close()
+            pad.close(isKept)
             controllers.leave(pad.id)
         }
         held.clear()
     }
 
     fun look() {
-        if (!isActive || !isWanted) return
+        if (!isActive) return
+        val known = knownModels()
         for ((device, link) in silent()) {
-            if (usb.hasPermission(device)) take(device, link) else if (asked.add(device.deviceName)) main.postDelayed({ ask(device) }, GRACE_MS)
+            val isAllowed = usb.hasPermission(device)
+            val isLeft = device.vendorId to device.productId !in known
+            when {
+                isAllowed && (isWanted || isLeft) -> take(device, link)
+                !isAllowed && isWanted && asks && asked.add(device.deviceName) -> main.postDelayed({ ask(device) }, GRACE_MS)
+            }
         }
     }
 
     val canAsk: Boolean get() = isActive && silent().any { (device) -> !usb.hasPermission(device) }
+
+    val ready: Set<Pair<Int, Int>>
+        get() = if (isActive) silent().filter { (device) -> usb.hasPermission(device) }.map { (device) -> device.vendorId to device.productId }.toSet() else emptySet()
 
     fun askAgain() {
         for ((device) in silent()) ask(device)
@@ -189,9 +203,12 @@ class UsbPads(private val context: Context, private val controllers: Controllers
 
         fun answer(context: Context): Intent = Intent(ANSWER).setPackage(context.packageName)
 
+        private fun knownModels(): Set<Pair<Int, Int>> =
+            InputDevice.getDeviceIds().toList().mapNotNull(InputDevice::getDevice).map { it.vendorId to it.productId }.toSet()
+
         fun revive(context: Context) {
             val usb = context.getSystemService(UsbManager::class.java) ?: return
-            val known = InputDevice.getDeviceIds().toList().mapNotNull(InputDevice::getDevice).map { it.vendorId to it.productId }
+            val known = knownModels()
             for (device in usb.deviceList.values) {
                 val link = XboxLink.of(device) ?: continue
                 if (device.vendorId to device.productId in known || !usb.hasPermission(device)) continue

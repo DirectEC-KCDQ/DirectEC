@@ -339,8 +339,8 @@ class LibraryTest {
     fun `a new component is known to be used`() {
         val game = game("game")
         val with = { key: String, value: String -> game.copy(player = JsonObject(mapOf(key to JsonPrimitive(value)))) }
-        val games = listOf(game, with("dlss", "off"), with("dlss", "fsr4"), with("dxvk", "dxvk-3.2.1"))
-        assertEquals(listOf(games[2]), usersOf(Component("optiscaler-0.9.5", "upscaler", "0.9.5"), games, emptyList()))
+        val games = listOf(game, with("dlss", "sgsr2"), with("dlss", "fsr4"), with("dxvk", "dxvk-3.2.1"))
+        assertEquals(listOf(games[2]), usersOf(Component("fsr-2.4.0", "upscaler", "2.4.0"), games, emptyList()))
         assertEquals(listOf(games[3]), usersOf(Component("dxvk-3.2.1", "dxvk", "3.2.1"), games, emptyList()))
     }
 

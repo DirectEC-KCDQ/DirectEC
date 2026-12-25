@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec.ui
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Uri
@@ -11,6 +12,8 @@ import android.os.Environment
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.spetnaz971.directec.bigpicture.BigPicture
+import io.github.spetnaz971.directec.bigpicture.canShowPages
 import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.AppliedTreatment
 import io.github.spetnaz971.directec.core.Backend
@@ -22,6 +25,7 @@ import io.github.spetnaz971.directec.core.EpicInstall
 import io.github.spetnaz971.directec.core.EpicProduct
 import io.github.spetnaz971.directec.core.EpicStart
 import io.github.spetnaz971.directec.core.Executable
+import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.Installed
@@ -53,14 +57,17 @@ import io.github.spetnaz971.directec.data.Covers
 import io.github.spetnaz971.directec.data.Doctor
 import io.github.spetnaz971.directec.data.FEED
 import io.github.spetnaz971.directec.data.Game
+import io.github.spetnaz971.directec.data.InstallPlace
 import io.github.spetnaz971.directec.data.Library
 import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.Preferences
+import io.github.spetnaz971.directec.data.READING
 import io.github.spetnaz971.directec.data.STEAM_PREFIX
 import io.github.spetnaz971.directec.data.Setup
 import io.github.spetnaz971.directec.data.ShaderLibrary
 import io.github.spetnaz971.directec.data.Shelf
+import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.SteamStore
 import io.github.spetnaz971.directec.data.Storage
@@ -75,6 +82,7 @@ import io.github.spetnaz971.directec.data.copyTree
 import io.github.spetnaz971.directec.data.decodePicture
 import io.github.spetnaz971.directec.data.epicKey
 import io.github.spetnaz971.directec.data.epicPicture
+import io.github.spetnaz971.directec.data.epicRootOn
 import io.github.spetnaz971.directec.data.epicRoots
 import io.github.spetnaz971.directec.data.deliver
 import io.github.spetnaz971.directec.data.describePhone
@@ -86,6 +94,7 @@ import io.github.spetnaz971.directec.data.measureStorage
 import io.github.spetnaz971.directec.data.pathOfTree
 import io.github.spetnaz971.directec.data.readPicture
 import io.github.spetnaz971.directec.data.readableName
+import io.github.spetnaz971.directec.data.placesOf
 import io.github.spetnaz971.directec.data.roomOf
 import io.github.spetnaz971.directec.data.steamKey
 import io.github.spetnaz971.directec.data.valueOf
@@ -208,6 +217,7 @@ class AppModel @JvmOverloads constructor(
     feedSource: String = FEED,
     private val stores: Stores = Stores.of(application),
     private val pictureOfEpic: suspend (String) -> ByteArray = { epicPicture(it) },
+    private val showsPages: (Context) -> Boolean = ::canShowPages,
     decode: (ByteArray) -> Bitmap = ::decodePicture,
 ) : AndroidViewModel(application) {
     private val context get() = getApplication<Application>()
@@ -243,6 +253,9 @@ class AppModel @JvmOverloads constructor(
     val import: StateFlow<Import> = mutableImport.asStateFlow()
 
     val bigPictureCalls = Channel<Unit>(Channel.CONFLATED)
+
+    private var isBigPictureWanted = false
+
     val steam: StateFlow<SteamStatus?> = mutableSteam.asStateFlow()
 
     val steamDownload: StateFlow<Long?> = mutableSteamDownload.asStateFlow()
@@ -260,6 +273,7 @@ class AppModel @JvmOverloads constructor(
             leaveReplaced()
             refreshSteam().join()
             refreshEpic().join()
+            shelf.readAgain()
             shelf.dressAll()
         }
         attempt {
@@ -305,7 +319,10 @@ class AppModel @JvmOverloads constructor(
 
     private fun move(change: (List<Screen>) -> List<Screen>) {
         mutableScreens.update(change)
-        if (Screen.SteamSignIn !in screens.value) signInJob?.cancel()
+        if (Screen.SteamSignIn !in screens.value) {
+            signInJob?.cancel()
+            isBigPictureWanted = false
+        }
     }
 
     fun dismissNotice() {
@@ -430,6 +447,7 @@ class AppModel @JvmOverloads constructor(
             is32Bit = inspection.is32Bit,
             api = inspection.mainApi,
             impossibleAntiCheats = inspection.impossibleAntiCheats,
+            reading = READING,
             isCopied = choice.isCopied,
         )
         library.save(game)
@@ -465,6 +483,7 @@ class AppModel @JvmOverloads constructor(
                 is32Bit = inspection.is32Bit,
                 api = inspection.mainApi,
                 impossibleAntiCheats = inspection.impossibleAntiCheats,
+                reading = READING,
                 isCopied = false,
                 installer = game.installer ?: game.folder.takeIf { game.isCopied },
                 isCoverSearched = false,
@@ -520,6 +539,8 @@ class AppModel @JvmOverloads constructor(
     }
 
     fun play(game: Game, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
+        val isThere = withContext(Dispatchers.IO) { File(game.folder).exists() }
+        if (!isThere && steam.value?.apps.orEmpty().any { it.app.id == game.steamApp && it.app.isAway }) throw CoreException(Failure("disk-away"))
         if (game.isFromSteam) prepareSteam()
         game.ownEpic?.let { epicAccount.prepare(it.game) }
         launch(SessionLaunch(game.id, game.name, sessionOf(game), preferences.options.value)) {
@@ -597,6 +618,7 @@ class AppModel @JvmOverloads constructor(
             former?.cancelAndJoin()
             if (account == null) steamAccount.signIn() else steamAccount.signIn(account, password)
             signInJob = null
+            if (isBigPictureWanted) bigPictureCalls.trySend(Unit)
             if (screens.value.last() == Screen.SteamSignIn) back()
             refreshSteamGames()
         }
@@ -604,7 +626,10 @@ class AppModel @JvmOverloads constructor(
 
     fun confirmSteam(guard: SignInGuard, code: String) = attempt(tr("Connexion impossible")) { steamAccount.confirm(guard, code) }
 
-    fun leaveSteam() = attempt { steamAccount.leave() }
+    fun leaveSteam() = attempt {
+        BigPicture.forget(context)
+        steamAccount.leave()
+    }
 
     fun playSafely(game: Game, isSafe: Boolean) {
         change(game, mapOf("steam_safe_mode" to JsonPrimitive(isSafe)))
@@ -619,7 +644,17 @@ class AppModel @JvmOverloads constructor(
 
     fun refreshSteamGames() = attempt(tr("Bibliothèque non actualisée")) { steamAccount.refresh(Texts.language) }
 
-    fun download(game: SteamGame, isRepair: Boolean = false) = downloads.start(Order.SteamFiles(game, isRepair))
+    suspend fun places(): List<InstallPlace> = placesOf(context)
+
+    fun download(game: SteamGame, isRepair: Boolean = false, on: InstallPlace? = null) {
+        if (on != null) preferences.change { it.copy(lastPlace = on.volume) }
+        downloads.start(Order.SteamFiles(game, isRepair, on?.volume?.let { "$it/Steam" }))
+    }
+
+    fun downloadAsLast(game: SteamGame) = attempt {
+        val last = preferences.options.value.lastPlace
+        download(game, on = places().find { it.volume == last })
+    }
 
     fun abandon(order: Order) = attempt(tr("Suppression incomplète")) {
         downloads.forget(order.key)
@@ -715,6 +750,17 @@ class AppModel @JvmOverloads constructor(
         if (status.isInstalled) bigPictureCalls.trySend(Unit) else open(Screen.Main(Tab.Stores))
     }.let {}
 
+    fun openBigPicture(start: (SessionLaunch) -> Unit, show: () -> Unit) = attempt(tr("Lancement impossible")) {
+        if (preferences.options.value.usesSteamClient || !showsPages(context)) return@attempt openSteam(true, start = start).let {}
+        steamAccount.open()
+        if (steamAccount.state.value is SignIn.In) show() else signInForBigPicture()
+    }
+
+    fun signInForBigPicture() {
+        if (screens.value.last() != Screen.SteamSignIn) open(Screen.SteamSignIn)
+        isBigPictureWanted = true
+    }
+
     fun openSteam(isBigPicture: Boolean, page: String? = null, start: (SessionLaunch) -> Unit) = attempt(tr("Lancement impossible")) {
         val program = mutableSteam.value?.program ?: return@attempt
         val target = buildJsonObject {
@@ -726,7 +772,8 @@ class AppModel @JvmOverloads constructor(
         val options = preferences.options.value
         val choices = buildMap {
             if (options.steamSpeed == SteamSpeed.Extreme) put("power_mode", JsonPrimitive("performance"))
-            if (isBigPicture) put("height", JsonPrimitive(options.bigPictureLines))
+            put("width", JsonPrimitive(0))
+            put("height", JsonPrimitive(if (isBigPicture) options.bigPictureLines else 0))
         }
         startClient(STEAM_CLIENT, STEAM_PREFIX, "Steam", target, program, choices, start)
     }
@@ -745,8 +792,9 @@ class AppModel @JvmOverloads constructor(
 
     fun refreshEpicGames() = attempt(tr("Bibliothèque non actualisée")) { epicAccount.refresh(Texts.language) }
 
-    fun download(game: EpicProduct, installed: EpicInstall? = null, isRepair: Boolean = false) = attempt {
-        val root = installed?.let { File(it.folder).parent } ?: epicRoots(context).first()
+    fun download(game: EpicProduct, installed: EpicInstall? = null, isRepair: Boolean = false, on: InstallPlace? = null) = attempt {
+        if (on != null) preferences.change { it.copy(lastPlace = on.volume) }
+        val root = installed?.let { File(it.folder).parent } ?: on?.volume?.let(::epicRootOn) ?: epicRoots(context).first()
         downloads.start(Order.EpicFiles(game, root, isRepair))
     }
 
@@ -770,7 +818,8 @@ class AppModel @JvmOverloads constructor(
         start: (SessionLaunch) -> Unit,
     ) {
         val settings = core.resolve(core.inspect(program).game, hardware.first { it != null }!!, JsonObject(choices)).settings
-        val request = request(target, settings, prefix, id)
+        val games = library.games.value.filter { it.isFromSteam }.associate { File(it.folder).name to it.fingerprint }
+        val request = request(target, settings, prefix, id).copy(games = games)
         launch(SessionLaunch(id, name, request, preferences.options.value)) { start(it) }
     }
 
@@ -991,6 +1040,9 @@ class AppModel @JvmOverloads constructor(
 
     companion object {
         private const val ASK_DOCTOR = "ask-doctor"
+        private var instance: AppModel? = null
+
+        fun of(application: Application): AppModel = instance ?: AppModel(application).also { instance = it }
 
         fun actionOf(remedy: Remedy?): String? = when (remedy?.type) {
             "change-setting" -> tr("Appliquer")

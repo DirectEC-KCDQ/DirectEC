@@ -148,6 +148,31 @@ class UsbPadsTest {
     }
 
     @Test
+    fun `a controller left by another window of DirectEC is read at once`() {
+        val device = controller("/dev/bus/usb/001/004")
+        shadowOf(usb).addOrUpdateUsbDevice(device, true)
+        pads.start()
+        later(0)
+        assertTrue(seen.isNotEmpty())
+        pads.stop(isKept = true)
+        seen.clear()
+        pads.start()
+        later(0)
+        assertTrue(seen.isNotEmpty())
+        pads.stop()
+    }
+
+    @Test
+    fun `a controller that was not allowed is not asked for without a need`() {
+        shadowOf(usb).addOrUpdateUsbDevice(controller("/dev/bus/usb/001/005"), false)
+        pads.start()
+        later(2_000)
+        assertFalse(isOffered())
+        assertTrue(seen.isEmpty())
+        pads.stop()
+    }
+
+    @Test
     fun `what Android opens shows nothing and tells the session`() {
         val opened = Robolectric.buildActivity(PadActivity::class.java).create().get()
         assertTrue(opened.isFinishing)

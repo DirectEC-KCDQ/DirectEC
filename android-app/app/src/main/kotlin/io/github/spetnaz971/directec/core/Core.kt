@@ -68,8 +68,13 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
     private val files = context.filesDir.path
     private val nativeLibs = context.applicationInfo.nativeLibraryDir
 
+    @Volatile
+    private var isOpen = false
+
     fun open() {
+        if (isOpen) return
         readAnswer(backend.init(files, nativeLibs))
+        isOpen = true
     }
 
     suspend fun request(method: String, body: JsonObject): JsonElement = withContext(Dispatchers.IO) {
@@ -183,7 +188,7 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
     }
 
     suspend fun installSteamGame(
-        job: String, session: StoreSession, game: SteamGame, language: Language, speed: SteamSpeed, isRepair: Boolean,
+        job: String, session: StoreSession, game: SteamGame, language: Language, speed: SteamSpeed, isRepair: Boolean, disk: String?,
     ) {
         request(
             "steam/install",
@@ -193,6 +198,7 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
                 put("game", json.encodeToJsonElement(SteamGame.serializer(), game))
                 put("speed", json.encodeToJsonElement(SteamSpeed.serializer(), speed))
                 put("is_repair", isRepair)
+                disk?.let { put("disk", it) }
             },
         )
     }
@@ -209,6 +215,75 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
 
     suspend fun installSteamClient(job: String) {
         request("steam/client", buildJsonObject { put("job", job) })
+    }
+
+    suspend fun bigPicture(): BigPicturePages = ask("big-picture/status")
+
+    suspend fun downloadBigPicture(job: String) {
+        request("big-picture/download", buildJsonObject { put("job", job) })
+    }
+
+    suspend fun openBigPicture(machine: Machine, session: StoreSession?, country: String, back: String): BigPictureOpening =
+        ask("big-picture/open") {
+            put("machine", json.encodeToJsonElement(Machine.serializer(), machine))
+            session?.let { put("session", json.encodeToJsonElement(StoreSession.serializer(), it)) }
+            put("country", country)
+            put("back", back)
+        }
+
+    fun fileOfBigPicture(address: String): PageFile? {
+        val answer = readAnswer(backend.call("big-picture/place", buildJsonObject { put("address", address) }.toString()))
+        return if (answer is JsonNull) null else json.decodeFromJsonElement(PageFile.serializer(), answer)
+    }
+
+    suspend fun hearBigPicture(messages: List<String>) {
+        withContext(Dispatchers.IO) { readAnswer(backend.call("big-picture/receive", messages.joinToString(",", "[", "]"))) }
+    }
+
+    suspend fun nextOfBigPicture(): PageNews = ask("big-picture/next")
+
+    suspend fun tellBigPicture(news: PhoneNews) {
+        request("big-picture/tell", json.encodeToJsonElement(PhoneNews.serializer(), news).jsonObject)
+    }
+
+    suspend fun holdInBigPicture(slot: Int, buttons: Int, axes: List<Int>) {
+        request(
+            "big-picture/hold",
+            buildJsonObject {
+                put("slot", slot)
+                put("buttons", buttons)
+                put("axes", json.encodeToJsonElement(axes))
+            },
+        )
+    }
+
+    suspend fun tellOfShop(id: Int, name: String, values: JsonArray) {
+        request(
+            "big-picture/view",
+            buildJsonObject {
+                put("id", id)
+                put("name", name)
+                put("values", values)
+            },
+        )
+    }
+
+    suspend fun followInBigPicture(address: String) {
+        request("big-picture/follow", buildJsonObject { put("address", address) })
+    }
+
+    suspend fun cookiesOfBigPicture(): List<PageCookie> = ask("big-picture/cookies")
+
+    suspend fun restBigPicture(isResting: Boolean) {
+        request("big-picture/rest", buildJsonObject { put("is_resting", isResting) })
+    }
+
+    suspend fun hurryBigPicture() {
+        request("big-picture/hurry", buildJsonObject {})
+    }
+
+    suspend fun closeBigPicture() {
+        request("big-picture/close", buildJsonObject {})
     }
 
     suspend fun signInToEpic(code: String): EpicSession =

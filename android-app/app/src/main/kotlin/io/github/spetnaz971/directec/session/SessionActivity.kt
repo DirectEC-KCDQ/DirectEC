@@ -60,7 +60,6 @@ import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.data.coolingModeFor
 import io.github.spetnaz971.directec.data.frameLimits
-import io.github.spetnaz971.directec.data.heldRate
 import io.github.spetnaz971.directec.data.modeFor
 import io.github.spetnaz971.directec.data.refreshRatesOf
 import io.github.spetnaz971.directec.data.vaultOf
@@ -77,6 +76,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -157,6 +157,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
     private var finishing by mutableStateOf(Finishing())
+    private val hasNpu by lazy(NativeCore::hasNpu)
     private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
     private var isPhoneHot by mutableStateOf(false)
@@ -235,6 +236,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun prepareWindow(limit: Int) {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         finishing = Finishing.of(launch.request.settings)
+        if (!hasNpu) finishing = finishing.copy(images = 1)
         limits = frameLimits(refreshRatesOf(display ?: return), limit)
         val mode = choose(limit) ?: return
         refresh = (mode.refreshRate * 1000).roundToInt()
@@ -261,7 +263,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             it.floor = coolLimit
             it.rates = rates
         } ?: HeatGuard(coolLimit, rates)
-        steady = steady?.also { it.rates = rates } ?: SteadySpeed(rates)
+        steady = steady?.also { it.rates = rates } ?: SteadySpeed(rates, canGenerate = hasNpu)
         return mode
     }
 
@@ -392,15 +394,17 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun finishImages(finishing: Finishing) {
-        steady?.release()
-        step = null
+        if (finishing.images != this.finishing.images) {
+            steady?.release()
+            step = null
+        }
         this.finishing = finishing
         applyImages()
     }
 
     private fun applyImages() {
         val images = step?.images ?: finishing.images
-        NativeCore.finishImages(images, if (finishing.isEnlarged) finishing.sharpness else -1)
+        NativeCore.finishImages(images, finishing.preset.flow)
         val (coolLimit, coolMode) = coolingModeFor(display ?: return, mode ?: return, images)
         this.coolMode = coolMode
         guard?.floor = coolLimit
@@ -667,7 +671,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         limits = limits,
         limit = limit,
         coolingLimit = coolingLimit,
-        heldRate = mode?.let { heldRate(it.refreshRate, realRate, limit) }.takeIf { coolingLimit == null && realRate > 0 },
         deliversShaders = launch.request.settings["shader_delivery"]?.jsonPrimitive?.booleanOrNull != false,
         findings = findings,
         controls = controls,
@@ -677,6 +680,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         keyboard = launch.options.keyboard,
         awaited = awaited,
         finishing = finishing,
+        hasNpu = hasNpu,
         step = step,
     )
 
@@ -784,17 +788,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         override fun answer(button: Int) = answerWith(button)
 
         override fun key(keyCode: Int, isDown: Boolean, repeat: Int) {
-            if (keyCode == KeyEvent.KEYCODE_BACK) {
-                if (!isDown) onBackPressedDispatcher.onBackPressed()
-                return
-            }
-            if (isDown && overlay.isInTouchMode) {
-                overlay.requestFocusFromTouch()
-                return
-            }
-            val now = SystemClock.uptimeMillis()
-            val action = if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
-            window.decorView.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, repeat, 0, 0, 0, 0, InputDevice.SOURCE_GAMEPAD))
+            press(overlay, keyCode, isDown, repeat)
         }
     }
 
@@ -805,7 +799,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onStop() {
         super.onStop()
-        if (isListening) usbPads.stop()
+        if (isListening) usbPads.stop(isKept = isFinishing)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -841,9 +835,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (isFinishing) return
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
         val changed = limit.takeIf { it != chosenLimit() }
-        val images = finishing.changesFrom(Finishing.of(launch.request.settings))
+        val chosen = Finishing.of(launch.request.settings)
+        val images = (if (hasNpu) finishing else finishing.copy(images = chosen.images)).changesFrom(chosen)
         val outcome = SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed, images)
         setResult(RESULT_OK, PlayGame.write(outcome))
+        PreparationService.start(this, launch, phoneForWindows(this, launch.options.keyboard))
         finish()
     }
 

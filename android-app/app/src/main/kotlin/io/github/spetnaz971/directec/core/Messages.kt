@@ -13,6 +13,8 @@ fun messageOf(error: Throwable): String = when (error) {
 fun messageOf(failure: Failure): String = when (failure.code) {
     "not-found" -> tr("Fichier introuvable. A-t-il été déplacé ou supprimé ?")
     "permission-denied" -> tr("Accès refusé. Autorise DirectEC à lire ce dossier, ou copie le jeu dans DirectEC.")
+    "file-too-large" -> tr("Ce disque refuse les fichiers de plus de 4 Go. Formate-le en exFAT, puis réessaie.")
+    "disk-away" -> tr("Le disque de ce jeu n'est pas branché. Rebranche-le, puis réessaie.")
     "storage-full" -> tr("Plus assez de place. Libère de l'espace, puis réessaie.")
     "unknown-format" -> tr("Format non reconnu. DirectEC accepte les fichiers .zip, .wcp, .7z, .tar.gz, .tar.xz, .tar.zst, .so, et les installeurs DirectX et Visual C++ de Microsoft.")
     "unsafe-archive" -> tr("Archive refusée : elle essaie d'écrire en dehors de son dossier.")
@@ -47,6 +49,7 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "steam-refused" -> tr("Refusé par Steam. Vérifie que ce jeu appartient à ton compte.")
     "steam-game-missing" -> tr("Ce jeu n'est plus installé. Télécharge-le de nouveau dans Plateformes.")
     "steam-offline-first" -> tr("Hors ligne impossible pour l'instant. Lance d'abord ce jeu une fois avec Internet.")
+    "big-picture-closed" -> tr("Big Picture s'est fermé. Ouvre-le de nouveau.")
     "steam-missing" -> tr("Installe d'abord Steam pour jouer aux jeux de ton compte.")
     "store-changed" -> tr("Réponse inattendue de la boutique. Mets DirectEC à jour.")
     "damaged-download" -> tr("Fichiers reçus endommagés. Relance le téléchargement : il reprend où il s'est arrêté.")
