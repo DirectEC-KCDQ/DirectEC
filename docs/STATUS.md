@@ -738,6 +738,10 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   DirectX 11. Tested on a computer: a screen test with an old game; not seen on a phone.
 - 2026-12-25: version 2.7.2 of the application, 20702 for Android.
 - 2026-12-25: version 2.7.3 of the application, 20703 for Android.
+- 2026-12-25: 2.7.3 is installed on a Redmagic 11 Pro over 2.7.2, signed with the key of the owner;
+  it opens with the games that were there. No game was started.
+- 2026-12-25: a game that imports OpenGL and draws with Direct3D is shown with Direct3D. The phone
+  showed Black Myth: Wukong as OpenGL. The games already in the library are read again once.
 - 2026-12-25: the runtime of Visual Basic 6 is a module of Windows, chosen for the games that ask for
   it. Microsoft still publishes it. Tested on a computer: DirectEC reads the package, and the
   runtime answers under Wine.
