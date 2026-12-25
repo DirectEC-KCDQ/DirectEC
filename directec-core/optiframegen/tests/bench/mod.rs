@@ -325,7 +325,10 @@ pub fn keep_picture(name: &str, pixels: &[u8], size: vk::Extent2D) {
 
 pub fn followed(size: vk::Extent2D) -> Followed {
     let flow = std::env::var("DIRECTEC_FLOW").ok();
-    let flow = flow.and_then(|flow| flow.parse().ok()).unwrap_or(0.6);
+    followed_at(size, flow.and_then(|flow| flow.parse().ok()).unwrap_or(0.6))
+}
+
+pub fn followed_at(size: vk::Extent2D, flow: f32) -> Followed {
     Followed {
         size: directec_npu::size_for(size.width, size.height, flow),
         is_light: flow < 0.5,

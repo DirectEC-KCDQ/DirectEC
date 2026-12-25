@@ -437,6 +437,7 @@ fn detect_needed_modules(listing: &Listing, modules: &BTreeSet<String>) -> BTree
                 "dstorage" | "dstoragecore" => Some("directstorage"),
                 "dxcompiler" | "dxil" => Some("dxc"),
                 "xaudio2_9redist" => Some("xaudio2-redist"),
+                "msvbvm60" => Some("vb6"),
                 _ => None,
             };
             if id.is_some() {
@@ -484,6 +485,7 @@ fn detect_redistributables(modules: &BTreeSet<String>) -> BTreeSet<String> {
                 "quartz" | "wmvcore" | "amstream" | "devenum" => Some("directshow".to_owned()),
                 "physxloader" => Some("physx".to_owned()),
                 "openal32" => Some("openal".to_owned()),
+                "msvbvm60" => Some("vb6".to_owned()),
                 _ => None,
             }
         })
@@ -595,13 +597,14 @@ mod tests {
             "msvcr120.dll",
             "d3dcsx_43.dll",
             "mfcgame.dll",
+            "MSVBVM60.DLL",
         ];
         let exe = synthetic(Arch::X86, &imports, b".idata\0\0");
         let dir = folder(&[("game.exe", &exe), ("mfc42.dll", b"")]);
         let report = inspect(&dir.path().join("game.exe")).unwrap();
         let needed: Vec<_> = report.needed_modules.iter().collect();
-        assert_eq!(needed, ["d3dx11", "vcrun2010"]);
-        for name in ["vcrun6", "vcrun2003", "vcrun2013", "d3dcsx_43"] {
+        assert_eq!(needed, ["d3dx11", "vb6", "vcrun2010"]);
+        for name in ["vcrun6", "vcrun2003", "vcrun2013", "d3dcsx_43", "vb6"] {
             assert!(report.redistributables.contains(name), "{name}");
         }
     }

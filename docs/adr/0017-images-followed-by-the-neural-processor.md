@@ -16,7 +16,8 @@ its time on the graphics processor, which a game needs entirely.
 - The game never waits for it. When it is late, busy or lost, the graphics processor does the whole
   search as before.
 - « Éco », « Équilibré » and « Netteté » follow the images at 20, 60 and 80 % of the largest size.
-  All three are ready from the start: changing one costs nothing to the game.
+  Their pipelines are ready from the start; the neural processor builds its search for the size
+  in use, and changing one costs nothing to the game.
 - Without such a processor, « × 2 » and « × 3 » are greyed.
 
 ## Consequences

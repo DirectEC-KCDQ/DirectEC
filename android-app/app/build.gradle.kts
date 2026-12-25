@@ -27,8 +27,8 @@ android {
         applicationId = "com.direct.EC"
         minSdk = 31
         targetSdk = 36
-        versionCode = 20702
-        versionName = "2.7.2"
+        versionCode = 20703
+        versionName = "2.7.3"
         ndk { abiFilters += "arm64-v8a" }
     }
 

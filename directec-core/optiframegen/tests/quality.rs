@@ -5,10 +5,10 @@ mod bench;
 
 use ash::vk;
 use bench::{
-    bytes, follow_lumas, followed, hash, keep_picture, landscape, Color, Exchange, Gpu, FORMAT,
-    IDLE, ONE_AT_A_TIME,
+    bytes, follow_lumas, followed, followed_at, hash, keep_picture, landscape, Color, Exchange,
+    Gpu, FORMAT, IDLE, ONE_AT_A_TIME,
 };
-use directec_optiframegen::{Generator, Setup, Turn, INPUT, OUTPUT};
+use directec_optiframegen::{Followed, Generator, Setup, Turn, INPUT, OUTPUT};
 
 const WIDTH: usize = 640;
 const HEIGHT: usize = 360;
@@ -80,11 +80,10 @@ fn likeness(one: &[u8], other: &[u8], within: impl Fn(f32, f32) -> bool) -> f64 
 }
 
 fn generate(gpu: &Gpu, before: &[u8], after: &[u8], times: &[f32]) -> Vec<Vec<u8>> {
-    generate_after(gpu, &[before, after], times)
+    generate_after(gpu, &[before, after], times, followed(SIZE))
 }
 
-fn generate_after(gpu: &Gpu, images: &[&[u8]], times: &[f32]) -> Vec<Vec<u8>> {
-    let way = followed(SIZE);
+fn generate_after(gpu: &Gpu, images: &[&[u8]], times: &[f32], way: Followed) -> Vec<Vec<u8>> {
     let usage = vk::ImageUsageFlags::TRANSFER_DST | INPUT;
     let inputs: Vec<_> = images.iter().map(|_| gpu.image(SIZE, usage)).collect();
     let outputs: Vec<_> = (times.iter())
@@ -130,13 +129,14 @@ fn generate_after(gpu: &Gpu, images: &[&[u8]], times: &[f32]) -> Vec<Vec<u8>> {
     results
 }
 
-fn measure(gpu: &Gpu, name: &str, scene: Scene, time: f32, has_npu: bool) -> (f64, f64) {
+fn measure(gpu: &Gpu, name: &str, scene: Scene, time: f32, flow: Option<f32>) -> (f64, f64) {
     let (before, after, right) = (draw(scene, 0.0), draw(scene, 1.0), draw(scene, time));
-    let earlier = has_npu.then(|| draw(scene, -1.0));
+    let earlier = flow.map(|_| draw(scene, -1.0));
     let images: Vec<&[u8]> = (earlier.iter().map(Vec::as_slice))
         .chain([before.as_slice(), &after])
         .collect();
-    let made = generate_after(gpu, &images, &[time]).remove(0);
+    let way = flow.map_or_else(|| followed(SIZE), |flow| followed_at(SIZE, flow));
+    let made = generate_after(gpu, &images, &[time], way).remove(0);
     let mixed: Vec<u8> = (before.iter().zip(&after))
         .map(|(&a, &b)| (f32::from(a) * (1.0 - time) + f32::from(b) * time) as u8)
         .collect();
@@ -146,7 +146,7 @@ fn measure(gpu: &Gpu, name: &str, scene: Scene, time: f32, has_npu: bool) -> (f6
     };
     let found = likeness(&made, &right, inside);
     let mix = likeness(&mixed, &right, inside);
-    eprintln!("{name} at {time:.2}: {found:.1} dB, a mix {mix:.1} dB, neural processor: {has_npu}");
+    eprintln!("{name} at {time:.2}: {found:.1} dB, a mix {mix:.1} dB, neural processor: {flow:?}");
     (found, mix)
 }
 
@@ -163,15 +163,16 @@ fn generated_images_look_like_those_of_the_game() {
     ];
     let mut bad = Vec::new();
     for (name, scene, least) in scenes {
-        for (time, has_npu) in [
-            (0.5, false),
-            (1.0 / 3.0, false),
-            (0.5, true),
-            (1.0 / 3.0, true),
-        ] {
-            let (found, mix) = measure(&gpu, name, scene, time, has_npu);
-            if found < least || found < mix + 6.0 {
-                bad.push((name, time, has_npu, found, mix));
+        for flow in [None, Some(0.2), Some(0.6), Some(0.8)] {
+            let (least, gain) = match flow {
+                Some(0.2) => (least - 2.0, 4.0),
+                _ => (least, 6.0),
+            };
+            for time in [0.5, 1.0 / 3.0] {
+                let (found, mix) = measure(&gpu, name, scene, time, flow);
+                if found < least || found < mix + gain {
+                    bad.push((name, time, flow, found, mix));
+                }
             }
         }
     }

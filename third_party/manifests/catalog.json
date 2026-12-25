@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 20,
+  "revision": 21,
   "components": [
     {
       "id": "proton-11.0-3_direct-ec-v8",
@@ -849,6 +849,17 @@
       "bytes": 1837888,
       "license": "Microsoft",
       "homepage": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
+      "required": false
+    },
+    {
+      "id": "vb6",
+      "kind": "windows-modules",
+      "name": "Visual Basic 6",
+      "url": "https://download.microsoft.com/download/vb60pro/install/6/win98me/en-us/vbrun60.exe",
+      "sha256": "ab0220420f5af23898b6a29861d0c4e0702990d6048ea9b40dc7935c7d6228db",
+      "bytes": 1067688,
+      "license": "Microsoft",
+      "homepage": "https://learn.microsoft.com/previous-versions/visualstudio/visual-basic-6/visual-basic-6-support-policy",
       "required": false
     },
     {
