@@ -34,6 +34,8 @@ Por debajo del mínimo, el teléfono puede calentarse demasiado. DirectEC solo s
 Elite Gen 5. Los Dimensity y Exynos indicados son los más cercanos en las pruebas de velocidad
 públicas: DirectEC nunca se ha probado en ellos, y sus controladores Turnip son solo para Adreno.
 
+Las imágenes generadas por Opti'FrameGen se calculan con la NPU: necesitan un Snapdragon.
+
 ## Comprobar un cambio
 
 ```sh
