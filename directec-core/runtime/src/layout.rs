@@ -24,12 +24,20 @@ impl Layout {
         self.files.join("prefixes")
     }
 
-    pub fn model(&self, wine: &str) -> PathBuf {
-        self.models().join(wine)
+    pub fn base(&self, wine: &str, mono: &str) -> PathBuf {
+        let name = match mono {
+            "" => wine.to_owned(),
+            mono => format!("{wine}+{mono}"),
+        };
+        self.bases().join(name)
     }
 
-    pub fn models(&self) -> PathBuf {
+    pub fn bases(&self) -> PathBuf {
         self.files.join("windows")
+    }
+
+    pub fn workshop(&self) -> PathBuf {
+        self.bases().join(".first")
     }
 
     pub fn run(&self) -> PathBuf {

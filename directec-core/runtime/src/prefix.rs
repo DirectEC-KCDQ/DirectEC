@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use crate::clients::ClientOptions;
-use crate::layout::replace_link;
+use crate::layout::{replace_link, Layout};
 use crate::plan::{LaunchPlan, Stack};
 use crate::registry::{RegistryFile, Value};
-use crate::windows::{self, Windows};
+use crate::windows::{self, Laying, Windows};
 use directec_auto_profiler::{AudioBackend, Settings};
 use directec_components::archive::extract_mapped;
 use directec_components::{Component, Kind, Limits, Target as FileTarget};
@@ -71,6 +71,8 @@ struct Stamp {
     wine: String,
     #[serde(default)]
     mono: String,
+    #[serde(default)]
+    is_over_base: bool,
     files: BTreeMap<String, String>,
 }
 
@@ -98,7 +100,79 @@ impl Prefix {
         self.path.join("system.reg").exists()
     }
 
-    pub fn create(&self, wine: &Component, model: &Path) -> Result<bool, PrefixError> {
+    pub fn follows(&self, stack: &Stack) -> bool {
+        self.read_stamp().is_over_base && self.has_windows_of(stack)
+    }
+
+    fn has_windows_of(&self, stack: &Stack) -> bool {
+        let stamp = self.read_stamp();
+        let has_mono = |mono: &Component| mono.id == stamp.mono;
+        self.exists() && stamp.wine == stack.wine.id && stack.mono.as_ref().is_none_or(has_mono)
+    }
+
+    pub fn follow(&self, stack: &Stack, layout: &Layout) -> Result<bool, PrefixError> {
+        let base = base_of(stack, layout);
+        if self.create(&stack.wine, &base)? {
+            return Ok(true);
+        }
+        let stamp = self.read_stamp();
+        let former = layout.base(&stamp.wine, &stamp.mono);
+        let former = [former, layout.base(&stamp.wine, "")]
+            .into_iter()
+            .find(|former| former.join("system.reg").exists());
+        let is_placed = |path: &Path| {
+            let name = Path::new("drive_c").join(path);
+            stamp
+                .files
+                .contains_key(&*name.to_string_lossy().replace('\\', "/"))
+        };
+        let (components, bases) = (layout.components(), layout.bases());
+        let drive = self.path.join("drive_c");
+        windows::leave(
+            &drive,
+            former.as_deref(),
+            &[&components, &bases],
+            &is_placed,
+        )?;
+        let hives = ["system.reg", "user.reg", "userdef.reg"];
+        for entry in fs::read_dir(&base)?.flatten() {
+            let is_own = hives.iter().any(|hive| entry.file_name() == *hive);
+            if entry.file_type()?.is_file() && !is_own && entry.file_name() != STAMP {
+                remove_if_present(&self.path.join(entry.file_name()))?;
+            }
+        }
+        Laying {
+            from: &base,
+            to: &self.path,
+            home: &self.path,
+            is_shared: shares(&stack.wine),
+            is_wanted: &|_| true,
+        }
+        .lay()?;
+        for hive in hives {
+            let load = |folder: &Path| {
+                let path = folder.join(hive);
+                path.exists().then(|| RegistryFile::load(&path)).transpose()
+            };
+            let (Some(new), Some(mine)) = (load(&base)?, load(&self.path)?) else {
+                continue;
+            };
+            let former = former.as_deref().map(load).transpose()?.flatten();
+            let is_mine = hive != "system.reg";
+            let moved = RegistryFile::moved(&new, former.as_ref(), &mine, is_mine);
+            moved.save(&self.path.join(hive))?;
+        }
+        let new = Self::new(&base).read_stamp();
+        self.write_stamp(&Stamp {
+            wine: new.wine,
+            mono: new.mono,
+            is_over_base: true,
+            files: stamp.files,
+        })?;
+        Ok(false)
+    }
+
+    pub fn create(&self, wine: &Component, base: &Path) -> Result<bool, PrefixError> {
         if self.exists() {
             return Ok(false);
         }
@@ -112,8 +186,15 @@ impl Prefix {
             .wine
             .as_ref()
             .and_then(|layout| layout.prefix_pack.as_ref());
-        if model.join("system.reg").exists() {
-            windows::copy(model, &staging, &self.path, &|_| true)?;
+        if base.join("system.reg").exists() {
+            Laying {
+                from: base,
+                to: &staging,
+                home: &self.path,
+                is_shared: shares(wine),
+                is_wanted: &|_| true,
+            }
+            .lay()?;
         } else if let Some(pack) = template {
             extract_mapped(
                 &wine.path.join(pack),
@@ -133,6 +214,10 @@ impl Prefix {
         }
         fs::rename(&staging, &self.path)?;
         Ok(true)
+    }
+
+    pub fn remove(&self) -> io::Result<()> {
+        windows::remove(&self.path)
     }
 
     fn drive(&self, letter: char) -> PathBuf {
@@ -250,6 +335,7 @@ impl Prefix {
         self.write_stamp(&Stamp {
             wine: stamp.wine,
             mono: stamp.mono,
+            is_over_base: stamp.is_over_base,
             files: wanted
                 .into_iter()
                 .map(|(k, (_, digest))| (k, digest))
@@ -296,7 +382,7 @@ impl Prefix {
         Windows {
             drive: self.path.join("drive_c"),
             wine: &wine.path,
-            is_shared: wine.info.wine.as_ref().is_some_and(|w| w.shares_files),
+            is_shared: shares(wine),
         }
     }
 
@@ -304,7 +390,11 @@ impl Prefix {
         self.windows(wine).before_boot()
     }
 
-    pub fn after_boot(&self, stack: &Stack, model: Option<&Path>) -> io::Result<()> {
+    pub fn after_boot(&self, stack: &Stack, base: &Path) -> io::Result<bool> {
+        let registry = fs::metadata(self.path.join("system.reg"));
+        if registry.map_or(true, |found| found.len() == 0) {
+            return Ok(false);
+        }
         let wine = &stack.wine;
         let windows = self.windows(wine);
         windows.after_boot()?;
@@ -313,27 +403,61 @@ impl Prefix {
         if let Some(mono) = &stack.mono {
             stamp.mono.clone_from(&mono.id);
         }
-        let is_current =
-            |model: &Path| model.exists() && Self::new(model).read_stamp().mono == stamp.mono;
-        if let Some(model) = model.filter(|model| windows.is_shared && !is_current(model)) {
-            self.keep(wine, &stamp, model)?;
-        }
-        self.write_stamp(&stamp)
+        self.keep(wine, &stamp, base)?;
+        self.write_stamp(&stamp)?;
+        Ok(true)
     }
 
-    fn keep(&self, wine: &Component, stamp: &Stamp, model: &Path) -> io::Result<()> {
-        let Some(models) = model.parent() else {
+    pub fn promote(stack: &Stack, layout: &Layout) -> io::Result<bool> {
+        let former = Self::new(layout.base(&stack.wine.id, ""));
+        let base = base_of(stack, layout);
+        if former.path == base || !former.has_windows_of(stack) {
+            return Ok(false);
+        }
+        former.keep(&stack.wine, &former.read_stamp(), &base)?;
+        windows::remove(&former.path)?;
+        Ok(true)
+    }
+
+    pub fn forget_bases(stack: &Stack, layout: &Layout) -> io::Result<()> {
+        let folders = |folder: PathBuf| {
+            let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+            entries.map(|entry| Self::new(entry.path()))
+        };
+        let used: Vec<Stamp> = (folders(layout.prefixes()))
+            .map(|prefix| prefix.read_stamp())
+            .collect();
+        let packages = stack.wine.path.parent();
+        let current = base_of(stack, layout);
+        for base in folders(layout.bases()) {
+            let stamp = base.read_stamp();
+            let is_used =
+                (used.iter()).any(|other| other.wine == stamp.wine && other.mono == stamp.mono);
+            let is_installed = packages.is_some_and(|p| p.join(&stamp.wine).exists());
+            let is_former = stamp.wine == stack.wine.id && base.path != current;
+            if !is_used && base.path != current && (!is_installed || is_former) {
+                windows::remove(&base.path)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn keep(&self, wine: &Component, stamp: &Stamp, base: &Path) -> io::Result<()> {
+        let Some(bases) = base.parent() else {
             return Ok(());
         };
-        let staging = models.join(".new");
-        if staging.exists() {
-            fs::remove_dir_all(&staging)?;
-        }
+        let staging = bases.join(".new");
+        windows::remove(&staging)?;
         let chosen: HashSet<&Path> = stamp.files.keys().map(Path::new).collect();
         let own = ["dosdevices", STAMP, ".wineserver"].map(Path::new);
-        windows::copy(&self.path, &staging, model, &|path| {
-            !own.contains(&path) && !chosen.contains(path)
-        })?;
+        Laying {
+            from: &self.path,
+            to: &staging,
+            home: base,
+            is_shared: false,
+            is_wanted: &|path| !own.contains(&path) && !chosen.contains(path),
+        }
+        .lay()?;
         let copy = Self::new(&staging);
         for path in &chosen {
             if let Ok(path) = path.strip_prefix("drive_c") {
@@ -343,19 +467,12 @@ impl Prefix {
         copy.write_stamp(&Stamp {
             wine: stamp.wine.clone(),
             mono: stamp.mono.clone(),
+            is_over_base: true,
             files: BTreeMap::new(),
         })?;
-        let packages = wine.path.parent();
-        for entry in fs::read_dir(models)?.flatten() {
-            let is_known = packages.is_some_and(|p| p.join(entry.file_name()).exists());
-            if !is_known && entry.path() != staging {
-                fs::remove_dir_all(entry.path())?;
-            }
-        }
-        if model.exists() {
-            fs::remove_dir_all(model)?;
-        }
-        fs::rename(staging, model)
+        windows::seal(&staging)?;
+        windows::remove(base)?;
+        fs::rename(staging, base)
     }
 
     fn write_registry(&self, stack: &Stack, settings: &Settings) -> io::Result<()> {
@@ -401,6 +518,15 @@ impl Prefix {
     }
 }
 
+pub fn base_of(stack: &Stack, layout: &Layout) -> PathBuf {
+    let mono = stack.mono.as_ref().map_or("", |mono| &mono.id);
+    layout.base(&stack.wine.id, mono)
+}
+
+fn shares(wine: &Component) -> bool {
+    wine.info.wine.as_ref().is_some_and(|w| w.shares_files)
+}
+
 fn template_entry(path: &Path) -> Option<PathBuf> {
     let inner = path
         .strip_prefix(".wine")
@@ -427,6 +553,8 @@ mod tests {
     use directec_auto_profiler::{GpuFamily, Translator};
     use directec_components::{FileMapping, InstallRequest, Store};
     use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     fn package(dir: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
         let path = dir.join(name);
@@ -573,8 +701,8 @@ mod tests {
 
     fn create(f: &Fixture) -> bool {
         fs::create_dir_all(f.layout.prefixes()).unwrap();
-        let model = f.layout.model(&f.stack.wine.id);
-        f.prefix.create(&f.stack.wine, &model).unwrap()
+        let base = f.layout.base(&f.stack.wine.id, "");
+        f.prefix.create(&f.stack.wine, &base).unwrap()
     }
 
     fn update(f: &Fixture, settings: &Settings) -> PrefixUpdate {
@@ -665,7 +793,9 @@ mod tests {
         let first = update(&f, &Settings::default());
         assert_eq!(first.files_copied, 6);
         assert!(first.needs_boot && first.is_new);
-        f.prefix.after_boot(&f.stack, None).unwrap();
+        f.prefix
+            .after_boot(&f.stack, &base_of(&f.stack, &f.layout))
+            .unwrap();
         let second = update(&f, &Settings::default());
         assert_eq!(
             second,
@@ -715,7 +845,9 @@ mod tests {
         });
         assert!(update(&f, &settings).needs_boot);
         assert!(libraries.iter().all(|library| !library.exists()));
-        f.prefix.after_boot(&f.stack, None).unwrap();
+        f.prefix
+            .after_boot(&f.stack, &base_of(&f.stack, &f.layout))
+            .unwrap();
         update(&f, &settings);
         for library in &libraries {
             assert_eq!(fs::read(library).unwrap(), b"microsoft");
@@ -844,7 +976,7 @@ mod tests {
         let mut f = fixture();
         f.stack.wine = sharing_wine(&f, "12");
         let wine = f.stack.wine.clone();
-        let model = f.layout.model(&wine.id);
+        let base = f.layout.base(&wine.id, "");
         assert!(create(&f));
         assert!(update(&f, &Settings::default()).is_new);
         f.prefix.before_boot(&wine).unwrap();
@@ -877,7 +1009,7 @@ mod tests {
         let home = f.prefix.path().join("home/Documents");
         std::os::unix::fs::symlink(&home, &documents).unwrap();
         f.prefix.map_drives(Some(Path::new("/games/a"))).unwrap();
-        f.prefix.after_boot(&f.stack, Some(&model)).unwrap();
+        f.prefix.after_boot(&f.stack, &base).unwrap();
 
         for (path, original) in [
             ("windows/hh.exe", "lib/wine/aarch64-windows/hh.exe"),
@@ -897,12 +1029,21 @@ mod tests {
         assert_eq!(fs::read(system.join("cng.sys")).unwrap(), b"of the game");
 
         let second = Prefix::new(f.layout.prefixes().join("second"));
-        assert!(second.create(&wine, &model).unwrap());
+        assert!(second.follow(&f.stack, &f.layout).unwrap());
+        assert!(second.follows(&f.stack));
         let drive = second.path().join("drive_c");
         assert_eq!(
             link(&drive.join("windows/hh.exe")),
             of_wine("aarch64-windows/hh.exe")
         );
+        let only = base.join("drive_c/windows/system32/cng.sys");
+        assert_eq!(link(&drive.join("windows/system32/cng.sys")), only);
+        for sealed in [&*only, only.parent().unwrap(), &base] {
+            let permissions = fs::metadata(sealed).unwrap().permissions();
+            assert!(permissions.readonly(), "{}", sealed.display());
+        }
+        let registry = fs::symlink_metadata(second.path().join("system.reg")).unwrap();
+        assert!(registry.is_file() && !registry.permissions().readonly());
         assert!(!second.path().join(".wineserver").exists());
         let documents = link(&drive.join("users/steamuser/Documents"));
         assert_eq!(documents, second.path().join("home/Documents"));
@@ -932,26 +1073,45 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn make_base(f: &Fixture, registry: &str) -> PathBuf {
+        let base = base_of(&f.stack, &f.layout);
+        let workshop = Prefix::new(f.layout.workshop());
+        workshop.remove().unwrap();
+        workshop.create(&f.stack.wine, &base).unwrap();
+        let settings = Settings::default();
+        let place = workshop.path();
+        let boot = plan(&f.layout, &f.stack, &settings, place, "id", &Target::Boot);
+        let now = workshop.update(&f.stack, &settings, &boot).unwrap();
+        assert!(now.needs_boot && now.is_new);
+        workshop.before_boot(&f.stack.wine).unwrap();
+        if !workshop.exists() {
+            assert!(!workshop.after_boot(&f.stack, &base).unwrap());
+            assert!(!base.exists());
+        }
+        let text = format!("WINE REGISTRY Version 2\n\n{registry}");
+        write(&workshop.path().join("system.reg"), &text);
+        write(&workshop.path().join(".update-timestamp"), registry);
+        let made = format!("Wine builtin of {}", f.stack.wine.id);
+        let tool = workshop.path().join("drive_c/windows/tool.exe");
+        write(&tool, &format!("{:64}{made}", "MZ"));
+        assert!(workshop.after_boot(&f.stack, &base).unwrap());
+        workshop.remove().unwrap();
+        base
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn windows_starts_again_once_to_know_mono() {
+    fn another_mono_is_another_base_and_games_go_to_it() {
         let mut f = fixture();
         f.stack.wine = sharing_wine(&f, "12");
-        let model = f.layout.model(&f.stack.wine.id);
-        let boot = |f: &Fixture| {
-            f.prefix.before_boot(&f.stack.wine).unwrap();
-            let system = f.prefix.path().join("system.reg");
-            write(&system, "WINE REGISTRY Version 2\n");
-            f.prefix.after_boot(&f.stack, Some(&model)).unwrap();
-        };
-        let user = |f: &Fixture| fs::read_to_string(f.prefix.path().join("user.reg")).unwrap();
-        create(&f);
-        assert!(update(&f, &Settings::default()).needs_boot);
-        boot(&f);
+        let former = make_base(&f, "");
+        assert!(f.prefix.follow(&f.stack, &f.layout).unwrap());
         assert!(!update(&f, &Settings::default()).needs_boot);
+        let user = |f: &Fixture| fs::read_to_string(f.prefix.path().join("user.reg")).unwrap();
         assert!(!user(&f).contains("RuntimePath"));
 
         let archive = package(
-            f.layout.prefixes().as_path(),
+            f.layout.files.as_path(),
             "mono.zip",
             &[
                 ("wine-mono-10/bin/libmono-2.0-x86_64.dll", b"mono"),
@@ -960,70 +1120,170 @@ mod tests {
         );
         let store = Store::open(f.layout.components()).unwrap();
         f.stack.mono = Some(install(&store, &archive));
-        let now = update(&f, &Settings::default());
-        assert!(now.needs_boot && !now.is_new);
-        let registry = user(&f);
+        assert!(!f.prefix.follows(&f.stack));
+        let base = make_base(&f, "[Software\\\\Mono] 1\n@=\"here\"\n");
+        assert_ne!(base, former);
+        let registry = fs::read_to_string(base.join("user.reg")).unwrap();
         let (_, folder) = registry.split_once("\"RuntimePath\"=\"Z:").unwrap();
         let folder = folder.split_once('"').unwrap().0.replace("\\\\", "/");
         assert!(folder.contains("/mono/wine-mono-10"), "{folder}");
         let mono = Path::new(&folder).join("bin/libmono-2.0-x86_64.dll");
         assert_eq!(fs::read(mono).unwrap(), b"mono");
-        boot(&f);
-        assert!(!update(&f, &Settings::default()).needs_boot);
 
-        f.prefix = Prefix::new(f.layout.prefixes().join("second"));
-        assert!(create(&f));
+        assert!(!f.prefix.follow(&f.stack, &f.layout).unwrap());
+        assert!(f.prefix.follows(&f.stack));
         assert!(!update(&f, &Settings::default()).needs_boot);
+        let system = fs::read_to_string(f.prefix.path().join("system.reg")).unwrap();
+        assert!(system.contains("[Software\\\\Mono]"));
+        Prefix::forget_bases(&f.stack, &f.layout).unwrap();
+        assert!(!former.exists() && base.exists());
     }
 
     #[cfg(unix)]
     #[test]
-    fn an_environment_follows_another_wine() {
+    fn a_game_takes_what_is_its_own_to_another_wine() {
         let mut f = fixture();
         f.stack.wine = sharing_wine(&f, "12");
-        create(&f);
-        update(&f, &Settings::default());
-        f.prefix.before_boot(&f.stack.wine).unwrap();
-        write(
-            &f.prefix.path().join("system.reg"),
-            "WINE REGISTRY Version 2\n",
-        );
-        let model = f.layout.model(&f.stack.wine.id);
-        f.prefix.after_boot(&f.stack, Some(&model)).unwrap();
-        let system = f.prefix.path().join("drive_c/windows/system32");
+        let settings = Settings::default();
+        let old = make_base(&f, "[Software\\\\Of 12] 1\n@=\"12\"\n");
+        assert!(f.prefix.follow(&f.stack, &f.layout).unwrap());
+        update(&f, &settings);
+        let drive = f.prefix.path().join("drive_c");
+        let system = drive.join("windows/system32");
         assert!(system.join("only12.dll").exists());
 
+        write(&drive.join("Program Files/Game/game.exe"), "game");
+        write(&drive.join("users/steamuser/save.dat"), "save");
+        let own = |name: &str, text: &str| {
+            fs::remove_file(system.join(name)).unwrap();
+            write(&system.join(name), text);
+        };
+        own("comctl32_v6.dll", "of the game");
+        own("kernel32.dll", "kernel of 12");
+        let hive = f.prefix.path().join("system.reg");
+        let mut registry = RegistryFile::load(&hive).unwrap();
+        registry.set("Software\\Game", "Path", &Value::String("C:\\Game".into()));
+        registry.save(&hive).unwrap();
+
         let next = sharing_wine(&f, "13");
-        let old = std::mem::replace(&mut f.stack.wine, next);
-        let settings = Settings::default();
-        let now = update(&f, &settings);
-        assert!(now.needs_boot && !now.is_new);
-        f.prefix.before_boot(&f.stack.wine).unwrap();
-        assert_eq!(
-            fs::read(system.join("kernel32.dll")).unwrap(),
-            b"kernel of 13"
-        );
+        let former = std::mem::replace(&mut f.stack.wine, next);
+        assert!(!f.prefix.follows(&f.stack));
+        let base = make_base(&f, "[Software\\\\Of 13] 1\n@=\"13\"\n");
+        for _ in 0..2 {
+            assert!(!f.prefix.follow(&f.stack, &f.layout).unwrap());
+        }
+        assert!(!update(&f, &settings).needs_boot);
+        let read = |path: PathBuf| fs::read_to_string(path).unwrap();
+        assert_eq!(read(system.join("kernel32.dll")), "kernel of 13");
         assert!(system.join("only13.dll").exists());
         assert!(fs::symlink_metadata(system.join("only12.dll")).is_err());
+        assert_eq!(read(system.join("comctl32_v6.dll")), "of the game");
+        assert_eq!(read(system.join("d3d9.dll")), "64");
+        assert_eq!(read(drive.join("Program Files/Game/game.exe")), "game");
+        assert_eq!(read(drive.join("users/steamuser/save.dat")), "save");
+        assert!(read(drive.join("windows/tool.exe")).ends_with(&f.stack.wine.id));
+        let text = read(hive);
+        assert!(text.contains("[Software\\\\Of 13]") && !text.contains("Of 12"));
+        assert!(text.contains("\"Path\"=\"C:\\\\Game\""));
+        let date = read(f.prefix.path().join(".update-timestamp"));
+        assert_eq!(date, read(base.join(".update-timestamp")));
 
-        let next = f.layout.model(&f.stack.wine.id);
-        f.prefix.after_boot(&f.stack, Some(&next)).unwrap();
-        assert!(next.join("system.reg").exists() && model.exists());
-        fs::remove_dir_all(&next).unwrap();
-        fs::remove_dir_all(&old.path).unwrap();
-        f.prefix.after_boot(&f.stack, Some(&next)).unwrap();
-        assert!(next.join("system.reg").exists() && !model.exists());
+        Prefix::forget_bases(&f.stack, &f.layout).unwrap();
+        assert!(old.exists());
+        fs::remove_dir_all(&former.path).unwrap();
+        Prefix::forget_bases(&f.stack, &f.layout).unwrap();
+        assert!(!old.exists() && base.exists());
 
         f.stack.wine = fixture().stack.wine;
         f.stack.wine.path = f.layout.components().join("wine/11");
-        assert!(update(&f, &settings).needs_boot);
-        f.prefix.before_boot(&f.stack.wine).unwrap();
+        make_base(&f, "");
+        f.prefix.follow(&f.stack, &f.layout).unwrap();
         for name in ["kernel32.dll", "only13.dll"] {
             assert!(fs::symlink_metadata(system.join(name)).is_err(), "{name}");
         }
-        assert!(fs::read_dir(f.prefix.path().join("drive_c/windows/Fonts"))
-            .unwrap()
-            .next()
-            .is_none());
+        let tool = fs::symlink_metadata(drive.join("windows/tool.exe")).unwrap();
+        assert!(tool.is_file());
+        assert_eq!(read(system.join("comctl32_v6.dll")), "of the game");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_windows_of_an_older_directec_becomes_a_base() {
+        let mut f = fixture();
+        f.stack.wine = sharing_wine(&f, "12");
+        let archive = package(
+            f.layout.files.as_path(),
+            "mono.zip",
+            &[
+                ("wine-mono-10/bin/libmono-2.0-x86_64.dll", b"mono"),
+                ("wine-mono-10/support/winemono-support.msi", b"msi"),
+            ],
+        );
+        let store = Store::open(f.layout.components()).unwrap();
+        f.stack.mono = Some(install(&store, &archive));
+        let base = make_base(&f, "[Software\\\\Old] 1\n@=\"a\"\n");
+        let older = f.layout.base(&f.stack.wine.id, "");
+        let stamp = Prefix::new(&base).read_stamp();
+        Prefix::new(&base)
+            .keep(&f.stack.wine, &stamp, &older)
+            .unwrap();
+        windows::remove(&base).unwrap();
+        let home = older.join("home/Documents");
+        let users = older.join("drive_c/users");
+        fs::set_permissions(older.join("drive_c"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(&users).unwrap();
+        std::os::unix::fs::symlink(home, users.join("Documents")).unwrap();
+
+        let settings = Settings::default();
+        let game = Prefix::new(f.layout.prefixes().join("older"));
+        Laying {
+            from: &older,
+            to: game.path(),
+            home: game.path(),
+            is_shared: false,
+            is_wanted: &|_| true,
+        }
+        .lay()
+        .unwrap();
+        let launch = plan(
+            &f.layout,
+            &f.stack,
+            &settings,
+            game.path(),
+            "id",
+            &Target::Boot,
+        );
+        game.update(&f.stack, &settings, &launch).unwrap();
+        for prefix in [&Prefix::new(&older), &game] {
+            let kept = prefix.path().join(STAMP);
+            fs::set_permissions(prefix.path(), fs::Permissions::from_mode(0o755)).unwrap();
+            fs::set_permissions(&kept, fs::Permissions::from_mode(0o644)).unwrap();
+            let mut stamp = prefix.read_stamp();
+            stamp.is_over_base = false;
+            prefix.write_stamp(&stamp).unwrap();
+        }
+        let hive = game.path().join("system.reg");
+        let mut registry = RegistryFile::load(&hive).unwrap();
+        registry.set("Software\\Old", "", &Value::String("of the game".into()));
+        registry.save(&hive).unwrap();
+        write(&game.path().join("drive_c/users/save.dat"), "save");
+        assert!(game.has_windows_of(&f.stack) && !game.follows(&f.stack));
+
+        assert!(Prefix::promote(&f.stack, &f.layout).unwrap());
+        assert!(base.exists() && !older.exists());
+        assert!(!Prefix::promote(&f.stack, &f.layout).unwrap());
+        assert!(f.prefix.follow(&f.stack, &f.layout).unwrap());
+        let documents = f.prefix.path().join("drive_c/users/Documents");
+        let expected = f.prefix.path().join("home/Documents");
+        assert_eq!(fs::read_link(documents).unwrap(), expected);
+
+        assert!(!game.follow(&f.stack, &f.layout).unwrap());
+        assert!(game.follows(&f.stack));
+        let read = |path: &str| fs::read_to_string(game.path().join(path)).unwrap();
+        assert!(read("system.reg").contains("@=\"of the game\""));
+        assert_eq!(read("drive_c/users/save.dat"), "save");
+        assert_eq!(read("drive_c/windows/system32/d3d9.dll"), "64");
+        let tool = fs::read_link(game.path().join("drive_c/windows/tool.exe")).unwrap();
+        assert_eq!(tool, base.join("drive_c/windows/tool.exe"));
     }
 }

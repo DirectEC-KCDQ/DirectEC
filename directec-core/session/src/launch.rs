@@ -6,8 +6,8 @@ use crate::process::{Exit, Program};
 use crate::steam::{Played, Player};
 use directec_auto_profiler::{anti_cheats_in, Settings};
 use directec_runtime::{
-    plan, take_back, trim_shaders, CodeCache, LaunchPlan, Layout, Lesson, Prefix, PrefixError,
-    Replacement, Stack, Target, TranslationCache,
+    base_of, plan, take_back, trim_shaders, CodeCache, LaunchPlan, Layout, Lesson, Prefix,
+    PrefixError, Replacement, Stack, Target, TranslationCache,
 };
 use directec_steam::choices;
 use directec_steam_agent::end::End;
@@ -123,11 +123,15 @@ pub trait Host {
 
 impl Launch {
     pub fn plan(&self, target: &Target) -> LaunchPlan {
+        self.plan_in(&self.prefix, target)
+    }
+
+    fn plan_in(&self, prefix: &Path, target: &Target) -> LaunchPlan {
         let mut plan = plan(
             &self.layout,
             &self.stack,
             &self.settings,
-            &self.prefix,
+            prefix,
             &self.fingerprint,
             target,
         );
@@ -173,11 +177,19 @@ impl Launch {
         }
         self.layout.prepare()?;
         let prefix = Prefix::new(&self.prefix);
-        let model = self.layout.model(&self.stack.wine.id);
-        let was_missing = prefix.create(&self.stack.wine, &model)?;
+        let mut is_new = false;
+        if !prefix.follows(&self.stack) {
+            if !self.make_base(host)? {
+                return Ok(None);
+            }
+            is_new = prefix.follow(&self.stack, &self.layout)?;
+            if let Err(error) = Prefix::forget_bases(&self.stack, &self.layout) {
+                host.note(&format!("a former Windows stays: {error}"));
+            }
+        }
         prefix.map_drives(self.folder())?;
         let plan = self.plan(&self.target);
-        let update = prefix.update(&self.stack, &self.settings, &plan)?;
+        prefix.update(&self.stack, &self.settings, &plan)?;
         for directory in ["cpu", "gpu"] {
             let cache = self.layout.cache(&self.fingerprint).join(directory);
             std::fs::create_dir_all(cache)?;
@@ -185,23 +197,6 @@ impl Launch {
         let shaders = self.layout.cache(&self.fingerprint).join("gpu");
         if let Err(error) = trim_shaders(&shaders, self.settings.shader_cache_mb) {
             host.note(&format!("shader cache not trimmed: {error}"));
-        }
-        if update.needs_boot {
-            host.enter(Phase::Booting);
-            prefix.before_boot(&self.stack.wine)?;
-            let boot = host
-                .start(&self.plan(&Target::Boot))
-                .map_err(LaunchError::Start)?;
-            match wait(&boot, host, BOOT_LIMIT) {
-                Some(Exit::Code(0)) => {
-                    host.stop_all();
-                    let model = update.is_new.then_some(model.as_path());
-                    prefix.after_boot(&self.stack, model)?;
-                    prefix.update(&self.stack, &self.settings, &plan)?;
-                }
-                _ if host.is_cancelled() => return Ok(None),
-                exit => return Err(LaunchError::Boot(exit)),
-            }
         }
         prefix.register_modules(&self.stack)?;
         let answered = match &self.dlss {
@@ -214,7 +209,7 @@ impl Launch {
         for module in self.stack.missing_modules(&self.settings) {
             host.note(&format!("module chosen but not installed: {module}"));
         }
-        if was_missing || update.is_new {
+        if is_new {
             host.created();
         }
         if host.is_cancelled() {
@@ -229,6 +224,36 @@ impl Launch {
             self.tell_steam(app_id, host);
         }
         self.play_as_it_wants(&plan, host)
+    }
+
+    fn make_base(&self, host: &impl Host) -> Result<bool, LaunchError> {
+        let base = base_of(&self.stack, &self.layout);
+        if Prefix::new(&base).exists() || Prefix::promote(&self.stack, &self.layout)? {
+            return Ok(true);
+        }
+        host.enter(Phase::Booting);
+        let workshop = Prefix::new(self.layout.workshop());
+        workshop.remove()?;
+        workshop.create(&self.stack.wine, &base)?;
+        workshop.map_drives(None)?;
+        let plan = self.plan_in(workshop.path(), &Target::Boot);
+        workshop.update(&self.stack, &self.settings, &plan)?;
+        workshop.before_boot(&self.stack.wine)?;
+        let boot = host.start(&plan).map_err(LaunchError::Start)?;
+        let exit = wait(&boot, host, BOOT_LIMIT);
+        host.stop_all();
+        let result = match exit {
+            Some(Exit::Code(0)) => workshop.after_boot(&self.stack, &base).map(|is_whole| {
+                if !is_whole {
+                    host.note("Windows was not written whole: no base");
+                }
+                true
+            }),
+            _ if host.is_cancelled() => Ok(false),
+            exit => return Err(LaunchError::Boot(exit)),
+        };
+        workshop.remove()?;
+        Ok(result?)
     }
 
     fn play_as_it_wants(
