@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 directec-auto-profiler = { path = "../auto-profiler" }
+directec-big-picture = { path = "../big-picture" }
 directec-components = { path = "../components" }
 directec-content = { path = "../content" }
 directec-direct-doctor = { path = "../direct-doctor" }
@@ -34,6 +35,7 @@ directec-cores = { path = "../cores" }
 directec-direct-debug = { path = "../direct-debug" }
 directec-flux = { path = "../flux" }
 directec-gamepad-hub = { path = "../gamepad-hub" }
+directec-npu = { path = "../npu" }
 directec-presenter = { path = "../surface-presenter" }
 directec-session = { path = "../session" }
 jni = { version = "0.21.1", default-features = false }
@@ -41,6 +43,7 @@ libc.workspace = true
 
 [dev-dependencies]
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+data-encoding = "2"
 tempfile = "3"
 zip = { version = "6", default-features = false, features = ["deflate"] }
 

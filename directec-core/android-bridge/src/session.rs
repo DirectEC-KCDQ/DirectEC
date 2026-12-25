@@ -13,7 +13,7 @@ use directec_epic_network::Epic;
 use directec_flux::{tell, watch::Watch};
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
-use directec_runtime::{LaunchPlan, PrefixError, Target};
+use directec_runtime::{LaunchPlan, PrefixError, Refusal, Target};
 use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
@@ -31,8 +31,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const GRACE: Duration = Duration::from_secs(5);
-const LOG_EVENTS: usize = 5_000;
-const LOG_BYTES: u64 = 16 << 20;
+pub(crate) const LOG_EVENTS: usize = 5_000;
+pub(crate) const LOG_BYTES: u64 = 16 << 20;
 
 pub struct Panel {
     pub window: Window,
@@ -107,6 +107,12 @@ impl Host for AndroidHost {
 
     fn is_impatient(&self) -> bool {
         self.is_impatient.load(Ordering::Relaxed)
+    }
+
+    fn falls(&self) -> u32 {
+        let findings = self.capture.findings();
+        let falls = (findings.iter()).filter(|f| f.id == "crash" || f.id == "illegal-instruction");
+        falls.map(|finding| finding.occurrences).sum()
     }
 
     fn note(&self, text: &str) {
@@ -203,6 +209,31 @@ fn follow(folder: &Path, started: u64, request: &SessionRequest, panel: &Panel) 
     }))))
 }
 
+pub(crate) fn launch(
+    core: &Core,
+    mut request: SessionRequest,
+    panel: (i32, i32),
+) -> Result<(Launch, Option<Refusal>), Failure> {
+    directec_runtime::play_safe_if_asked(&mut request.settings, &request.target);
+    let mut stack = core.stack(&request)?;
+    let dlss = core.replace_dlss(&request, &mut stack)?;
+    let refusal = dlss.as_ref().err().copied();
+    let launch = Launch {
+        stack,
+        dlss: dlss.ok().flatten(),
+        player: None,
+        prefix: core.prefix(&request)?,
+        games: request.games,
+        layout: core.layout().clone(),
+        settings: request.settings,
+        fingerprint: request.fingerprint,
+        target: request.target,
+        build: request.build,
+        panel,
+    };
+    Ok((launch, refusal))
+}
+
 impl Session {
     pub fn start(
         core: &Core,
@@ -232,10 +263,6 @@ impl Session {
                 },
             },
         };
-        directec_runtime::play_safe_if_asked(&mut request.settings, &request.target);
-        let mut stack = core.stack(&request)?;
-        let dlss = core.replace_dlss(&mut request, &mut stack)?;
-        let refusal = dlss.as_ref().err().copied();
         let player = request.player.take().and_then(|player| {
             Some(steam::Player {
                 id: player.id()?,
@@ -248,18 +275,8 @@ impl Session {
             _ => PathBuf::new(),
         };
         let epic = request.epic.take().map(|player| (player, folder));
-        let launch = Launch {
-            stack,
-            dlss: dlss.ok().flatten(),
-            player,
-            prefix: core.prefix(&request)?,
-            layout: layout.clone(),
-            settings: request.settings,
-            fingerprint: request.fingerprint,
-            target: request.target,
-            build: request.build,
-            panel: panel.size,
-        };
+        let (mut launch, refusal) = launch(core, request, panel.size)?;
+        launch.player = player;
         let (width, height) = monitor_size(&launch.settings, panel.size);
         let is_one_game = match &launch.target {
             Target::Program { .. } => true,

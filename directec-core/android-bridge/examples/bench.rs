@@ -93,7 +93,7 @@ mod android {
         let layout = core.layout().clone();
         layout.prepare()?;
         let mut stack = core.stack(&request).map_err(|e| e.detail)?;
-        let dlss = (core.replace_dlss(&mut request, &mut stack)).map_err(|e| e.detail)?;
+        let dlss = (core.replace_dlss(&request, &mut stack)).map_err(|e| e.detail)?;
         if let Err(refusal) = &dlss {
             println!("== {refusal}");
         }
@@ -106,6 +106,7 @@ mod android {
             fingerprint: request.fingerprint,
             target: request.target,
             build: request.build,
+            games: request.games,
             panel: PANEL,
             player: None,
         };
@@ -222,11 +223,10 @@ mod android {
                     dx: 0.0,
                     dy: f64::from(notches) * -15.0,
                 }),
-                ("finish", &[images, sharpness]) => {
-                    let sharpness = u32::try_from(sharpness).ok();
+                ("finish", &[images]) => {
                     let images = images as u32;
                     self.screen
-                        .send(Command::Finish(Finishing { images, sharpness }));
+                        .send(Command::Finish(Finishing { images, flow: 60 }));
                 }
                 ("pad", &[slot]) => self.pads.update(slot as usize, None),
                 ("pad", &[slot, buttons, ref axes @ ..]) => {

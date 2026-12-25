@@ -30,6 +30,9 @@ struct FakeHost {
     game: Cell<u32>,
     steam: Cell<u32>,
     is_impatient: bool,
+    is_fragile: bool,
+    falls: Cell<u32>,
+    patience: Duration,
     keeps: Option<Keep>,
     thinks: Cell<u32>,
     words: Result<&'static str, &'static str>,
@@ -52,6 +55,9 @@ impl FakeHost {
             game: Cell::new(0),
             steam: Cell::new(0),
             is_impatient: false,
+            is_fragile: false,
+            falls: Cell::new(0),
+            patience: Duration::from_secs(60),
             keeps: None,
             thinks: Cell::new(3),
             words: Ok(""),
@@ -110,6 +116,16 @@ impl Host for FakeHost {
 
     fn is_impatient(&self) -> bool {
         self.is_impatient
+    }
+
+    fn falls(&self) -> u32 {
+        let falls = self.falls.get();
+        self.falls.set(falls + u32::from(self.is_fragile));
+        falls
+    }
+
+    fn shaders_patience(&self) -> Duration {
+        self.patience
     }
 
     fn last_words(&self) -> Result<Vec<String>, LaunchError> {
@@ -171,6 +187,8 @@ fn launch(root: &Path) -> Launch {
             modules: Vec::new(),
             mono: None,
             upscaler: None,
+            dlss: Dlss::Off,
+            identity: None,
             opengl: None,
             compilers: None,
         },
@@ -185,6 +203,7 @@ fn launch(root: &Path) -> Launch {
         panel: (2688, 1216),
         dlss: None,
         player: None,
+        games: Default::default(),
     }
 }
 
@@ -231,63 +250,97 @@ fn with_dlss(root: &Path) -> Launch {
     image[88..90].copy_from_slice(&0x20Bu16.to_le_bytes());
     std::fs::write(game.join("game.exe"), &image).unwrap();
     std::fs::write(game.join("nvngx_dlss.dll"), "").unwrap();
-    let component = |kind: Kind, file: &str| {
-        let path = root.join("installed").join(kind.slug());
-        std::fs::create_dir_all(&path).unwrap();
-        std::fs::write(path.join(file), &image).unwrap();
-        let mut component = launch.stack.wine.clone();
-        component.id = kind.slug().into();
-        component.info.kind = kind;
-        component.info.files = vec![FileMapping {
-            source: file.into(),
-            target: directec_components::Target::System32,
-            name: file.into(),
-        }];
-        component.path = path;
-        component
-    };
-    let installed = [
-        component(Kind::Upscaler, "OptiScaler.dll"),
-        component(Kind::Dxvk, "dxgi.dll"),
-        component(Kind::Vkd3d, "d3d12.dll"),
-    ];
-    launch.settings.dlss = Dlss::Fsr31;
-    let mut stack = launch.stack.clone();
-    launch.dlss = (stack.replace_dlss(
-        &installed,
-        &mut launch.settings,
-        &launch.target,
-        &launch.prefix,
-    ))
-    .unwrap();
+    std::fs::create_dir_all(root.join("lib")).unwrap();
+    std::fs::write(root.join("lib/libdirectec_ngx.so"), "answers").unwrap();
+    launch.settings.dlss = Dlss::Sgsr2;
+    let libraries = root.join("lib");
+    launch.dlss = (launch.stack)
+        .replace_dlss(&[], &launch.settings, &launch.target, &libraries)
+        .unwrap();
     assert!(launch.dlss.is_some());
     launch
 }
 
 #[test]
-fn what_answers_for_dlss_is_only_there_while_the_game_runs() {
+fn what_answers_for_dlss_is_in_windows_and_never_beside_the_game() {
     let root = tempfile::tempdir().unwrap();
     let mut launch = with_dlss(root.path());
-    let game = root.path().join("game");
-    let files = ["dxgi.dll", "OptiScaler.ini"].map(|name| game.join(name));
-    let test = files
-        .each_ref()
-        .map(|file| format!("[ -s '{}' ]", file.display()));
-    let script = format!("{} && {} && exit 7; exit 1", test[0], test[1]);
+    let library = launch.prefix.join("drive_c/windows/system32/nvngx.dll");
+    let folder = root.path().join("game");
+    let list = || std::fs::read_dir(&folder).unwrap().count();
+    let before = list();
+    let script = format!(
+        "[ -s '{}' ] && [ \"$DIRECTEC_UPSCALER\" = sgsr2 ] && exit 7; exit 1",
+        library.display()
+    );
     let host = FakeHost::new(BOOT, script.leak());
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(7)));
-    assert!(files.iter().all(|file| !file.exists()));
+    assert_eq!(list(), before);
 
-    let dlss = launch.dlss.take().unwrap();
-    dlss.place(&launch.prefix).unwrap();
-    std::fs::remove_dir_all(launch.prefix.join("drive_c")).unwrap();
+    launch.dlss = None;
+    launch.stack.dlss = Dlss::Off;
     assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(1)));
-    assert!(files.iter().all(|file| !file.exists()));
-    launch.dlss = Some(dlss);
+    assert!(!library.exists());
+}
 
-    std::fs::write(&files[0], "a mod").unwrap();
-    assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(1)));
-    assert_eq!(std::fs::read(&files[0]).unwrap(), b"a mod");
+#[test]
+fn the_games_that_steam_starts_keep_their_own_caches() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = launch(root.path());
+    launch.games = [("Portal 2".to_owned(), "abcd".to_owned())].into();
+    let caches = launch.layout.cache("abcd");
+    let steam = Target::Steam {
+        big_picture: true,
+        app_id: None,
+        page: None,
+        safe_mode: None,
+    };
+    let plan = launch.plan(&steam);
+    let expected = format!("Portal 2\t{}", caches.display());
+    assert_eq!(plan.environment["DIRECTEC_GAMES"], expected);
+    let plan = launch.plan(&launch.target);
+    assert!(!plan.environment.contains_key("DIRECTEC_GAMES"));
+}
+
+const WANTS_AMD: &str =
+    r#"case "$DXVK_CONFIG" in *"customDeviceId = 163f"*) exit 0;; esac; exit 5"#;
+
+#[test]
+fn a_game_that_falls_at_once_is_started_again_as_another_card() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = launch(root.path());
+    launch.stack.gpu = GpuFamily::Adreno8xx;
+    let starts = |host: &FakeHost| {
+        let log = host.log();
+        log.iter().filter(|line| *line == "G:\\game.exe").count()
+    };
+    let host = |program, is_fragile| {
+        let mut host = FakeHost::new(BOOT, program);
+        host.is_fragile = is_fragile;
+        host
+    };
+    let first = host(WANTS_AMD, true);
+    assert_eq!(launch.run(&first).unwrap(), Some(Exit::Code(0)));
+    assert_eq!(starts(&first), 2);
+    let second = host(WANTS_AMD, true);
+    assert_eq!(launch.run(&second).unwrap(), Some(Exit::Code(0)));
+    assert_eq!(starts(&second), 1);
+
+    for (fingerprint, is_fragile, expected) in [("left", false, 1), ("lost", true, 2)] {
+        launch.fingerprint = fingerprint.into();
+        let third = host("exit 5", is_fragile);
+        assert_eq!(launch.run(&third).unwrap(), Some(Exit::Code(5)));
+        assert_eq!(starts(&third), expected, "{fingerprint}");
+        let fourth = host("exit 5", is_fragile);
+        launch.run(&fourth).unwrap();
+        assert_eq!(starts(&fourth), 1, "{fingerprint}");
+    }
+
+    launch.fingerprint = "guarded".into();
+    std::fs::write(root.path().join("game/EasyAntiCheat_EOS_Setup.exe"), "").unwrap();
+    let guarded = host(WANTS_AMD, true);
+    assert_eq!(launch.run(&guarded).unwrap(), Some(Exit::Code(5)));
+    assert_eq!(starts(&guarded), 1);
 }
 
 fn with_code_cache(root: &Path) -> Launch {
@@ -320,32 +373,41 @@ const MEET_CODE: &str = r#"folder=$(printf %s "${FEX_APP_CACHE_LOCATION#Z:}" | /
 [ "$FEX_ENABLECODECACHINGWIP" != 1 ] || echo code > "${folder}codemap/new/game.exe.1.bin""#;
 
 #[test]
-fn the_code_met_by_a_game_is_translated_before_the_next_one() {
+fn the_code_met_by_a_game_is_translated_once_it_is_over() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_code_cache(root.path());
+    for _ in 0..2 {
+        let host = FakeHost::new(BOOT, MEET_CODE);
+        launch.run(&host).unwrap();
+        let log = host.log();
+        assert!(!log.contains(&"Translating".to_owned()), "{log:?}");
+        assert!(log.contains(&"Running".to_owned()), "{log:?}");
+    }
+
+    let host = FakeHost::new(BOOT, MEET_CODE);
+    launch.prepare_ahead(&host);
+    let log = host.log();
+    assert_eq!(
+        log[..2],
+        ["Translating", "FEXOfflineCompiler64.exe process-all"]
+    );
+    assert!(log[2].starts_with("note: code translated in 0 s"));
+    assert_eq!(log[3..], ["stop"]);
+
+    let host = FakeHost::new(BOOT, WAIT);
+    host.cancelled_after.set(20);
+    launch.prepare_ahead(&host);
+    let log = host.log();
+    assert_eq!(log[2..], ["note: code translated in part", "stop"]);
+}
+
+#[test]
+fn nothing_is_translated_for_a_windows_that_is_gone() {
     let root = tempfile::tempdir().unwrap();
     let launch = with_code_cache(root.path());
     let host = FakeHost::new(BOOT, MEET_CODE);
-    launch.run(&host).unwrap();
-    let log = host.log();
-    assert!(!log.contains(&"Translating".to_owned()), "{log:?}");
-
-    let host = FakeHost::new(BOOT, MEET_CODE);
-    launch.run(&host).unwrap();
-    let log = host.log();
-    let start = log.iter().position(|line| line == "Translating").unwrap();
-    assert_eq!(log[start + 1], "FEXOfflineCompiler64.exe process-all");
-    assert!(log[start + 2].starts_with("note: code translated in 0 s"));
-    assert_eq!(log[start + 3..start + 5], ["Running", "G:\\game.exe"]);
-
-    let mut host = FakeHost::new(BOOT, WAIT);
-    host.is_impatient = true;
-    host.cancelled_after.set(20);
-    launch.run(&host).unwrap();
-    let log = host.log();
-    let start = log.iter().position(|line| line == "Translating").unwrap();
-    assert_eq!(
-        log[start + 2..start + 5],
-        ["note: code translated in part", "stop", "Running"]
-    );
+    launch.prepare_ahead(&host);
+    assert!(host.log().is_empty());
 }
 
 const FALL_ON_CODE: &str = r#"folder=$(printf %s "${FEX_APP_CACHE_LOCATION#Z:}" | /usr/bin/tr '\\' /)
@@ -357,16 +419,16 @@ fn a_compiler_that_falls_is_not_started_again() {
     let launch = with_code_cache(root.path());
     launch.run(&FakeHost::new(BOOT, FALL_ON_CODE)).unwrap();
     let host = FakeHost::new(BOOT, FALL_ON_CODE);
-    launch.run(&host).unwrap();
+    launch.prepare_ahead(&host);
     let log = host.log();
     assert!(log.contains(&"note: code translated in 0 s: Code(1)".to_owned()));
-    assert!(log.contains(&"Running".to_owned()));
     for _ in 0..2 {
         let host = FakeHost::new(BOOT, FALL_ON_CODE);
         launch.run(&host).unwrap();
-        let log = host.log();
-        assert!(!log.contains(&"Translating".to_owned()), "{log:?}");
-        assert!(log.contains(&"Running".to_owned()));
+        assert!(host.log().contains(&"Running".to_owned()));
+        let host = FakeHost::new(BOOT, FALL_ON_CODE);
+        launch.prepare_ahead(&host);
+        assert!(host.log().is_empty());
     }
 }
 
@@ -405,17 +467,33 @@ fn the_known_shaders_are_compiled_before_the_game_starts() {
 }
 
 #[test]
+fn the_shaders_are_ready_before_the_player_comes_back() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_shaders(root.path(), COMPILE);
+    let host = FakeHost::new(BOOT, "exit 0");
+    launch.prepare_ahead(&host);
+    assert_eq!(host.log(), ["Shaders", "0/2", "1/2", "2/2"]);
+    launch.run(&host).unwrap();
+    assert!(!host.log().contains(&"Shaders".to_owned()));
+}
+
+#[test]
 fn a_game_starts_even_without_its_shaders() {
-    for (script, is_impatient) in [("exit 1", false), ("read line", true)] {
+    let (minute, moment) = (Duration::from_secs(60), Duration::from_millis(300));
+    for (script, is_impatient, patience) in [
+        ("exit 1", false, minute),
+        ("read line", true, minute),
+        ("read line", false, moment),
+    ] {
         let root = tempfile::tempdir().unwrap();
         let launch = with_shaders(root.path(), script);
         let mut host = FakeHost::new(BOOT, "exit 5");
-        host.is_impatient = is_impatient;
+        (host.is_impatient, host.patience) = (is_impatient, patience);
         assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(5)));
         let log = host.log();
         assert!(log.contains(&"Running".to_owned()), "{log:?}");
         let has_note = log.iter().any(|line| line.starts_with("note:"));
-        assert_eq!(has_note, !is_impatient, "{log:?}");
+        assert_eq!(has_note, script == "exit 1", "{log:?}");
     }
 }
 

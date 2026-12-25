@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use crate::{doctor, epic, shaders, steam};
+use crate::{big_picture, doctor, epic, shaders, steam};
 use directec_auto_profiler::{
     find_background, find_cover, find_executables, find_installed, icon, inspect, product_name,
     GameReport, Hardware, PeError, ProfileDb, ProfileError, Settings, TranslationPreset,
@@ -21,7 +21,7 @@ use directec_steam::{app_of, Speed, Steam};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -132,6 +132,8 @@ pub struct SessionRequest {
     pub player: Option<directec_steam_network::Session>,
     #[serde(default)]
     pub epic: Option<epic::Player>,
+    #[serde(default)]
+    pub games: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,6 +197,7 @@ pub struct Core {
     profiles: ProfileDb,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
     pub(crate) sign_in: steam::Waiting,
+    pub(crate) big_picture: big_picture::Shown,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -264,6 +267,7 @@ impl Core {
             profiles: ProfileDb::builtin()?,
             jobs: Mutex::default(),
             sign_in: Mutex::default(),
+            big_picture: Mutex::default(),
             layout,
         })
     }
@@ -522,15 +526,16 @@ impl Core {
             "shaders/delete" => shaders::delete(self, &read(request)?),
             "session/preview" => answer(self.preview(&read(request)?)?),
             "session/components" => {
-                let mut request: SessionRequest = read(request)?;
+                let request: SessionRequest = read(request)?;
                 let mut stack = self.stack(&request)?;
-                let _ = self.replace_dlss(&mut request, &mut stack)?;
+                let _ = self.replace_dlss(&request, &mut stack)?;
                 answer(stack.used(&request.settings))
             }
             #[cfg(target_os = "android")]
             "hardware/probe" => answer(crate::hardware::probe()),
             _ => steam::dispatch(self, method, request)
                 .or_else(|| epic::dispatch(self, method, request))
+                .or_else(|| big_picture::dispatch(self, method, request))
                 .unwrap_or_else(|| Err(Failure::new("unknown-method", method))),
         }
     }
@@ -666,12 +671,12 @@ impl Core {
 
     pub fn replace_dlss(
         &self,
-        request: &mut SessionRequest,
+        request: &SessionRequest,
         stack: &mut Stack,
     ) -> Result<Result<Option<Replacement>, Refusal>, Failure> {
         let installed = self.store.list()?;
-        let prefix = self.prefix(request)?;
-        Ok(stack.replace_dlss(&installed, &mut request.settings, &request.target, &prefix))
+        let libraries = &self.layout.native_libs;
+        Ok(stack.replace_dlss(&installed, &request.settings, &request.target, libraries))
     }
 
     pub fn prefix(&self, request: &SessionRequest) -> Result<PathBuf, Failure> {
@@ -692,14 +697,12 @@ impl Core {
 }
 
 pub fn monitor_size(settings: &Settings, panel: (i32, i32)) -> (i32, i32) {
-    let scale = i64::from(settings.render_scale.clamp(33, 200));
     let length = |chosen: u32, panel: i32| {
         let full = match i64::from(chosen) {
             0 => i64::from(panel),
             chosen => chosen,
         };
-        let scaled = (full * scale / 100) & !1;
-        i32::try_from(scaled.clamp(320, 7680)).unwrap_or(1920)
+        i32::try_from((full & !1).clamp(320, 7680)).unwrap_or(1920)
     };
     let width = match (settings.width, settings.height) {
         (0, lines) if lines > 0 && panel.1 > 0 => {
@@ -1076,6 +1079,7 @@ mod tests {
                 }
                 "tasks/list" | "hardware/probe" => Ok(()),
                 _ if steam::is_online(&method) => steam::understand(&method, &text),
+                _ if big_picture::is_online(&method) => big_picture::understand(&method, &text),
                 _ if epic::is_online(&method) => epic::understand(&method, &text),
                 _ => f.core.dispatch(&method, &text).map(drop),
             };
@@ -1158,7 +1162,7 @@ mod tests {
             f.directory.path().join("game/dxgi.dll"),
         );
         write(theirs.clone(), "game");
-        write(ours.clone(), "optiscaler");
+        write(ours.clone(), "added by DirectEC 2.7.2");
         let record = f
             .directory
             .path()
@@ -1264,15 +1268,15 @@ mod tests {
     fn the_monitor_follows_the_panel_unless_told_otherwise() {
         let panel = (2688, 1216);
         let mut settings = Settings::default();
+        assert_eq!(monitor_size(&settings, panel), (1280, 720));
+        (settings.width, settings.height) = (0, 0);
         assert_eq!(monitor_size(&settings, panel), panel);
-        settings.render_scale = 67;
-        assert_eq!(monitor_size(&settings, panel), (1800, 814));
-        settings.render_scale = 100;
         (settings.width, settings.height) = (1280, 720);
         assert_eq!(monitor_size(&settings, panel), (1280, 720));
         settings.width = 0;
         assert_eq!(monitor_size(&settings, (2688, 1216)), (1590, 720));
-        assert_eq!(monitor_size(&Settings::default(), (0, 0)), (320, 320));
+        settings.height = 0;
+        assert_eq!(monitor_size(&settings, (0, 0)), (320, 320));
     }
 
     #[test]

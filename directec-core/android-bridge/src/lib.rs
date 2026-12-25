@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+mod big_picture;
 mod core;
 #[cfg(any(target_os = "android", test))]
 mod direct3d;
@@ -12,6 +13,8 @@ mod graphics;
 mod hardware;
 #[cfg(target_os = "android")]
 mod jni_exports;
+#[cfg(target_os = "android")]
+mod preparation;
 #[cfg(target_os = "android")]
 mod session;
 mod shaders;
