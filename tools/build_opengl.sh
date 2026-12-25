@@ -95,7 +95,6 @@ sys.path.insert(0, str(root / "tools"))
 from runtime_libs import SYSTEM, elf_dynamic
 
 libraries = {path.name: path.read_bytes() for path in sorted((work / "package/lib").iterdir())}
-# Android has had this one since its version 8.
 there = {*libraries, *SYSTEM, "libsync.so", *(path.name for path in (work / "sysroot/lib").iterdir())}
 for library, data in libraries.items():
     missing = set(elf_dynamic(library, data)[1]) - there
