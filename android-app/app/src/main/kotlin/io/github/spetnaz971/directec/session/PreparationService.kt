@@ -46,24 +46,26 @@ class PreparationService : Service() {
             stop()
             return START_NOT_STICKY
         }
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, NOTIFICATION, notificationOf(this, name, null), type)
+        show(name, null)
         thread(name = "preparation") {
             NativeCore.stopPreparing()
             NativeCore.prepareGame(request, phone)
             stopSelf(startId)
         }
         scope.launch {
-            val manager = getSystemService(NotificationManager::class.java)
             val power = getSystemService(PowerManager::class.java)
             while (true) {
                 delay(EVERY_MS)
                 if (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) stop()
-                val progress = json.decodeFromString<Preparation>(NativeCore.preparation())
-                manager.notify(NOTIFICATION, notificationOf(this@PreparationService, name, progress))
+                show(name, json.decodeFromString<Preparation>(NativeCore.preparation()))
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun show(name: String, progress: Preparation?) {
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        ServiceCompat.startForeground(this, NOTIFICATION, notificationOf(this, name, progress), type)
     }
 
     private fun stop() {

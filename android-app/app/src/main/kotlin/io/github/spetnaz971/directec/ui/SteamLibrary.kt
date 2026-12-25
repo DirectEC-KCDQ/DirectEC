@@ -72,8 +72,9 @@ internal fun OwnedRow(model: AppModel, game: SteamGame, download: Download?) = P
 internal fun InstallButton(model: AppModel, name: String, bytes: Long?, install: (InstallPlace?) -> Unit) {
     val scope = rememberCoroutineScope()
     var places by remember { mutableStateOf<List<InstallPlace>>(emptyList()) }
+    val options by model.preferences.options.collectAsStateWithLifecycle()
     ActionButton(tr("Installer"), { scope.launch { model.places().let { if (it.size > 1) places = it else install(null) } } })
-    if (places.isNotEmpty()) PlaceDialog(name, bytes, places, model.preferences.options.value.lastPlace, { places = emptyList() }) {
+    if (places.isNotEmpty()) PlaceDialog(name, bytes, places, options.lastPlace, { places = emptyList() }) {
         places = emptyList()
         install(it)
     }

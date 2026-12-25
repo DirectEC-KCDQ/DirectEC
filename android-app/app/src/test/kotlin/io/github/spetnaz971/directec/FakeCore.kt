@@ -22,6 +22,8 @@ fun epicSession(refresh: String) =
 class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     val calls = mutableListOf<String>()
 
+    val cancelled = mutableListOf<String>()
+
     var picture: File? = null
     var installed = """{"folder":"/prefixes/otter/drive_c","executables":[]}"""
     var steam = """{"is_installed":false,"apps":[]}"""
@@ -90,6 +92,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     @Synchronized
     private fun call(method: String, body: JsonObject): String {
         calls += method
+        if (method == "jobs/cancel") cancelled += body.getValue("job").jsonPrimitive.content
         refusals[method]?.let { return """{"error":{"code":"$it","detail":""}}""" }
         val answer = answer(method, body)
             ?: return """{"error":{"code":"unknown-method","detail":"$method"}}"""

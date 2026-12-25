@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.view.ViewGroup.LayoutParams
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -66,7 +67,9 @@ fun EpicSignInScreen(model: AppModel) = Column(Modifier.fillMaxSize()) {
     if (isOutside) return@Column ByBrowser(model)
     Box(Modifier.fillMaxWidth().weight(1f)) {
         AndroidView(
-            factory = { context -> pageOf(context, onLoading = { isLoading = it }, onHost = { host = it }, onCode = model::signInToEpic) },
+            factory = { context ->
+                pageOf(context, onLoading = { isLoading = it }, onHost = { host = it }, onCode = model::signInToEpic, onGone = { isOutside = true })
+            },
             modifier = Modifier.fillMaxSize(),
             onRelease = { page ->
                 page.destroy()
@@ -107,6 +110,7 @@ internal fun pageOf(
     onLoading: (Boolean) -> Unit,
     onHost: (String?) -> Unit,
     onCode: (String) -> Unit,
+    onGone: () -> Unit = {},
 ) = WebView(context).apply {
     layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
     settings.javaScriptEnabled = true
@@ -122,6 +126,11 @@ internal fun pageOf(
             if (isEndOfEpicSignIn(url)) view.visibility = WebView.INVISIBLE
             onHost(url.toUri().host)
             onLoading(true)
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onGone()
+            return true
         }
 
         override fun onPageFinished(view: WebView, url: String) {

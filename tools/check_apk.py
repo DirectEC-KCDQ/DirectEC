@@ -23,7 +23,7 @@ LIBRARIES = {
     "directec_trampoline",
     "directec_vulkan",
 }
-PROGRAMS = {"directec_steam"}
+PROGRAMS = {"directec_ngx", "directec_steam"}
 ASSETS = {
     *(f"assets/lang/{language}.json" for language in ("es", "pt", "ru")),
     *(f"assets/legal/{name}.{language}.txt" for name in ("privacy", "terms") for language in ("fr", "es", "pt", "ru")),
