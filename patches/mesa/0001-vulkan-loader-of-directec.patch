@@ -31,8 +31,7 @@ and generates the images.
        return dri2_initialize_wayland_drm(disp);
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
-@@ -74,7 +73,7 @@
- /* See the vulkan-loader-rpath meson option for how to specify rpath at build time. */
+@@ -75,6 +74,6 @@
  #define VK_LIBNAME "@rpath/libvulkan.1.dylib"
  #elif DETECT_OS_ANDROID
 -#define VK_LIBNAME "libvulkan.so"
