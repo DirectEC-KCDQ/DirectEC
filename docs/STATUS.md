@@ -738,6 +738,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   DirectX 11. Tested on a computer: a screen test with an old game; not seen on a phone.
 - 2026-12-25: version 2.7.2 of the application, 20702 for Android.
 - 2026-12-25: version 2.7.3 of the application, 20703 for Android.
+- 2026-12-26: EGL25, the OpenGL of DirectEC (ADR 19). Tested on a computer, under Wine on Wayland, with
+  the processor as the graphics card: a program that draws as those of 1998 did, for 32 and 64
+  bits, and the small game of XNA 4, 60 and 120 right images. Never seen on a phone.
+- 2026-12-26: seven minutes of Black Myth: Wukong were read again. Nearly nothing is compiled during
+  the action: 7,093 and 2,748 pipelines come in two groups, while the game loads, and take 100 s
+  and 70 s. Six of the eight processors are then busy at 98 %, at 100 to 104 °C: more threads
+  would only heat the phone. What helps is to compile them before (ADR 18).
 - 2026-12-25: 2.7.3 is installed on a Redmagic 11 Pro over 2.7.2, signed with the key of the owner;
   it opens with the games that were there. No game was started.
 - 2026-12-25: a game that imports OpenGL and draws with Direct3D is shown with Direct3D. The phone

@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "version": "EGL25-26.3.3-DirectEC",
+  "name": "EGL25 26.3.3 Direct'EC",
+  "library": "26.3.3",
+  "source": {
+    "url": "https://gitlab.freedesktop.org/mesa/mesa.git",
+    "commit": "fdf425f62482414d8de33b623f2519819b5cb6a0",
+    "license": "MIT"
+  },
+  "registry": {
+    "url": "https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/e80a2e0050f02ae349e822f964671e364e05e711/api/EGL/egl.h",
+    "sha256": "42ef2c0fabd5bdf2654e7768f90ce4e9d49d0013e5b6ac984bf6d5f8afbb66c9"
+  },
+  "scanner": {
+    "url": "https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.26.0/downloads/wayland-1.26.0.tar.xz",
+    "sha256": "64176eaa46e4969903e286f8e5ef8331affc17fdf03ac9b58381d2b23162b7a3"
+  }
+}
