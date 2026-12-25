@@ -33,6 +33,7 @@ fetch registry "$work/egl.h"
 echo "== Libraries and tools"
 sysroot="$work/sysroot"
 [ -d "$sysroot" ] || python3 "$root/tools/wine_package.py" sysroot "$work/downloads" "$sysroot"
+[ -e "$sysroot/lib/libzstd.so" ] || ln -s libzstd.so.1 "$sysroot/lib/libzstd.so"
 if [ ! -x "$work/host/bin/wayland-scanner" ]; then
     fetch scanner "$work/wayland.tar.xz"
     rm -rf "$work/wayland"
