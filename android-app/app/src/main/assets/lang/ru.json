@@ -1337,5 +1337,11 @@
  "Flux optique": "Оптический поток",
  "Le plus économe : modèle choisi selon le SoC.": "Самый экономный: модель выбирается по SoC.",
  "Recommandé.": "Рекомендуется.",
- "Suivi plus fin, moins d'images fantômes.": "Более точное слежение, меньше призрачных кадров."
+ "Suivi plus fin, moins d'images fantômes.": "Более точное слежение, меньше призрачных кадров.",
+ "Modèle d'Upscaler": "Модель апскейлера",
+ "Le modèle se prépare, le jeu continue.": "Модель готовится, игра продолжается.",
+ "FSR demande un jeu DirectX 12 : SGSR 2 reste actif.": "Для FSR нужна игра на DirectX 12: SGSR 2 остаётся включён.",
+ "Ce GPU n'accepte pas FSR 4.1.2 Lite : FSR 3.1 reste actif.": "Этот GPU не поддерживает FSR 4.1.2 Lite: FSR 3.1 остаётся включён.",
+ "FSR ne répond pas : SGSR 2 reste actif. Il s'installe dans « Composants ».": "FSR не отвечает: SGSR 2 остаётся включён. Он устанавливается в разделе «Компоненты».",
+ "Jeux créés avec Visual Basic 6.": "Игры, созданные на Visual Basic 6."
 }

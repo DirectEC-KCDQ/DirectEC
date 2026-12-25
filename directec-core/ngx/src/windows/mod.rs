@@ -5,6 +5,7 @@ mod com;
 mod direct3d11;
 mod direct3d12;
 mod fsr;
+mod live;
 mod system;
 
 use crate::frame::{advise, Frame, Shape};
@@ -12,11 +13,13 @@ use crate::parameters::{Value, Values};
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use com::Raw;
+use alloc::vec::Vec;
+use com::{Own, Raw};
 use core::ffi::{c_char, c_void, CStr};
 use core::ptr;
 use direct3d12::Textures;
-use system::{say, variable, Lock};
+use live::{Model, Resting};
+use system::{now, say, Lock};
 
 type Answer = u32;
 const DONE: Answer = 1;
@@ -29,8 +32,6 @@ const NOT_STARTED: Answer = FAILED | 11;
 const UNKNOWN: Answer = FAILED | 16;
 
 const SUPER_SAMPLING: u32 = 1;
-
-const CHOICE: &str = "DIRECTEC_UPSCALER";
 
 type Name = *const c_char;
 
@@ -210,40 +211,53 @@ enum Engine {
 struct Feature {
     id: u32,
     shape: Shape,
+    device: Option<Own>,
     engine: Engine,
+    model: Model,
+    answered: Model,
+    next: Option<(Model, Engine)>,
+    resting: Vec<Resting>,
+    images: u32,
     has_failed: bool,
 }
 
 static LOCK: Lock = Lock::new();
 static NEXT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1);
 
-unsafe fn start12(commands: Raw, shape: Shape) -> Result<Engine, String> {
-    let families: &[u8] = match variable(CHOICE).as_deref() {
-        Some("fsr4") => &[4, 3],
-        Some("fsr31") => &[3],
-        _ => &[],
-    };
-    for &family in families {
-        match unsafe { fsr::Fsr::new(commands, shape, family) } {
-            Ok(fsr) => return Ok(Engine::Fsr(fsr)),
-            Err(error) => say(&error),
-        }
-    }
-    let made = unsafe { direct3d12::Upscaler::new(commands, shape) };
-    made.map(Engine::Sgsr12)
-        .map_err(|error| format!("Direct3D 12 refuses SGSR 2: {error:#x}"))
+struct Started {
+    device: Option<Own>,
+    model: Model,
+    engine: Engine,
 }
 
-unsafe fn start11(context: Raw, shape: Shape) -> Result<Engine, String> {
-    if variable(CHOICE).is_some_and(|choice| choice.starts_with("fsr")) {
+unsafe fn start12(commands: Raw, shape: Shape, wanted: Model) -> Result<Started, String> {
+    unsafe {
+        let device =
+            (direct3d12::device_of(commands)).map_err(|error| format!("no device: {error:#x}"))?;
+        let made = live::make(&device, shape, wanted, None)?;
+        let (model, engine) = made.ok_or("no model")?;
+        Ok(Started {
+            device: Some(device),
+            model,
+            engine,
+        })
+    }
+}
+
+unsafe fn start11(context: Raw, shape: Shape, wanted: Model) -> Result<Started, String> {
+    if wanted != Model::Sgsr2 {
         say("the FSR of AMD is for Direct3D 12 only: SGSR 2 in its place");
     }
-    let made = unsafe { direct3d11::Upscaler::new(context, shape) };
-    made.map(Engine::Sgsr11)
-        .map_err(|error| format!("Direct3D 11 refuses SGSR 2: {error:#x}"))
+    let engine = unsafe { direct3d11::Upscaler::new(context, shape) }
+        .map_err(|error| format!("Direct3D 11 refuses SGSR 2: {error:#x}"))?;
+    Ok(Started {
+        device: None,
+        model: Model::Sgsr2,
+        engine: Engine::Sgsr11(engine),
+    })
 }
 
-type Start = unsafe fn(Raw, Shape) -> Result<Engine, String>;
+type Start = unsafe fn(Raw, Shape, Model) -> Result<Started, String>;
 
 unsafe fn create(
     target: Raw,
@@ -264,18 +278,15 @@ unsafe fn create(
     let Some(shape) = Shape::from(&parameters.values) else {
         return WRONG;
     };
-    let _turn = LOCK.take();
-    let engine = match unsafe { start(target, shape) } {
-        Ok(engine) => engine,
+    let answered = live::wanted();
+    let started = match unsafe { start(target, shape, answered) } {
+        Ok(started) => started,
         Err(error) => {
             say(&error);
             return NOT_STARTED;
         }
     };
-    let name = match engine {
-        Engine::Fsr(_) => "FSR",
-        _ => "SGSR 2",
-    };
+    let name = started.model.name();
     let ((width, height), (wide, high)) = (shape.drawn, shape.shown);
     say(&format!(
         "DLSS answered by {name}, {width}x{height} to {wide}x{high}"
@@ -284,14 +295,26 @@ unsafe fn create(
     let feature = Feature {
         id,
         shape,
-        engine,
+        device: started.device,
+        engine: started.engine,
+        model: started.model,
+        answered,
+        next: None,
+        resting: Vec::new(),
+        images: 0,
         has_failed: false,
     };
-    unsafe { place.write(Box::into_raw(Box::new(feature))) };
+    let feature = Box::into_raw(Box::new(feature));
+    let _turn = LOCK.take();
+    unsafe {
+        live::remember(feature);
+        place.write(feature);
+    }
     DONE
 }
 
 unsafe fn evaluate(target: Raw, feature: *mut Feature, parameters: *const Parameters) -> Answer {
+    let _turn = LOCK.take();
     let (Some(feature), Some(parameters)) =
         (unsafe { feature.as_mut() }, unsafe { parameters.as_ref() })
     else {
@@ -315,8 +338,20 @@ unsafe fn evaluate(target: Raw, feature: *mut Feature, parameters: *const Parame
     if target.is_null() || needed.contains(&ptr::null_mut()) {
         return MISSING;
     }
-    let frame = Frame::from(values, &feature.shape);
-    let _turn = LOCK.take();
+    let mut frame = Frame::from(values, &feature.shape);
+    feature.images = feature.images.wrapping_add(1);
+    if let Some((model, engine)) = feature.next.take() {
+        say(&format!("DLSS answered by {} from now on", model.name()));
+        let resting = Resting {
+            model: core::mem::replace(&mut feature.model, model),
+            engine: core::mem::replace(&mut feature.engine, engine),
+            since: now(),
+            images: feature.images,
+        };
+        feature.resting.push(resting);
+        frame.is_reset = true;
+        feature.has_failed = false;
+    }
     let result = unsafe {
         match &mut feature.engine {
             Engine::Sgsr12(engine) => engine.record(target, textures, frame),
@@ -339,8 +374,14 @@ unsafe fn release(feature: *mut Feature) -> Answer {
     if feature.is_null() {
         return NOT_FOUND;
     }
-    let _turn = LOCK.take();
-    drop(unsafe { Box::from_raw(feature) });
+    let feature = {
+        let _turn = LOCK.take();
+        unsafe {
+            live::forget(feature);
+            Box::from_raw(feature)
+        }
+    };
+    drop(feature);
     DONE
 }
 

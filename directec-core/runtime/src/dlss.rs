@@ -9,6 +9,7 @@ use crate::registry::{RegistryFile, Value};
 use crate::select::newest;
 use directec_auto_profiler::{anti_cheats_in, inspect, Arch, Dlss, GameReport, Settings};
 use directec_components::{Component, Kind};
+use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ const NAMES: [&str; 2] = ["nvngx.dll", "_nvngx.dll"];
 const SYSTEM: &str = "drive_c/windows/system32";
 const FSR: &str = "amd_fidelityfx_upscaler_dx12.dll";
 const COMPANIONS: &str = "drive_c/directec/upscaler";
+const WANTED: &str = "drive_c/directec/upscaler-choice";
+const ANSWERED: &str = "drive_c/directec/upscaler-state";
 const RECORD: &str = "directec-upscaler.json";
 const MAX_DEPTH: usize = 32;
 const MAX_ENTRIES: usize = 200_000;
@@ -36,7 +39,6 @@ pub enum Refusal {
     Unsure,
     NotOffered,
     Not64Bit,
-    Components,
     OfAStore,
     Unreadable,
 }
@@ -50,7 +52,6 @@ impl std::fmt::Display for Refusal {
             }
             Self::NotOffered => "DLSS not replaced: the game does not offer it",
             Self::Not64Bit => "DLSS not replaced: the game is not a 64-bit one",
-            Self::Components => "DLSS not replaced: the FSR of AMD is not installed",
             Self::OfAStore => "DLSS not replaced: the game is started by its store",
             Self::Unreadable => "DLSS not replaced: the program cannot be read",
         })
@@ -60,6 +61,7 @@ impl std::fmt::Display for Refusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
     library: PathBuf,
+    dlss: Dlss,
     fsr: Option<PathBuf>,
 }
 
@@ -80,22 +82,17 @@ impl Stack {
         let program = folder.join(executable.replace('\\', "/"));
         let report = inspect(&program).map_err(|_| Refusal::Unreadable)?;
         check(&report, folder)?;
-        let fsr = match settings.dlss {
-            Dlss::Fsr31 | Dlss::Fsr4 => {
-                let holds_it = |component: &&Component| {
-                    let info = &component.info;
-                    info.kind == Kind::Upscaler && info.library.as_deref() == Some(FSR)
-                };
-                let found = newest(installed.iter().filter(holds_it));
-                Some(found.cloned().ok_or(Refusal::Components)?)
-            }
-            Dlss::Off | Dlss::Sgsr2 => None,
+        let holds_it = |component: &&Component| {
+            let info = &component.info;
+            info.kind == Kind::Upscaler && info.library.as_deref() == Some(FSR)
         };
+        let fsr = newest(installed.iter().filter(holds_it));
         let replacement = Replacement {
             library: libraries.join(LIBRARY),
-            fsr: fsr.as_ref().map(|component| component.path.clone()),
+            dlss: settings.dlss,
+            fsr: fsr.map(|component| component.path.clone()),
         };
-        self.upscaler = fsr;
+        self.upscaler = fsr.filter(|_| settings.dlss != Dlss::Sgsr2).cloned();
         self.dlss = settings.dlss;
         self.identity = Some(Identity::Nvidia);
         Ok(Some(replacement))
@@ -141,6 +138,8 @@ impl Replacement {
             }
             replace_link(fsr, &companions)?;
         }
+        remove_if_present(&prefix.join(ANSWERED))?;
+        choose(prefix, self.dlss)?;
         change_registry(prefix, |registry| {
             let folder = Value::String("C:\\windows\\system32".into());
             registry.set(CORE.0, CORE.1, &folder);
@@ -166,6 +165,37 @@ impl Replacement {
         }
         Ok(())
     }
+}
+
+pub fn choose(prefix: &Path, dlss: Dlss) -> io::Result<()> {
+    let Some(name) = name(dlss) else {
+        return Ok(());
+    };
+    let path = prefix.join(WANTED);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let new = path.with_extension("new");
+    fs::write(&new, name)?;
+    fs::rename(new, path)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Answered {
+    pub choice: String,
+    pub model: String,
+    pub direct3d: u32,
+}
+
+pub fn answered(prefix: &Path) -> Option<Answered> {
+    let text = fs::read_to_string(prefix.join(ANSWERED)).ok()?;
+    let mut words = text.split_whitespace();
+    let mut word = || words.next().map(str::to_owned);
+    Some(Answered {
+        choice: word()?,
+        model: word()?,
+        direct3d: word()?.parse().ok()?,
+    })
 }
 
 fn change_registry(prefix: &Path, change: impl FnOnce(&mut RegistryFile)) -> io::Result<()> {
@@ -375,11 +405,40 @@ mod tests {
     fn fsr_is_only_the_library_of_amd() {
         let mut f = fixture();
         f.installed.pop();
-        assert_eq!(f.refusal(), Some(Refusal::Components));
+        let (result, stack) = f.replace();
+        assert_eq!(result.unwrap().unwrap().fsr, None);
+        assert!(stack.upscaler.is_none());
         f.settings.dlss = Dlss::Sgsr2;
         assert_eq!(f.refusal(), None);
         f.settings.dlss = Dlss::Off;
         assert_eq!(f.replace().0, Ok(None));
+    }
+
+    #[test]
+    fn the_model_changes_while_the_game_runs() {
+        let mut f = fixture();
+        f.settings.dlss = Dlss::Sgsr2;
+        let prefix = f.at("prefix");
+        fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+        let wanted = || fs::read_to_string(prefix.join(WANTED)).unwrap();
+        let replacement = f.replace().0.unwrap().unwrap();
+        assert_eq!(replacement.fsr, Some(f.at("fsr")));
+        replacement.place(&prefix).unwrap();
+        assert_eq!((wanted().as_str(), answered(&prefix)), ("sgsr2", None));
+
+        choose(&prefix, Dlss::Fsr4).unwrap();
+        assert_eq!(wanted(), "fsr4");
+        fs::write(prefix.join(ANSWERED), "fsr4 fsr31 12").unwrap();
+        let expected = Answered {
+            choice: "fsr4".into(),
+            model: "fsr31".into(),
+            direct3d: 12,
+        };
+        assert_eq!(answered(&prefix), Some(expected));
+        fs::write(prefix.join(ANSWERED), "fsr4 ").unwrap();
+        assert_eq!(answered(&prefix), None);
+        replacement.place(&prefix).unwrap();
+        assert_eq!((wanted().as_str(), answered(&prefix)), ("sgsr2", None));
     }
 
     #[test]

@@ -16,6 +16,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -37,10 +38,29 @@ fun canShowPages(context: Context): Boolean = WebViewCompat.getCurrentWebViewPac
     WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
     WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
-private val hasProfiles get() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+internal fun WebView.listen(port: String, origins: Set<String>, hear: (String?, JavaScriptReplyProxy) -> Unit) {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        WebViewCompat.addWebMessageListener(this, port, origins) { _, message, _, isMain, answer ->
+            if (isMain) hear(message.data, answer)
+        }
+    }
+}
 
-internal fun steamCookies(): CookieManager =
-    if (hasProfiles) ProfileStore.getInstance().getOrCreateProfile(PROFILE).cookieManager else CookieManager.getInstance()
+internal fun WebView.runFirst(script: String, origins: Set<String>) {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        WebViewCompat.addDocumentStartJavaScript(this, script, origins)
+    }
+}
+
+internal fun JavaScriptReplyProxy.tell(text: String) {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) postMessage(text)
+}
+
+internal fun steamCookies(): CookieManager = if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+    ProfileStore.getInstance().getOrCreateProfile(PROFILE).cookieManager
+} else {
+    CookieManager.getInstance()
+}
 
 internal fun agentOf(usual: String, name: String, version: Long): String = usual
     .replaceFirst(Regex("\\([^)]*\\)"), "(Linux; Android ${Build.VERSION.RELEASE}; $name/$version; )")
@@ -52,7 +72,7 @@ internal class SteamPage(context: Context, agent: String, version: Long) : WebVi
     var usesPhoneKeyboard = false
 
     init {
-        if (hasProfiles) WebViewCompat.setProfile(this, PROFILE)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(this, PROFILE)
         settings.run {
             javaScriptEnabled = true
             domStorageEnabled = true

@@ -3,6 +3,7 @@
 package io.github.spetnaz971.directec.data
 
 import io.github.spetnaz971.directec.core.tr
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -102,11 +103,32 @@ val powerEffects get() = mapOf(
 
 val generatedImages get() = listOf(1 to tr("Désactivé"), 2 to tr("× 2"), 3 to tr("× 3"))
 
+enum class Upscaler(val setting: String, val label: String) {
+    Sgsr2("sgsr2", "SGSR 2"),
+    Fsr31("fsr31", "FSR 3.1"),
+    Fsr4("fsr4", "FSR 4.1.2 Lite"),
+    ;
+
+    companion object {
+        fun named(setting: String?): Upscaler? = entries.firstOrNull { it.setting == setting }
+    }
+}
+
 enum class FramePreset(val setting: String, val flow: Int) {
     Eco("eco", 20),
     Balanced("balanced", 60),
     Sharp("sharp", 80),
+    ;
+
+    fun upscalerFor(gpu: String): Upscaler = when (this) {
+        Eco -> if ("xclipse" in gpu.lowercase()) Upscaler.Fsr31 else Upscaler.Sgsr2
+        Balanced -> Upscaler.Fsr31
+        Sharp -> Upscaler.Fsr4
+    }
 }
+
+@Serializable
+data class UpscalerState(val choice: String, val model: String, val direct3d: Int)
 
 val framePresets get() = listOf(
     FramePreset.Eco to tr("Éco"),
@@ -117,11 +139,15 @@ val framePresets get() = listOf(
 data class Finishing(
     val images: Int = 1,
     val preset: FramePreset = FramePreset.Balanced,
+    val upscaler: Upscaler? = null,
 ) {
+    fun with(preset: FramePreset, gpu: String): Finishing = copy(preset = preset, upscaler = upscaler?.let { preset.upscalerFor(gpu) })
+
     fun changesFrom(before: Finishing): JsonObject = JsonObject(
         buildMap {
             if (images != before.images) put("frame_gen", JsonPrimitive(if (images == 1) "off" else "x$images"))
             if (preset != before.preset) put("frame_preset", JsonPrimitive(preset.setting))
+            if (upscaler != before.upscaler) put("dlss", JsonPrimitive(upscaler?.setting ?: "off"))
         },
     )
 
@@ -133,7 +159,11 @@ data class Finishing(
                 else -> 1
             }
             val preset = settings["frame_preset"]?.jsonPrimitive?.contentOrNull
-            return Finishing(images, FramePreset.entries.firstOrNull { it.setting == preset } ?: FramePreset.Balanced)
+            return Finishing(
+                images,
+                FramePreset.entries.firstOrNull { it.setting == preset } ?: FramePreset.Balanced,
+                Upscaler.named(settings["dlss"]?.jsonPrimitive?.contentOrNull),
+            )
         }
     }
 }

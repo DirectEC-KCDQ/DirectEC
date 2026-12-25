@@ -312,7 +312,11 @@ data class SessionRequest(
     val build: String = "",
     val epic: EpicStart? = null,
     val games: Map<String, String> = emptyMap(),
+    val program: GameProgram? = null,
 )
+
+@Serializable
+data class GameProgram(val folder: String, val executable: String)
 
 @Serializable
 data class SessionEvent(

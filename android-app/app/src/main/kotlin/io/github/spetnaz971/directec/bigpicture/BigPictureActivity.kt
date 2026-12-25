@@ -52,7 +52,7 @@ private const val COARSE = 12
 
 class BigPictureActivity : ComponentActivity(), Stagehand {
     private val model by lazy { AppModel.of(application) }
-    private val pictures by lazy { BigPicture.of(application) }
+    private val pictures by lazy { model.bigPicture }
     private lateinit var controllers: Controllers
     private lateinit var usbPads: UsbPads
     private val steering by lazy { Steering(window.decorView, {}, {}) { onBackPressedDispatcher.onBackPressed() } }
@@ -218,6 +218,7 @@ class BigPictureActivity : ComponentActivity(), Stagehand {
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             if (!isPlain) return super.dispatchTouchEvent(event)
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                waiting?.forEach(MotionEvent::recycle)
                 val events = mutableListOf(MotionEvent.obtain(event))
                 waiting = events
                 pictures.find(event.x, event.y) { page ->
@@ -231,7 +232,7 @@ class BigPictureActivity : ComponentActivity(), Stagehand {
                 }
                 return true
             }
-            waiting?.let { it += MotionEvent.obtain(event) } ?: give(event)
+            waiting?.add(MotionEvent.obtain(event)) ?: give(event)
             return true
         }
 

@@ -16,7 +16,6 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
 import androidx.webkit.JavaScriptReplyProxy
-import androidx.webkit.WebViewCompat
 import io.github.spetnaz971.directec.core.BigPictureOpening
 import io.github.spetnaz971.directec.core.json
 import kotlin.math.roundToInt
@@ -66,13 +65,12 @@ internal class Shops(private val room: FrameLayout, private val opening: BigPict
                 override fun getDefaultVideoPoster(): Bitmap = createBitmap(1, 1)
             }
             val sites = opening.sites.toSet()
-            WebViewCompat.addWebMessageListener(page, PORT, sites) { _, message, _, isMain, answer ->
-                if (!isMain) return@addWebMessageListener
+            page.listen(PORT, sites) { message, answer ->
                 reply = answer
-                val (name, text) = message.data?.let { json.parseToJsonElement(it).jsonArray } ?: return@addWebMessageListener
+                val (name, text) = message?.let { json.parseToJsonElement(it).jsonArray } ?: return@listen
                 if (name.text.isNotEmpty()) tell("message") { add(name); add(text); add(page.url.orEmpty()) }
             }
-            WebViewCompat.addDocumentStartJavaScript(page, opening.shop, sites)
+            page.runFirst(opening.shop, sites)
         }
 
         fun tell(name: String, values: JsonArrayBuilder.() -> Unit) = ears.hear(id, name, buildJsonArray(values))
@@ -95,7 +93,7 @@ internal class Shops(private val room: FrameLayout, private val opening: BigPict
         }
 
         fun send(name: String, text: String) {
-            reply?.postMessage(buildJsonArray { add(name); add(text) }.toString())
+            reply?.tell(buildJsonArray { add(name); add(text) }.toString())
         }
     }
 

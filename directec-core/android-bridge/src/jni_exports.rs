@@ -259,6 +259,27 @@ extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_finishImag
 }
 
 #[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_chooseUpscaler(
+    mut env: JNIEnv<'_>,
+    _: JObject<'_>,
+    model: JString<'_>,
+) {
+    let chosen = text(&mut env, &model).map(|name| serde_json::from_value(json!(name)));
+    if let Ok(Ok(dlss)) = chosen {
+        with(|session| session.choose_upscaler(dlss));
+    }
+}
+
+#[no_mangle]
+extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_upscaler(
+    env: JNIEnv<'_>,
+    _: JObject<'_>,
+) -> jstring {
+    let answered = with(|session| session.upscaler()).flatten();
+    give(&env, &json!(answered).to_string())
+}
+
+#[no_mangle]
 extern "system" fn Java_io_github_spetnaz971_directec_core_NativeCore_showMenu(
     _: JNIEnv<'_>,
     _: JObject<'_>,

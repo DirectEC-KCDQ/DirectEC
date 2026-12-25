@@ -27,6 +27,7 @@ import io.github.spetnaz971.directec.core.EpicStart
 import io.github.spetnaz971.directec.core.Executable
 import io.github.spetnaz971.directec.core.Failure
 import io.github.spetnaz971.directec.core.Finding
+import io.github.spetnaz971.directec.core.GameProgram
 import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.Installed
 import io.github.spetnaz971.directec.core.NativeBackend
@@ -80,21 +81,21 @@ import io.github.spetnaz971.directec.data.changedBy
 import io.github.spetnaz971.directec.data.clearCaches
 import io.github.spetnaz971.directec.data.copyTree
 import io.github.spetnaz971.directec.data.decodePicture
+import io.github.spetnaz971.directec.data.deliver
+import io.github.spetnaz971.directec.data.describePhone
+import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.epicKey
 import io.github.spetnaz971.directec.data.epicPicture
 import io.github.spetnaz971.directec.data.epicRootOn
 import io.github.spetnaz971.directec.data.epicRoots
-import io.github.spetnaz971.directec.data.deliver
-import io.github.spetnaz971.directec.data.describePhone
-import io.github.spetnaz971.directec.data.download
 import io.github.spetnaz971.directec.data.gameId
 import io.github.spetnaz971.directec.data.importCapture
 import io.github.spetnaz971.directec.data.isPlainName
 import io.github.spetnaz971.directec.data.measureStorage
 import io.github.spetnaz971.directec.data.pathOfTree
+import io.github.spetnaz971.directec.data.placesOf
 import io.github.spetnaz971.directec.data.readPicture
 import io.github.spetnaz971.directec.data.readableName
-import io.github.spetnaz971.directec.data.placesOf
 import io.github.spetnaz971.directec.data.roomOf
 import io.github.spetnaz971.directec.data.steamKey
 import io.github.spetnaz971.directec.data.valueOf
@@ -235,6 +236,9 @@ class AppModel @JvmOverloads constructor(
     val sounds = Sounds(application) { preferences.options.value }
     val doctor = Doctor(core, setup, library, ::sessionOf) { hardware.first { it != null }!!.gpu }
     val shaderLibrary = ShaderLibrary(core, File(application.filesDir, "shaders.json"), File(application.cacheDir, "shaders"), shaderSource)
+
+    private val openedBigPicture = lazy { BigPicture(application, this) }
+    val bigPicture by openedBigPicture
 
     private val mutableScreens = MutableStateFlow(listOf<Screen>(Screen.Main(Tab.Games)))
     private val mutableHardware = MutableStateFlow<Hardware?>(null)
@@ -567,7 +571,8 @@ class AppModel @JvmOverloads constructor(
             }
         }
         val epic = game.ownEpic?.let { EpicStart(it.game, it.arguments, Texts.language.code) }
-        return request(target, resolve(game).settings, game.prefix, game.fingerprint).copy(epic = epic)
+        val program = GameProgram(game.folder, game.executable).takeIf { game.isFromSteam }
+        return request(target, resolve(game).settings, game.prefix, game.fingerprint).copy(epic = epic, program = program)
     }
 
     private suspend fun request(target: JsonObject, settings: JsonObject, prefix: String, fingerprint: String) =
@@ -627,6 +632,7 @@ class AppModel @JvmOverloads constructor(
     fun confirmSteam(guard: SignInGuard, code: String) = attempt(tr("Connexion impossible")) { steamAccount.confirm(guard, code) }
 
     fun leaveSteam() = attempt {
+        if (openedBigPicture.isInitialized()) bigPicture.close()
         BigPicture.forget(context)
         steamAccount.leave()
     }

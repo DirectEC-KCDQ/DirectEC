@@ -15,7 +15,6 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.webkit.JavaScriptReplyProxy
-import androidx.webkit.WebViewCompat
 import io.github.spetnaz971.directec.BuildConfig
 import io.github.spetnaz971.directec.core.BigPictureOpening
 import io.github.spetnaz971.directec.core.Core
@@ -264,12 +263,11 @@ class BigPicture(private val application: Application, private val model: AppMod
         val page = SteamPage(context, AGENT, opening.version)
         val origin = setOf(opening.origin)
         page.webViewClient = PageClient(opening.origin, files, avatars) { fail(tr("Big Picture ne répond pas. Réessaie, ou ouvre le client Windows.")) }
-        WebViewCompat.addWebMessageListener(page, PORT, origin) { _, message, _, isMain, answer ->
-            if (!isMain) return@addWebMessageListener
+        page.listen(PORT, origin) { message, answer ->
             reply = answer
-            message.data?.let(heard::trySend)
+            message?.let(heard::trySend)
         }
-        WebViewCompat.addDocumentStartJavaScript(page, opening.script, origin)
+        page.runFirst(opening.script, origin)
         val ears = object : ShopEars {
             override fun hear(id: Int, name: String, values: JsonArray) = order { core.tellOfShop(id, name, values) }
 
@@ -303,7 +301,7 @@ class BigPicture(private val application: Application, private val model: AppMod
         while (true) {
             isAwake.first { it }
             val news = core.nextOfBigPicture()
-            news.page?.let { reply?.postMessage(it) }
+            news.page?.let { reply?.tell(it) }
             news.wishes.forEach(::fulfil)
         }
     }
@@ -490,15 +488,9 @@ class BigPicture(private val application: Application, private val model: AppMod
     }
 
     companion object {
-        private var instance: BigPicture? = null
-
-        fun of(application: Application): BigPicture =
-            instance ?: BigPicture(application, AppModel.of(application)).also { instance = it }
-
         private fun avatarsOf(application: Context) = File(application.cacheDir, "avatars")
 
         fun forget(application: Application) {
-            instance?.close()
             avatarsOf(application).deleteRecursively()
             if (File(application.filesDir, "big-picture").exists()) steamCookies().removeAllCookies(null)
         }

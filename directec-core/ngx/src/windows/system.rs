@@ -12,8 +12,27 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 #[link(name = "kernel32", kind = "raw-dylib")]
 extern "system" {
+    fn CloseHandle(handle: *mut c_void) -> i32;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        security: *const c_void,
+        creation: u32,
+        flags: u32,
+        template: *mut c_void,
+    ) -> *mut c_void;
+    fn CreateThread(
+        security: *const c_void,
+        stack: usize,
+        run: unsafe extern "system" fn(*mut c_void) -> u32,
+        given: *mut c_void,
+        flags: u32,
+        id: *mut u32,
+    ) -> *mut c_void;
     fn ExitProcess(code: u32) -> !;
     fn GetEnvironmentVariableW(name: *const u16, value: *mut u16, size: u32) -> u32;
+    fn GetModuleHandleExW(flags: u32, name: *const u16, library: *mut *mut c_void) -> i32;
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     fn GetProcAddress(library: *mut c_void, name: *const c_char) -> *const c_void;
     fn GetProcessHeap() -> *mut c_void;
@@ -22,7 +41,21 @@ extern "system" {
     fn HeapFree(heap: *mut c_void, flags: u32, block: *mut c_void) -> i32;
     fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
     fn OutputDebugStringA(text: *const c_char);
+    fn ReadFile(
+        file: *mut c_void,
+        to: *mut u8,
+        size: u32,
+        read: *mut u32,
+        waits: *mut c_void,
+    ) -> i32;
     fn Sleep(milliseconds: u32);
+    fn WriteFile(
+        file: *mut c_void,
+        from: *const u8,
+        size: u32,
+        written: *mut u32,
+        waits: *mut c_void,
+    ) -> i32;
 }
 
 struct Heap;
@@ -77,6 +110,79 @@ pub fn variable(name: &str) -> Option<String> {
 
 pub fn now() -> u64 {
     unsafe { GetTickCount64() }
+}
+
+struct File(*mut c_void);
+
+impl File {
+    fn open(path: &str, access: u32, creation: u32) -> Option<Self> {
+        const SHARED: u32 = 7;
+        let file = unsafe {
+            let path = wide(path);
+            CreateFileW(
+                path.as_ptr(),
+                access,
+                SHARED,
+                ptr::null(),
+                creation,
+                0,
+                ptr::null_mut(),
+            )
+        };
+        (file as isize != -1).then_some(Self(file))
+    }
+}
+
+impl Drop for File {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub fn read(path: &str) -> Option<String> {
+    const READ: u32 = 0x8000_0000;
+    const EXISTING: u32 = 3;
+    let file = File::open(path, READ, EXISTING)?;
+    let mut text = alloc::vec![0; 64];
+    let mut length = 0;
+    let is_read =
+        unsafe { ReadFile(file.0, text.as_mut_ptr(), 64, &mut length, ptr::null_mut()) } != 0;
+    text.truncate(length as usize);
+    String::from_utf8(text).ok().filter(|_| is_read)
+}
+
+pub fn write(path: &str, text: &str) -> bool {
+    const WRITE: u32 = 0x4000_0000;
+    const ALWAYS_NEW: u32 = 2;
+    let Some(file) = File::open(path, WRITE, ALWAYS_NEW) else {
+        return false;
+    };
+    let mut length = 0;
+    unsafe {
+        let size = text.len() as u32;
+        WriteFile(file.0, text.as_ptr(), size, &mut length, ptr::null_mut()) != 0
+    }
+}
+
+pub fn pause(milliseconds: u32) {
+    unsafe { Sleep(milliseconds) };
+}
+
+pub fn start(run: unsafe extern "system" fn(*mut c_void) -> u32) {
+    unsafe {
+        let thread = CreateThread(ptr::null(), 0, run, ptr::null_mut(), 0, ptr::null_mut());
+        if !thread.is_null() {
+            CloseHandle(thread);
+        }
+    }
+}
+
+pub fn keep_loaded() {
+    const PINNED: u32 = 1;
+    const FROM_ADDRESS: u32 = 4;
+    let mut library = ptr::null_mut();
+    let inside = keep_loaded as fn() as *const u16;
+    unsafe { GetModuleHandleExW(PINNED | FROM_ADDRESS, inside, &mut library) };
 }
 
 pub struct Library(*mut c_void);

@@ -32,6 +32,10 @@ object NativeCore {
 
     external fun finishImages(images: Int, flow: Int)
 
+    external fun chooseUpscaler(model: String)
+
+    external fun upscaler(): String
+
     external fun hasNpu(): Boolean
 
     external fun showMenu(isShown: Boolean)

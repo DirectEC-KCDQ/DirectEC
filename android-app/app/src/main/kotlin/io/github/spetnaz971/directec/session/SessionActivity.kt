@@ -58,6 +58,7 @@ import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudStore
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.TaskSource
+import io.github.spetnaz971.directec.data.UpscalerState
 import io.github.spetnaz971.directec.data.coolingModeFor
 import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.data.modeFor
@@ -158,6 +159,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
     private var finishing by mutableStateOf(Finishing())
     private val hasNpu by lazy(NativeCore::hasNpu)
+    private var upscaler by mutableStateOf<UpscalerState?>(null)
     private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
     private var isPhoneHot by mutableStateOf(false)
@@ -308,7 +310,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                         smoothness = readSmoothness()
                         rates = (rates + smoothness.fps.toFloat()).takeLast(LONGEST_CURVE)
                     }
-                    if (isMenuOpen) look()
+                    if (isMenuOpen) {
+                        look()
+                        upscaler = withContext(Dispatchers.IO) { json.decodeFromString<UpscalerState?>(NativeCore.upscaler()) }
+                    }
                     delay(METER_PERIOD_MS)
                 }
             }
@@ -398,8 +403,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             steady?.release()
             step = null
         }
+        val upscaler = finishing.upscaler.takeIf { it != this.finishing.upscaler }
         this.finishing = finishing
         applyImages()
+        upscaler?.let { NativeCore.chooseUpscaler(it.setting) }
     }
 
     private fun applyImages() {
@@ -681,6 +688,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         awaited = awaited,
         finishing = finishing,
         hasNpu = hasNpu,
+        gpu = launch.request.gpu,
+        upscaler = upscaler,
         step = step,
     )
 

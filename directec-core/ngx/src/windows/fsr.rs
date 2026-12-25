@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use super::com::{Outcome, Own, Raw};
-use super::direct3d12::{describe, device_of, Textures};
+use super::direct3d12::{describe, Textures};
 use super::system::{now, say, Library};
 use crate::frame::{Frame, Shape};
 use alloc::format;
@@ -117,7 +117,7 @@ pub struct Fsr {
 }
 
 impl Fsr {
-    pub unsafe fn new(commands: Raw, shape: Shape, family: u8) -> Result<Self, String> {
+    pub unsafe fn new(device: Own, shape: Shape, family: u8) -> Result<Self, String> {
         let library = Library::open(LIBRARY).ok_or("the library of AMD is not there")?;
         let find = |name: &CStr| {
             library
@@ -132,8 +132,6 @@ impl Fsr {
                 transmute::<*const c_void, Run>(find(c"ffxDispatch")?),
             )
         };
-        let device =
-            unsafe { device_of(commands) }.map_err(|error| format!("no device: {error:#x}"))?;
         unsafe {
             let (id, name) = version(ask, device.raw(), family)
                 .ok_or_else(|| format!("FSR {family} is not offered to this graphics processor"))?;

@@ -30,6 +30,11 @@ impl Own {
         self.0
     }
 
+    pub fn again(&self) -> Self {
+        unsafe { call!(self.0, 1, fn() -> u32,) };
+        Self(self.0)
+    }
+
     pub unsafe fn made(make: impl FnOnce(*mut Raw) -> Outcome) -> Result<Self, Outcome> {
         let mut object = ptr::null_mut();
         let outcome = make(&mut object);

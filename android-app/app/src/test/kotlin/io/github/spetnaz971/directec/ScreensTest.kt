@@ -44,14 +44,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -105,6 +105,7 @@ import io.github.spetnaz971.directec.data.Command
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Finishing
+import io.github.spetnaz971.directec.data.FramePreset
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudDesign
@@ -127,6 +128,8 @@ import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.data.Stores
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.data.Timbre
+import io.github.spetnaz971.directec.data.Upscaler
+import io.github.spetnaz971.directec.data.UpscalerState
 import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.epicRoots
 import io.github.spetnaz971.directec.data.frameLimits
@@ -2058,13 +2061,14 @@ class ScreensTest {
         val settings = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2")))
         var finishing by mutableStateOf(Finishing.of(settings))
         var hasNpu by mutableStateOf(true)
+        var upscaler by mutableStateOf<UpscalerState?>(null)
         assertEquals(Finishing(images = 2), finishing)
         val actions = SessionActions({}, {}, {}, {}, {}, {}, finishImages = { finishing = it })
         compose.setContent {
             val state = SidebarState(
                 dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
                 limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
-                finishing = finishing, hasNpu = hasNpu,
+                finishing = finishing, hasNpu = hasNpu, gpu = "Adreno (TM) 840", upscaler = upscaler,
             )
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), true, state, actions) }
         }
@@ -2090,6 +2094,28 @@ class ScreensTest {
         )
         assertEquals(finishing, Finishing.of(finishing.changesFrom(Finishing.of(settings))))
         assertEquals(emptyMap<String, Any>(), finishing.changesFrom(finishing).toMap())
+
+        assertNull(finishing.upscaler)
+
+        finishing = Finishing(images = 2, upscaler = Upscaler.Fsr31)
+        show("FSR 3.1")
+        upscaler = UpscalerState("fsr31", "fsr31", 12)
+        click("Netteté")
+        assertEquals(Upscaler.Fsr4, finishing.upscaler)
+        show("FSR\u00A03.1\u00A0→ FSR\u00A04.1.2\u00A0Lite")
+        show("Le modèle se prépare, le jeu continue.")
+        picture("sidebar-upscaler-night")
+        upscaler = UpscalerState("fsr4", "fsr4", 12)
+        show("FSR 4.1.2 Lite")
+        show("Suivi plus fin, moins d'images fantômes.")
+        upscaler = UpscalerState("fsr4", "fsr31", 12)
+        show("Ce GPU n'accepte pas FSR 4.1.2 Lite : FSR 3.1 reste actif.")
+        upscaler = UpscalerState("fsr4", "sgsr2", 11)
+        show("FSR demande un jeu DirectX 12 : SGSR 2 reste actif.")
+        click("Éco")
+        assertEquals(Upscaler.Sgsr2, finishing.upscaler)
+        assertEquals(JsonPrimitive("sgsr2"), finishing.changesFrom(Finishing(upscaler = Upscaler.Fsr31))["dlss"])
+        assertEquals(Upscaler.Fsr31, FramePreset.Eco.upscalerFor("Samsung Xclipse 950"))
 
         hasNpu = false
         show("Ce téléphone n'a pas de NPU compatible.")

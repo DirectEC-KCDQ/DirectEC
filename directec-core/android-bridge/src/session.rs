@@ -5,6 +5,7 @@ use crate::core::{
     check_page_file, forget_requests, monitor_size, Core, Failure, Phone, SessionRequest,
 };
 use crate::epic::Player;
+use directec_auto_profiler::Dlss;
 use directec_compositor::server::{Monitor, PointerState};
 use directec_cores::pico::Wishes;
 use directec_direct_debug::{redact, Capture, Severity, PHASE, RUNNING};
@@ -13,7 +14,7 @@ use directec_epic_network::Epic;
 use directec_flux::{tell, watch::Watch};
 use directec_gamepad_hub::{Hub, SOCKET};
 use directec_presenter::Window;
-use directec_runtime::{LaunchPlan, PrefixError, Refusal, Target};
+use directec_runtime::{Answered, LaunchPlan, PrefixError, Refusal, Target};
 use directec_saves::{Place, Vault};
 use directec_session::display::{Config, Display};
 use directec_session::launch::{Host, Launch, LaunchError, Phase};
@@ -51,6 +52,7 @@ pub struct Session {
     manager: LaunchPlan,
     thread: Option<JoinHandle<()>>,
     stream: Option<Stream>,
+    prefix: PathBuf,
 }
 
 struct Saves {
@@ -276,6 +278,7 @@ impl Session {
         };
         let epic = request.epic.take().map(|player| (player, folder));
         let (mut launch, refusal) = launch(core, request, panel.size)?;
+        let prefix = launch.prefix.clone();
         launch.player = player;
         let (width, height) = monitor_size(&launch.settings, panel.size);
         let is_one_game = match &launch.target {
@@ -394,6 +397,7 @@ impl Session {
             manager,
             thread: Some(thread),
             stream,
+            prefix,
         })
     }
 
@@ -433,6 +437,16 @@ impl Session {
             "findings": findings,
             "totals": self.capture.totals(),
         })
+    }
+}
+
+impl Session {
+    pub fn choose_upscaler(&self, dlss: Dlss) {
+        let _ = directec_runtime::choose(&self.prefix, dlss);
+    }
+
+    pub fn upscaler(&self) -> Option<Answered> {
+        directec_runtime::answered(&self.prefix)
     }
 }
 

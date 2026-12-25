@@ -77,6 +77,8 @@ import io.github.spetnaz971.directec.data.HudDesign
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.Upscaler
+import io.github.spetnaz971.directec.data.UpscalerState
 import io.github.spetnaz971.directec.data.framePresets
 import io.github.spetnaz971.directec.data.generatedImages
 import io.github.spetnaz971.directec.data.hudLines
@@ -116,6 +118,8 @@ data class SidebarState(
     val awaited: Int? = null,
     val finishing: Finishing = Finishing(),
     val hasNpu: Boolean = true,
+    val gpu: String = "",
+    val upscaler: UpscalerState? = null,
     val step: Step? = null,
 )
 
@@ -300,7 +304,7 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
             Text(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit), color = MaterialTheme.colorScheme.primary)
         }
     }
-    Section(actions.layout, Part.Images) { ImagesPanel(state.finishing, state.hasNpu, actions.finishImages) }
+    Section(actions.layout, Part.Images) { ImagesPanel(state, actions.finishImages) }
     if (state.findings.isNotEmpty()) {
         Section(actions.layout, Part.Debug) {
             for (finding in state.findings) {
@@ -325,27 +329,48 @@ private fun BatteryAdvice(readings: Readings, openSettings: () -> Unit) {
 }
 
 @Composable
-private fun LoadedRow(label: String, value: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, Modifier.weight(1f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+private fun LoadedRow(label: String, value: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+    val style = MaterialTheme.typography.bodyMedium
+    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+    Text(value, Modifier.weight(1f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, style = style)
 }
 
 @Composable
-private fun ImagesPanel(finishing: Finishing, hasNpu: Boolean, change: (Finishing) -> Unit) {
+private fun ImagesPanel(state: SidebarState, change: (Finishing) -> Unit) {
+    val (finishing, hasNpu) = state.finishing to state.hasNpu
     val images = finishing.images.takeIf { hasNpu } ?: 1
     Choice(generatedImages, images, { change(finishing.copy(images = it)) }, isEnabled = { hasNpu || it == 1 })
     if (!hasNpu) Text(tr("Ce téléphone n'a pas de NPU compatible."), color = MaterialTheme.colorScheme.primary)
     Text(tr("Préréglage"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Choice(framePresets, finishing.preset, { change(finishing.copy(preset = it)) })
+    Choice(framePresets, finishing.preset, { change(finishing.with(it, state.gpu)) })
     HorizontalDivider()
     if (hasNpu) LoadedRow(tr("Flux optique"), tr("{0} %", finishing.preset.flow))
-    Help(
-        when (finishing.preset) {
-            FramePreset.Eco -> tr("Le plus économe : modèle choisi selon le SoC.")
-            FramePreset.Balanced -> tr("Recommandé.")
-            FramePreset.Sharp -> tr("Suivi plus fin, moins d'images fantômes.")
-        },
-    )
+    LoadedRow(tr("Modèle d'Upscaler"), modelOf(finishing.upscaler, state.upscaler))
+    Help(whyModel(finishing.upscaler, state.upscaler) ?: textOf(finishing.preset))
+}
+
+private fun modelOf(wanted: Upscaler?, state: UpscalerState?): String {
+    val running = Upscaler.named(state?.model) ?: return wanted?.label ?: tr("Désactivé")
+    val isPreparing = wanted != null && state?.choice != wanted.setting
+    if (!isPreparing) return running.label
+    return "${running.label} →".replace(' ', NO_BREAK) + " " + wanted.label.replace(' ', NO_BREAK)
+}
+
+private fun whyModel(wanted: Upscaler?, state: UpscalerState?): String? = when {
+    wanted == null || state == null || state.model == wanted.setting && state.choice == wanted.setting -> null
+    state.choice != wanted.setting -> tr("Le modèle se prépare, le jeu continue.")
+    state.direct3d < DIRECTX_12 -> tr("FSR demande un jeu DirectX 12 : SGSR 2 reste actif.")
+    state.model == Upscaler.Fsr31.setting -> tr("Ce GPU n'accepte pas FSR 4.1.2 Lite : FSR 3.1 reste actif.")
+    else -> tr("FSR ne répond pas : SGSR 2 reste actif. Il s'installe dans « Composants ».")
+}
+
+private const val DIRECTX_12 = 12
+private const val NO_BREAK = '\u00A0'
+
+private fun textOf(preset: FramePreset): String = when (preset) {
+    FramePreset.Eco -> tr("Le plus économe : modèle choisi selon le SoC.")
+    FramePreset.Balanced -> tr("Recommandé.")
+    FramePreset.Sharp -> tr("Suivi plus fin, moins d'images fantômes.")
 }
 
 @Composable

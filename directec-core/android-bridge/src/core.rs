@@ -134,6 +134,14 @@ pub struct SessionRequest {
     pub epic: Option<epic::Player>,
     #[serde(default)]
     pub games: BTreeMap<String, String>,
+    #[serde(default)]
+    pub program: Option<Program>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Program {
+    pub folder: PathBuf,
+    pub executable: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -676,7 +684,19 @@ impl Core {
     ) -> Result<Result<Option<Replacement>, Refusal>, Failure> {
         let installed = self.store.list()?;
         let libraries = &self.layout.native_libs;
-        Ok(stack.replace_dlss(&installed, &request.settings, &request.target, libraries))
+        let target = match (&request.target, &request.program) {
+            (
+                Target::Steam {
+                    app_id: Some(_), ..
+                },
+                Some(program),
+            ) => &Target::Program {
+                folder: program.folder.clone(),
+                executable: program.executable.clone(),
+            },
+            (target, _) => target,
+        };
+        Ok(stack.replace_dlss(&installed, &request.settings, target, libraries))
     }
 
     pub fn prefix(&self, request: &SessionRequest) -> Result<PathBuf, Failure> {

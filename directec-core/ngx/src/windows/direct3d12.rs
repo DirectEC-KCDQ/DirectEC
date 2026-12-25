@@ -160,9 +160,8 @@ pub struct Upscaler {
 }
 
 impl Upscaler {
-    pub unsafe fn new(commands: Raw, shape: Shape) -> Result<Self, Outcome> {
+    pub unsafe fn new(device: Own, shape: Shape) -> Result<Self, Outcome> {
         unsafe {
-            let device = device_of(commands)?;
             let root = Own::made(|root| {
                 call!(
                     device.raw(),

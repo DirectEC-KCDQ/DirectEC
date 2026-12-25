@@ -5,11 +5,14 @@ use crate::com::{call, Guid, Outcome, Own, Raw};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::mem::transmute;
 use std::ptr;
+use std::time::{Duration, Instant};
 
 const DRAWN: (usize, usize) = (640, 360);
 const SHOWN: (usize, usize) = (1280, 720);
 const SPEED: (f32, f32) = (2.6, -1.4);
 const DONE: u32 = 1;
+const CHOICE: &str = r"C:\directec\upscaler-choice";
+const STATE: &str = r"C:\directec\upscaler-state";
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -290,9 +293,9 @@ pub fn play() -> i32 {
         assert_eq!(code, DONE, "{code:#x}");
         screen.submit();
         let evaluate = transmute::<*const c_void, Evaluate>(name("EvaluateFeature"));
-        let mut last = None;
-        for image in 0..images {
-            let drawn = draw(image);
+        let mut next = 0;
+        let mut enlarge = |screen: &mut dyn Screen| {
+            let drawn = draw(next);
             screen.upload(&drawn);
             let [color, depth, motion, output] = screen.textures();
             values.address(c"Color", color);
@@ -304,36 +307,70 @@ pub fn play() -> i32 {
             values.real(c"MV.Scale.X", 1.0);
             values.real(c"MV.Scale.Y", 1.0);
             values.whole(c"Reset", 0);
+            let start = Instant::now();
             let code = evaluate(screen.target(), feature, object, ptr::null());
+            let waited = start.elapsed();
             assert_eq!(code, DONE, "{code:#x}");
             screen.submit();
-            last = Some((image, drawn));
-        }
-        let (image, drawn) = last.unwrap();
-        let pixels = screen.pixels();
-        let read = |x: usize, y: usize| {
-            let place = (y * SHOWN.0 + x) * 8;
-            [0, 2, 4].map(|part| {
-                whole(u16::from_le_bytes([
-                    pixels[place + part],
-                    pixels[place + part + 1],
-                ]))
-            })
+            next += 1;
+            (next - 1, drawn, waited)
         };
-        let made = likeness(read, image);
-        let usual = likeness(|x, y| stretched(&drawn, x, y), image);
-        println!(
-            "Direct3D {version}: {made:.2} dB, stretched {usual:.2} dB, after {images} images"
-        );
+        let mut is_good = true;
+        let measure = |screen: &mut dyn Screen, what: &str, (image, drawn): (usize, Image)| {
+            let pixels = screen.pixels();
+            let read = |x: usize, y: usize| {
+                let place = (y * SHOWN.0 + x) * 8;
+                [0, 2, 4].map(|part| {
+                    whole(u16::from_le_bytes([
+                        pixels[place + part],
+                        pixels[place + part + 1],
+                    ]))
+                })
+            };
+            let made = likeness(read, image);
+            let usual = likeness(|x, y| stretched(&drawn, x, y), image);
+            println!("Direct3D {version}{what}: {made:.2} dB, stretched {usual:.2} dB");
+            made > usual + 1.5
+        };
+        let last = (0..images).map(|_| enlarge(&mut *screen)).last();
+        let last = last.map(|(image, drawn, _)| (image, drawn));
+        is_good &= measure(&mut *screen, "", last.unwrap());
+        let changes = std::env::var("GAME_CHANGES").unwrap_or_default();
+        for choice in changes.split(',').filter(|choice| !choice.is_empty()) {
+            std::fs::write(CHOICE, choice).unwrap();
+            let start = Instant::now();
+            let mut longest = Duration::ZERO;
+            let state = loop {
+                longest = longest.max(enlarge(&mut *screen).2);
+                std::thread::sleep(Duration::from_millis(16));
+                let state = std::fs::read_to_string(STATE).unwrap_or_default();
+                if state.starts_with(&format!("{choice} ")) {
+                    break state;
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(60),
+                    "{choice}: {state}"
+                );
+            };
+            println!(
+                "{choice} asked: {state} after {:.1?}, longest wait of the game {longest:.1?}",
+                start.elapsed()
+            );
+            let last = (0..images).map(|_| enlarge(&mut *screen)).last();
+            let last = last.map(|(image, drawn, _)| (image, drawn));
+            is_good &= measure(&mut *screen, &format!(", {choice}"), last.unwrap());
+        }
+        let start = Instant::now();
+        let mut count = 0;
+        while !changes.is_empty() && (start.elapsed() < Duration::from_secs(7) || count < 70) {
+            enlarge(&mut *screen);
+            count += 1;
+        }
         assert_eq!(
             transmute::<*const c_void, Release>(name("ReleaseFeature"))(feature),
             DONE
         );
-        if made > usual + 1.5 {
-            0
-        } else {
-            1
-        }
+        i32::from(!is_good)
     }
 }
 

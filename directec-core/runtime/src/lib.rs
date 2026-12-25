@@ -21,7 +21,7 @@ mod windows;
 pub use caches::trim_shaders;
 pub use clients::ClientOptions;
 pub use code_cache::CodeCache;
-pub use dlss::{take_back, Refusal, Replacement};
+pub use dlss::{answered, choose, take_back, Answered, Refusal, Replacement};
 pub use environment::{power, Tuning};
 pub use identity::{Identity, Lesson};
 pub use layout::Layout;
