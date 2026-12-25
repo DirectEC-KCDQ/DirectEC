@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-const val READING = 1
+const val READING = 2
 
 @Serializable
 data class Game(

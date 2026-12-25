@@ -498,7 +498,10 @@ impl GameReport {
     }
 
     pub fn main_api(&self) -> Option<GraphicsApi> {
-        self.apis.iter().next_back().copied()
+        use GraphicsApi::{D3d9, Opengl};
+        let has_direct3d = self.apis.range(D3d9..Opengl).next().is_some();
+        let mut likely = (self.apis.iter()).filter(|&&api| api != Opengl || !has_direct3d);
+        likely.next_back().copied()
     }
 }
 
@@ -538,6 +541,25 @@ mod tests {
         assert_eq!(needed, ["sdl2", "xgameruntime"]);
         assert!(report.libraries.contains("sdl2.dll"));
         assert!(!report.libraries.contains("libogg_64.dll"));
+    }
+
+    #[test]
+    fn opengl_is_only_the_main_api_without_a_recent_direct3d() {
+        for (imports, main) in [
+            (
+                &["opengl32.dll", "d3d11.dll", "d3d12.dll"][..],
+                GraphicsApi::D3d12,
+            ),
+            (&["opengl32.dll", "d3d9.dll"], GraphicsApi::D3d9),
+            (&["opengl32.dll", "ddraw.dll"], GraphicsApi::Opengl),
+            (&["opengl32.dll"], GraphicsApi::Opengl),
+            (&["vulkan-1.dll", "d3d11.dll"], GraphicsApi::Vulkan),
+        ] {
+            let exe = synthetic(Arch::X64, imports, b".idata\0\0");
+            let dir = folder(&[("game.exe", &exe)]);
+            let report = inspect(&dir.path().join("game.exe")).unwrap();
+            assert_eq!(report.main_api(), Some(main), "{imports:?}");
+        }
     }
 
     #[test]
