@@ -87,7 +87,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the older way, as `VK_EXT_descriptor_heap` is hidden.
 - DLSS is only replaced when the player turns it on. FSR needs Direct3D 12; a game in Vulkan gets no
   answer. A game with an anti-cheat is refused.
-- Generated images need a neural processor of Qualcomm.
+- « × 3 » needs a neural processor of Qualcomm. « × 2 » without one was never measured on a phone.
 - Generated images: the frame of the game waits for those before it, so commands answer
   up to one frame later. What appears behind something that moves is guessed.
 - Windows modules: XNA 4 was tried with a small game, and Visual Basic 6 only by its runtime; no
@@ -781,3 +781,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   on a phone.
 - 2026-12-25: a game that Steam starts keeps its own shaders and its own cache. Tested on a
   computer; not seen on a phone.
+- 2026-12-26: Windows starts once for each Wine and each Mono, away from the games, and what it
+  leaves is a base that nothing changes. A game only has its own files and its own registry over it,
+  and keeps them when its Wine changes, without another start of Windows (ADR 20). Tested with two
+  builds of a genuine Wine on a computer: a game goes to another Wine in 2.5 s once its base is
+  there, instead of 17 s. Two games made by the engine of 2.7.3 went over the base and kept their
+  registry and their files. Never on a phone.
+- 2026-12-26: « × 2 » no longer asks for a neural processor (ADR 17). Not measured on a phone
+  without one.
+- 2026-12-26: EGL25, the OpenGL of DirectEC, is offered as a component to install by hand (ADR 19).
+  Tested on a computer with the same sources; its build for Android was never started on a phone.
