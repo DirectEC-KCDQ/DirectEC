@@ -55,8 +55,8 @@ pkg-config = ['env', 'PKG_CONFIG_LIBDIR=$sysroot/lib/pkgconfig:$sysroot/share/pk
 [built-in options]
 c_args = ['-I$sysroot/include', '-I$source/include/android_stub']
 cpp_args = ['-I$sysroot/include', '-I$source/include/android_stub']
-c_link_args = ['-L$sysroot/lib', '-Wl,-z,max-page-size=16384']
-cpp_link_args = ['-L$sysroot/lib', '-Wl,-z,max-page-size=16384']
+c_link_args = ['-L$sysroot/lib', '-Wl,-z,max-page-size=16384', '-llog', '-lsync']
+cpp_link_args = ['-L$sysroot/lib', '-Wl,-z,max-page-size=16384', '-llog', '-lsync']
 [host_machine]
 system = 'linux'
 cpu_family = 'aarch64'
