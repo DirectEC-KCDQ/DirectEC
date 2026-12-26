@@ -806,3 +806,23 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-26: version 2.7.4 of the application, 20704 for Android, installed on a Redmagic 11 Pro over
   2.7.3 with the key of the owner. The data were kept and it opens with its three games. No game was
   started with it yet. The catalogue 22 is published.
+- 2026-12-26: first trials of 2.7.4 by the owner, read from the stream of four sessions. No game drew
+  an image. Black Myth: Wukong was started by the own program of Steam, signed in, and ended within
+  0.3 s: `NtRaiseException Exception frame is not in stack limits`. The same happened once in 2.7.2,
+  right after FEX had prepared its code, while the session before it, without prepared code, lasted
+  14 minutes with the same settings. Cyberpunk 2077 ended after 2 s with its own report of errors,
+  without prepared code: its cause is not known.
+- 2026-12-26: a game that ends within ten seconds with the code FEX prepared is started again without
+  it (ADR 18), and this end is now told as a crash. Tested on a computer; not seen on a phone.
+- 2026-12-26: generated images no longer slow a game down (ADR 22). In the test, the screen never
+  refreshes, and a game keeps its speed and gets one image between each of its own. Not measured on
+  a phone yet.
+- 2026-12-26: controllers stay with Android in the menus, in Steam OS and in the games. DirectEC only
+  takes one for its motors, during a game, when « Vibrations sur » is « Manette » or « Les deux ».
+  This replaces the entry of 2026-12-25: a controller held by DirectEC did nothing in the dialogs and
+  in the windows of Android. Tested on a computer; not seen on a phone.
+- 2026-12-26: « Big Picture » is called « Steam OS » in the application. The longest texts are written
+  as one point on each line, in the four languages.
+- 2026-12-26: 2.7.4 built again with the corrections above, debuggable for the trials of the owner,
+  and installed on a Redmagic 11 Pro over the former one. The data were kept. No game was started with
+  it yet.
