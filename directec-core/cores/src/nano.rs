@@ -32,7 +32,7 @@ pub struct Image {
     start: Nanos,
     end: Nanos,
     target: Nanos,
-    drawn: Option<OwnedFd>,
+    drawn: Option<Arc<OwnedFd>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +81,10 @@ pub fn compiled(took: Duration) {
     }
 }
 
+thread_local! {
+    static THREAD: i32 = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
+}
+
 pub struct Nano {
     number: u64,
     news: Option<SyncSender<News>>,
@@ -120,11 +124,11 @@ impl Nano {
         self.since = Some(time);
     }
 
-    pub fn present(&mut self, end: Nanos, target: Nanos, drawn: Option<OwnedFd>) {
+    pub fn present(&mut self, end: Nanos, target: Nanos, drawn: Option<Arc<OwnedFd>>) {
         let Some(start) = self.since.replace(end).filter(|&start| start < end) else {
             return;
         };
-        let thread = unsafe { libc::syscall(libc::SYS_gettid) } as i32;
+        let thread = THREAD.with(|thread| *thread);
         if let Some(news) = &self.news {
             let _ = news.try_send(News::Image(Image {
                 thread,

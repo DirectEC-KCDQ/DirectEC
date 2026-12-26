@@ -284,7 +284,7 @@ impl Finishing {
         Ok(Submission {
             buffer: (slot.shared.as_ref()).ok_or(vk::Result::ERROR_OUT_OF_DATE_KHR)?,
             size: self.size,
-            rendered,
+            rendered: rendered.map(Arc::new),
             present_id: 0,
         })
     }

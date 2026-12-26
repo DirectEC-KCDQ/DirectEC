@@ -791,3 +791,15 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   without one.
 - 2026-12-26: EGL25, the OpenGL of DirectEC, is offered as a component to install by hand (ADR 19).
   Tested on a computer with the same sources; its build for Android was never started on a phone.
+- 2026-12-26: new Windows modules, taken from their publishers and told to Windows without running an
+  installer (ADR 21): SQLite 3, LAV Filters (the codecs of K-Lite), QuickTime 7.2, and the Riched20
+  and MSFTEdit of Microsoft. Tried on a computer, in a game started by DirectEC under a genuine Wine:
+  a query, two text fields, QuickTime that says its version, a video in 64 bits; taken back, the
+  registry is what it was. The image of a video in 32 bits stops there. Never on a phone.
+- 2026-12-26: MDAC, MSXML 6, Vulkan and OpenAL stay those that DirectEC had, for the reasons of
+  ADR 21.
+- 2026-12-26: the log of Windows and the updaters that games install start only when asked (ADR 21).
+- 2026-12-26: each image of a game asks less of Linux: its fence is shared instead of copied, and the
+  number of the thread is read once. On a computer, 14.7 system calls instead of 17.5 on the thread
+  of the game, and 69.7 us instead of 71.1, which is close to the error of the measure. Nothing is
+  claimed for the speed of a game. The measure is `what_an_image_costs`, in `icd-loader`.

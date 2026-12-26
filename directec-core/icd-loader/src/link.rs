@@ -36,7 +36,7 @@ pub struct ImageRef {
 pub struct Submission<'a> {
     pub buffer: &'a wl_buffer::WlBuffer,
     pub size: (i32, i32),
-    pub rendered: Option<OwnedFd>,
+    pub rendered: Option<Arc<OwnedFd>>,
     pub present_id: u64,
 }
 
@@ -118,7 +118,7 @@ struct Timeline {
     nano: Nano,
     is_free: bool,
     turn: Option<Nanos>,
-    undrawn: VecDeque<OwnedFd>,
+    undrawn: VecDeque<Arc<OwnedFd>>,
 }
 
 impl Timeline {
@@ -128,18 +128,16 @@ impl Timeline {
         self.nano.resume(time);
     }
 
-    fn made(&mut self, time: Nanos, rendered: Option<&OwnedFd>) {
+    fn made(&mut self, time: Nanos, rendered: Option<&Arc<OwnedFd>>) {
         let config = self.pacer.config();
         let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
-        let drawn = rendered.and_then(|fence| fence.try_clone().ok());
-        self.nano.present(time, target, drawn);
+        self.nano.present(time, target, rendered.cloned());
         calls::report();
     }
 
-    fn pass(&mut self, time: Nanos, rendered: Option<&OwnedFd>) -> Option<OwnedFd> {
+    fn pass(&mut self, time: Nanos, rendered: Option<&Arc<OwnedFd>>) -> Option<Arc<OwnedFd>> {
         self.take_turn(time);
-        self.undrawn
-            .extend(rendered.and_then(|fence| fence.try_clone().ok()));
+        self.undrawn.extend(rendered.cloned());
         let is_full = self.undrawn.len() > MOST_UNDRAWN;
         is_full.then(|| self.undrawn.pop_front()).flatten()
     }
