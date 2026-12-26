@@ -74,7 +74,7 @@ private fun percent(load: Double?): String? = load?.let { tr("{0} %", "%.0f".for
 private fun join(vararg parts: String?): String = parts.filterNotNull().joinToString("  ·  ")
 
 @Composable
-internal fun ColumnScope.TasksPanel(source: TaskSource, resume: () -> Unit) {
+internal fun ColumnScope.TasksPanel(source: TaskSource) {
     var order by remember { mutableStateOf(TaskOrder.Processor) }
     var showsSystem by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<Int?>(null) }
@@ -123,16 +123,6 @@ internal fun ColumnScope.TasksPanel(source: TaskSource, resume: () -> Unit) {
             TaskDetails(source, task, act)
         }
     }
-    ActionButton(
-        tr("Gestionnaire des tâches de Windows"),
-        {
-            act(tr("Windows n'a pas pu l'ouvrir.")) {
-                source.openWindowsManager()
-                resume()
-            }
-        },
-    )
-    Help(tr("S'ouvre par-dessus le jeu. Les PID de Windows diffèrent de ceux d'Android affichés ici."))
 }
 
 @Composable

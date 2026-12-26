@@ -2004,6 +2004,7 @@ class ScreensTest {
         waitFor("Chauffe : 64 %")
         click("RAM")
         compose.onAllNodes(hasText("Direct Shaders Delivery")).assertCountEquals(0)
+        show("Pendant la partie : touche le HUD pour le tourner, glisse pour le placer, pince pour le redimensionner.")
         click("Bas droite")
         picture("sidebar-hud-night")
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
@@ -2257,6 +2258,11 @@ class ScreensTest {
         waitFor("compressés ou déplacés")
         show("Voir les threads")
         picture("tasks-night")
+        tasks.isRefusing = true
+        click("Haute")
+        waitFor("Android a refusé cette priorité")
+        assertEquals(emptyList<String>(), tasks.done)
+        tasks.isRefusing = false
         click("Haute")
         waitUntil { tasks.done == listOf("priority 4242 High") }
         click("Voir les threads")
@@ -2276,14 +2282,9 @@ class ScreensTest {
         click("wineserver")
         waitFor("Voir les threads")
         compose.onAllNodes(hasText("Arrêter")).assertCountEquals(0)
-        tasks.isRefusing = true
-        click("Gestionnaire des tâches de Windows")
-        waitFor("Windows n'a pas pu l'ouvrir")
+        compose.onAllNodes(hasText("Gestionnaire des tâches", substring = true)).assertCountEquals(0)
         assertEquals(0, resumed)
-        tasks.isRefusing = false
-        click("Gestionnaire des tâches de Windows")
-        waitUntil { resumed == 1 }
-        assertEquals(listOf("priority 4242 High", "end 4242", "windows"), tasks.done)
+        assertEquals(listOf("priority 4242 High", "end 4242"), tasks.done)
     }
 
     @Test

@@ -296,7 +296,7 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
         }
     }
     Section(actions.layout, Part.Images) { ImagesPanel(state, actions.finishImages) }
-    actions.tasks?.let { Section(actions.layout, Part.Tasks) { TasksPanel(it, actions.resume) } }
+    actions.tasks?.let { Section(actions.layout, Part.Tasks) { TasksPanel(it) } }
 }
 
 private fun stepLine(step: Step): String =

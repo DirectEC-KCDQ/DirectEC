@@ -42,6 +42,7 @@ class FakeTasks : TaskSource {
     }
 
     override suspend fun setPriority(id: Int, priority: TaskPriority) {
+        if (isRefusing) throw CoreException(Failure("io", "refused"))
         done += "priority $id $priority"
     }
 
