@@ -1,0 +1,68 @@
+From: DirectEC
+Subject: A 64-bit program froze when a piece of its code turned out to have changed
+
+Licence: MIT, like FEX.
+
+A piece of code that is validated each time it runs (`ForceFullSMCDetection`, used for Mono) calls
+`ThreadRemoveCodeEntry` once it changed. The invalidation frees memory while it holds the lock of
+the invalidations. On ARM64EC, Windows tells FEX about each piece of memory that is freed, and FEX
+takes the same lock again: the thread waited for itself for ever. The flag `InSyscallCallback` says
+that FEX is already at work; it is now set around this call, as it already is around the one of
+`MonoBackpatcherWrite`.
+
+The list of the threads was also read without its lock on this path.
+
+---
+diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
+index 1fb812a..1a75038 100644
+--- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
+@@ -646,6 +646,12 @@ void Dispatcher::EmitDispatcher() {
+     // It's also the end of block and RIP might have changed, so we jump directly to the top of the loop.
+     ThreadDispatchRemoveCodeEntry = GetCursorAddress<uint64_t>();
+ 
++#ifdef ARCHITECTURE_arm64ec
++    ldr(TMP2, ARMEmitter::XReg::x18, TEB_CPU_AREA_OFFSET);
++    LoadConstant(ARMEmitter::Size::i32Bit, TMP1, 1);
++    strb(TMP1.W(), TMP2, CPU_AREA_IN_SYSCALL_CALLBACK_OFFSET);
++#endif
++
+     // Arguments are already in x0, x1. Just jump to the handler.
+     ldr(ARMEmitter::XReg::x2, STATE, offsetof(FEXCore::Core::CpuStateFrame, Pointers.ThreadRemoveCodeEntryFromJIT));
+     if (!CTX->Config.DisableVixlIndirectCalls) [[unlikely]] {
+@@ -654,6 +660,11 @@ void Dispatcher::EmitDispatcher() {
+       blr(ARMEmitter::Reg::r2);
+     }
+ 
++#ifdef ARCHITECTURE_arm64ec
++    ldr(TMP2, ARMEmitter::XReg::x18, TEB_CPU_AREA_OFFSET);
++    strb(ARMEmitter::WReg::zr, TMP2, CPU_AREA_IN_SYSCALL_CALLBACK_OFFSET);
++#endif
++
+     FillStaticRegs({
+       .OptionalReg = ARMEmitter::Reg::r1,
+       .OptionalReg2 = ARMEmitter::Reg::r2,
+diff --git a/Source/Windows/ARM64EC/Module.cpp b/Source/Windows/ARM64EC/Module.cpp
+index 476f972..dc474d2 100644
+--- a/Source/Windows/ARM64EC/Module.cpp
++++ b/Source/Windows/ARM64EC/Module.cpp
+@@ -702,6 +702,7 @@ public:
+   }
+ 
+   void InvalidateGuestCodeRange(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length) override {
++    std::scoped_lock Lock(ThreadCreationMutex);
+     InvalidationTracker->InvalidateAlignedInterval(Start, Length, false);
+   }
+ 
+diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
+index c0a35ae..e100884 100644
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -592,6 +592,7 @@ public:
+   }
+ 
+   void InvalidateGuestCodeRange(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length) override {
++    std::scoped_lock Lock(ThreadCreationMutex);
+     InvalidationTracker->InvalidateAlignedInterval(Start, Length, false);
+   }
+ 

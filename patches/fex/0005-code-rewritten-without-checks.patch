@@ -1,0 +1,176 @@
+From: DirectEC
+Subject: Without SMC checks, code that decrypts its next instructions ran them encrypted
+
+Licence: MIT, like FEX.
+
+Protected games hold pieces like `sub dword [rip+7], key`, a jump over two bytes, then the
+instructions that this subtraction has just decrypted. A block of FEX goes on past the jump: it
+translated these bytes before the subtraction ran. With `SMCChecks` at `none` nothing tells
+that they changed. The key differs at each start: the encrypted bytes either looked like valid code, and
+ran, or did not, and the game started.
+
+Only with `none`, and only in memory that is both writable and executable:
+
+- a write to a place at most 128 bytes ahead of its own instruction ends what is translated at once;
+- the place is remembered, and code that overlaps it is validated each time it runs;
+- neither goes to the disk cache, whose keys tell this mode apart from the others.
+
+Instructions whose destination is only read, such as `cmp`, are left alone.
+
+---
+diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
+index cce4d51..88ac521 100644
+--- a/FEXCore/Source/Interface/Context/Context.h
++++ b/FEXCore/Source/Interface/Context/Context.h
+@@ -457,6 +457,16 @@ public:
+     UpdateAtomicTSOEmulationConfig();
+   }
+ 
++  void AddRewrittenCode(uint64_t Address, uint64_t Size) {
++    std::unique_lock lk(RewrittenCodeMutex);
++    RewrittenCode.Insert({Address, Address + Size});
++  }
++
++  bool IsRewrittenCode(uint64_t Address, uint64_t Size) {
++    std::shared_lock lk(RewrittenCodeMutex);
++    return RewrittenCode.Intersect({Address, Address + Size});
++  }
++
+   bool AreMonoHacksActive() const {
+     return Config.MonoHacks && MonoDetected;
+   }
+@@ -508,6 +518,9 @@ private:
+   bool MonoDetected = false;
+   std::atomic<uint64_t> MonoBackpatcherBlock;
+ 
++  std::shared_mutex RewrittenCodeMutex;
++  IntervalList<uint64_t> RewrittenCode;
++
+   std::mutex CodeBufferListLock;
+   fextl::vector<std::weak_ptr<CPU::CodeBuffer>> CodeBufferList;
+ };
+diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
+index 1946dc9..6c4e184 100644
+--- a/FEXCore/Source/Interface/Core/Core.cpp
++++ b/FEXCore/Source/Interface/Core/Core.cpp
+@@ -997,7 +997,8 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+ 
+   // Disk Cache
+   if (!CodeCache.IsGeneratingCache) {
+-    if (DiskCacheGuestCodeKey) {
++    const bool HasRewrittenCode = NeedsAddGuestCodeRanges && Thread->FrontendDecoder->GetDecodedBlockInfo()->HasRewrittenCode;
++    if (DiskCacheGuestCodeKey && !HasRewrittenCode) {
+       std::span<const FEXCore::CPU::Relocation> Relocations;
+       if (DebugData && DebugData->Relocations) {
+         Relocations = *DebugData->Relocations;
+diff --git a/FEXCore/Source/Interface/Core/DiskCache.cpp b/FEXCore/Source/Interface/Core/DiskCache.cpp
+index 3c78b22..dec607b 100644
+--- a/FEXCore/Source/Interface/Core/DiskCache.cpp
++++ b/FEXCore/Source/Interface/Core/DiskCache.cpp
+@@ -503,6 +503,9 @@ namespace DiskCache {
+     if (MonoBackpatcher) {
+       BlobKeyBytes.Flags |= 1 << 3;
+     }
++    if (Writable && CTX->Config.SMCChecks == FEXCore::Config::CONFIG_SMC_NONE) {
++      BlobKeyBytes.Flags |= 1 << 4;
++    }
+ 
+     return XXH3_64bits(&BlobKeyBytes, sizeof(BlobKeyBytes));
+   }
+diff --git a/FEXCore/Source/Interface/Core/Frontend.cpp b/FEXCore/Source/Interface/Core/Frontend.cpp
+index 94e4ac5..0e04064 100644
+--- a/FEXCore/Source/Interface/Core/Frontend.cpp
++++ b/FEXCore/Source/Interface/Core/Frontend.cpp
+@@ -14,6 +14,7 @@ $end_info$
+ 
+ #include <array>
+ #include <algorithm>
++#include <string_view>
+ #include <cstring>
+ #include <FEXCore/Config/Config.h>
+ #include <FEXCore/Core/X86Enums.h>
+@@ -1325,6 +1326,25 @@ bool Decoder::InstCanContinue() const {
+   return false;
+ }
+ 
++std::optional<uint64_t> Decoder::FindRewrittenCode() const {
++  if (CTX->Config.SMCChecks != FEXCore::Config::CONFIG_SMC_NONE || !ExecutableRangeWritable || !DecodeInst->Dest.IsRIPRelative()) {
++    return std::nullopt;
++  }
++
++  constexpr std::array<std::string_view, 9> OnlyRead {"CMP", "TEST", "BT", "MUL", "IMUL", "DIV", "IDIV", "CALLF", "JMPF"};
++  if (std::ranges::find(OnlyRead, std::string_view {DecodeInst->TableInfo->Name}) != OnlyRead.end()) {
++    return std::nullopt;
++  }
++
++  const uint64_t InstEnd = DecodeInst->PC + DecodeInst->InstSize;
++  const auto Literal = static_cast<int32_t>(DecodeInst->Dest.Data.RIPLiteral.Value);
++  const uint64_t Target = BlockInfo.Is64BitMode ? InstEnd + Literal : static_cast<uint32_t>(Literal);
++  if (Target < InstEnd || Target - InstEnd >= REWRITTEN_CODE_REACH) {
++    return std::nullopt;
++  }
++  return Target;
++}
++
+ void Decoder::AddBranchTarget(uint64_t Target) {
+   if (VisitedBlocks.contains(Target)) {
+     return;
+@@ -1701,6 +1721,14 @@ void Decoder::DecodeLoop(const uint8_t* _InstStream, uint64_t GuestSizePause) {
+         break;
+       }
+ 
++      if (const auto Rewritten = FindRewrittenCode()) {
++        const uint32_t SizeFlag = FEXCore::X86Tables::DecodeFlags::GetSizeDstFlags(DecodeInst->Flags);
++        CTX->AddRewrittenCode(*Rewritten, SizeFlag ? 1ULL << (SizeFlag - 1) : sizeof(uint64_t));
++        BlockInfo.HasRewrittenCode = true;
++        FinalInstruction = true;
++        break;
++      }
++
+       if (GuestSizePause) {
+         if (GuestSizePause > DecodeInst->InstSize) {
+           GuestSizePause -= DecodeInst->InstSize;
+@@ -1769,8 +1797,13 @@ void Decoder::DecodeLoop(const uint8_t* _InstStream, uint64_t GuestSizePause) {
+ 
+   BlockInfo.TotalInstructionCount = TotalInstructions;
+ 
++  const bool MayBeRewritten = CTX->Config.SMCChecks == FEXCore::Config::CONFIG_SMC_NONE && ExecutableRangeWritable;
+   for (auto& Block : BlockInfo.Blocks) {
+     Block.IsEntryPoint = BlockInfo.EntryPoints.contains(Block.Entry);
++    if (MayBeRewritten && CTX->IsRewrittenCode(Block.Entry, Block.Size)) {
++      Block.ForceFullSMCDetection = true;
++      BlockInfo.HasRewrittenCode = true;
++    }
+   }
+ 
+   // now that multiblock has settled down, remove any branch masks we put down that didn't end the block
+@@ -1783,6 +1816,7 @@ void Decoder::SetupDecodeInstructionsAtEntry(FEXCore::Core::InternalThreadState*
+   FEXCORE_PROFILE_SCOPED("DecodeInstructions");
+   BlockInfo.TotalInstructionCount = 0;
+   BlockInfo.Blocks.clear();
++  BlockInfo.HasRewrittenCode = false;
+   VisitedBlocks.clear();
+   // Reset internal state management
+   Paused = false;
+diff --git a/FEXCore/Source/Interface/Core/Frontend.h b/FEXCore/Source/Interface/Core/Frontend.h
+index ade14bc..731cf81 100644
+--- a/FEXCore/Source/Interface/Core/Frontend.h
++++ b/FEXCore/Source/Interface/Core/Frontend.h
+@@ -62,6 +62,7 @@ public:
+     fextl::vector<DecodedBlocks> Blocks;
+     fextl::set<uint64_t> EntryPoints;
+     fextl::set<uint64_t> CodePages; // Start addresses of all pages touching the block
++    bool HasRewrittenCode {};       // Rewrites the code ahead of it, or is such code
+   };
+ 
+   Decoder(FEXCore::Core::InternalThreadState* Thread);
+@@ -114,6 +115,9 @@ private:
+   bool IsBranchMonoTailcall(uint64_t NumInstructions) const;
+   bool InstCanContinue() const;
+ 
++  std::optional<uint64_t> FindRewrittenCode() const;
++  static constexpr uint64_t REWRITTEN_CODE_REACH = 128;
++
+   void AddBranchTarget(uint64_t Target);
+ 
+   void DetectDataMasks(uint64_t OpAddress, DecodedBlocks& Block);

@@ -1,0 +1,28 @@
+From: DirectEC
+Subject: The allocator gave a page back to the system, then asked for it again, for each block
+
+Licence: 0BSD or Unlicense, like rpmalloc.
+
+FEX sets the number of free pages that a thread keeps to zero. The translation of each block frees one
+page of 64 KiB and needs it again for the next one: two calls to the system each time, which cost a third
+of the translation under Wine. Up to eight small pages stay, 512 KiB for a thread. Larger pages are
+still given back at once.
+
+---
+diff --git a/External/rpmalloc/rpmalloc/rpmalloc.c b/External/rpmalloc/rpmalloc/rpmalloc.c
+index a697ae9..374cce7 100644
+--- a/External/rpmalloc/rpmalloc/rpmalloc.c
++++ b/External/rpmalloc/rpmalloc/rpmalloc.c
+@@ -589,10 +589,10 @@ static const size_class_t global_size_class[SIZE_CLASS_COUNT] = {
+     LCLASS(262144), LCLASS(327680), LCLASS(393216), LCLASS(458752), LCLASS(524288)};
+ 
+ //! Threshold number of pages for when free pages are decommitted
+-static uint32_t global_page_free_overflow[4] = {0, 0, 0, 0};
++static uint32_t global_page_free_overflow[4] = {8, 0, 0, 0};
+ 
+ //! Number of pages to retain when free page threshold overflows
+-static uint32_t global_page_free_retain[4] = {0, 0, 0, 0};
++static uint32_t global_page_free_retain[4] = {4, 0, 0, 0};
+ 
+ //! OS huge page support
+ static int os_huge_pages;

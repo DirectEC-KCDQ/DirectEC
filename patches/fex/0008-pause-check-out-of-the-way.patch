@@ -1,0 +1,63 @@
+From: DirectEC
+Subject: The check for a pause jumped over an instruction at the start of every block
+
+Licence: MIT, like FEX.
+
+On Windows, each block starts by reading whether another thread asks for a pause. The instruction
+that stops the thread came right after, and was jumped over each time: a branch that is always
+taken, at each call and at each return. It now comes after the code of the block, with the address of
+the guest that belongs to it, like the trap of a division by zero.
+
+The code made is different: the number of the disk cache changes, in the first patch.
+
+---
+diff --git a/FEXCore/Source/Interface/Core/JIT/JIT.cpp b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
+index 7f152c7..128e8f3 100644
+--- a/FEXCore/Source/Interface/Core/JIT/JIT.cpp
++++ b/FEXCore/Source/Interface/Core/JIT/JIT.cpp
+@@ -792,11 +792,7 @@ void Arm64JITCore::EmitSuspendInterruptCheck() {
+ 
+ #ifdef _WIN32
+-  static constexpr uint16_t SuspendMagic {0xCAFE};
+-
+   ldr(TMP2.W(), STATE_PTR(CpuStateFrame, SuspendDoorbell));
+-  ARMEmitter::ForwardLabel l_NoSuspend;
+-  (void)cbz(ARMEmitter::Size::i32Bit, TMP2, &l_NoSuspend);
+-  brk(SuspendMagic);
+-  (void)Bind(&l_NoSuspend);
++  PendingSuspendTraps.push_back({DebugData->GuestOpcodes.back().GuestEntryOffset, {}});
++  cbnz_OrRestart(ARMEmitter::Size::i32Bit, TMP2, &PendingSuspendTraps.back().Label);
+ #endif
+ }
+@@ -886,4 +882,5 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
+ #ifdef _WIN32
+   PendingDivideTraps.clear();
++  PendingSuspendTraps.clear();
+ #endif
+   JumpTargets.resize(IR->GetHeader()->BlockCount, {});
+@@ -1057,4 +1054,10 @@ CPUBackend::CompiledCode Arm64JITCore::EmitJITCode(uint64_t Entry, uint64_t Size
+     brk(WindowsDivideByZero);
+   }
++  for (auto& Trap : PendingSuspendTraps) {
++    BindOrRestart(&Trap.Label);
++    DebugData->GuestOpcodes.push_back({Trap.GuestEntryOffset, GetCursorAddress<uint8_t*>() - CodeData.BlockBegin});
++    constexpr uint32_t SuspendMagic {0xCAFE};
++    brk(SuspendMagic);
++  }
+ #endif
+ 
+diff --git a/FEXCore/Source/Interface/Core/JIT/JITClass.h b/FEXCore/Source/Interface/Core/JIT/JITClass.h
+index 9d6e82b..e3893d3 100644
+--- a/FEXCore/Source/Interface/Core/JIT/JITClass.h
++++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h
+@@ -122,4 +122,10 @@ private:
+   };
+   fextl::vector<PendingDivideTrap> PendingDivideTraps;
++
++  struct PendingSuspendTrap {
++    uint64_t GuestEntryOffset;
++    ARMEmitter::ForwardLabel Label;
++  };
++  fextl::vector<PendingSuspendTrap> PendingSuspendTraps;
+ #endif
+ 
