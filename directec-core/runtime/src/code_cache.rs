@@ -75,6 +75,10 @@ impl CodeCache {
         fs::write(self.folder.join(BROKEN), "")
     }
 
+    pub fn is_filled(&self) -> bool {
+        fs::read_dir(self.folder.join("cache")).is_ok_and(|mut entries| entries.next().is_some())
+    }
+
     pub fn has_news(&self) -> bool {
         fs::read_dir(self.met()).is_ok_and(|entries| {
             entries

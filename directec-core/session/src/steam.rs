@@ -87,7 +87,7 @@ impl Drop for Files {
 }
 
 pub(crate) enum Played {
-    Done(Option<Exit>),
+    Done(Option<Exit>, Option<Duration>),
     NotThisWay,
 }
 
@@ -120,6 +120,8 @@ impl Launch {
         host.enter(connecting);
         let program = (host.start(&self.plan(&Target::SteamAgent))).map_err(LaunchError::Start)?;
         let mut has_played = false;
+        let mut began = Instant::now();
+        let mut lived = None;
         let mut is_saving = false;
         let mut is_choosing = false;
         let mut asked = None::<Instant>;
@@ -157,9 +159,11 @@ impl Launch {
             let is_playing = host.is_running(STEAM_GAMES);
             if is_playing && !has_played {
                 has_played = true;
+                began = Instant::now();
                 host.enter(Phase::Running);
             } else if has_played && is_playing == is_saving {
                 is_saving = !is_playing;
+                lived = is_saving.then(|| began.elapsed());
                 let phase = if is_saving {
                     Phase::Closing
                 } else {
@@ -170,7 +174,7 @@ impl Launch {
         };
         drop(files);
         if asked.is_some() {
-            return Ok(Played::Done(exit));
+            return Ok(Played::Done(exit, None));
         }
         while has_played && !host.is_cancelled() && host.is_running(STEAM_GAMES) {
             std::thread::sleep(CALM_TICK);
@@ -180,8 +184,8 @@ impl Launch {
             _ => End::Broken,
         };
         match end {
-            _ if has_played => Ok(Played::Done(exit)),
-            End::Good => Ok(Played::Done(exit)),
+            _ if has_played => Ok(Played::Done(exit, lived)),
+            End::Good => Ok(Played::Done(exit, None)),
             End::SignIn(_) | End::Offline => Err(LaunchError::Steam(end)),
             End::Start(error) if IS_FINAL.contains(&error) => Err(LaunchError::Steam(end)),
             _ => {

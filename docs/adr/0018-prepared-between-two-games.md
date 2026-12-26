@@ -16,6 +16,9 @@ skipping one also skipped the other.
 - A game that falls within a minute is started once more, seen by Windows as another graphics card:
   one of AMD on an Adreno, one of Intel elsewhere. What worked is kept for the game. A game with an
   anti-cheat is never started again this way.
+- The code that FEX prepares is an experiment of FEX. A game that ends within ten seconds with it is
+  started again without it, and this code is not used again before FEX or its options change. This
+  also holds for a game of Steam, which ends well for Steam even when it falls.
 - Games of DirectX 9 and older start in « Borderless Gaming ».
 
 ## Consequences

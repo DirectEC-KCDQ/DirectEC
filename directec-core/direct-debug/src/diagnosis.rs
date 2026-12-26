@@ -220,7 +220,7 @@ fn is_helper(path: &str) -> bool {
 }
 
 fn diagnose(source: Source, text: &str) -> Option<Finding> {
-    if text.contains("Unhandled exception code") {
+    if text.contains("Unhandled exception code") || text.contains("unable to dispatch exception") {
         return finding(
             "crash",
             Severity::Degraded,
@@ -482,6 +482,8 @@ mod tests {
         assert_eq!(worst(line).unwrap(), "illegal-instruction Fatal");
         let line =
             "0024:err:seh:NtRaiseException Unhandled exception code c0000005 flags 0 addr 0x7bd3";
+        assert_eq!(worst(line).unwrap(), "crash Degraded");
+        let line = "0130:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception.";
         assert_eq!(worst(line).unwrap(), "crash Degraded");
     }
 

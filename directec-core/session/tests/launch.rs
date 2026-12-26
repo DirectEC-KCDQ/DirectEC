@@ -432,6 +432,63 @@ fn a_compiler_that_falls_is_not_started_again() {
     }
 }
 
+fn fill_code(launch: &Launch) {
+    let plan = launch.plan(&launch.target);
+    let folder = plan.environment["FEX_APP_CACHE_LOCATION"].replace('\\', "/");
+    let ready = Path::new(folder.trim_start_matches("Z:")).join("cache");
+    std::fs::create_dir_all(&ready).unwrap();
+    std::fs::write(ready.join("game.exe-1"), "code").unwrap();
+}
+
+const AGAIN: &str = "note: the game fell with the code prepared for it: again without it";
+
+#[test]
+fn a_game_that_falls_with_its_prepared_code_is_started_again_without_it() {
+    let root = tempfile::tempdir().unwrap();
+    let launch = with_code_cache(root.path());
+    let run = |program| {
+        let host = FakeHost::new(BOOT, program);
+        let exit = launch.run(&host).unwrap();
+        let log = host.log();
+        let starts = log.iter().filter(|line| *line == "G:\\game.exe").count();
+        (exit, starts, log.contains(&AGAIN.to_owned()))
+    };
+    const WRONG_CODE: &str = r#"[ "$FEX_ENABLECODECACHINGWIP" = 1 ] && exit 5; exit 0"#;
+    assert_eq!(run(WRONG_CODE), (Some(Exit::Code(5)), 1, false));
+    fill_code(&launch);
+    assert_eq!(run("exit 0"), (Some(Exit::Code(0)), 1, false));
+    assert!(launch.plan(&launch.target).code_cache.is_some());
+    assert_eq!(run(WRONG_CODE), (Some(Exit::Code(0)), 2, true));
+    assert!(launch.plan(&launch.target).code_cache.is_none());
+    assert_eq!(run(WRONG_CODE), (Some(Exit::Code(0)), 1, false));
+    assert_eq!(run("exit 5"), (Some(Exit::Code(5)), 1, false));
+}
+
+#[test]
+fn a_game_of_steam_that_falls_with_its_prepared_code_is_started_again_too() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = signed_in(root.path());
+    let fex = with_code_cache(root.path());
+    launch.stack.fex = fex.stack.fex;
+    launch.settings.translation_preset = fex.settings.translation_preset;
+    launch.settings.translation_env = fex.settings.translation_env;
+    let run = |launch: &Launch, is_fragile| {
+        let mut host = FakeHost::new(BOOT, "/bin/sleep 1.5");
+        host.is_fragile = is_fragile;
+        host.game.set(1);
+        assert_eq!(launch.run(&host).unwrap(), Some(Exit::Code(0)));
+        let log = host.log();
+        let starts = log.iter().filter(|line| *line == "Connecting").count();
+        (starts, log.contains(&AGAIN.to_owned()))
+    };
+    fill_code(&launch);
+    assert_eq!(run(&launch, false), (1, false));
+    assert!(launch.plan(&launch.target).code_cache.is_some());
+    assert_eq!(run(&launch, true), (2, true));
+    assert!(launch.plan(&launch.target).code_cache.is_none());
+    assert_eq!(run(&launch, true), (1, false));
+}
+
 fn with_shaders(root: &Path, script: &str) -> Launch {
     let launch = launch(root);
     launch.run(&FakeHost::new(BOOT, "exit 0")).unwrap();

@@ -22,6 +22,7 @@ pub(crate) const TICK: Duration = Duration::from_millis(100);
 const STEAM: &str = "\\steam.exe";
 pub(crate) const STEAM_GAMES: &str = "\\steamapps\\common\\";
 const STARTED: Duration = Duration::from_secs(60);
+const AT_ONCE: Duration = Duration::from_secs(10);
 const TRANSLATION_LIMIT: Duration = Duration::from_secs(1800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,17 +266,29 @@ impl Launch {
     ) -> Result<Option<Exit>, LaunchError> {
         let cache = self.layout.cache(&self.fingerprint);
         let mut lesson = Lesson::load(&cache);
+        let mut usual = plan.clone();
         loop {
-            let mut plan = plan.clone();
+            let mut plan = usual.clone();
             if let Some(identity) = lesson.identity.filter(|_| self.stack.identity.is_none()) {
                 identity.tell(&mut plan.environment);
             }
             let falls = host.falls();
             let start = Instant::now();
-            let exit = self.play(plan, host)?;
+            let (exit, own_life) = self.play(plan, host)?;
             let lived = start.elapsed().saturating_sub(host.patience());
             let is_failure = matches!(exit, Some(Exit::Code(1..) | Exit::Signal(_)));
-            let has_fallen = is_failure && host.falls() > falls && lived < STARTED;
+            let is_told = host.falls() > falls;
+            let is_stillborn = match own_life {
+                Some(life) => is_told && life < AT_ONCE,
+                None => is_failure && lived < AT_ONCE,
+            };
+            if is_stillborn && !host.is_cancelled() && self.forget_code(&usual, host) {
+                host.stop_all();
+                usual = self.plan(&self.target);
+                self.arrange_code(&usual, host);
+                continue;
+            }
+            let has_fallen = is_failure && is_told && lived < STARTED;
             let is_silent = matches!(exit, Some(Exit::Unknown) | None);
             let is_known = self.stack.identity.is_some() || lesson.is_settled();
             if host.is_cancelled() || is_silent || is_known || !self.may_be_another_card() {
@@ -293,6 +306,17 @@ impl Launch {
         }
     }
 
+    fn forget_code(&self, plan: &LaunchPlan, host: &impl Host) -> bool {
+        let Some(cache) = plan.code_cache.as_ref().filter(|cache| cache.is_filled()) else {
+            return false;
+        };
+        match cache.give_up() {
+            Ok(()) => host.note("the game fell with the code prepared for it: again without it"),
+            Err(error) => host.note(&format!("code cache still used: {error}")),
+        }
+        !cache.is_filled()
+    }
+
     fn may_be_another_card(&self) -> bool {
         match &self.target {
             Target::Program { folder, .. } => {
@@ -302,19 +326,23 @@ impl Launch {
         }
     }
 
-    fn play(&self, mut plan: LaunchPlan, host: &impl Host) -> Result<Option<Exit>, LaunchError> {
+    fn play(
+        &self,
+        mut plan: LaunchPlan,
+        host: &impl Host,
+    ) -> Result<(Option<Exit>, Option<Duration>), LaunchError> {
         if matches!(self.target, Target::Steam { .. }) {
-            if let Played::Done(exit) = self.play_without_windows(host)? {
-                return Ok(exit);
+            if let Played::Done(exit, lived) = self.play_without_windows(host)? {
+                return Ok((exit, lived));
             }
             if host.is_cancelled() {
-                return Ok(None);
+                return Ok((None, None));
             }
         }
         if matches!(self.target, Target::Program { .. }) {
             plan.arguments.extend(host.last_words()?);
             if host.is_cancelled() {
-                return Ok(None);
+                return Ok((None, None));
             }
         }
         host.enter(Phase::Running);
@@ -335,7 +363,7 @@ impl Launch {
             };
             let exit = follow_client(&program, host, STEAM, games, is_left);
             self.close_steam(host);
-            return Ok(exit);
+            return Ok((exit, None));
         }
         let exit = wait(&program, host, Duration::MAX);
         let mut quiet_since = Instant::now();
@@ -345,7 +373,7 @@ impl Launch {
                 quiet_since = Instant::now();
             }
         }
-        Ok(exit)
+        Ok((exit, None))
     }
 
     pub(crate) fn steam_folder(&self) -> PathBuf {
