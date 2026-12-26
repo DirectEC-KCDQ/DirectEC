@@ -74,6 +74,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -713,7 +714,7 @@ class ScreensTest {
         model.open(Screen.Engine(dmc.id))
         waitFor("Direct Shaders Delivery")
         val list = compose.onNode(hasScrollToNodeAction())
-        list.performScrollToNode(hasText("Préréglage"))
+        list.performScrollToKey("Traduction du processeur")
         compose.onAllNodes(hasText("Réglages personnalisés")).assertCountEquals(0)
         click("Personnalisé")
         waitUntil { kept("translation_base") == JsonPrimitive("stable") }
@@ -1513,7 +1514,7 @@ class ScreensTest {
         scrollTo("Ouverture rapide, avec la batterie, le réseau et la manette. Chaque jeu garde ses réglages.")
         picture("steam-big-picture-night")
         click("Client Windows")
-        scrollTo("Résolution vue par les jeux lancés depuis Big Picture. Une valeur plus basse allège le GPU.")
+        scrollTo("Résolution vue par les jeux lancés depuis Steam OS. Une valeur plus basse allège le GPU.")
         assertTrue(model.preferences.options.value.usesSteamClient)
         click("720p")
         picture("steam-resolution-night")

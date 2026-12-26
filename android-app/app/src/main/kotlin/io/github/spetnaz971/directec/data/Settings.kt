@@ -220,7 +220,7 @@ val engineSettings get() = listOf(
             choice(
                 "dlss",
                 tr("Remplacer le DLSS"),
-                tr("Opti'FrameGen répond à la place du DLSS ; le jeu détecte une GeForce RTX 2060. SGSR 2 est le plus léger. FSR 4.1.2 Lite ne tourne que sur les puces acceptées par AMD ; ailleurs, FSR 3.1 le remplace. Indisponible avec un anti-triche."),
+                tr("• Opti'FrameGen remplace le DLSS du jeu (GeForce RTX 2060 simulée).\n• SGSR 2 : le plus léger.\n• FSR 3.1 : sur toutes les puces.\n• FSR 4.1.2 Lite : puces acceptées par AMD, sinon FSR 3.1.\n• Indisponible avec un anti-triche."),
                 "off" to tr("Désactivé"), "sgsr2" to "SGSR 2", "fsr31" to "FSR 3.1", "fsr4" to "FSR 4.1.2 Lite",
             ),
             automatic(
@@ -305,7 +305,7 @@ val engineSettings get() = listOf(
             choice(
                 "pagefile_mb",
                 tr("Fichier d'échange (pagefile.sys)"),
-                tr("Déplace une partie de la mémoire du jeu vers le stockage quand la RAM est presque pleine. Évite des fermetures, mais peut causer des saccades. Nécessite le Proton de DirectEC le plus récent."),
+                tr("• Déplace une partie de la mémoire du jeu vers le stockage quand la RAM est presque pleine.\n• Évite des fermetures, mais peut causer des saccades.\n• Nécessite le Proton de DirectEC le plus récent."),
                 0 to tr("Désactivé"), 2048 to tr("2 Go"), 4096 to tr("4 Go"), 8192 to tr("8 Go"), 16384 to tr("16 Go"),
             ),
             Setting.Volume(

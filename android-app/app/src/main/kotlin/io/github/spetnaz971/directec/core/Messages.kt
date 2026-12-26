@@ -49,7 +49,7 @@ fun messageOf(failure: Failure): String = when (failure.code) {
     "steam-refused" -> tr("Refusé par Steam. Vérifie que ce jeu appartient à ton compte.")
     "steam-game-missing" -> tr("Ce jeu n'est plus installé. Télécharge-le de nouveau dans Plateformes.")
     "steam-offline-first" -> tr("Hors ligne impossible pour l'instant. Lance d'abord ce jeu une fois avec Internet.")
-    "big-picture-closed" -> tr("Big Picture s'est fermé. Ouvre-le de nouveau.")
+    "big-picture-closed" -> tr("Steam OS s'est fermé. Ouvre-le de nouveau.")
     "steam-missing" -> tr("Installe d'abord Steam pour jouer aux jeux de ton compte.")
     "store-changed" -> tr("Réponse inattendue de la boutique. Mets DirectEC à jour.")
     "damaged-download" -> tr("Fichiers reçus endommagés. Relance le téléchargement : il reprend où il s'est arrêté.")

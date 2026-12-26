@@ -41,7 +41,7 @@ fun OpeningCover(stage: BigPicture.Stage, retry: () -> Unit, useClient: () -> Un
                         stage.received.toFloat() / stage.total.coerceAtLeast(1),
                         tr("Première ouverture : {0} sur {1}", readableSize(stage.received), readableSize(stage.total)),
                     )
-                    else -> Waiting(null, tr("Ouverture de Big Picture"))
+                    else -> Waiting(null, tr("Ouverture de Steam OS"))
                 }
             }
         }

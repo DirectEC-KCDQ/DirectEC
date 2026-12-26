@@ -72,7 +72,7 @@ internal fun SteamList(model: AppModel, start: (SessionLaunch) -> Unit, header: 
             Panel(Modifier.fillMaxWidth()) {
                 SteamLogo(28.dp, Modifier.padding(bottom = 6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionButton("Big Picture", { model.openBigPicture(start) { BigPictureActivity.open(context) } }, isMain = true, icon = R.drawable.ic_play)
+                    ActionButton("Steam OS", { model.openBigPicture(start) { BigPictureActivity.open(context) } }, isMain = true, icon = R.drawable.ic_play)
                     ActionButton(tr("Fenêtre classique"), { model.openSteam(false, start = start) })
                     ActionButton(tr("Téléchargements"), { model.open(Screen.Downloads) })
                     ActionButton(tr("Boutique"), { model.openSteam(false, "store", start) })
@@ -125,7 +125,7 @@ private fun SteamOptions(model: AppModel) {
 @Composable
 private fun BigPictureOptions(model: AppModel) {
     val options by model.preferences.options.collectAsStateWithLifecycle()
-    Panel(Modifier.fillMaxWidth(), "Big Picture") {
+    Panel(Modifier.fillMaxWidth(), "Steam OS") {
         Choice(
             listOf(false to tr("Natif"), true to tr("Client Windows")), options.usesSteamClient,
             { isOn -> model.preferences.change { it.copy(usesSteamClient = isOn) } },
@@ -139,7 +139,7 @@ private fun BigPictureOptions(model: AppModel) {
             listOf(0 to tr("Écran"), 1080 to "1080p", 900 to "900p", 720 to "720p"), options.bigPictureLines,
             { lines -> model.preferences.change { it.copy(bigPictureLines = lines) } },
         )
-        Help(tr("Résolution vue par les jeux lancés depuis Big Picture. Une valeur plus basse allège le GPU."))
+        Help(tr("Résolution vue par les jeux lancés depuis Steam OS. Une valeur plus basse allège le GPU."))
     }
 }
 
@@ -148,7 +148,7 @@ private fun InstallSteam(model: AppModel, start: (SessionLaunch) -> Unit) {
     val received by model.steamDownload.collectAsStateWithLifecycle()
     InstallStore(
         { SteamLogo(28.dp, Modifier.padding(bottom = 6.dp)) },
-        tr("Le client Steam officiel, téléchargé chez Valve, avec Big Picture et tes sauvegardes dans le cloud."),
+        tr("Le client Steam officiel, téléchargé chez Valve, avec tes sauvegardes dans le cloud."),
         received, { model.installSteam(start) },
         tr("Facultatif. Steam n'est pas requis pour les autres jeux."),
     )

@@ -81,14 +81,14 @@ private fun EpicAccountPanel(model: AppModel) {
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
                 ) {
-                    EpicLogo(124.dp, Modifier.padding(bottom = 14.dp))
+                    EpicLogo(EPIC_LOGO, Modifier.padding(bottom = 6.dp))
                     EpicWelcome(state, TextAlign.Center) { ActionButton(tr("Se connecter"), signIn, Modifier.fillMaxWidth(), isMain = true, isEnabled = it) }
                 }
                 else -> Row(
                     Modifier.fillMaxWidth().padding(start = 28.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     Arrangement.spacedBy(48.dp), Alignment.CenterVertically,
                 ) {
-                    EpicLogo(132.dp)
+                    EpicLogo(EPIC_LOGO)
                     Column(Modifier.weight(1f), Arrangement.spacedBy(10.dp)) {
                         EpicWelcome(state, TextAlign.Start) { ActionButton(tr("Se connecter"), signIn, isMain = true, isEnabled = it) }
                     }
@@ -125,14 +125,14 @@ private fun EpicAccountOf(model: AppModel, account: String, isNarrow: Boolean) {
     if (isNarrow) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.padding(start = 6.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
-                EpicLogo(72.dp)
+                EpicLogo(EPIC_LOGO)
                 name()
             }
             actions()
         }
     } else {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
-            EpicLogo(84.dp)
+            EpicLogo(EPIC_LOGO)
             Column(Modifier.weight(1f), Arrangement.spacedBy(14.dp)) {
                 name()
                 actions()
@@ -140,6 +140,8 @@ private fun EpicAccountOf(model: AppModel, account: String, isNarrow: Boolean) {
         }
     }
 }
+
+private val EPIC_LOGO = 52.dp
 
 private val NARROW = 440.dp
 

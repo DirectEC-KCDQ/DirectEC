@@ -175,7 +175,7 @@ class BigPicture(private val application: Application, private val model: AppMod
                 launch { refreshGames(reader.language) }
                 launch {
                     isAwake.first { it }
-                    withTimeoutOrNull(PATIENCE_MS) { mutableStage.first { it is Stage.Shown } } ?: fail(tr("Big Picture ne répond pas. Réessaie, ou ouvre le client Windows."))
+                    withTimeoutOrNull(PATIENCE_MS) { mutableStage.first { it is Stage.Shown } } ?: fail(tr("Steam OS ne répond pas. Réessaie, ou ouvre le client Windows."))
                 }
             }
         } catch (error: CoreException) {
@@ -262,7 +262,7 @@ class BigPicture(private val application: Application, private val model: AppMod
     private fun load(opening: BigPictureOpening) {
         val page = SteamPage(context, AGENT, opening.version)
         val origin = setOf(opening.origin)
-        page.webViewClient = PageClient(opening.origin, files, avatars) { fail(tr("Big Picture ne répond pas. Réessaie, ou ouvre le client Windows.")) }
+        page.webViewClient = PageClient(opening.origin, files, avatars) { fail(tr("Steam OS ne répond pas. Réessaie, ou ouvre le client Windows.")) }
         page.listen(PORT, origin) { message, answer ->
             reply = answer
             message?.let(heard::trySend)
