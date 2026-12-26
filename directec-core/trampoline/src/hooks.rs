@@ -4,7 +4,8 @@
 use crate::rewrite::{
     decide, program_from_cmdline, search_candidate, through_linker, Action, HEADER_LEN,
 };
-use libc::{c_char, c_int, c_void, pid_t, size_t, ssize_t};
+use crate::signals::Signals;
+use libc::{c_char, c_int, c_void, pid_t, pthread_t, size_t, ssize_t};
 use std::ffi::{CStr, CString, OsStr};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
@@ -22,6 +23,9 @@ const INLINE_ARGUMENTS: usize = 256;
 static PROGRAM: OnceLock<CString> = OnceLock::new();
 static NEXT_REALPATH: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static NEXT_POSIX_SPAWN: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static NEXT_SIGACTION: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static NEXT_PTHREAD_KILL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static SIGNALS: Signals = Signals::new();
 
 type Realpath = unsafe extern "C" fn(*const c_char, *mut c_char) -> *mut c_char;
 type PosixSpawn = unsafe extern "C" fn(
@@ -32,6 +36,8 @@ type PosixSpawn = unsafe extern "C" fn(
     Strings,
     Strings,
 ) -> c_int;
+type Sigaction = unsafe extern "C" fn(c_int, *const libc::sigaction, *mut libc::sigaction) -> c_int;
+type PthreadKill = unsafe extern "C" fn(pthread_t, c_int) -> c_int;
 
 extern "C" {
     static environ: Strings;
@@ -48,6 +54,8 @@ extern "C" fn initialise() {
     }
     next(&NEXT_REALPATH, c"realpath");
     next(&NEXT_POSIX_SPAWN, c"posix_spawn");
+    next(&NEXT_SIGACTION, c"sigaction");
+    next(&NEXT_PTHREAD_KILL, c"pthread_kill");
     if let Some(program) = hidden_program() {
         let _ = PROGRAM.set(program);
     }
@@ -288,5 +296,42 @@ pub unsafe extern "C" fn realpath(path: *const c_char, resolved: *mut c_char) ->
     unsafe {
         let realpath = std::mem::transmute::<*mut c_void, Realpath>(next);
         realpath(hidden_target(path).map_or(path, CStr::as_ptr), resolved)
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sigaction(
+    signal: c_int,
+    action: *const libc::sigaction,
+    old: *mut libc::sigaction,
+) -> c_int {
+    let next = next(&NEXT_SIGACTION, c"sigaction");
+    if next.is_null() {
+        set_errno(libc::ENOSYS);
+        return -1;
+    }
+    unsafe {
+        let next = std::mem::transmute::<*mut c_void, Sigaction>(next);
+        let Some(handler) = action.as_ref().map(|action| action.sa_sigaction) else {
+            return next(signal, action, old);
+        };
+        let given = SIGNALS.handled(signal, handler);
+        let result = next(given, action, old);
+        if result == 0 {
+            SIGNALS.placed(signal, given, handler);
+        }
+        result
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pthread_kill(thread: pthread_t, signal: c_int) -> c_int {
+    let next = next(&NEXT_PTHREAD_KILL, c"pthread_kill");
+    if next.is_null() {
+        return libc::ENOSYS;
+    }
+    unsafe {
+        let next = std::mem::transmute::<*mut c_void, PthreadKill>(next);
+        next(thread, SIGNALS.sent(signal))
     }
 }
