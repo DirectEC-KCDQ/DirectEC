@@ -8,6 +8,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+const PREPARED_CODE: &str = "FEX_ENABLECODECACHINGWIP";
 const HIDDEN_HYPERVISOR: &str = "FEX_HIDEHYPERVISORBIT";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -241,8 +242,9 @@ impl ProfileDb {
             }
         }
         let mut settings = merge(&Settings::default(), &combined)?.sanitised();
-        if !game.anti_cheats.is_empty() {
-            for variables in [&mut settings.translation_env, &mut settings.env] {
+        for variables in [&mut settings.translation_env, &mut settings.env] {
+            variables.remove(PREPARED_CODE);
+            if !game.anti_cheats.is_empty() {
                 variables.remove(HIDDEN_HYPERVISOR);
             }
         }
@@ -417,6 +419,20 @@ mod tests {
         for variables in resolve(&game) {
             assert!(!variables.contains_key(HIDDEN_HYPERVISOR));
             assert_eq!(variables["FEX_MAXINST"], "500");
+        }
+    }
+
+    #[test]
+    fn no_game_uses_the_code_that_makes_them_fall() {
+        let db = ProfileDb::builtin().unwrap();
+        let variables = r#"{"FEX_ENABLECODECACHINGWIP":"1","FEX_MAXINST":"500"}"#;
+        let player = object(&format!(
+            r#"{{"translation_env":{variables},"env":{variables}}}"#
+        ));
+        let game = game(Arch::X64, &[GraphicsApi::D3d12], Engine::Unknown);
+        let settings = db.resolve(&game, &redmagic(), &player).unwrap().settings;
+        for variables in [settings.translation_env, settings.env] {
+            assert_eq!(variables.keys().collect::<Vec<_>>(), ["FEX_MAXINST"]);
         }
     }
 

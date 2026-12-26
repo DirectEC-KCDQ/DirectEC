@@ -84,10 +84,6 @@ private fun fexSections() = listOf(
                 "FEX_DISKCACHEMAXFILESIZE", tr("Taille maximale"), tr("Espace réservé à ce cache."), "1073741824",
                 listOf("536870912" to tr("512 Mo"), "1073741824" to tr("1 Go"), "2147483648" to tr("2 Go"), "4294967296" to tr("4 Go")),
             ),
-            TranslationOption(
-                "FEX_ENABLECODECACHINGWIP", tr("Cache préparé (expérimental)"),
-                tr("Traduit le code entre deux parties pour réduire les saccades. Remplace le cache de code. Nécessite le FEX de DirectEC le plus récent."), "0",
-            ),
             TranslationOption("FEX_DISKCACHEVALIDATION", tr("Vérifier le cache"), tr("Contrôle chaque bloc relu. Lent, pour un diagnostic."), "0"),
         ),
     ),
