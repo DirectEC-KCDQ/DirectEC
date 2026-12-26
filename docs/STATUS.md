@@ -803,3 +803,6 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   number of the thread is read once. On a computer, 14.7 system calls instead of 17.5 on the thread
   of the game, and 69.7 us instead of 71.1, which is close to the error of the measure. Nothing is
   claimed for the speed of a game. The measure is `what_an_image_costs`, in `icd-loader`.
+- 2026-12-26: version 2.7.4 of the application, 20704 for Android, installed on a Redmagic 11 Pro over
+  2.7.3 with the key of the owner. The data were kept and it opens with its three games. No game was
+  started with it yet. The catalogue 22 is published.
