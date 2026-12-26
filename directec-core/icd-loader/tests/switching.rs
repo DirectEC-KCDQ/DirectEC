@@ -44,30 +44,31 @@ fn the_player_switches_while_the_game_runs() {
             .run(move |server| server.finish_images(finishing));
     };
     let mode = vk::PresentModeKHR::IMMEDIATE;
-    let mut swapchain = game.swapchain(mode, vk::SwapchainKHR::null());
-    let replace = |swapchain: &mut vk::SwapchainKHR| {
-        let end = (0..1000).find_map(|_| draw(&game, *swapchain).err());
-        assert_eq!(end, Some(vk::Result::ERROR_OUT_OF_DATE_KHR));
-        let old = *swapchain;
-        *swapchain = game.swapchain(mode, old);
-        game.destroy_swapchain(old);
+    let swapchain = game.swapchain(mode, vk::SwapchainKHR::null());
+    let shown = |count| -> Vec<usize> {
+        let drawn = (0..count).map(|_| draw(&game, swapchain).expect("the game notices nothing"));
+        drawn.map(|(shown, _)| shown).collect()
     };
-    assert_eq!(draw(&game, swapchain).unwrap().0, 1);
+    let follows = |before: usize, now: usize| {
+        let late: Vec<_> = (0..1000)
+            .map(|_| shown(1)[0])
+            .take_while(|&shown| shown == before)
+            .collect();
+        assert!(late.len() < 1000, "still {before} instead of {now}");
+    };
+    assert_eq!(shown(1), [1]);
 
     choose(2, 60);
-    replace(&mut swapchain);
-    let shown: Vec<_> = (0..4).map(|_| draw(&game, swapchain).unwrap().0).collect();
-    assert_eq!(shown, [1, 2, 2, 2]);
+    follows(1, 2);
+    assert_eq!(shown(3), [2, 2, 2]);
 
     choose(3, 60);
-    replace(&mut swapchain);
-    let shown: Vec<_> = (0..4).map(|_| draw(&game, swapchain).unwrap().0).collect();
-    assert_eq!(shown, [1, 3, 3, 3]);
+    follows(2, 1);
+    assert_eq!(shown(3), [3, 3, 3]);
 
     for flow in [20, 80, 60] {
         choose(3, flow);
-        let shown: Vec<_> = (0..12).map(|_| draw(&game, swapchain).unwrap().0).collect();
-        assert_eq!(shown, [3; 12], "{flow}");
+        assert_eq!(shown(12), [3; 12], "{flow}");
     }
 
     choose(3, 20);
@@ -81,10 +82,9 @@ fn the_player_switches_while_the_game_runs() {
     assert!(after.1 > before.1, "{before:?} {after:?}");
 
     choose(1, 60);
-    let end = (0..1000).find_map(|_| draw(&game, swapchain).err());
-    assert_eq!(end, Some(vk::Result::ERROR_OUT_OF_DATE_KHR));
+    follows(3, 1);
     let shown: Vec<_> = (0..4).map(|_| draw(&game, swapchain).unwrap()).collect();
-    assert_eq!(shown[1..], [(3, (640, 360)); 3], "{shown:?}");
+    assert_eq!(shown, [(1, (640, 360)); 4]);
 
     game.destroy_swapchain(swapchain);
     game.finish();

@@ -387,6 +387,15 @@ unsafe extern "system" fn destroy_semaphore(
     destroy(semaphore.as_raw());
 }
 
+const GAME: u64 = 79;
+
+unsafe fn slice<'a, T>(first: *const T, count: u32) -> &'a [T] {
+    match count {
+        0 => &[],
+        _ => unsafe { std::slice::from_raw_parts(first, count as usize) },
+    }
+}
+
 unsafe extern "system" fn queue_submit(
     _: vk::Queue,
     count: u32,
@@ -397,6 +406,11 @@ unsafe extern "system" fn queue_submit(
         0 => 0,
         _ => unsafe { (*submits).wait_semaphore_count },
     };
+    for submit in unsafe { slice(submits, count) } {
+        let waits = unsafe { slice(submit.p_wait_semaphores, submit.wait_semaphore_count) };
+        let is_mixed = waits.contains(&vk::Semaphore::from_raw(GAME)) && waits.len() > 1;
+        assert!(!is_mixed, "{waits:?}");
+    }
     calls(|calls| calls.submissions.push((waits, fence.as_raw())));
     vk::Result::SUCCESS
 }
@@ -1084,7 +1098,7 @@ impl Game {
 
     pub fn present(&self, swapchain: vk::SwapchainKHR, index: u32, id: u64) -> vk::Result {
         let (swapchains, indices, ids) = ([swapchain], [index], [id]);
-        let (waits, fences) = ([vk::Semaphore::from_raw(79)], [vk::Fence::from_raw(80)]);
+        let (waits, fences) = ([vk::Semaphore::from_raw(GAME)], [vk::Fence::from_raw(80)]);
         let mut ids = vk::PresentIdKHR::default().present_ids(&ids);
         let mut fences = vk::SwapchainPresentFenceInfoEXT::default().fences(&fences);
         let info = vk::PresentInfoKHR::default()

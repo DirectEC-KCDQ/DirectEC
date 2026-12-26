@@ -53,7 +53,9 @@ impl Guide {
     ) -> Result<Self> {
         let size = followed.size;
         let pass = all.render_pass(LUMA, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)?;
-        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC;
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT
+            | vk::ImageUsageFlags::SAMPLED
+            | vk::ImageUsageFlags::TRANSFER_SRC;
         let image = all.bare_image(LUMA, extent(size), usage)?;
         let view = all.view(image, LUMA)?;
         let luma = all.target(pass, view, extent(size))?;

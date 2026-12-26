@@ -212,12 +212,13 @@ impl Resources {
             .color_attachments(&colors)];
         let output = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT;
         let shader = vk::PipelineStageFlags::FRAGMENT_SHADER;
+        let copy = vk::PipelineStageFlags::TRANSFER;
         let written = vk::AccessFlags::COLOR_ATTACHMENT_WRITE;
         let read = vk::AccessFlags::SHADER_READ;
         let dependencies = [
             vk::SubpassDependency::default()
                 .src_subpass(vk::SUBPASS_EXTERNAL)
-                .src_stage_mask(output | shader)
+                .src_stage_mask(output | shader | copy)
                 .dst_stage_mask(output)
                 .src_access_mask(written)
                 .dst_access_mask(written),

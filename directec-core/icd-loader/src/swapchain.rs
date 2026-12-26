@@ -6,7 +6,7 @@ use crate::chain;
 use crate::entry::Device;
 use crate::finishing::{Finishing, Shown};
 use crate::images::Images;
-use crate::link::{Choice, ImageRef, Link, Submission, When};
+use crate::link::{ImageRef, Link, Submission, When};
 use crate::platform::Buffer;
 use crate::surface::MIN_IMAGES;
 use ash::vk;
@@ -144,8 +144,14 @@ pub struct Swapchain {
     size: (i32, i32),
     mode: AtomicI32,
     is_retired: AtomicBool,
-    finishing: Option<Mutex<Finishing>>,
-    choice: Mutex<Option<Choice>>,
+    added: Option<Mutex<Added>>,
+}
+
+struct Added {
+    format: vk::Format,
+    colours: vk::ColorSpaceKHR,
+    images: u32,
+    finishing: Option<Finishing>,
 }
 
 impl Swapchain {
@@ -154,9 +160,8 @@ impl Swapchain {
         link: Option<Arc<Link>>,
         info: &vk::SwapchainCreateInfoKHR<'_>,
     ) -> Result<Self, vk::Result> {
-        let choice = link.as_ref().map(|link| link.choice());
-        let least = match choice {
-            Some(choice) => FREE_IMAGES + u32::from(choice.is_any()),
+        let least = match link {
+            Some(_) => FREE_IMAGES,
             None => MIN_IMAGES,
         };
         let count = info.min_image_count.max(least) as usize;
@@ -177,8 +182,7 @@ impl Swapchain {
             ),
             mode: AtomicI32::new(info.present_mode.as_raw()),
             is_retired: AtomicBool::new(false),
-            finishing: None,
-            choice: Mutex::new(choice),
+            added: None,
         };
         let formats = Self::formats(info);
         let mut formats = formats.map(|list| vk::ImageFormatListCreateInfo {
@@ -201,13 +205,14 @@ impl Swapchain {
                 create = create.push_next(formats);
             }
         }
-        let shown = swapchain
-            .link
-            .clone()
-            .zip(choice.filter(Choice::is_any))
-            .filter(|_| Finishing::suits(&swapchain.device, &create));
-        if shown.is_some() {
+        if swapchain.link.is_some() && Finishing::suits(&swapchain.device, &create) {
             create.usage |= INPUT;
+            swapchain.added = Some(Mutex::new(Added {
+                format: info.image_format,
+                colours: info.image_color_space,
+                images: 1,
+                finishing: None,
+            }));
         }
         for index in 0..count {
             swapchain.slots.push(Slot::default());
@@ -222,18 +227,29 @@ impl Swapchain {
                 )
             }?;
         }
-        if let Some((link, choice)) = &shown {
-            let device = swapchain.device.clone();
-            let output = (&**link, info.image_color_space, *choice);
-            swapchain.finishing =
-                unsafe { Finishing::new(device, output, &create, &swapchain.images()) }
-                    .inspect_err(|error| {
-                        eprintln!("directec-vulkan: images shown as they are: {error}")
-                    })
-                    .ok()
-                    .map(Mutex::new);
+        if let Some((link, added)) = swapchain.link.as_ref().zip(swapchain.added.as_ref()) {
+            let mut added = added.lock().unwrap_or_else(PoisonError::into_inner);
+            swapchain.follow_the_player(&mut added, link);
         }
         Ok(swapchain)
+    }
+
+    fn follow_the_player(&self, added: &mut Added, link: &Link) {
+        let choice = link.choice();
+        if choice.images == added.images {
+            return;
+        }
+        added.images = choice.images;
+        added.finishing = None;
+        if !choice.is_any() {
+            return;
+        }
+        let (device, output) = (self.device.clone(), (link, added.colours, choice));
+        let made =
+            unsafe { Finishing::new(device, output, added.format, self.size, &self.images()) };
+        added.finishing = made
+            .inspect_err(|error| eprintln!("directec-vulkan: images shown as they are: {error}"))
+            .ok();
     }
 
     fn formats(
@@ -266,15 +282,6 @@ impl Swapchain {
         self.shared.changed.notify_one();
     }
 
-    fn is_outdated(&self) -> bool {
-        let Some(link) = &self.link else {
-            return false;
-        };
-        let mut choice = self.choice.lock().unwrap_or_else(PoisonError::into_inner);
-        let images = link.choice().images;
-        choice.take_if(|choice| choice.images != images).is_some()
-    }
-
     pub fn acquire(
         &self,
         timeout: u64,
@@ -283,9 +290,6 @@ impl Swapchain {
     ) -> Result<u32, vk::Result> {
         let deadline = Instant::now().checked_add(Duration::from_nanos(timeout));
         let deadline = deadline.filter(|_| timeout != u64::MAX);
-        if self.is_outdated() {
-            return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
-        }
         let mut has_waited = false;
         let mut images = self.shared.images();
         let (index, released) = loop {
@@ -379,9 +383,11 @@ impl Swapchain {
             .slots
             .get(index as usize)
             .ok_or(vk::Result::ERROR_OUT_OF_DATE_KHR)?;
-        if let (Some(finishing), Some(link)) = (&self.finishing, &self.link) {
-            let mut finishing = finishing.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(family) = self.device.drawing_family(queue) {
+        if let (Some(added), Some(link)) = (&self.added, &self.link) {
+            let mut added = added.lock().unwrap_or_else(PoisonError::into_inner);
+            self.follow_the_player(&mut added, link);
+            let family = self.device.drawing_family(queue);
+            if let Some((finishing, family)) = added.finishing.as_mut().zip(family) {
                 let shown =
                     unsafe { finishing.present(link, (queue, family), slot, index, waits, done) };
                 if let Some(shown) = shown {
@@ -472,7 +478,7 @@ impl Swapchain {
 
 impl Drop for Swapchain {
     fn drop(&mut self) {
-        self.finishing = None;
+        self.added = None;
         for slot in &self.slots {
             unsafe { slot.destroy(&self.device) };
         }

@@ -178,7 +178,10 @@ impl Generator {
             let search = (steps.iter().enumerate())
                 .map(|(step, (level, _))| {
                     let level = 1 + level;
-                    let seed = motion_views[step.saturating_sub(1)];
+                    let seed = match step {
+                        0 => new[level],
+                        _ => motion_views[step - 1],
+                    };
                     all.set([old[level], new[level], seed, seed])
                 })
                 .collect::<Result<_>>()?;

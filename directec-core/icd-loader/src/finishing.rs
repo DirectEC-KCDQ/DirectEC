@@ -59,13 +59,14 @@ impl Finishing {
     pub unsafe fn new(
         device: Arc<Device>,
         (link, colours, choice): (&Link, vk::ColorSpaceKHR, Choice),
-        create: &vk::ImageCreateInfo<'_>,
+        format: vk::Format,
+        (width, height): (i32, i32),
         images: &[vk::Image],
     ) -> Result<Self, vk::Result> {
         let generated = choice.images as usize - 1;
         let size = vk::Extent2D {
-            width: create.extent.width,
-            height: create.extent.height,
+            width: width as u32,
+            height: height as u32,
         };
         let count = COPIES * generated;
         let mut new = Self {
@@ -74,7 +75,7 @@ impl Finishing {
             choice,
             slots: Vec::with_capacity(count),
             shared: Shared::new(count),
-            size: (size.width as i32, size.height as i32),
+            size: (width, height),
             pool: None,
             turns: Vec::new(),
             next: 0,
@@ -88,7 +89,7 @@ impl Finishing {
             count: 0,
         };
         let output = vk::ImageCreateInfo::default()
-            .format(create.format)
+            .format(format)
             .extent(size.into())
             .array_layers(1)
             .usage(OUTPUT);
@@ -105,7 +106,7 @@ impl Finishing {
         unsafe {
             if generated > 0 {
                 let setup = Setup {
-                    format: create.format,
+                    format,
                     size,
                     inputs: images,
                     outputs: &outputs,
@@ -215,8 +216,8 @@ impl Finishing {
             motions: motions.as_deref(),
         };
         let raw = &self.device.raw;
-        let mut waits = waits.to_vec();
-        let mut stages = vec![vk::PipelineStageFlags::ALL_COMMANDS; waits.len()];
+        let stages = vec![vk::PipelineStageFlags::ALL_COMMANDS; waits.len()];
+        let mut given_back = Vec::with_capacity(chosen.len());
         let mut signals = vec![slot.finished];
         let mut drawn = Vec::with_capacity(chosen.len());
         for ((one, fence), &released) in chosen.into_iter().zip(&turn.released) {
@@ -225,8 +226,7 @@ impl Finishing {
                     self.shared.images().give_up(one.output);
                     return Err(error);
                 }
-                waits.push(released);
-                stages.push(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT);
+                given_back.push(released);
             }
             signals.push(self.slots[one.output].finished);
             drawn.push(one);
@@ -235,8 +235,12 @@ impl Finishing {
         let commands = [turn.commands];
         let begin = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        let outputs = vec![vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT; given_back.len()];
+        let before = vk::SubmitInfo::default()
+            .wait_semaphores(&given_back)
+            .wait_dst_stage_mask(&outputs);
         let submit = vk::SubmitInfo::default()
-            .wait_semaphores(&waits)
+            .wait_semaphores(waits)
             .wait_dst_stage_mask(&stages)
             .command_buffers(&commands)
             .signal_semaphores(&signals);
@@ -247,7 +251,8 @@ impl Finishing {
             }
             raw.end_command_buffer(turn.commands)?;
             raw.reset_fences(&[turn.over])?;
-            raw.queue_submit(queue, &[submit], turn.over)?;
+            let all = [before, submit];
+            raw.queue_submit(queue, &all[usize::from(given_back.is_empty())..], turn.over)?;
             if let (Some(follower), Some(generator)) = (&self.follower, &self.generator) {
                 follower.follow(Job {
                     turn: self.next,
