@@ -68,6 +68,26 @@ fn the_power_mode_reaches_the_program() {
 }
 
 #[test]
+fn every_program_of_a_session_is_laid_out_alike() {
+    let places = || {
+        let capture = Arc::new(Capture::new(100));
+        let look = "grep -m 1 libc /proc/self/maps";
+        let script = shell(&format!("{look}; /bin/sh -c '{look}'; echo over"));
+        let program = Program::start(&script, &capture).unwrap();
+        assert_eq!(program.wait(LONG), Some(Exit::Code(0)));
+        wait_for(&capture, "over");
+        let events = capture.events_after(0, 100).into_iter();
+        let lines = events.filter(|event| event.text.contains("libc"));
+        (lines.map(|event| (event.text, event.repeats))).collect::<Vec<_>>()
+    };
+    let first = places();
+    assert!(matches!(first[..], [(_, 2)]), "{first:?}");
+    assert_eq!(first, places());
+    let own = std::fs::read_to_string("/proc/thread-self/personality").unwrap();
+    assert_eq!(own.trim(), "00000000");
+}
+
+#[test]
 fn a_missing_program_is_an_error() {
     let capture = Arc::new(Capture::new(100));
     assert!(Program::start(&plan(Path::new("/nowhere/wine"), &[]), &capture).is_err());

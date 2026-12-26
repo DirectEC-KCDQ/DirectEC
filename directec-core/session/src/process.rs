@@ -65,6 +65,7 @@ impl Program {
                 .name("directec-start".into())
                 .spawn_scoped(scope, || {
                     power::apply(plan.power);
+                    keep_places();
                     command.spawn()
                 })?;
             (starter.join()).unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
@@ -100,6 +101,16 @@ impl Program {
             .wait_timeout_while(self.state.exit(), timeout, |exit| exit.is_none())
             .unwrap_or_else(PoisonError::into_inner)
             .0
+    }
+}
+
+fn keep_places() {
+    const ASK: u32 = u32::MAX;
+    unsafe {
+        let now = libc::personality(ASK as _);
+        if now >= 0 {
+            libc::personality((now | libc::ADDR_NO_RANDOMIZE) as _);
+        }
     }
 }
 
