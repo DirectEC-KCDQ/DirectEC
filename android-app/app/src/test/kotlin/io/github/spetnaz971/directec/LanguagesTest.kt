@@ -21,7 +21,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.spetnaz971.directec.core.Core
-import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Language
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.Texts
@@ -198,13 +197,12 @@ class LanguagesTest {
         var controls by mutableStateOf(Controls())
         val actions = SessionActions({}, {}, {}, {}, {}, {}, ControlActions({ controls = it }, {}, {}, {}), FakeTasks())
         actions.layout.open += Part.entries
-        val finding = Finding("missing", "fatal", "Bibliothèque manquante : d3dx9_43.dll", "Stockage plein")
         val pad = Peripheral(1, "Xbox", Peripheral.Kind.Controller, player = 1, battery = 60, vibrates = true)
         compose.setContent {
             val state = SidebarState(
                 game.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = true, hud = Hud(), readings = Readings(heat = 64),
-                showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true,
-                findings = listOf(finding), controls = controls, peripherals = listOf(pad), hasGyroscope = true,
+                showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30,
+                controls = controls, peripherals = listOf(pad), hasGyroscope = true,
             )
             DirectEcTheme(Theme.Night) { SessionOverlay(game.name, SessionState.Active("running"), true, state, actions) }
         }

@@ -1253,7 +1253,7 @@ class ScreensTest {
         val actions = SessionActions({ sounds.answer(Sound.Close) }, {}, {}, {}, {}, {})
         val state = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "", isHot = false, hud = Hud(), readings = readings,
-            showsTouchPad = true, limits = frameLimits(listOf(60f), 0), limit = 60, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+            showsTouchPad = true, limits = frameLimits(listOf(60f), 0), limit = 60, coolingLimit = null,
             peripherals = listOf(Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1)),
         )
         compose.setContent {
@@ -1968,10 +1968,9 @@ class ScreensTest {
             paste = { done += "paste" }, openBatterySettings = { done += "battery" },
         )
         val readings = readings.copy(battery = 41.2, isPlugged = true)
-        val finding = Finding("slow", "warning", "Mémoire presque pleine", "Baisse la mémoire vidéo annoncée.")
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = true, hud = hud, readings = readings,
-            showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30, deliversShaders = true, findings = listOf(finding),
+            showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30,
             step = Step(72, 2),
         )
         compose.setContent {
@@ -1995,7 +1994,7 @@ class ScreensTest {
         show("Images par seconde")
         picture("sidebar-limit-night")
         click("40")
-        waitFor("Mémoire presque pleine")
+        compose.onAllNodes(hasText("Direct Debug")).assertCountEquals(0)
         click("Réglages")
         click("Afficher sur le jeu")
         show("Choisir les mesures")
@@ -2004,7 +2003,7 @@ class ScreensTest {
         click("Choisir les mesures")
         waitFor("Chauffe : 64 %")
         click("RAM")
-        show("Direct Shaders Delivery")
+        compose.onAllNodes(hasText("Direct Shaders Delivery")).assertCountEquals(0)
         click("Bas droite")
         picture("sidebar-hud-night")
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
@@ -2030,7 +2029,7 @@ class ScreensTest {
         var resumed = 0
         val sidebar = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
-            limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+            limits = emptyList(), limit = 0, coolingLimit = null,
             peripherals = listOf(Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1)),
         )
         compose.setContent {
@@ -2068,7 +2067,7 @@ class ScreensTest {
         compose.setContent {
             val state = SidebarState(
                 dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
-                limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+                limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 0, coolingLimit = null,
                 finishing = finishing, hasNpu = hasNpu, gpu = "Adreno (TM) 840", upscaler = upscaler,
             )
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), true, state, actions) }
@@ -2152,8 +2151,8 @@ class ScreensTest {
         )
         fun sidebar() = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45  ·  Batterie 78 %", isHot = false, hud = Hud(), readings = readings,
-            showsTouchPad = controls.showsPad != false, limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true,
-            findings = emptyList(), controls = controls, peripherals = peripherals, canAllowRumble = canAllowRumble, hasGyroscope = true, awaited = awaited,
+            showsTouchPad = controls.showsPad != false, limits = emptyList(), limit = 0, coolingLimit = null,
+            controls = controls, peripherals = peripherals, canAllowRumble = canAllowRumble, hasGyroscope = true, awaited = awaited,
         )
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar(), actions) }
@@ -2242,7 +2241,7 @@ class ScreensTest {
         val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, tasks = tasks)
         val sidebar = SidebarState(
             dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
-            limits = emptyList(), limit = 0, coolingLimit = null, deliversShaders = true, findings = emptyList(),
+            limits = emptyList(), limit = 0, coolingLimit = null,
         )
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) }

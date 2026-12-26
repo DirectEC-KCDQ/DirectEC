@@ -42,9 +42,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.spetnaz971.directec.core.Achievement
 import io.github.spetnaz971.directec.core.Core
 import io.github.spetnaz971.directec.core.CoreException
-import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.NativeCore
-import io.github.spetnaz971.directec.core.SessionLog
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.json
@@ -78,7 +76,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -163,7 +160,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var coolingLimit by mutableStateOf<Int?>(null)
     private var phone by mutableStateOf("")
     private var isPhoneHot by mutableStateOf(false)
-    private var findings by mutableStateOf(emptyList<Finding>())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -389,7 +385,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         isPhoneHot = isHot(this)
         peripherals = controllers.peripherals()
         canAllowRumble = usbPads.canAsk
-        if (SessionHost.isActive) findings = json.decodeFromString<SessionLog>(NativeCore.log(0, 1)).findings
     }
 
     private fun limitFrameRate(rate: Int) {
@@ -677,8 +672,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         limits = limits,
         limit = limit,
         coolingLimit = coolingLimit,
-        deliversShaders = launch.request.settings["shader_delivery"]?.jsonPrimitive?.booleanOrNull != false,
-        findings = findings,
         controls = controls,
         peripherals = peripherals,
         canAllowRumble = canAllowRumble,

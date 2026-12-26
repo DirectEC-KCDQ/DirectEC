@@ -63,11 +63,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.spetnaz971.directec.R
-import io.github.spetnaz971.directec.core.Finding
 import io.github.spetnaz971.directec.core.Smoothness
 import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.tr
-import io.github.spetnaz971.directec.core.trCore
 import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.Corner
 import io.github.spetnaz971.directec.data.Finishing
@@ -109,8 +107,6 @@ data class SidebarState(
     val limits: List<Pair<Int, String>>,
     val limit: Int,
     val coolingLimit: Int?,
-    val deliversShaders: Boolean,
-    val findings: List<Finding>,
     val controls: Controls = Controls(),
     val peripherals: List<Peripheral> = emptyList(),
     val canAllowRumble: Boolean = false,
@@ -143,10 +139,8 @@ internal enum class Part(private val french: String) {
     Keyboard("Clavier"),
     Smoothness("Fluidité"),
     Images("Opti'FrameGen"),
-    Debug("Direct Debug"),
     Tasks("Gestionnaire de processus"),
     Hud("HUD"),
-    Shaders("Direct Shaders Delivery"),
     ;
 
     val label: String get() = tr(french)
@@ -154,7 +148,7 @@ internal enum class Part(private val french: String) {
 
 class SidebarLayout {
     internal var page by mutableStateOf(Page.Commands)
-    internal val open = mutableStateSetOf(Part.Pad, Part.Smoothness, Part.Debug, Part.Hud)
+    internal val open = mutableStateSetOf(Part.Pad, Part.Smoothness, Part.Hud)
 }
 
 @Composable
@@ -302,14 +296,6 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
         }
     }
     Section(actions.layout, Part.Images) { ImagesPanel(state, actions.finishImages) }
-    if (state.findings.isNotEmpty()) {
-        Section(actions.layout, Part.Debug) {
-            for (finding in state.findings) {
-                Text(trCore(finding.title), style = MaterialTheme.typography.titleMedium)
-                Help(tr(finding.advice))
-            }
-        }
-    }
     actions.tasks?.let { Section(actions.layout, Part.Tasks) { TasksPanel(it, actions.resume) } }
 }
 
@@ -373,16 +359,6 @@ private fun textOf(preset: FramePreset): String = when (preset) {
 @Composable
 private fun SettingsPage(state: SidebarState, actions: SessionActions) {
     Section(actions.layout, Part.Hud) { HudPanel(state, actions.changeHud) }
-    Section(actions.layout, Part.Shaders) {
-        Text(
-            if (state.deliversShaders) {
-                tr("Activé. Les nouveaux shaders seront prêts au prochain lancement.")
-            } else {
-                tr("Désactivé pour ce jeu.")
-            },
-        )
-        Help(tr("Se règle avant de jouer, dans « Moteur PC »."))
-    }
 }
 
 @Composable
