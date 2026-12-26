@@ -8,9 +8,11 @@ use crate::registry::{RegistryFile, Value};
 use crate::windows::{self, Laying, Windows};
 use directec_auto_profiler::{AudioBackend, Settings};
 use directec_components::archive::extract_mapped;
-use directec_components::{Component, Kind, Limits, Target as FileTarget};
+use directec_components::{
+    modules, registrations, Component, Data, Kind, Limits, Target as FileTarget,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -35,6 +37,14 @@ const CLASSES: [(&str, &str); 7] = [
     ("xactengine2_6.dll", "3a2495ce-31d0-435b-8ccf-e9f0843fd960"),
     ("xactengine2_8.dll", "77c56bf4-18a1-42b0-88af-5072ce814949"),
     ("xactengine2_10.dll", "65d822a4-4799-42c6-9b18-d26cf66dd320"),
+];
+
+const PATIENT: [&str; 5] = [
+    "EventLog",
+    "edgeupdate",
+    "gupdate",
+    "GoogleUpdater",
+    "AdobeARMservice",
 ];
 
 #[derive(Debug)]
@@ -73,6 +83,8 @@ struct Stamp {
     mono: String,
     #[serde(default)]
     is_over_base: bool,
+    #[serde(default)]
+    registered: BTreeSet<String>,
     files: BTreeMap<String, String>,
 }
 
@@ -167,6 +179,7 @@ impl Prefix {
             wine: new.wine,
             mono: new.mono,
             is_over_base: true,
+            registered: stamp.registered,
             files: stamp.files,
         })?;
         Ok(false)
@@ -281,6 +294,7 @@ impl Prefix {
                     FileTarget::System32 => "drive_c/windows/system32",
                     FileTarget::Syswow64 => "drive_c/windows/syswow64",
                     FileTarget::WinSxs => "drive_c/windows/winsxs",
+                    FileTarget::Drive => "drive_c",
                     FileTarget::WineUnix => continue,
                 };
                 let source = component.path.join(&file.source);
@@ -336,6 +350,7 @@ impl Prefix {
             wine: stamp.wine,
             mono: stamp.mono,
             is_over_base: stamp.is_over_base,
+            registered: stamp.registered,
             files: wanted
                 .into_iter()
                 .map(|(k, (_, digest))| (k, digest))
@@ -373,6 +388,81 @@ impl Prefix {
             registry.set(&key, "ThreadingModel", &Value::String("Both".into()));
         }
         if registry.to_text() != before {
+            registry.save(&path)?;
+        }
+        Ok(())
+    }
+
+    pub fn register(&self, stack: &Stack, base: &Path) -> io::Result<()> {
+        let mut stamp = self.read_stamp();
+        let files = || stack.modules.iter().flat_map(|package| &package.info.files);
+        let mut wanted = BTreeSet::new();
+        for one in registrations() {
+            let Some(module) = modules().iter().find(|module| module.id == one.module) else {
+                continue;
+            };
+            for file in files().filter(|file| module.holds(file)) {
+                let seen = match file.target {
+                    FileTarget::System32 => "64",
+                    _ => "32",
+                };
+                wanted.insert(format!("{}/{seen}", one.module));
+            }
+        }
+        if wanted == stamp.registered {
+            return Ok(());
+        }
+        let path = self.path.join("system.reg");
+        let mut registry = RegistryFile::load(&path)?;
+        let base = RegistryFile::load(&base.join("system.reg")).ok();
+        for name in stamp.registered.difference(&wanted) {
+            for (key, values) in keys_of(name) {
+                for (name, value) in values {
+                    let mine = registry.raw(&key, name);
+                    if mine.is_none_or(|mine| mine != value.encode()) {
+                        continue;
+                    }
+                    match base.as_ref().and_then(|base| base.raw(&key, name)) {
+                        Some(former) => registry.set_raw(&key, name, &former),
+                        None => {
+                            registry.remove(&key, name);
+                        }
+                    }
+                }
+                registry.remove_empty(&key);
+            }
+        }
+        for (key, values) in wanted.iter().flat_map(|name| keys_of(name)) {
+            for (name, value) in values {
+                registry.set(&key, name, &value);
+            }
+        }
+        registry.save(&path)?;
+        stamp.registered = wanted;
+        self.write_stamp(&stamp)
+    }
+
+    pub fn calm(&self) -> io::Result<()> {
+        const SERVICES: &str = "System\\ControlSet001\\Services";
+        const ON_DEMAND: Value = Value::Dword(3);
+        let path = self.path.join("system.reg");
+        let mut registry = RegistryFile::load(&path)?;
+        let by_itself = Value::Dword(2).encode();
+        let mut is_changed = false;
+        for name in registry.below(SERVICES) {
+            let is_patient = |start: &str| {
+                name.get(..start.len())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(start))
+            };
+            let key = format!("{SERVICES}\\{name}");
+            if PATIENT.iter().any(|start| is_patient(start))
+                && registry.raw(&key, "Start").as_deref() == Some(&*by_itself)
+            {
+                registry.set(&key, "Start", &ON_DEMAND);
+                is_changed = true;
+            }
+        }
+        if is_changed {
             registry.save(&path)?;
         }
         Ok(())
@@ -468,6 +558,7 @@ impl Prefix {
             wine: stamp.wine.clone(),
             mono: stamp.mono.clone(),
             is_over_base: true,
+            registered: BTreeSet::new(),
             files: BTreeMap::new(),
         })?;
         windows::seal(&staging)?;
@@ -516,6 +607,48 @@ impl Prefix {
     fn write_stamp(&self, stamp: &Stamp) -> io::Result<()> {
         fs::write(self.path.join(STAMP), serde_json::to_vec_pretty(stamp)?)
     }
+}
+
+fn keys_of(name: &str) -> Vec<(String, Vec<(&'static str, Value)>)> {
+    let Some((module, seen)) = name.rsplit_once('/') else {
+        return Vec::new();
+    };
+    let one = registrations().iter().filter(|one| one.module == module);
+    one.flat_map(|one| &one.keys)
+        .map(|(key, values)| {
+            let key = match seen {
+                "32" => seen_by_32_bits(key),
+                _ => key.clone(),
+            };
+            let values = values.iter().map(|(name, data)| {
+                let value = match data {
+                    Data::Text(text) => Value::String(text.clone()),
+                    Data::Number(number) => Value::Dword(*number),
+                    Data::Bytes { hex } => Value::Binary(
+                        hex.split(',')
+                            .filter_map(|byte| u8::from_str_radix(byte, 16).ok())
+                            .collect(),
+                    ),
+                };
+                (name.as_str(), value)
+            });
+            (key, values.collect())
+        })
+        .collect()
+}
+
+fn seen_by_32_bits(key: &str) -> String {
+    const CLASSES: &str = "Software\\Classes\\";
+    const OWN: [&str; 4] = ["CLSID", "Interface", "Media Type", "DirectShow"];
+    let (start, rest) = match key.strip_prefix(CLASSES) {
+        Some(rest) if OWN.contains(&rest.split('\\').next().unwrap_or_default()) => (CLASSES, rest),
+        Some(_) => return key.to_owned(),
+        None => match key.strip_prefix("Software\\") {
+            Some(rest) => ("Software\\", rest),
+            None => return key.to_owned(),
+        },
+    };
+    format!("{start}Wow6432Node\\{rest}")
 }
 
 pub fn base_of(stack: &Stack, layout: &Layout) -> PathBuf {
@@ -1285,5 +1418,82 @@ mod tests {
         assert_eq!(read("drive_c/windows/system32/d3d9.dll"), "64");
         let tool = fs::read_link(game.path().join("drive_c/windows/tool.exe")).unwrap();
         assert_eq!(tool, base.join("drive_c/windows/tool.exe"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_services_that_no_game_waits_for_are_put_off() {
+        let f = fixture();
+        let hive = f.prefix.path().join("system.reg");
+        let service = |name: &str, start: u32| {
+            format!("[System\\\\ControlSet001\\\\Services\\\\{name}] 1\n\"Start\"=dword:{start:08x}\n\n")
+        };
+        let names = [
+            ("EventLog", 2),
+            ("edgeupdatem", 2),
+            ("PlugPlay", 2),
+            ("EasyAntiCheat", 2),
+            ("gupdate", 4),
+            ("winebus", 3),
+        ];
+        let text: String = names
+            .iter()
+            .map(|(name, start)| service(name, *start))
+            .collect();
+        write(&hive, &format!("WINE REGISTRY Version 2\n\n{text}"));
+        f.prefix.calm().unwrap();
+        let registry = RegistryFile::load(&hive).unwrap();
+        let start = |name: &str| {
+            let key = format!("System\\ControlSet001\\Services\\{name}");
+            registry.raw(&key, "Start").unwrap()
+        };
+        let after =
+            names.map(|(name, _)| start(name).trim_start_matches("dword:0000000").to_owned());
+        assert_eq!(after, ["3", "3", "2", "2", "4", "3"]);
+        let date = |path: &Path| fs::metadata(path).unwrap().modified().unwrap();
+        let before = date(&hive);
+        f.prefix.calm().unwrap();
+        assert_eq!(date(&hive), before);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn windows_is_told_about_a_module_and_forgets_it() {
+        let mut f = fixture();
+        let base = f.layout.base("base", "");
+        let shared = "[Software\\\\Classes\\\\Wow6432Node\\\\CLSID\\\\{EE30215D-164F-4A92-A4EB-9D4C13390F9F}] 1\n@=\"former\"\n";
+        let text = format!("WINE REGISTRY Version 2\n\n{shared}\n[Software\\\\Wine] 1\n@=\"w\"\n");
+        write(&base.join("system.reg"), &text);
+        let hive = f.prefix.path().join("system.reg");
+        write(&hive, &text);
+        let mut package = f.stack.wine.clone();
+        package.info.kind = Kind::WindowsModules;
+        let file = |target, name: &str| FileMapping {
+            source: name.into(),
+            target,
+            name: name.into(),
+        };
+        package.info.files = vec![
+            file(FileTarget::Syswow64, "lavvideo.ax"),
+            file(FileTarget::Drive, "windows/syswow64/QuickTime.qts"),
+        ];
+        f.stack.modules = vec![package];
+        f.prefix.register(&f.stack, &base).unwrap();
+        let read = |key: &str, name: &str| RegistryFile::load(&hive).unwrap().raw(key, name);
+        let video = "Software\\Classes\\Wow6432Node\\CLSID\\{EE30215D-164F-4A92-A4EB-9D4C13390F9F}";
+        let library = format!("{video}\\InprocServer32");
+        assert_eq!(read(video, "").as_deref(), Some("\"LAV Video Decoder\""));
+        assert_eq!(
+            read(&library, "").as_deref(),
+            Some("\"C:\\\\windows\\\\system32\\\\LAVVideo.ax\"")
+        );
+        let quicktime = "Software\\Wow6432Node\\Apple Computer, Inc.\\QuickTime";
+        assert!(read(quicktime, "QTSysDir").is_some());
+        assert!(read(&library.replace("Wow6432Node\\", ""), "").is_none());
+
+        f.stack.modules.clear();
+        f.prefix.register(&f.stack, &base).unwrap();
+        let registry = RegistryFile::load(&hive).unwrap();
+        assert_eq!(registry.to_text().trim_end(), text.trim_end());
     }
 }

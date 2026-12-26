@@ -199,6 +199,8 @@ impl Launch {
             host.note(&format!("shader cache not trimmed: {error}"));
         }
         prefix.register_modules(&self.stack)?;
+        prefix.register(&self.stack, &base_of(&self.stack, &self.layout))?;
+        prefix.calm()?;
         let answered = match &self.dlss {
             Some(dlss) => dlss.place(&self.prefix),
             None => Replacement::withdraw(&self.prefix),

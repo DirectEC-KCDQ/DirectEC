@@ -13,7 +13,7 @@ pub enum Value {
 }
 
 impl Value {
-    fn encode(&self) -> String {
+    pub fn encode(&self) -> String {
         match self {
             Self::String(s) => format!("\"{}\"", escape(s)),
             Self::Dword(n) => format!("dword:{n:08x}"),
@@ -125,10 +125,14 @@ impl RegistryFile {
     }
 
     pub fn set(&mut self, key: &str, name: &str, value: &Value) {
+        self.set_raw(key, name, &value.encode());
+    }
+
+    pub fn set_raw(&mut self, key: &str, name: &str, value: &str) {
         let entry = if name.is_empty() {
-            format!("@={}", value.encode())
+            format!("@={value}")
         } else {
-            format!("\"{}\"={}", escape(name), value.encode())
+            format!("\"{}\"={value}", escape(name))
         };
         let Some((start, end)) = self.section(key) else {
             if self.lines.last().is_some_and(|l| !l.is_empty()) {
@@ -257,6 +261,41 @@ impl RegistryFile {
             is_continued = line.ends_with('\\') && !line.starts_with('[');
         }
         keys
+    }
+
+    pub fn raw(&self, key: &str, name: &str) -> Option<String> {
+        let (start, end) = self.section(key)?;
+        let first = (start..end).find(|&i| is_value_named(&self.lines[i], name))?;
+        let last = self.last_line_of_value(first, end);
+        let text: String = (self.lines[first..=last].iter())
+            .map(|line| line.trim_start().trim_end_matches('\\'))
+            .collect();
+        let quoted = if name.is_empty() {
+            1
+        } else {
+            escape(name).len() + 2
+        };
+        text.get(quoted + 1..).map(str::to_owned)
+    }
+
+    pub fn below(&self, key: &str) -> Vec<String> {
+        let start = format!("[{}\\\\", escape(key));
+        let names = self.lines.iter().filter_map(|line| {
+            let is_below = line.get(..start.len())?.eq_ignore_ascii_case(&start);
+            let (name, _) = line[start.len()..].rsplit_once(']').filter(|_| is_below)?;
+            (!name.contains('\\')).then(|| name.to_owned())
+        });
+        names.collect()
+    }
+
+    pub fn remove_empty(&mut self, key: &str) {
+        let Some((start, end)) = self.section(key) else {
+            return;
+        };
+        let is_kept = |line: &String| !line.is_empty() && !line.starts_with('#');
+        if !self.lines[start..end].iter().any(is_kept) {
+            self.lines.drain(start - 1..end);
+        }
     }
 
     #[cfg(test)]
