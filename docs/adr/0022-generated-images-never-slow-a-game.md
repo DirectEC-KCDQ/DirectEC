@@ -22,6 +22,13 @@ when it is switched on: the game keeps its speed, and each of its images gets an
 - **The advice given to Android** about the speed of the processors no longer counts generated images
   as time that the game may take.
 - The counter tells all the images made, as it does for a game without generated images.
+- **No game is told.** Switching generated images on, changing their number or switching them off never
+  makes a game replace its swapchain: they are made and ended beside its own images, from the next one
+  on. Before, the game was told that its swapchain was out of date. Black Myth: Wukong then ignored the
+  controller until its end, although Windows still received every button. The images of every game are
+  made to be read from the start.
+- **The fences of the display are awaited apart from the semaphores of the game**, in a submission of
+  their own just before. WN-Turnip 1.19 reads a null address when one submission waits for both.
 
 ## Consequences
 

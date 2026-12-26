@@ -826,3 +826,20 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 - 2026-12-26: 2.7.4 built again with the corrections above, debuggable for the trials of the owner,
   and installed on a Redmagic 11 Pro over the former one. The data were kept. No game was started with
   it yet.
+- 2026-12-26: a game no longer makes its swapchain again when generated images are switched on, changed
+  or switched off (ADR 22). Black Myth: Wukong ignored the controller after that. Found by reading its
+  session and by looking at Opti'FrameGen 4.1, which leaves the game alone. Not seen in a game yet.
+- 2026-12-26: Devil May Cry 4 fell on its first generated images with WN-Turnip 1.19: one submission
+  waited for a semaphore of the game and for a fence of the display. Reproduced on a Redmagic 11 Pro
+  without a game, with the real loader, compositor and driver. After the correction, seven changes in a
+  row (« × 1 », « × 2 », « × 3 ») pass with WN-Turnip 1.19 and Turnip V38.
+- 2026-12-26: the generator was read by the validation layer of Khronos for the first time. The first
+  step of the search read the image it was drawing, and the small luma was left in a layout it was not
+  made for. Both are corrected. Neither was the cause of the fall above.
+- 2026-12-26: the code that FEX prepares between two games is no longer used (ADR 18), and its option is
+  gone. The session of Wukong that stayed black had started again after a fall caused by this code. The
+  black screen itself was not reproduced.
+- 2026-12-26: « Direct Debug » and « Direct Shaders Delivery » left the side bar. Both stay in the
+  application.
+- 2026-12-26: 2.7.4 built and installed again with these corrections, at the request of the owner without
+  the complete verification on the computer: that of GitHub decides before anything reaches main.
