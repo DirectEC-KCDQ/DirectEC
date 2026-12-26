@@ -186,6 +186,31 @@ fn a_game_without_limit_never_waits_for_the_screen() {
 }
 
 #[test]
+#[ignore = "a measure"]
+fn what_an_image_costs() {
+    const COUNT: u64 = 4000;
+    let game = Game::new();
+    game.session
+        .run(|server| server.presenter().is_still = true);
+    let swapchain = game.swapchain(vk::PresentModeKHR::MAILBOX, vk::SwapchainKHR::null());
+    let spent = || {
+        let time = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+        time.tv_sec as f64 * 1e6 + time.tv_nsec as f64 / 1e3
+    };
+    let before = spent();
+    for id in 1..=COUNT {
+        let index = game.acquire(swapchain, SECOND.as_nanos() as u64).unwrap();
+        assert_eq!(game.present(swapchain, index, id), vk::Result::SUCCESS);
+    }
+    println!(
+        "{:.2} us of processor for each image",
+        (spent() - before) / COUNT as f64
+    );
+    game.destroy_swapchain(swapchain);
+    game.finish();
+}
+
+#[test]
 fn a_limit_above_the_screen_is_kept_without_it() {
     let game = Game::new();
     let swapchain = game.limited_swapchain("240", vk::PresentModeKHR::FIFO);

@@ -1198,7 +1198,6 @@
  "Dessin et texte accélérés.": "Ускоренные графика и текст.",
  "Assemblage des fenêtres récentes.": "Компоновка современных окон.",
  "Lecture des images PNG, JPEG et autres.": "Чтение изображений PNG, JPEG и других.",
- "Riched20 et MSFTEdit.": "Riched20 и MSFTEdit.",
  "Écritures complexes, dont l'arabe.": "Сложные письменности, включая арабскую.",
  "Contrôles Windows": "Элементы управления Windows",
  "Boutons, listes et fenêtres de choix.": "Кнопки, списки и окна выбора.",
@@ -1343,5 +1342,15 @@
  "FSR demande un jeu DirectX 12 : SGSR 2 reste actif.": "Для FSR нужна игра на DirectX 12: SGSR 2 остаётся включён.",
  "Ce GPU n'accepte pas FSR 4.1.2 Lite : FSR 3.1 reste actif.": "Этот GPU не поддерживает FSR 4.1.2 Lite: FSR 3.1 остаётся включён.",
  "FSR ne répond pas : SGSR 2 reste actif. Il s'installe dans « Composants ».": "FSR не отвечает: SGSR 2 остаётся включён. Он устанавливается в разделе «Компоненты».",
- "Jeux créés avec Visual Basic 6.": "Игры, созданные на Visual Basic 6."
+ "Jeux créés avec Visual Basic 6.": "Игры, созданные на Visual Basic 6.",
+ "Texte enrichi de Microsoft": "Форматированный текст Microsoft",
+ "SQLite 3 (32 bits)": "SQLite 3 (32 бита)",
+ "SQLite 3 (64 bits)": "SQLite 3 (64 бита)",
+ "LAV Filters (32 bits)": "LAV Filters (32 бита)",
+ "LAV Filters (64 bits)": "LAV Filters (64 бита)",
+ "Les codecs du pack K-Lite. À essayer si une vidéo ne s'affiche pas.": "Кодеки из набора K-Lite. Попробуйте, если видео не показывается.",
+ "Vidéos MOV des jeux des années 2000.": "Видео MOV в играх 2000-х годов.",
+ "Riched20 et MSFTEdit de Microsoft, si un texte s'affiche mal. Ceux de Wine sont déjà inclus.": "Riched20 и MSFTEdit от Microsoft, если текст отображается неверно. Версии из Wine уже включены.",
+ "MDAC (ADO, OLE DB et ODBC)": "MDAC (ADO, OLE DB и ODBC)",
+ "Bases de données des programmes anciens.": "Базы данных старых программ."
 }

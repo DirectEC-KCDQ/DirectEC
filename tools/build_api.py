@@ -46,6 +46,10 @@ PUBLISHERS = (
     "https://github.com/libsdl-org/",
     "https://www.libsdl.org/release/",
     "https://github.com/kcat/openal-soft/releases/download/",
+    "https://catalog.s.download.windowsupdate.com/msdownload/update/",
+    "https://www.sqlite.org/2026/",
+    "https://github.com/Nevcairiel/LAVFilters/releases/download/",
+    "https://secure-appldnld.apple.com/QuickTime/",
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
 

@@ -11,6 +11,7 @@ pub enum Target {
     Syswow64,
     WineUnix,
     WinSxs,
+    Drive,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

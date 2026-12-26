@@ -332,7 +332,7 @@ impl Swapchain {
 
     fn signal(
         &self,
-        released: Option<OwnedFd>,
+        mut released: Option<OwnedFd>,
         semaphore: vk::Semaphore,
         fence: vk::Fence,
     ) -> Result<(), vk::Result> {
@@ -345,7 +345,10 @@ impl Swapchain {
         };
         let raw = |fence: &Option<OwnedFd>| fence.as_ref().map_or(-1, AsRawFd::as_raw_fd);
         if semaphore != vk::Semaphore::null() {
-            let released = copy(&released)?;
+            let released = match fence == vk::Fence::null() {
+                true => released.take(),
+                false => copy(&released)?,
+            };
             let import = vk::ImportSemaphoreFdInfoKHR::default()
                 .semaphore(semaphore)
                 .flags(vk::SemaphoreImportFlags::TEMPORARY)
@@ -458,7 +461,7 @@ impl Swapchain {
         let submission = Submission {
             buffer: shared,
             size: self.size,
-            rendered,
+            rendered: rendered.map(Arc::new),
             present_id,
         };
         self.send(submission, plan)

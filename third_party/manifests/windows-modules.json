@@ -750,6 +750,46 @@
       ]
     },
     {
+      "id": "lavfilters",
+      "category": "video",
+      "name": "LAV Filters (K-Lite)",
+      "note": "Les codecs du pack K-Lite. À essayer si une vidéo ne s'affiche pas.",
+      "packages": [
+        "lavfilters-x86",
+        "lavfilters-x64"
+      ],
+      "detect": [
+        "lavfilters"
+      ],
+      "files": [
+        "lavaudio.ax",
+        "lavsplitter.ax",
+        "lavvideo.ax",
+        "avcodec-lav-63.dll",
+        "avfilter-lav-12.dll",
+        "avformat-lav-63.dll",
+        "avutil-lav-61.dll",
+        "libbluray.dll",
+        "swresample-lav-7.dll",
+        "swscale-lav-10.dll"
+      ]
+    },
+    {
+      "id": "quicktime72",
+      "category": "video",
+      "name": "QuickTime 7.2",
+      "note": "Vidéos MOV des jeux des années 2000.",
+      "packages": [
+        "quicktime72"
+      ],
+      "detect": [
+        "quicktime72"
+      ],
+      "files": [
+        "quicktime.qts"
+      ]
+    },
+    {
       "id": "directinput",
       "category": "input",
       "name": "DirectInput",
@@ -946,12 +986,15 @@
       "id": "richedit",
       "category": "display",
       "name": "Texte enrichi",
-      "note": "Riched20 et MSFTEdit.",
-      "packages": [],
-      "detect": [],
+      "note": "Riched20 et MSFTEdit de Microsoft, si un texte s'affiche mal. Ceux de Wine sont déjà inclus.",
+      "packages": [
+        "richedit"
+      ],
+      "detect": [
+        "richedit"
+      ],
       "files": [
         "riched20.dll",
-        "riched32.dll",
         "msftedit.dll"
       ]
     },
@@ -975,7 +1018,8 @@
       "detect": [],
       "files": [
         "comctl32.dll",
-        "comdlg32.dll"
+        "comdlg32.dll",
+        "riched32.dll"
       ]
     },
     {
@@ -991,6 +1035,37 @@
         "msxml3.dll",
         "msxml4.dll",
         "msxml6.dll"
+      ]
+    },
+    {
+      "id": "mdac",
+      "category": "system",
+      "name": "MDAC (ADO, OLE DB et ODBC)",
+      "note": "Bases de données des programmes anciens.",
+      "packages": [],
+      "detect": [],
+      "files": [
+        "msado15.dll",
+        "oledb32.dll",
+        "msdasql.dll",
+        "odbc32.dll",
+        "odbccp32.dll"
+      ]
+    },
+    {
+      "id": "sqlite3",
+      "category": "system",
+      "name": "SQLite 3",
+      "note": "Pour les jeux qui le demandent sans le fournir.",
+      "packages": [
+        "sqlite3-x86",
+        "sqlite3-x64"
+      ],
+      "detect": [
+        "sqlite3"
+      ],
+      "files": [
+        "sqlite3.dll"
       ]
     },
     {

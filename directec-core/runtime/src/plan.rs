@@ -1003,6 +1003,38 @@ mod tests {
     }
 
     #[test]
+    fn videos_are_decoded_by_software_inside_of_wine() {
+        assert!(Settings::default().media_codecs);
+        let patch = include_str!("../../../patches/copyleft-export/wine/0006-android-video.patch");
+        let plugins: Vec<&str> = (patch.lines())
+            .filter_map(|line| line.trim_start_matches('+').trim().strip_prefix("X("))
+            .filter_map(|line| line.split_once(')'))
+            .map(|(name, _)| name)
+            .collect();
+        for wanted in [
+            "libav",
+            "playback",
+            "isomp4",
+            "asf",
+            "avi",
+            "matroska",
+            "mpegtsdemux",
+        ] {
+            assert!(plugins.contains(&wanted), "{wanted}");
+        }
+        for of_a_chip in [
+            "androidmedia",
+            "v4l2codecs",
+            "va",
+            "vulkan",
+            "nvcodec",
+            "d3d11",
+        ] {
+            assert!(!plugins.contains(&of_a_chip), "{of_a_chip}");
+        }
+    }
+
+    #[test]
     fn the_cores_always_run_and_know_what_the_player_prefers() {
         for (power_mode, name) in [
             (PowerMode::Battery, "battery"),

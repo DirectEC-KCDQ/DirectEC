@@ -3,6 +3,7 @@
 
 use crate::archive::Limits;
 use crate::cabinet::{walk, Budget};
+use crate::registrations::{place_of, registrations};
 use crate::{Error, FileMapping, Kind, PackageInfo, Result, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +41,10 @@ pub enum Category {
 
 impl Module {
     pub fn holds(&self, file: &FileMapping) -> bool {
+        if file.target == Target::Drive {
+            let mut own = registrations().iter().filter(|one| one.module == self.id);
+            return own.any(|one| one.places.values().any(|place| *place == file.name));
+        }
         let name = file.library();
         if file.target == Target::WinSxs && name.ends_with(MANIFEST) {
             let assemblies = self
@@ -137,9 +142,18 @@ pub fn modules() -> &'static [Module] {
     })
 }
 
+const OTHER_ENDINGS: [&str; 2] = [".ax", ".qts"];
+
 fn library_name(entry: &str) -> Option<String> {
     let entry = entry.to_ascii_lowercase();
-    let name = entry.rsplit(['\\', '/']).next()?;
+    let (folder, name) = entry.rsplit_once(['\\', '/']).unwrap_or(("", &entry));
+    let name = match name.strip_prefix('w') {
+        Some(name) if folder.ends_with("wow") => name,
+        _ => name,
+    };
+    if OTHER_ENDINGS.iter().any(|ending| name.ends_with(ending)) {
+        return Some(name.to_owned());
+    }
     if let Some(central) = name.strip_prefix("f_central_") {
         let (stem, arch) = central.rsplit_once('_')?;
         return matches!(arch, "x86" | "x64").then(|| format!("{stem}.dll"));
@@ -208,6 +222,13 @@ impl<'a> Picker<'a> {
     }
 
     fn take(&mut self, entry: &str, file: &[u8]) -> Result<bool> {
+        if let Some(place) = place_of(entry) {
+            let target = (self.destination.join("drive")).join(place.to_ascii_lowercase());
+            fs::create_dir_all(target.parent().unwrap_or(self.destination))?;
+            fs::write(target, file)?;
+            self.found.insert(("drive", place.to_owned()), 0);
+            return Ok(true);
+        }
         let Some((target, made)) = placed(file) else {
             return Ok(false);
         };
@@ -265,7 +286,9 @@ pub fn gather(folder: &Path, destination: &Path) -> Result<Option<PackageInfo>> 
             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
             if kind.is_dir() && name != "debug" {
                 folders.push(entry.path());
-            } else if kind.is_file() && name.ends_with(".dll") && entry.metadata()?.len() <= LARGEST
+            } else if kind.is_file()
+                && (name.ends_with(".dll") || name.ends_with(".ax"))
+                && entry.metadata()?.len() <= LARGEST
             {
                 picker.take(&name, &fs::read(entry.path())?)?;
             }
@@ -278,7 +301,16 @@ fn describe(found: &Found, destination: &Path) -> Result<Option<PackageInfo>> {
     if found.is_empty() {
         return Ok(None);
     }
-    let is_held = |module: &&Module| found.keys().any(|(_, name)| module.files.contains(name));
+    let is_held = |module: &&Module| {
+        found.keys().any(|(folder, name)| match *folder {
+            "drive" => module.holds(&FileMapping {
+                source: String::new(),
+                target: Target::Drive,
+                name: name.clone(),
+            }),
+            _ => module.files.contains(name),
+        })
+    };
     let held: Vec<_> = modules().iter().filter(is_held).collect();
     let names: Vec<_> = held.iter().map(|module| module.name.as_str()).collect();
     let suffix = match found.keys().next() {
@@ -292,6 +324,14 @@ fn describe(found: &Found, destination: &Path) -> Result<Option<PackageInfo>> {
     let mut files = Vec::new();
     let mut assemblies: BTreeMap<(&str, Assembly), Vec<String>> = BTreeMap::new();
     for (folder, name) in found.keys() {
+        if *folder == "drive" {
+            files.push(FileMapping {
+                source: format!("drive/{}", name.to_ascii_lowercase()),
+                target: Target::Drive,
+                name: name.clone(),
+            });
+            continue;
+        }
         let (target, arch) = match *folder {
             "system32" => (Target::System32, "amd64"),
             _ => (Target::Syswow64, "x86"),
@@ -499,6 +539,18 @@ pub(crate) mod tests {
             ("..\\..\\d3dx9_43.dll", Some("d3dx9_43.dll")),
         ] {
             assert_eq!(library_name(entry).as_deref(), name, "{entry}");
+        }
+    }
+
+    #[test]
+    fn the_updates_of_windows_tell_32_bit_libraries_apart() {
+        for (entry, name) in [
+            ("SP1QFE\\wow\\wriched20.dll", "riched20.dll"),
+            ("SP1QFE/riched20.dll", "riched20.dll"),
+            ("SP1QFE\\wmvcore.dll", "wmvcore.dll"),
+            ("LAVVideo.ax", "lavvideo.ax"),
+        ] {
+            assert_eq!(library_name(entry).as_deref(), Some(name), "{entry}");
         }
     }
 

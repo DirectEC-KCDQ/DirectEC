@@ -438,6 +438,8 @@ fn detect_needed_modules(listing: &Listing, modules: &BTreeSet<String>) -> BTree
                 "dxcompiler" | "dxil" => Some("dxc"),
                 "xaudio2_9redist" => Some("xaudio2-redist"),
                 "msvbvm60" => Some("vb6"),
+                "sqlite3" => Some("sqlite3"),
+                "qtmlclient" => Some("quicktime72"),
                 _ => None,
             };
             if id.is_some() {

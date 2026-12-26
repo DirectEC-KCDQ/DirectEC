@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
+use crate::compound::streams;
 use crate::{Error, Result};
 use flate2::{Decompress, FlushDecompress, Status};
 use lzxd::{Lzxd, WindowSize};
 use std::ops::ControlFlow;
 
 const HEADER: usize = 36;
-const DEEPEST: usize = 5;
+const DEEPEST: usize = 6;
 const LARGEST_BLOCK: usize = 32 * 1024;
 
 pub type OnFile<'a> = dyn FnMut(&str, &[u8]) -> Result<ControlFlow<()>> + 'a;
@@ -274,6 +275,16 @@ fn walk_at(
     if depth == DEEPEST {
         return Ok(());
     }
+    if let Some(streams) = streams(bytes) {
+        for stream in streams {
+            budget.spend(stream.len())?;
+            match walk_at(depth + 1, &stream, budget, on_file) {
+                Err(Error::BadMetadata(_)) => {}
+                result => result?,
+            }
+        }
+        return Ok(());
+    }
     let mut at = 0;
     while let Some(found) = bytes[at..].windows(4).position(|part| part == b"MSCF") {
         at += found;
@@ -351,6 +362,25 @@ pub(crate) mod tests {
             Ok(ControlFlow::Continue(()))
         })?;
         Ok(files)
+    }
+
+    #[test]
+    fn a_cabinet_in_pieces_in_an_msi_is_read() {
+        let inside = cabinet(&[("library.dll", &[7; 9000])]);
+        let installer = crate::compound::tests::compound(&inside);
+        let mut found = Vec::new();
+        let mut on_bytes = |_| true;
+        let mut budget = Budget {
+            left: 1 << 20,
+            read: 0,
+            on_bytes: &mut on_bytes,
+        };
+        walk(&installer, &mut budget, &mut |name, file| {
+            found.push((name.to_owned(), file.len()));
+            Ok(ControlFlow::Continue(()))
+        })
+        .unwrap();
+        assert_eq!(found, [("library.dll".to_owned(), 9000)]);
     }
 
     #[test]
