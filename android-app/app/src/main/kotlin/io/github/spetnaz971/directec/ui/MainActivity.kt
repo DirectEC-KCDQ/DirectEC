@@ -77,7 +77,7 @@ import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.Rotation
 import io.github.spetnaz971.directec.data.Wallpaper
-import io.github.spetnaz971.directec.session.MenuPads
+import io.github.spetnaz971.directec.session.UsbPads.Companion.giveControllersBack
 import io.github.spetnaz971.directec.session.PlayGame
 import io.github.spetnaz971.directec.session.SessionLaunch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -86,7 +86,6 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by lazy { AppModel.of(application) }
-    private val pads by lazy { MenuPads(this, steering::lean) }
     private val steering by lazy {
         Steering(window.decorView, model::turnTab, model::callBigPicture) { if (onBackPressedDispatcher.hasEnabledCallbacks()) onBackPressedDispatcher.onBackPressed() }
     }
@@ -144,12 +143,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        pads.start()
-    }
-
-    override fun onStop() {
-        pads.stop()
-        super.onStop()
+        giveControllersBack()
     }
 
     override fun onPause() {

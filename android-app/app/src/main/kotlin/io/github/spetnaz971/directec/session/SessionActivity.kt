@@ -507,7 +507,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun applyControls() {
         controllers.settings = controls
         game.setTouchSpeed(controls.mouseSpeed)
-        usbPads.isWanted = controls.rumble.usesController
+        usbPads.isWanted = controls.rumble.takesController
         vibrations.target = controls.rumble
         vibrations.strength = controls.rumbleStrength
         updateSenses()
@@ -796,7 +796,17 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         override fun answer(button: Int) = answerWith(button)
 
         override fun key(keyCode: Int, isDown: Boolean, repeat: Int) {
-            press(overlay, keyCode, isDown, repeat)
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                if (!isDown) onBackPressedDispatcher.onBackPressed()
+                return
+            }
+            if (isDown && overlay.isInTouchMode) {
+                overlay.requestFocusFromTouch()
+                return
+            }
+            val now = SystemClock.uptimeMillis()
+            val action = if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+            window.decorView.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, repeat, 0, 0, 0, 0, InputDevice.SOURCE_GAMEPAD))
         }
     }
 
@@ -807,7 +817,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onStop() {
         super.onStop()
-        if (isListening) usbPads.stop(isKept = isFinishing)
+        if (isListening) usbPads.stop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

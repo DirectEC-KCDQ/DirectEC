@@ -124,7 +124,7 @@ private fun RumbleTest(state: SidebarState, pads: List<Peripheral>, actions: Con
         else -> tr("Tester la manette")
     }
     ActionButton(text, actions.testRumble, isEnabled = onController || onPhone)
-    if (state.canAllowRumble && target.usesController) {
+    if (state.canAllowRumble && target.takesController) {
         Help(tr("DirectEC peut faire vibrer cette manette, avec ton accord. Coche « Toujours ouvrir » pour ne donner cet accord qu'une fois."))
         ActionButton(tr("Activer les vibrations"), actions.allowRumble)
         return

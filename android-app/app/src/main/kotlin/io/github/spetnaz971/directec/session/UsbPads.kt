@@ -16,11 +16,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
+import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val PATIENCE_MS = 100
 
@@ -56,7 +63,6 @@ class UsbPads(
     private val context: Context,
     private val controllers: Controllers,
     private val listener: PadListener,
-    private val asks: Boolean = true,
 ) {
     private inner class Held(val device: UsbDevice, private val connection: UsbDeviceConnection, private val link: XboxLink) {
         val id = -device.deviceId
@@ -85,13 +91,13 @@ class UsbPads(
             }
         }
 
-        fun close(isKept: Boolean) {
+        fun close() {
             isOpen = false
             keys.stop()
             thread {
                 motor.close()
                 reader.join()
-                if (!isKept) connection.releaseInterface(link.place)
+                connection.releaseInterface(link.place)
                 connection.close()
             }
         }
@@ -109,14 +115,14 @@ class UsbPads(
     var isWanted = false
         set(value) {
             field = value
-            look()
+            if (value) look() else letGo()
         }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             for ((name, pad) in held.filterKeys { it !in usb.deviceList }) {
                 held -= name
-                pad.close(isKept = false)
+                pad.close()
                 controllers.leave(pad.id)
             }
             if (intent.action == ANSWER) pending?.let { device ->
@@ -136,34 +142,29 @@ class UsbPads(
         look()
     }
 
-    fun stop(isKept: Boolean = false) {
+    fun stop() {
         if (!isActive) return
         isActive = false
         context.unregisterReceiver(receiver)
+        letGo()
+    }
+
+    private fun letGo() {
         for (pad in held.values) {
-            pad.close(isKept)
+            pad.close()
             controllers.leave(pad.id)
         }
         held.clear()
     }
 
     fun look() {
-        if (!isActive) return
-        val known = knownModels()
+        if (!isActive || !isWanted) return
         for ((device, link) in silent()) {
-            val isAllowed = usb.hasPermission(device)
-            val isLeft = device.vendorId to device.productId !in known
-            when {
-                isAllowed && (isWanted || isLeft) -> take(device, link)
-                !isAllowed && isWanted && asks && asked.add(device.deviceName) -> main.postDelayed({ ask(device) }, GRACE_MS)
-            }
+            if (usb.hasPermission(device)) take(device, link) else if (asked.add(device.deviceName)) main.postDelayed({ ask(device) }, GRACE_MS)
         }
     }
 
     val canAsk: Boolean get() = isActive && silent().any { (device) -> !usb.hasPermission(device) }
-
-    val ready: Set<Pair<Int, Int>>
-        get() = if (isActive) silent().filter { (device) -> usb.hasPermission(device) }.map { (device) -> device.vendorId to device.productId }.toSet() else emptySet()
 
     fun askAgain() {
         for ((device) in silent()) ask(device)
@@ -174,7 +175,7 @@ class UsbPads(
         .mapNotNull { device -> XboxLink.of(device)?.let { device to it } }
 
     private fun ask(device: UsbDevice) {
-        if (!isActive || device.deviceName !in usb.deviceList) return
+        if (!isActive || !isWanted || device.deviceName !in usb.deviceList) return
         if (usb.hasPermission(device)) return look()
         asked += device.deviceName
         pending = device
@@ -199,16 +200,21 @@ class UsbPads(
     }
 
     companion object {
+        private const val GIVEN_BACK_MS = 1_500L
+
         private const val ANSWER = "io.github.spetnaz971.directec.CONTROLLER"
 
         fun answer(context: Context): Intent = Intent(ANSWER).setPackage(context.packageName)
 
-        private fun knownModels(): Set<Pair<Int, Int>> =
-            InputDevice.getDeviceIds().toList().mapNotNull(InputDevice::getDevice).map { it.vendorId to it.productId }.toSet()
+        fun ComponentActivity.giveControllersBack() = lifecycleScope.launch {
+            delay(GIVEN_BACK_MS)
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
+            withContext(Dispatchers.IO) { if (!SessionService.isRunning(applicationContext)) revive(applicationContext) }
+        }.let {}
 
         fun revive(context: Context) {
             val usb = context.getSystemService(UsbManager::class.java) ?: return
-            val known = knownModels()
+            val known = InputDevice.getDeviceIds().toList().mapNotNull(InputDevice::getDevice).map { it.vendorId to it.productId }
             for (device in usb.deviceList.values) {
                 val link = XboxLink.of(device) ?: continue
                 if (device.vendorId to device.productId in known || !usb.hasPermission(device)) continue

@@ -21,6 +21,8 @@ enum class RumbleTarget(private val french: String) {
 
     val usesController: Boolean get() = this == Auto || this == Controller || this == Both
 
+    val takesController: Boolean get() = this == Controller || this == Both
+
     fun usesPhone(controllerVibrates: Boolean): Boolean = this == Phone || this == Both || this == Auto && !controllerVibrates
 }
 

@@ -17,6 +17,7 @@ import android.hardware.usb.UsbManager
 import android.os.Looper
 import android.os.Parcelable
 import androidx.test.core.app.ApplicationProvider
+import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.session.Controllers
 import io.github.spetnaz971.directec.session.PadActivity
 import io.github.spetnaz971.directec.session.PadListener
@@ -148,17 +149,46 @@ class UsbPadsTest {
     }
 
     @Test
-    fun `a controller left by another window of DirectEC is read at once`() {
+    fun `a controller stays with Android unless its motors are asked for`() {
         val device = controller("/dev/bus/usb/001/004")
         shadowOf(usb).addOrUpdateUsbDevice(device, true)
         pads.start()
-        later(0)
-        assertTrue(seen.isNotEmpty())
-        pads.stop(isKept = true)
-        seen.clear()
+        for (target in listOf(RumbleTarget.Auto, RumbleTarget.Phone, RumbleTarget.Off)) {
+            pads.isWanted = target.takesController
+            later(2_000)
+            assertTrue("$target", seen.isEmpty())
+        }
+        pads.stop()
+        for (target in listOf(RumbleTarget.Controller, RumbleTarget.Both)) {
+            pads.isWanted = target.takesController
+            pads.start()
+            later(0)
+            assertTrue("$target", seen.isNotEmpty())
+            pads.stop()
+            seen.clear()
+        }
+    }
+
+    @Test
+    fun `a player who changes their mind gets the controller back and no question`() {
+        shadowOf(usb).addOrUpdateUsbDevice(controller("/dev/bus/usb/001/006"), true)
         pads.start()
+        pads.isWanted = true
         later(0)
         assertTrue(seen.isNotEmpty())
+        pads.isWanted = false
+        seen.clear()
+        pads.isWanted = true
+        later(0)
+        assertTrue(seen.isNotEmpty())
+        pads.isWanted = false
+
+        shadowOf(usb).addOrUpdateUsbDevice(controller("/dev/bus/usb/001/007"), false)
+        pads.isWanted = true
+        later(500)
+        pads.isWanted = false
+        later(2_000)
+        assertFalse(isOffered())
         pads.stop()
     }
 

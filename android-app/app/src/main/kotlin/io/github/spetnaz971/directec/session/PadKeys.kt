@@ -14,8 +14,6 @@ interface PadListener {
 
     fun key(keyCode: Int, isDown: Boolean, repeat: Int)
 
-    fun lean(value: Float) = Unit
-
     enum class Use { Game, Menu, Question }
 }
 
@@ -49,10 +47,7 @@ class PadKeys(
         ignored = ignored and held
         when (use) {
             PadListener.Use.Game -> play(report.buttons and ignored.inv(), report.axes)
-            PadListener.Use.Menu -> {
-                press(held and ignored.inv())
-                listener.lean(report.axes[Pad.RIGHT_Y] / Short.MAX_VALUE.toFloat())
-            }
+            PadListener.Use.Menu -> press(held and ignored.inv())
             PadListener.Use.Question -> {
                 val fresh = held and before.inv()
                 Pad.names.find { (bit) -> fresh and bit != 0 }?.let { (bit) -> listener.answer(bit) }
@@ -64,7 +59,6 @@ class PadKeys(
     fun stop() {
         handler.removeCallbacks(repeat)
         pressed = 0
-        listener.lean(0f)
     }
 
     private fun press(all: Int) {

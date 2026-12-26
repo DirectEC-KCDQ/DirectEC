@@ -32,13 +32,11 @@ import io.github.spetnaz971.directec.core.Texts
 import io.github.spetnaz971.directec.core.phoneLocales
 import io.github.spetnaz971.directec.data.Theme
 import io.github.spetnaz971.directec.session.Controllers
-import io.github.spetnaz971.directec.session.PadListener
 import io.github.spetnaz971.directec.session.PadSink
 import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.PlayGame
 import io.github.spetnaz971.directec.session.Rumble
-import io.github.spetnaz971.directec.session.SessionService
-import io.github.spetnaz971.directec.session.UsbPads
+import io.github.spetnaz971.directec.session.UsbPads.Companion.giveControllersBack
 import io.github.spetnaz971.directec.ui.AppModel
 import io.github.spetnaz971.directec.ui.DirectEcTheme
 import io.github.spetnaz971.directec.ui.NoticeDialog
@@ -54,7 +52,6 @@ class BigPictureActivity : ComponentActivity(), Stagehand {
     private val model by lazy { AppModel.of(application) }
     private val pictures by lazy { model.bigPicture }
     private lateinit var controllers: Controllers
-    private lateinit var usbPads: UsbPads
     private val steering by lazy { Steering(window.decorView, {}, {}) { onBackPressedDispatcher.onBackPressed() } }
 
     private var isLeaving = false
@@ -75,7 +72,6 @@ class BigPictureActivity : ComponentActivity(), Stagehand {
             getSystemService(InputManager::class.java), actsAsXbox = false, onCountChange = { tellPads() }, onMenu = pictures::openMenu,
             onLeave = {}, sink = Sink(),
         )
-        usbPads = UsbPads(this, controllers, listener, asks = false)
         val stack = Stack(this)
         setContentView(stack)
         val cover = ComposeView(this)
@@ -103,13 +99,11 @@ class BigPictureActivity : ComponentActivity(), Stagehand {
     override fun onStart() {
         super.onStart()
         controllers.start()
-        usbPads.start()
+        giveControllersBack()
         pictures.open()
     }
 
     override fun onStop() {
-        usbPads.isWanted = false
-        usbPads.stop(isKept = SessionService.isRunning(this))
         controllers.stop()
         pictures.sleep()
         super.onStop()
@@ -155,29 +149,15 @@ class BigPictureActivity : ComponentActivity(), Stagehand {
     }
 
     private fun tellPads() {
-        val ready = usbPads.ready
         val pads = controllers.peripherals().filter { it.kind == Peripheral.Kind.Controller }.mapNotNull { pad ->
             val slot = pad.player?.minus(1) ?: return@mapNotNull null
             val model = models[slot] ?: return@mapNotNull null
             val status = InputDevice.getDevice(pad.id)?.batteryState?.status
             PadNews(
-                slot, model.first, model.second, pad.name, pad.battery, status == BatteryManager.BATTERY_STATUS_CHARGING,
-                pad.vibrates || model in ready,
+                slot, model.first, model.second, pad.name, pad.battery, status == BatteryManager.BATTERY_STATUS_CHARGING, pad.vibrates,
             )
         }
         pictures.setPads(pads)
-    }
-
-    private val listener = object : PadListener {
-        override val use: PadListener.Use?
-            get() = if (!hasWindowFocus()) null else if (isPlain) PadListener.Use.Game else PadListener.Use.Menu
-
-        override fun answer(button: Int) = Unit
-
-        override fun key(keyCode: Int, isDown: Boolean, repeat: Int) {
-            val action = if (isDown) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
-            window.decorView.dispatchKeyEvent(KeyEvent(0, 0, action, keyCode, repeat))
-        }
     }
 
     override fun play(app: Int) {
@@ -205,9 +185,7 @@ class BigPictureActivity : ComponentActivity(), Stagehand {
     }
 
     override fun rumble(slot: Int, rumble: Rumble, milliseconds: Long) {
-        val motor = controllers.seatOf(slot)?.motor
-        if (motor == null) usbPads.isWanted = true
-        motor?.vibrate(Rumble(rumble.low shr 8, rumble.high shr 8), milliseconds)
+        controllers.seatOf(slot)?.motor?.vibrate(Rumble(rumble.low shr 8, rumble.high shr 8), milliseconds)
     }
 
     @SuppressLint("ViewConstructor")
