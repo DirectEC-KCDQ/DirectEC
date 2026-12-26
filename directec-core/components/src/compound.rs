@@ -39,8 +39,10 @@ impl<'a> Compound<'a> {
         let mut tables: Vec<u32> = words(bytes.get(76..HEADER)?)
             .take(NAMED_BY_HEADER)
             .collect();
+        let count = bytes.len() / file.sector;
+        let most = count.div_ceil(file.sector / 4);
         let mut more = word(bytes, 68)?;
-        for _ in 0..bytes.len() / file.sector {
+        while tables.len() < most {
             let Some(sector) = file.sector(more) else {
                 break;
             };
@@ -48,7 +50,8 @@ impl<'a> Compound<'a> {
             tables.extend(words(names));
             more = word(last, 0)?;
         }
-        for table in tables.into_iter().filter(|&table| table < LAST_SECTOR) {
+        let tables = tables.into_iter().filter(|&table| table < LAST_SECTOR);
+        for table in tables.take(most) {
             let table: Vec<u32> = words(file.sector(table)?).collect();
             file.next.extend(table);
         }
@@ -63,10 +66,10 @@ impl<'a> Compound<'a> {
         self.bytes.get(start..start + self.sector)
     }
 
-    fn chain(&self, first: u32) -> Vec<u8> {
+    fn chain(&self, first: u32, size: usize) -> Vec<u8> {
         let mut content = Vec::new();
         let mut number = first;
-        for _ in 0..self.next.len() {
+        while content.len() < size {
             let Some(sector) = self.sector(number) else {
                 break;
             };
@@ -76,6 +79,7 @@ impl<'a> Compound<'a> {
                 None => break,
             }
         }
+        content.truncate(size);
         content
     }
 }
@@ -84,7 +88,7 @@ pub(crate) fn streams(bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
     const STREAM: u8 = 2;
     let file = Compound::open(bytes)?;
     let smallest = word(bytes, 56)?;
-    let folder = file.chain(word(bytes, 48)?);
+    let folder = file.chain(word(bytes, 48)?, bytes.len());
     let mut left = bytes.len();
     let mut found = Vec::new();
     for entry in folder
@@ -97,10 +101,8 @@ pub(crate) fn streams(bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
         if size < smallest {
             continue;
         }
-        let mut content = file.chain(first);
-        content.truncate(size as usize);
-        left = left.checked_sub(content.len())?;
-        found.push(content);
+        left = left.checked_sub(usize::try_from(size).ok()?)?;
+        found.push(file.chain(first, size as usize));
     }
     Some(found)
 }
@@ -164,5 +166,32 @@ pub(crate) mod tests {
             file[at..at + 4].copy_from_slice(&0x7FFF_FFFFu32.to_le_bytes());
             let _ = streams(&file);
         }
+    }
+
+    #[test]
+    fn a_file_that_names_itself_costs_no_more_than_its_size() {
+        const SECTORS: usize = 2048;
+        let mut file = vec![0; HEADER * (SECTORS + 1)];
+        let mut put =
+            |at: usize, value: u32| file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        put(28, 9 << 16);
+        put(48, 1);
+        put(56, 4096);
+        put(68, 0);
+        (0..NAMED_BY_HEADER).for_each(|index| put(76 + index * 4, 0));
+        (0..HEADER / 4).for_each(|index| put(HEADER + index * 4, index as u32 % 2));
+        let folder = HEADER * 2;
+        for entry in 0..HEADER / ENTRY {
+            put(folder + entry * ENTRY + 116, 1);
+            put(folder + entry * ENTRY + 120, (HEADER * SECTORS / 2) as u32);
+        }
+        for entry in 0..HEADER / ENTRY {
+            file[folder + entry * ENTRY + 66] = 2;
+        }
+        file[..8].copy_from_slice(MAGIC);
+        let compound = Compound::open(&file).unwrap();
+        assert!(compound.next.len() <= SECTORS + HEADER / 4);
+        assert_eq!(compound.chain(1, file.len()).len(), file.len());
+        assert_eq!(streams(&file), None);
     }
 }

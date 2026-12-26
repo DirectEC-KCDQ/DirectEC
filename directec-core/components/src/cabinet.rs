@@ -277,7 +277,7 @@ fn walk_at(
     }
     if let Some(streams) = streams(bytes) {
         for stream in streams {
-            budget.spend(0)?;
+            budget.spend(stream.len())?;
             match walk_at(depth + 1, &stream, budget, on_file) {
                 Err(Error::BadMetadata(_)) => {}
                 result => result?,

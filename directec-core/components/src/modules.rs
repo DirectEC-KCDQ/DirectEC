@@ -543,6 +543,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_updates_of_windows_tell_32_bit_libraries_apart() {
+        for (entry, name) in [
+            ("SP1QFE\\wow\\wriched20.dll", "riched20.dll"),
+            ("SP1QFE/riched20.dll", "riched20.dll"),
+            ("SP1QFE\\wmvcore.dll", "wmvcore.dll"),
+            ("LAVVideo.ax", "lavvideo.ax"),
+        ] {
+            assert_eq!(library_name(entry).as_deref(), Some(name), "{entry}");
+        }
+    }
+
+    #[test]
     fn only_known_libraries_are_kept_and_the_last_version_wins() {
         let folder = tempfile::tempdir().unwrap();
         let old = library(0x14C, 10, "old");

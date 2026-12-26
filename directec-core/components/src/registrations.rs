@@ -40,9 +40,9 @@ pub fn registrations() -> &'static [Registration] {
 }
 
 pub(crate) fn place_of(entry: &str) -> Option<&'static str> {
-    let mut all = registrations().iter();
-    all.find_map(|one| one.places.get(entry))
-        .map(String::as_str)
+    let mut all = registrations().iter().flat_map(|one| &one.places);
+    all.find(|(name, _)| name.eq_ignore_ascii_case(entry))
+        .map(|(_, place)| place.as_str())
 }
 
 #[cfg(test)]
@@ -73,5 +73,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_place_is_found_whatever_the_capitals() {
+        let place = Some("Program Files (x86)/QuickTime/QTSystem/QuickTime.qts");
+        assert_eq!(place_of("QuickTime.qts"), place);
+        assert_eq!(place_of("quicktime.QTS"), place);
+        assert_eq!(place_of("QuickTime"), None);
     }
 }
