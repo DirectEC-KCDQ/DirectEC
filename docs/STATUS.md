@@ -827,8 +827,9 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   and installed on a Redmagic 11 Pro over the former one. The data were kept. No game was started with
   it yet.
 - 2026-12-26: a game no longer makes its swapchain again when generated images are switched on, changed
-  or switched off (ADR 22). Black Myth: Wukong ignored the controller after that. Found by reading its
-  session and by looking at Opti'FrameGen 4.1, which leaves the game alone. Not seen in a game yet.
+  or switched off (ADR 22), as in Opti'FrameGen 4.1, which leaves the game alone. Not seen in a game yet.
+  It was first done for the controller that Black Myth: Wukong no longer heard. That had another cause,
+  found later the same day (ADR 23).
 - 2026-12-26: Devil May Cry 4 fell on its first generated images with WN-Turnip 1.19: one submission
   waited for a semaphore of the game and for a fence of the display. Reproduced on a Redmagic 11 Pro
   without a game, with the real loader, compositor and driver. After the correction, seven changes in a
@@ -843,3 +844,22 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   application.
 - 2026-12-26: 2.7.4 built and installed again with these corrections, at the request of the owner without
   the complete verification on the computer: that of GitHub decides before anything reaches main.
+- 2026-12-26: a game that no longer hears the controller and a game that stops had one cause (ADR 23): the
+  library of the neural processor took the signal of Wine. Found on a Redmagic 11 Pro in a running Devil
+  May Cry 4. The thread of XInput, then the main thread of the game, were gone for Android and alive for
+  Windows. The signal, sent by hand to an idle thread of that game, ended it; sent to a program without
+  this library, it did nothing. With the correction, the library of the phone asks for the signal and Wine
+  keeps it. Confirmed by the player in Devil May Cry 4 with generated images: the controller works, and the
+  game ran for four minutes without stopping. A longer game is still to be played.
+- 2026-12-26: programs of 64 bits that fell as they started, now and then, all fell at `LoadLibraryW`
+  (ADR 24). Black Myth: Wukong did when it was started again after Steam OS. Corrected and measured on the
+  phone: that place was free in 400 starts of 400.
+- 2026-12-26: Black Myth: Wukong started from Steam OS stayed black, twice out of two. In the session that
+  was kept, its main thread ended by a stack overflow, 34 seconds after its start. Until then, one thing
+  differs from two sessions that work: `steamerrorreporter64.exe`, which the game starts every time, fell at
+  `LoadLibraryW` (ADR 24). With the correction above, no program fell there any more, and the game started
+  from Steam OS and showed its images at the first try of the player. To be repeated a few times.
+- 2026-12-26: the task manager of Windows left the side bar. The processes shown by DirectEC stay there.
+- 2026-12-26: a test of the side bar failed on GitHub since « Direct Shaders Delivery » left it: it no longer
+  scrolled down to the corners of the display before touching one. Repaired with the agreement of the owner.
+  The application was right.
