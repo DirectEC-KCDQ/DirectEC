@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
-use super::{Compositor, Finishing, Frame, FrameRate, Next, Presenter, SurfaceState};
+use super::{now, Compositor, Finishing, Frame, FrameRate, Next, Presenter, SurfaceState};
 use crate::scene::SurfaceId;
 use directec_buffer_protocol::server::{
     directec_buffer_manager_v1::{self, DirectecBufferManagerV1},
@@ -20,6 +20,8 @@ pub(super) struct HardwareBuffer<H> {
     size: (i32, i32),
     is_hdr10: bool,
 }
+
+const MOST_LATER: usize = 4;
 
 pub(super) fn drop_unshown<H>(sync: Option<&DirectecSurfaceSyncV1>, next: &mut Option<Next<H>>) {
     let Some(next) = next.take() else {
@@ -59,8 +61,36 @@ impl<H: Send + Sync + 'static> SurfaceState<H> {
                 commit: self.commits,
             },
             is_over: false,
+            moment: 0,
         });
         true
+    }
+
+    pub(super) fn drop_images(&mut self) {
+        drop_unshown(self.sync.as_ref(), &mut self.next);
+        for image in self.later.drain(..) {
+            drop_unshown(self.sync.as_ref(), &mut Some(image));
+        }
+    }
+
+    pub(super) fn put_off(&mut self, moment: u64, former: Option<Next<H>>) {
+        let image = std::mem::replace(&mut self.next, former);
+        self.later
+            .extend(image.map(|image| Next { moment, ..image }));
+        if self.later.len() > MOST_LATER {
+            self.advance(0);
+        }
+    }
+
+    fn advance(&mut self, soon: u64) -> bool {
+        let is_full = self.later.len() > MOST_LATER;
+        let due = self.later.iter().take_while(|image| image.moment <= soon);
+        let due = due.count().max(usize::from(is_full));
+        for image in self.later.drain(..due) {
+            drop_unshown(self.sync.as_ref(), &mut self.next);
+            self.next = Some(image);
+        }
+        due > 0
     }
 }
 
@@ -90,13 +120,15 @@ impl<P: Presenter> Compositor<P> {
     pub(super) fn has_waiting_images(&self) -> bool {
         self.surfaces.values().any(|state| {
             let is_waiting = state.next.as_ref().is_some_and(|next| !next.is_over);
-            state.had_its_turn || (state.sync.is_some() && is_waiting)
+            state.had_its_turn || !state.later.is_empty() || (state.sync.is_some() && is_waiting)
         })
     }
 
     pub(super) fn pass_refresh(&mut self, time: u64) {
+        let soon = time.max(now()) + self.half_refresh();
         for state in self.surfaces.values_mut() {
-            if std::mem::take(&mut state.had_its_turn) {
+            let has_come = state.advance(soon);
+            if std::mem::take(&mut state.had_its_turn) || has_come {
                 self.dirty |= state.next.is_some();
                 continue;
             }
@@ -106,6 +138,13 @@ impl<P: Presenter> Compositor<P> {
                 }
             }
         }
+    }
+
+    pub(super) fn half_refresh(&self) -> u64 {
+        let told = self.frame_rate.map(|rate| u64::from(rate.refresh));
+        let usual = u64::try_from(self.monitor.refresh).unwrap_or(0);
+        let refresh = told.filter(|&refresh| refresh > 0).unwrap_or(usual);
+        500_000_000_000 / refresh.max(1_000)
     }
 
     pub(super) fn limit_frame_rate(&mut self, rate: FrameRate) {
@@ -278,6 +317,7 @@ impl<P: Presenter> Dispatch<DirectecSurfaceSyncV1, SurfaceId> for Compositor<P> 
             } => {
                 surface.pending.target_time = join_time(seconds_high, seconds_low, nanoseconds);
             }
+            directec_surface_sync_v1::Request::SetFree => surface.pending.is_free = true,
             _ => {}
         }
     }

@@ -6,11 +6,10 @@ use crate::chain;
 use crate::entry::Device;
 use crate::finishing::{Finishing, Shown};
 use crate::images::Images;
-use crate::link::{Choice, ImageRef, Link, Submission};
+use crate::link::{Choice, ImageRef, Link, Submission, When};
 use crate::platform::Buffer;
 use crate::surface::MIN_IMAGES;
 use ash::vk;
-use directec_frame_pacer::PresentPlan;
 use directec_optiframegen::INPUT;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -155,10 +154,10 @@ impl Swapchain {
         link: Option<Arc<Link>>,
         info: &vk::SwapchainCreateInfoKHR<'_>,
     ) -> Result<Self, vk::Result> {
-        let least = if link.is_some() {
-            FREE_IMAGES
-        } else {
-            MIN_IMAGES
+        let choice = link.as_ref().map(|link| link.choice());
+        let least = match choice {
+            Some(choice) => FREE_IMAGES + u32::from(choice.is_any()),
+            None => MIN_IMAGES,
         };
         let count = info.min_image_count.max(least) as usize;
         let size = |length: u32| {
@@ -167,7 +166,6 @@ impl Swapchain {
                 .filter(|&length| length > 0)
                 .ok_or(vk::Result::ERROR_INITIALIZATION_FAILED)
         };
-        let choice = link.as_ref().map(|link| link.choice());
         let mut swapchain = Self {
             device,
             link,
@@ -387,8 +385,8 @@ impl Swapchain {
                 let shown =
                     unsafe { finishing.present(link, (queue, family), slot, index, waits, done) };
                 if let Some(shown) = shown {
-                    let Shown { rendered, plan } = shown?;
-                    return self.hand_over(slot, index, rendered, present_id, plan);
+                    let Shown { rendered, when } = shown?;
+                    return self.hand_over(slot, index, rendered, present_id, when);
                 }
             }
         }
@@ -425,20 +423,12 @@ impl Swapchain {
         self.mode.load(Ordering::Relaxed) == vk::PresentModeKHR::FIFO.as_raw()
     }
 
-    fn send(
-        &self,
-        submission: Submission<'_>,
-        plan: Option<PresentPlan>,
-    ) -> Result<(), vk::Result> {
+    fn send(&self, submission: Submission<'_>, when: Option<When>) -> Result<(), vk::Result> {
         let Some(link) = &self.link else {
             return Ok(());
         };
-        match plan {
-            Some(plan) => {
-                let result = link.present_at(submission, plan);
-                link.wait_for_turn();
-                result
-            }
+        match when {
+            Some(when) => link.present_last(submission, when),
             None => link.present(submission),
         }
         .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)
@@ -450,7 +440,7 @@ impl Swapchain {
         index: u32,
         rendered: Option<OwnedFd>,
         present_id: u64,
-        plan: Option<PresentPlan>,
+        when: Option<When>,
     ) -> Result<(), vk::Result> {
         let Some(shared) = &slot.shared else {
             return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);
@@ -464,7 +454,7 @@ impl Swapchain {
             rendered: rendered.map(Arc::new),
             present_id,
         };
-        self.send(submission, plan)
+        self.send(submission, when)
     }
 
     pub fn wait_for_present(&self, present_id: u64, timeout: u64) -> vk::Result {

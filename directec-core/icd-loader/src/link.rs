@@ -12,7 +12,7 @@ use directec_buffer_protocol::client::{
 };
 use directec_buffer_protocol::{join_time, split_time};
 use directec_cores::nano::Nano;
-use directec_frame_pacer::{Between, Nanos, Pacer, PacerConfig, PresentPlan};
+use directec_frame_pacer::{Nanos, Pacer, PacerConfig, PresentPlan};
 use directec_npu::FLOWS;
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
 use rustix::net::{socketpair, AddressFamily, SocketFlags, SocketType};
@@ -38,6 +38,18 @@ pub struct Submission<'a> {
     pub size: (i32, i32),
     pub rendered: Option<Arc<OwnedFd>>,
     pub present_id: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum When {
+    Planned(PresentPlan),
+    Now,
+    From(Nanos),
+}
+
+pub struct Moment {
+    pub when: When,
+    pub time: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,9 +140,22 @@ impl Timeline {
         self.nano.resume(time);
     }
 
-    fn made(&mut self, time: Nanos, rendered: Option<&Arc<OwnedFd>>) {
+    fn follows_screen(&self, waits: bool) -> bool {
+        let shown = PacerConfig {
+            target_fps: (self.limit > 0).then_some(f64::from(self.limit)),
+            ..*self.pacer.config()
+        };
+        waits || suits_screen(&shown)
+    }
+
+    fn made(&mut self, time: Nanos, rendered: Option<&Arc<OwnedFd>>, follows_screen: bool) {
         let config = self.pacer.config();
-        let target = time_for(config.refresh_period, config.target_fps, self.choice.images);
+        let images = if follows_screen {
+            self.choice.images
+        } else {
+            1
+        };
+        let target = time_for(config.refresh_period, config.target_fps, images);
         self.nano.present(time, target, rendered.cloned());
         calls::report();
     }
@@ -194,7 +219,7 @@ impl Link {
             registry_queue_init::<Events>(&connection).map_err(|error| error.to_string())?;
         let handle = queue.handle();
         let manager: DirectecBufferManagerV1 = globals
-            .bind(&handle, 1..=4, ())
+            .bind(&handle, 5..=5, ())
             .map_err(|error| format!("not running under DirectEC: {error}"))?;
         let _output: wl_output::WlOutput = globals
             .bind(&handle, 1..=1, ())
@@ -274,50 +299,90 @@ impl Link {
     pub fn present(&self, frame: Submission<'_>) -> Result<(), WaylandError> {
         let mut timeline = self.common.timeline();
         let time = now();
-        timeline.made(time, frame.rendered.as_ref());
-        if self.waits || suits_screen(timeline.pacer.config()) {
-            let plan = timeline.pacer.plan(time);
-            self.commit(timeline, frame, Some(plan))?;
+        let follows_screen = timeline.follows_screen(self.waits);
+        timeline.made(time, frame.rendered.as_ref(), follows_screen);
+        let when = if follows_screen {
+            When::Planned(timeline.pacer.plan(time))
         } else {
-            let undrawn = timeline.pass(time, frame.rendered.as_ref());
-            self.commit(timeline, frame, None)?;
-            if let Some(undrawn) = undrawn {
-                let _ = poll(&mut [PollFd::new(&undrawn, PollFlags::IN)], Some(&HANG));
-                self.resume();
-            }
+            When::Now
+        };
+        self.hand_over(timeline, frame, when)
+    }
+
+    pub fn present_last(&self, frame: Submission<'_>, when: When) -> Result<(), WaylandError> {
+        self.hand_over(self.common.timeline(), frame, when)
+    }
+
+    fn hand_over(
+        &self,
+        mut timeline: MutexGuard<'_, Timeline>,
+        frame: Submission<'_>,
+        when: When,
+    ) -> Result<(), WaylandError> {
+        let undrawn = match when {
+            When::Planned(_) => None,
+            _ => timeline.pass(now(), frame.rendered.as_ref()),
+        };
+        self.commit(timeline, frame, when)?;
+        if let Some(undrawn) = undrawn {
+            let _ = poll(&mut [PollFd::new(&undrawn, PollFlags::IN)], Some(&HANG));
+            self.resume();
         }
         self.wait_for_turn();
         Ok(())
     }
 
-    pub fn plan_filled(&self, choice: Choice) -> Vec<Between> {
+    pub fn moments(&self, choice: Choice) -> Vec<Moment> {
         let mut timeline = self.common.timeline();
         let time = now();
-        timeline.made(time, None);
-        timeline.pacer.plan_filled(time, choice.images)
+        let follows_screen = timeline.follows_screen(self.waits);
+        timeline.made(time, None, follows_screen);
+        if !follows_screen {
+            let spread = timeline.pacer.spread(time, choice.images);
+            let moments = spread.into_iter().map(|(moment, time)| Moment {
+                when: When::From(moment),
+                time,
+            });
+            return moments.collect();
+        }
+        let planned = timeline.pacer.plan_filled(time, choice.images);
+        let moments = planned.into_iter().map(|between| Moment {
+            when: When::Planned(between.plan),
+            time: between.time,
+        });
+        moments.collect()
     }
 
-    pub fn present_at(&self, frame: Submission<'_>, plan: PresentPlan) -> Result<(), WaylandError> {
-        self.commit(self.common.timeline(), frame, Some(plan))
+    pub fn present_at(&self, frame: Submission<'_>, when: When) -> Result<(), WaylandError> {
+        self.commit(self.common.timeline(), frame, when)
     }
 
     fn commit(
         &self,
         mut timeline: MutexGuard<'_, Timeline>,
         frame: Submission<'_>,
-        plan: Option<PresentPlan>,
+        when: When,
     ) -> Result<(), WaylandError> {
         timeline.commits = timeline.commits.wrapping_add(1);
         let commit = timeline.commits;
         timeline.presented.expect(commit, frame.present_id);
-        timeline.is_free = plan.is_none();
-        if let Some(plan) = plan {
-            timeline.turn = None;
-            timeline.undrawn.clear();
-            timeline.planned.push_back((commit, plan.frame_id));
-            let time = u64::try_from(plan.desired_present_time).unwrap_or(0);
-            let (high, low, nanoseconds) = split_time(time);
+        let tell = |time: Nanos| {
+            let (high, low, nanoseconds) = split_time(u64::try_from(time).unwrap_or(0));
             self.sync.set_target_time(high, low, nanoseconds);
+        };
+        timeline.is_free = !matches!(when, When::Planned(_));
+        match when {
+            When::Planned(plan) => {
+                timeline.turn = None;
+                timeline.undrawn.clear();
+                timeline.planned.push_back((commit, plan.frame_id));
+                tell(plan.desired_present_time);
+            }
+            When::Now => {}
+            When::From(moment) => {
+                tell(moment);
+                self.sync.set_free();
+            }
         }
         if let Some(fence) = &frame.rendered {
             self.sync.set_acquire_fence(fence.as_fd());
@@ -332,7 +397,7 @@ impl Link {
         }
     }
 
-    pub fn wait_for_turn(&self) {
+    fn wait_for_turn(&self) {
         let timeline = self.common.timeline();
         let resumes = timeline.turn.or_else(|| timeline.pacer.resume_at());
         drop(timeline);

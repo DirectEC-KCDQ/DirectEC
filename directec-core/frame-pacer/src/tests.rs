@@ -385,3 +385,38 @@ fn nothing_is_generated_across_a_stall() {
     assert_eq!(pacer.plan_filled(later, 2).len(), 1);
     assert_eq!(pacer.plan_filled(later + 14_000_000, 2).len(), 2);
 }
+
+#[test]
+fn a_game_that_does_not_wait_for_the_screen_gets_all_its_images() {
+    const FRAME: Nanos = 4_000_000;
+    let mut pacer = Pacer::new(PacerConfig::default());
+    for factor in [2_u32, 3] {
+        let mut now: Nanos = 1_000_000_000 * Nanos::from(factor);
+        assert_eq!(pacer.spread(now, factor), [(now, 1.0)], "nothing before it");
+        for _ in 0..100 {
+            now += FRAME;
+            let images = pacer.spread(now, factor);
+            assert_eq!(images.len(), factor as usize);
+            for (index, &(moment, shows)) in (0..).zip(&images) {
+                let expected = now + FRAME * index / Nanos::from(factor);
+                assert!((moment - expected).abs() <= 1, "{moment} {expected}");
+                assert!((shows - (index + 1) as f32 / factor as f32).abs() < 1e-6);
+            }
+        }
+    }
+}
+
+#[test]
+fn free_images_never_go_back_in_time() {
+    let mut noise = Noise(0x9E37_79B9_7F4A_7C15);
+    let mut pacer = Pacer::new(PacerConfig::default());
+    let (mut now, mut last) = (1_000_000_000, 0);
+    for _ in 0..500 {
+        now += 2_000_000 + (noise.next().abs() * 20e6) as Nanos;
+        for (moment, _) in pacer.spread(now, 3) {
+            assert!(moment >= last && moment >= now);
+            last = moment;
+        }
+        assert!(last - now < 30_000_000, "the delay grows: {}", last - now);
+    }
+}

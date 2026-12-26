@@ -5,7 +5,7 @@
     Copyright (c) 2026 Spetnaz971. All rights reserved.
   </copyright>
 
-  <interface name="directec_buffer_manager_v1" version="4">
+  <interface name="directec_buffer_manager_v1" version="5">
     <description summary="images living in graphics memory">
       Private to DirectEC: spoken between its Vulkan loader and its compositor.
     </description>
@@ -41,7 +41,7 @@
     </request>
   </interface>
 
-  <interface name="directec_surface_sync_v1" version="4">
+  <interface name="directec_surface_sync_v1" version="5">
     <description summary="fences and timing of a surface">
       Requests are double-buffered: they apply to the next wl_surface.commit.
     </description>
@@ -55,6 +55,12 @@
       <arg name="seconds_high" type="uint"/>
       <arg name="seconds_low" type="uint"/>
       <arg name="nanoseconds" type="uint"/>
+    </request>
+    <request name="set_free" since="5">
+      <description summary="the program does not follow the screen">
+        The image still waits for its target time, but not the program: of the images
+        whose time has come, only the newest is displayed, at most one at each refresh.
+      </description>
     </request>
     <event name="released">
       <description summary="the image may be drawn to once the fence is signalled">

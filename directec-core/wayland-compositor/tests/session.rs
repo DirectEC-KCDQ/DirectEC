@@ -1092,6 +1092,76 @@ fn a_game_faster_than_the_screen_shows_its_newest_image_at_each_refresh() {
 }
 
 #[test]
+fn free_images_are_shown_when_their_moment_comes() {
+    const HOUR: u64 = 3_600_000_000_000;
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let buffers: directec_buffer_manager_v1::DirectecBufferManagerV1 =
+        session.globals.bind(&handle, 5..=5, ()).unwrap();
+    let sync = buffers.get_surface_sync(&surface, &handle, ());
+    session.log();
+    let start = {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        now.tv_sec as u64 * 1_000_000_000 + HOUR
+    };
+    let refresh = 1_000_000_000_000 / 144_000;
+    let make = |session: &mut Session, image, moment: u64| {
+        let buffer = session.hardware_image(image);
+        sync.set_acquire_fence(fence(&format!("drawing {image}")).as_fd());
+        let (high, low, nanoseconds) = directec_buffer_protocol::split_time(moment);
+        sync.set_target_time(high, low, nanoseconds);
+        sync.set_free();
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        session.log()
+    };
+    let shown = |session: &mut Session, time| {
+        session.server.vsync(time);
+        let log = session.log();
+        let frames = std::mem::take(&mut session.recorder().frames);
+        assert!(frames.iter().all(|frame| frame.target_time.is_none()));
+        (log, frames.iter().map(|f| *f.image).collect::<Vec<_>>())
+    };
+    let back = |image| format!("released after drawing {image}");
+
+    assert!(make(&mut session, 1, start).is_empty());
+    assert!(make(&mut session, 2, start + refresh).is_empty());
+    assert!(session.recorder().frames.is_empty() && session.server.wants_vsync());
+    assert_eq!(shown(&mut session, start), (vec![], vec![1]));
+    assert_eq!(shown(&mut session, start + refresh), (vec![], vec![2]));
+
+    let next = start + 2 * refresh;
+    for (image, part) in (3..).zip(0..4) {
+        assert!(make(&mut session, image, next + part * refresh / 4).is_empty());
+    }
+    let (log, images) = shown(&mut session, next);
+    assert_eq!((log, images), (vec![back(3), back(4)], vec![5]));
+    assert_eq!(shown(&mut session, next + refresh), (vec![], vec![6]));
+
+    assert_eq!(session.server.take_made().len(), 6);
+
+    for image in 10..16 {
+        make(&mut session, image, start + HOUR);
+    }
+    let (_, images) = shown(&mut session, next + 2 * refresh);
+    assert_eq!(images, [11]);
+
+    let buffer = session.hardware_image(20);
+    surface.attach(Some(&buffer), 0, 0);
+    surface.commit();
+    let log = session.log();
+    assert_eq!(
+        log.iter()
+            .filter(|line| line.starts_with("released"))
+            .count(),
+        4
+    );
+    let (_, images) = shown(&mut session, next + 3 * refresh);
+    assert_eq!(images, [20]);
+}
+
+#[test]
 fn a_game_whose_window_is_hidden_is_not_left_waiting() {
     let mut session = Session::new();
     let surface = session.surface();

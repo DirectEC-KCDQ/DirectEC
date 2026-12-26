@@ -252,6 +252,23 @@ impl Pacer {
             .collect()
     }
 
+    pub fn spread(&mut self, ready: Nanos, factor: u32) -> Vec<(Nanos, f32)> {
+        self.observe(ready);
+        let is_followed = self.interval.samples > 0;
+        let images = if is_followed { factor.max(1) } else { 1 };
+        let step = self.interval.mean / f64::from(images);
+        let mut last = self.last_present_at.unwrap_or(ready);
+        let moments = (1..=images)
+            .map(|index| {
+                let after = f64::from(index - 1) * step;
+                last = last.max(ready + after as Nanos);
+                (last, index as f32 / images as f32)
+            })
+            .collect();
+        self.last_present_at = Some(last);
+        moments
+    }
+
     fn after_last(&self, moment: Nanos) -> Nanos {
         match self.last_present_at {
             Some(last) if (moment - last) as f64 <= self.period * 0.5 => {

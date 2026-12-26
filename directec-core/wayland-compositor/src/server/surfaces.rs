@@ -112,6 +112,7 @@ impl<P: Presenter> Dispatch<WlCompositor, ()> for Compositor<P> {
                     SurfaceState {
                         resource,
                         next: None,
+                        later: Default::default(),
                         sync: None,
                         commits: 0,
                         pending: Pending::default(),

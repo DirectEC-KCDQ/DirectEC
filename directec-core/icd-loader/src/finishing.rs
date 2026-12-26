@@ -3,10 +3,9 @@
 
 use crate::entry::Device;
 use crate::follower::{Follower, Job};
-use crate::link::{Choice, Link, Submission};
+use crate::link::{Choice, Link, Submission, When};
 use crate::swapchain::{Shared, Slot};
 use ash::vk;
-use directec_frame_pacer::PresentPlan;
 use directec_npu::{size_for, FLOWS};
 use directec_optiframegen::{Followed, Generator, Setup, INPUT, OUTPUT, SMALLEST};
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd};
@@ -14,7 +13,7 @@ use std::sync::Arc;
 
 const TURNS: usize = 3;
 const PATIENCE: u64 = 2_000_000_000;
-const COPIES: usize = 3;
+const COPIES: usize = 5;
 #[derive(Default)]
 struct Turn {
     commands: vk::CommandBuffer,
@@ -39,13 +38,13 @@ pub struct Finishing {
 
 pub struct Shown {
     pub rendered: Option<OwnedFd>,
-    pub plan: Option<PresentPlan>,
+    pub when: Option<When>,
 }
 
 struct Drawn {
     output: usize,
     time: f32,
-    plan: PresentPlan,
+    when: When,
 }
 
 impl Finishing {
@@ -172,21 +171,21 @@ impl Finishing {
         Some(unsafe { self.draw_and_show(link, queue, slot, index, waits, done) })
     }
 
-    fn choose(&self, link: &Link) -> (Vec<(Drawn, Option<OwnedFd>)>, Option<PresentPlan>) {
+    fn choose(&self, link: &Link) -> (Vec<(Drawn, Option<OwnedFd>)>, Option<When>) {
         let Some(generator) = &self.generator else {
             return (Vec::new(), None);
         };
-        let mut plans = link.plan_filled(self.choice);
-        let last = plans.pop();
-        let mut chosen = Vec::with_capacity(plans.len());
-        for between in plans.into_iter().filter(|_| generator.is_ready()) {
+        let mut moments = link.moments(self.choice);
+        let last = moments.pop();
+        let mut chosen = Vec::with_capacity(moments.len());
+        for between in moments.into_iter().filter(|_| generator.is_ready()) {
             let Some((output, fence)) = self.shared.images().acquire() else {
                 break;
             };
-            let (time, plan) = (between.time, between.plan);
-            chosen.push((Drawn { output, time, plan }, fence));
+            let (time, when) = (between.time, between.when);
+            chosen.push((Drawn { output, time, when }, fence));
         }
-        (chosen, last.map(|last| last.plan))
+        (chosen, last.map(|last| last.when))
     }
 
     unsafe fn draw_and_show(
@@ -204,7 +203,7 @@ impl Finishing {
         if let Some(follower) = &self.follower {
             follower.leave(self.next);
         }
-        let (chosen, plan) = self.choose(link);
+        let (chosen, when) = self.choose(link);
         let turn = &self.turns[self.next];
         let flow = link.choice().flow;
         let small = self.followed[flow].size;
@@ -268,10 +267,10 @@ impl Finishing {
         for one in drawn {
             let rendered = unsafe { self.slots[one.output].rendered(&self.device)? };
             let submission = self.submission(one.output, rendered)?;
-            link.present_at(submission, one.plan)
+            link.present_at(submission, one.when)
                 .map_err(|_| vk::Result::ERROR_SURFACE_LOST_KHR)?;
         }
-        Ok(Shown { rendered, plan })
+        Ok(Shown { rendered, when })
     }
 
     fn submission(

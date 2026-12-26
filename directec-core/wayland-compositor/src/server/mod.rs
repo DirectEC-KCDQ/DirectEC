@@ -98,6 +98,7 @@ struct Pending {
     window: Option<Rect>,
     acquire: Option<OwnedFd>,
     target_time: Option<u64>,
+    is_free: bool,
     callbacks: Vec<WlCallback>,
     children: Vec<ChildChange>,
 }
@@ -119,6 +120,7 @@ impl Pending {
         if newer.buffer.is_some() {
             self.acquire = newer.acquire;
             self.target_time = newer.target_time;
+            self.is_free = newer.is_free;
         }
         self.buffer = newer.buffer.or(self.buffer.take());
         self.scale = newer.scale.or(self.scale);
@@ -135,11 +137,13 @@ struct Next<H> {
     buffer: WlBuffer,
     frame: Frame<H>,
     is_over: bool,
+    moment: u64,
 }
 
 struct SurfaceState<H> {
     resource: WlSurface,
     next: Option<Next<H>>,
+    later: VecDeque<Next<H>>,
     sync: Option<DirectecSurfaceSyncV1>,
     commits: u32,
     pending: Pending,
@@ -195,7 +199,7 @@ impl<P: Presenter> Compositor<P> {
 
     fn remove_surface(&mut self, id: SurfaceId) {
         if let Some(mut state) = self.surfaces.remove(&id) {
-            hardware::drop_unshown(state.sync.as_ref(), &mut state.next);
+            state.drop_images();
             if let Some(parent) = state.parent.and_then(|p| self.surfaces.get_mut(&p)) {
                 parent.children.retain(|&child| child != id);
             }
@@ -254,7 +258,9 @@ impl<P: Presenter> Compositor<P> {
         }
         self.frame_callbacks.extend(new.callbacks);
         if let Some(buffer) = new.buffer {
-            self.attach(id, buffer, new.acquire, new.target_time);
+            let moment = new.target_time.filter(|_| new.is_free);
+            let target_time = new.target_time.filter(|_| !new.is_free);
+            self.attach(id, buffer, new.acquire, target_time, moment);
         }
         let Some(state) = self.surfaces.get_mut(&id) else {
             return;
@@ -300,7 +306,9 @@ impl<P: Presenter> Compositor<P> {
         buffer: Option<WlBuffer>,
         acquire: Option<OwnedFd>,
         target_time: Option<u64>,
+        moment: Option<u64>,
     ) {
+        let soon = now() + self.half_refresh();
         let has_a_moment = |state: &SurfaceState<P::Hardware>| {
             (state.next.as_ref()).is_some_and(|next| next.frame.target_time.is_some())
         };
@@ -308,15 +316,25 @@ impl<P: Presenter> Compositor<P> {
             self.present();
         }
         if let Some(state) = self.surfaces.get_mut(&id) {
-            hardware::drop_unshown(state.sync.as_ref(), &mut state.next);
+            let former = state.next.take();
             if let Some(buffer) = &buffer {
                 if state.attach_hardware(id, buffer, acquire, target_time) {
                     if state.is_free {
                         self.made.push((id, now()));
                     }
+                    match moment.filter(|&moment| moment > soon) {
+                        Some(moment) => state.put_off(moment, former),
+                        None => {
+                            let newest = std::mem::replace(&mut state.next, former);
+                            state.drop_images();
+                            state.next = newest;
+                        }
+                    }
                     return;
                 }
             }
+            state.next = former;
+            state.drop_images();
         }
         let size = buffer.as_ref().and_then(|buffer| {
             let source = buffer.data::<surfaces::ShmBuffer>()?;
@@ -385,7 +403,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, WpCursorShapeManagerV1, ()>(2, ());
         handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
         handle.create_global::<Compositor<P>, ZwlrDataControlManagerV1, ()>(1, ());
-        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(4, ());
+        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(5, ());
         handle.create_global::<Compositor<P>, DirectecWindowManagerV1, ()>(1, ());
         Ok(Self {
             display,
