@@ -150,8 +150,9 @@ class Controllers(
 
     fun key(event: KeyEvent): Boolean {
         val player = players[event.deviceId] ?: return false
+        if (event.repeatCount > 0) return PadState.bitOf(event.keyCode) != null
         if (!player.state.key(event.keyCode, event.action == KeyEvent.ACTION_DOWN)) return false
-        if (event.repeatCount == 0) send(player)
+        send(player)
         return true
     }
 

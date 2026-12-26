@@ -8,6 +8,7 @@ import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PointerIcon
@@ -376,6 +377,21 @@ class ControllersTest {
         all.report(7, Pad.BACK or Pad.START, ShortArray(Pad.AXES))
         assertEquals(1, opened)
         assertTrue(log.last().endsWith(" ${Pad.BACK or Pad.START}"))
+    }
+
+    @Test
+    fun `the button that closed the side bar does not open it again while it is held`() {
+        var opened = 0
+        val all = controllers(onMenu = { opened++ })
+        all.plug(7, 1, 2, "Pad", PadState(), null)
+        fun hold(repeat: Int) = all.key(
+            KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_MODE, repeat, 0, 7, 0, 0, InputDevice.SOURCE_GAMEPAD),
+        )
+        assertTrue(hold(repeat = 0))
+        assertEquals(1, opened)
+        assertTrue(hold(repeat = 1))
+        all.aim(0.5f, 0f)
+        assertEquals(1, opened)
     }
 
     @Test
