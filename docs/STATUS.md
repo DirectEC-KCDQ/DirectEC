@@ -50,7 +50,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
 | `android-bridge` | seen on a phone | unit tests of the JSON requests; the JNI functions start and follow whole sessions on a Redmagic 11 Pro |
 | Public API | published | in its own public repository, DirectEC-API, with the components: read without an account while that repository is public. It is private for as long as the tests on a phone last, since 2026-12-24. Its example is checked by VERIFY and read by the tests of the application |
 | Wine | seen on a phone | Proton 11 with twenty patches, built by `wine.yml`; starts the test programs of the bench. The last build, `Proton-11.0-3_Direct'EC-v8`, shows the images that a program draws in the window of another one: Big Picture and Black Myth: Wukong run with it on a Redmagic 11 Pro |
-| FEX | tested on a phone, not in a game yet | built by `fex.yml` from FEX 2612. Eight patches in `FEX 2612-Direct'EC`: a division by zero raises its exception, the compiler of the code cache follows the options of the game and no longer ends in a crash, games that decrypt themselves start without SMC checks, and calls, new code and the system calls of 32-bit programs cost less (ADR 25). Compared with the nightly of 3 January 2026 on a Redmagic 11 Pro. The overflow of a quotient still raises nothing, as in FEX |
+| FEX | seen on a phone, in a game | built by `fex.yml` from FEX 2612. Eight patches in `FEX 2612-Direct'EC`: a division by zero raises its exception, the compiler of the code cache follows the options of the game and no longer ends in a crash, games that decrypt themselves start without SMC checks, and calls, new code and the system calls of 32-bit programs cost less (ADR 25). Compared with the nightly of 3 January 2026 on a Redmagic 11 Pro. The overflow of a quotient still raises nothing, as in FEX |
 | Android application | seen on a phone, in part | unit tests, whole paths through the screens with a fake core (Robolectric), strict lint; installed on a Redmagic 11 Pro, where a first real game starts: Devil May Cry 4 Special Edition, through its whole performance test |
 
 ## Known gaps
@@ -866,10 +866,12 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   The application was right.
 - 2026-12-26: the black screen of Black Myth: Wukong has its cause (ADR 25): with `FEX_SMCCHECKS=none`, FEX
   ran instructions of the game before they were decrypted, at random from one start to the next. Corrected
-  in FEX, where that option stays. Shown with a program made after these pieces; the game itself is still
-  to be started a few times by the player.
+  in FEX, where that option stays. Shown with a program made after these pieces, then confirmed by the
+  player in the game, from Steam and from Steam OS.
 - 2026-12-26: `FEX 2612-Direct'EC` built again with five more patches, compared with the nightly that the
   owner takes as an example, and put on the phone.
 - 2026-12-26: during a game, the Xbox button of a controller opens and closes the side bar. « Select +
   Start » no longer does, and goes to the game. In the menus this button still opens Steam OS. Asked by
-  the owner. The complete verification was not run on the computer, at their request: GitHub runs it.
+  the owner, and confirmed on the phone. Held down, it could open the bar again at the next move of a stick
+  (found by the review): corrected, not on the phone yet. The complete verification was not run on the
+  computer, at their request: GitHub ran it, and it passed.

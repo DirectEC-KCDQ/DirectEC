@@ -43,11 +43,15 @@ Measured on the phone against the nightly, with `none`, best of ten runs:
 | system calls | 2 % faster | 20 % slower, 30 % before |
 | 80-bit floating point | 21 % faster | 19 % faster |
 
+- The player started Black Myth: Wukong from Steam and from Steam OS with `none`: it works.
 - The program above starts eight times of eight in each of its shapes, in both sizes, alone or in four
   threads.
 - About 9,400 pauses of a running thread gave the exact place and registers. Moving a thread while it is
   paused was not seen: that part of the test ran out of time.
 - What a 32-bit system call still costs is the state that Windows may read during a pause. It stays.
-- A write that is further than 128 bytes ahead, or through a register, is still not seen with `none`.
+- With `none`, some writes to code are still not seen: 128 bytes or more after the end of their own
+  instruction, before it, through a register, or, in a 32-bit library, to an address that Windows relocates.
+- Code that was first reached by another path, before the write to it was ever seen, is not validated. It
+  only matters if its content then changes from one time to the next.
 - The phone has a file built on the computer of the owner. The catalogue still names the former one: the
   new one is hosted with the next version, under another file name, as a hosted file never changes.
