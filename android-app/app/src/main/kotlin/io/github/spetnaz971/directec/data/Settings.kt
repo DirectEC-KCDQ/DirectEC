@@ -114,6 +114,8 @@ enum class Upscaler(val setting: String, val label: String) {
     }
 }
 
+const val MOST_WITHOUT_NPU = 2
+
 enum class FramePreset(val setting: String, val flow: Int) {
     Eco("eco", 20),
     Balanced("balanced", 60),
@@ -141,6 +143,8 @@ data class Finishing(
     val preset: FramePreset = FramePreset.Balanced,
     val upscaler: Upscaler? = null,
 ) {
+    fun possible(hasNpu: Boolean): Finishing = if (hasNpu) this else copy(images = images.coerceAtMost(MOST_WITHOUT_NPU))
+
     fun with(preset: FramePreset, gpu: String): Finishing = copy(preset = preset, upscaler = upscaler?.let { preset.upscalerFor(gpu) })
 
     fun changesFrom(before: Finishing): JsonObject = JsonObject(

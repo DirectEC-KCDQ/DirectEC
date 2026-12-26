@@ -510,7 +510,7 @@ impl Core {
             }
             "storage/usage" => {
                 let environments =
-                    folder_size(&self.layout.prefixes()) + folder_size(&self.layout.models());
+                    folder_size(&self.layout.prefixes()) + folder_size(&self.layout.bases());
                 Ok(json!({
                     "components": folder_size(&self.layout.components()),
                     "environments": environments,

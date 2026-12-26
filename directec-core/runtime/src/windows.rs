@@ -215,47 +215,144 @@ impl Windows<'_> {
     }
 }
 
-pub(crate) fn copy(
-    from: &Path,
-    to: &Path,
-    home: &Path,
-    is_wanted: &dyn Fn(&Path) -> bool,
-) -> io::Result<()> {
-    let names = [from.to_owned(), fs::canonicalize(from)?];
-    copy_folder(
-        from,
-        to,
-        Path::new(""),
-        &|target: &Path| {
-            let inside = names.iter().find_map(|name| target.strip_prefix(name).ok());
-            inside.map_or_else(|| target.to_owned(), |inside| home.join(inside))
-        },
-        is_wanted,
-    )
+pub(crate) struct Laying<'a> {
+    pub from: &'a Path,
+    pub to: &'a Path,
+    pub home: &'a Path,
+    pub is_shared: bool,
+    pub is_wanted: &'a dyn Fn(&Path) -> bool,
 }
 
-fn copy_folder(
-    from: &Path,
-    to: &Path,
-    folder: &Path,
-    moved: &dyn Fn(&Path) -> PathBuf,
-    is_wanted: &dyn Fn(&Path) -> bool,
-) -> io::Result<()> {
-    fs::create_dir_all(to.join(folder))?;
-    for entry in fs::read_dir(from.join(folder))? {
-        let entry = entry?;
-        let path = folder.join(entry.file_name());
-        let kind = entry.file_type()?;
-        if !is_wanted(&path) {
-            continue;
+impl Laying<'_> {
+    pub fn lay(&self) -> io::Result<()> {
+        let names = [self.from.to_owned(), fs::canonicalize(self.from)?];
+        self.lay_folder(Path::new(""), &names)
+    }
+
+    fn lay_folder(&self, folder: &Path, names: &[PathBuf]) -> io::Result<()> {
+        fs::create_dir_all(self.to.join(folder))?;
+        for entry in fs::read_dir(self.from.join(folder))? {
+            let entry = entry?;
+            let path = folder.join(entry.file_name());
+            let kind = entry.file_type()?;
+            if !(self.is_wanted)(&path) {
+                continue;
+            }
+            let place = self.to.join(&path);
+            if kind.is_dir() {
+                self.lay_folder(&path, names)?;
+            } else if fs::symlink_metadata(&place).is_ok() {
+                continue;
+            } else if kind.is_symlink() {
+                let target = fs::read_link(entry.path())?;
+                let inside = names.iter().find_map(|name| target.strip_prefix(name).ok());
+                let moved = inside.map(|inside| self.home.join(inside));
+                replace_link(&moved.unwrap_or(target), &place)?;
+            } else if self.is_shared && is_of_windows(&path) {
+                replace_link(&entry.path(), &place)?;
+            } else {
+                fs::copy(entry.path(), &place)?;
+                protect(&place, false)?;
+            }
         }
+        Ok(())
+    }
+}
+
+fn is_of_windows(path: &Path) -> bool {
+    let own = ["users", "ProgramData"];
+    path.strip_prefix("drive_c")
+        .is_ok_and(|path| !own.iter().any(|folder| path.starts_with(folder)))
+}
+
+#[cfg(unix)]
+fn protect(path: &Path, is_sealed: bool) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = match (fs::metadata(path)?.is_dir(), is_sealed) {
+        (true, true) => 0o555,
+        (true, false) => 0o755,
+        (false, true) => 0o444,
+        (false, false) => 0o644,
+    };
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn protect(_: &Path, _: bool) -> io::Result<()> {
+    Ok(())
+}
+
+pub(crate) fn seal(folder: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
         if kind.is_dir() {
-            copy_folder(from, to, &path, moved, is_wanted)?;
-        } else if kind.is_symlink() {
-            replace_link(&moved(&fs::read_link(entry.path())?), &to.join(&path))?;
-        } else {
-            fs::copy(entry.path(), to.join(&path))?;
+            seal(&entry.path())?;
+        } else if kind.is_file() {
+            protect(&entry.path(), true)?;
         }
     }
-    Ok(())
+    protect(folder, true)
+}
+
+pub(crate) fn remove(folder: &Path) -> io::Result<()> {
+    fn open(folder: &Path) -> io::Result<()> {
+        protect(folder, false)?;
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                open(&entry.path())?;
+            }
+        }
+        Ok(())
+    }
+    if !folder.exists() {
+        return Ok(());
+    }
+    open(folder)?;
+    fs::remove_dir_all(folder)
+}
+
+fn is_of_wine(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut word = [0; 5];
+    let mut read = || {
+        let mut file = fs::File::open(path)?;
+        file.seek(SeekFrom::Start(0x40))?;
+        file.read_exact(&mut word)
+    };
+    read().is_ok() && word == *b"Wine "
+}
+
+pub(crate) fn leave(
+    drive: &Path,
+    former: Option<&Path>,
+    shared: &[&Path],
+    is_kept: &dyn Fn(&Path) -> bool,
+) -> io::Result<()> {
+    visit(drive, &mut |path, kind| {
+        let inside = path.strip_prefix(drive).unwrap_or(path);
+        if is_kept(inside) {
+            return Ok(());
+        }
+        let is_left = if kind.is_symlink() {
+            let target = fs::read_link(path)?;
+            shared.iter().any(|folder| target.starts_with(folder))
+        } else {
+            let original = former.map(|former| former.join("drive_c").join(inside));
+            original.is_some_and(|original| is_same(&original, path))
+                || (inside.starts_with("windows") && is_of_wine(path))
+        };
+        if is_left {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    })
+}
+
+fn is_same(one: &Path, other: &Path) -> bool {
+    let size = |path: &Path| fs::metadata(path).ok().map(|found| found.len());
+    size(one).is_some()
+        && size(one) == size(other)
+        && matches!((fs::read(one), fs::read(other)), (Ok(one), Ok(other)) if one == other)
 }

@@ -75,6 +75,7 @@ import io.github.spetnaz971.directec.data.FramePreset
 import io.github.spetnaz971.directec.data.Hud
 import io.github.spetnaz971.directec.data.HudDesign
 import io.github.spetnaz971.directec.data.KeyboardLayout
+import io.github.spetnaz971.directec.data.MOST_WITHOUT_NPU
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
 import io.github.spetnaz971.directec.data.Upscaler
@@ -287,11 +288,7 @@ private fun PerformancePage(state: SidebarState, actions: SessionActions) {
         SwitchRow(
             tr("Vitesse stable"), state.hud.steadiesSpeed,
             { actions.changeHud(state.hud.copy(steadiesSpeed = it)) },
-            if (state.hasNpu) {
-                tr("Ajuste progressivement la limite d'images selon la chauffe. Sous 45 images par seconde, Opti'FrameGen compense.")
-            } else {
-                tr("Ajuste progressivement la limite d'images selon la chauffe.")
-            },
+            tr("Ajuste progressivement la limite d'images selon la chauffe. Sous 45 images par seconde, Opti'FrameGen compense."),
         )
         state.step?.let { Text(stepLine(it), color = MaterialTheme.colorScheme.primary) }
         BatteryAdvice(state.readings, actions.openBatterySettings)
@@ -338,8 +335,8 @@ private fun LoadedRow(label: String, value: String) = Row(Modifier.fillMaxWidth(
 @Composable
 private fun ImagesPanel(state: SidebarState, change: (Finishing) -> Unit) {
     val (finishing, hasNpu) = state.finishing to state.hasNpu
-    val images = finishing.images.takeIf { hasNpu } ?: 1
-    Choice(generatedImages, images, { change(finishing.copy(images = it)) }, isEnabled = { hasNpu || it == 1 })
+    val images = finishing.possible(hasNpu).images
+    Choice(generatedImages, images, { change(finishing.copy(images = it)) }, isEnabled = { hasNpu || it <= MOST_WITHOUT_NPU })
     if (!hasNpu) Text(tr("Ce téléphone n'a pas de NPU compatible."), color = MaterialTheme.colorScheme.primary)
     Text(tr("Préréglage"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Choice(framePresets, finishing.preset, { change(finishing.with(it, state.gpu)) })

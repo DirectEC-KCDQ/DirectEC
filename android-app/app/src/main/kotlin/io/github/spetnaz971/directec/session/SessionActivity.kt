@@ -237,8 +237,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun prepareWindow(limit: Int) {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        finishing = Finishing.of(launch.request.settings)
-        if (!hasNpu) finishing = finishing.copy(images = 1)
+        finishing = Finishing.of(launch.request.settings).possible(hasNpu)
         limits = frameLimits(refreshRatesOf(display ?: return), limit)
         val mode = choose(limit) ?: return
         refresh = (mode.refreshRate * 1000).roundToInt()
@@ -265,7 +264,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             it.floor = coolLimit
             it.rates = rates
         } ?: HeatGuard(coolLimit, rates)
-        steady = steady?.also { it.rates = rates } ?: SteadySpeed(rates, canGenerate = hasNpu)
+        steady = steady?.also { it.rates = rates } ?: SteadySpeed(rates)
         return mode
     }
 
@@ -845,7 +844,8 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
         val changed = limit.takeIf { it != chosenLimit() }
         val chosen = Finishing.of(launch.request.settings)
-        val images = (if (hasNpu) finishing else finishing.copy(images = chosen.images)).changesFrom(chosen)
+        val isLeft = finishing.images == chosen.possible(hasNpu).images
+        val images = (if (isLeft) finishing.copy(images = chosen.images) else finishing).changesFrom(chosen)
         val outcome = SessionOutcome(launch.gameId, seconds, end.failure, end.findings, end.exit, changed, images)
         setResult(RESULT_OK, PlayGame.write(outcome))
         PreparationService.start(this, launch, phoneForWindows(this, launch.options.keyboard))

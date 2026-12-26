@@ -87,7 +87,7 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the older way, as `VK_EXT_descriptor_heap` is hidden.
 - DLSS is only replaced when the player turns it on. FSR needs Direct3D 12; a game in Vulkan gets no
   answer. A game with an anti-cheat is refused.
-- Generated images need a neural processor of Qualcomm.
+- « × 3 » needs a neural processor of Qualcomm. « × 2 » without one was never measured on a phone.
 - Generated images: the frame of the game waits for those before it, so commands answer
   up to one frame later. What appears behind something that moves is guessed.
 - Windows modules: XNA 4 was tried with a small game, and Visual Basic 6 only by its runtime; no
@@ -738,6 +738,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   DirectX 11. Tested on a computer: a screen test with an old game; not seen on a phone.
 - 2026-12-25: version 2.7.2 of the application, 20702 for Android.
 - 2026-12-25: version 2.7.3 of the application, 20703 for Android.
+- 2026-12-26: EGL25, the OpenGL of DirectEC (ADR 19). Tested on a computer, under Wine on Wayland, with
+  the processor as the graphics card: a program that draws as those of 1998 did, for 32 and 64
+  bits, and the small game of XNA 4, 60 and 120 right images. Never seen on a phone.
+- 2026-12-26: seven minutes of Black Myth: Wukong were read again. Nearly nothing is compiled during
+  the action: 7,093 and 2,748 pipelines come in two groups, while the game loads, and take 100 s
+  and 70 s. Six of the eight processors are then busy at 98 %, at 100 to 104 °C: more threads
+  would only heat the phone. What helps is to compile them before (ADR 18).
 - 2026-12-25: 2.7.3 is installed on a Redmagic 11 Pro over 2.7.2, signed with the key of the owner;
   it opens with the games that were there. No game was started.
 - 2026-12-25: a game that imports OpenGL and draws with Direct3D is shown with Direct3D. The phone
@@ -774,3 +781,13 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   on a phone.
 - 2026-12-25: a game that Steam starts keeps its own shaders and its own cache. Tested on a
   computer; not seen on a phone.
+- 2026-12-26: Windows starts once for each Wine and each Mono, away from the games, and what it
+  leaves is a base that nothing changes. A game only has its own files and its own registry over it,
+  and keeps them when its Wine changes, without another start of Windows (ADR 20). Tested with two
+  builds of a genuine Wine on a computer: a game goes to another Wine in 2.5 s once its base is
+  there, instead of 17 s. Two games made by the engine of 2.7.3 went over the base and kept their
+  registry and their files. Never on a phone.
+- 2026-12-26: « × 2 » no longer asks for a neural processor (ADR 17). Not measured on a phone
+  without one.
+- 2026-12-26: EGL25, the OpenGL of DirectEC, is offered as a component to install by hand (ADR 19).
+  Tested on a computer with the same sources; its build for Android was never started on a phone.

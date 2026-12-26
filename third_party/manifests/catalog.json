@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 21,
+  "revision": 22,
   "components": [
     {
       "id": "proton-11.0-3_direct-ec-v8",
@@ -1119,6 +1119,23 @@
         "commit": "be461f11f0602a8659e33efe7e2e098a1dda4d42"
       },
       "required": false
+    },
+    {
+      "id": "egl25-26.3.3",
+      "kind": "opengl",
+      "name": "EGL25 26.3.3 Direct'EC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/EGL25-26.3.3-DirectEC.wcp",
+      "sha256": "23bea07fb05c5dc9cfd018e6a1e10dcf50458b6e77d6e819beb7564d3f0c1a4f",
+      "bytes": 3507011,
+      "license": "MIT",
+      "homepage": "https://gitlab.freedesktop.org/mesa/mesa",
+      "source": {
+        "name": "EGL25-26.3.3-DirectEC",
+        "repository": "https://gitlab.freedesktop.org/mesa/mesa",
+        "commit": "fdf425f62482414d8de33b623f2519819b5cb6a0"
+      },
+      "required": false,
+      "note": "Pour les jeux OpenGL, comme les plus anciens."
     },
     {
       "id": "wine-mono-10.4.1",

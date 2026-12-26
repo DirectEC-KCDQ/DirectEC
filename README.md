@@ -34,7 +34,7 @@ En dessous du minimum, le téléphone peut surchauffer. DirectEC n'a été mesur
 Elite Gen 5. Les Dimensity et les Exynos indiqués sont les plus proches dans les tests de vitesse
 publics : DirectEC n'y a jamais été essayé, et ses pilotes Turnip ne concernent que les Adreno.
 
-Les images générées par Opti'FrameGen sont calculées avec le NPU : elles demandent un Snapdragon.
+Opti'FrameGen génère des images sur tous ces téléphones en « × 2 » ; « × 3 » utilise le NPU d'un Snapdragon.
 
 ## Vérifier une modification
 

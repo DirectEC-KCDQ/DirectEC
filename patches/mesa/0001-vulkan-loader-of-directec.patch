@@ -1,0 +1,41 @@
+From: DirectEC
+Subject: OpenGL on a phone, through the Vulkan loader of DirectEC
+
+Licence: MIT, like Mesa.
+
+Wine draws OpenGL with the EGL of Mesa, and Zink turns it into Vulkan. A phone keeps its DRM
+device closed to the applications, and its own Vulkan loader does not know Wayland: EGL starts
+without that device, and Zink opens the loader that Wine already uses, which also limits, counts
+and generates the images.
+
+---
+--- a/src/egl/drivers/dri2/platform_wayland.c
++++ b/src/egl/drivers/dri2/platform_wayland.c
+@@ -3307,7 +3307,7 @@
+    if (!dri2_create_screen(disp))
+       goto cleanup;
+ 
+-   if (!dri2_setup_device(disp, disp->Options.ForceSoftware)) {
++   if (!dri2_setup_device(disp, dri2_dpy->fd_render_gpu < 0)) {
+       _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
+       goto cleanup;
+    }
+@@ -3342,7 +3342,7 @@
+ EGLBoolean
+ dri2_initialize_wayland(_EGLDisplay *disp)
+ {
+-   if (disp->Options.ForceSoftware)
++   if (disp->Options.ForceSoftware || disp->Options.Zink)
+       return dri2_initialize_wayland_swrast(disp);
+    else
+       return dri2_initialize_wayland_drm(disp);
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -75,6 +74,6 @@
+ #define VK_LIBNAME "@rpath/libvulkan.1.dylib"
+ #elif DETECT_OS_ANDROID
+-#define VK_LIBNAME "libvulkan.so"
++#define VK_LIBNAME "libvulkan.so.1"
+ #else
+ #define VK_LIBNAME "libvulkan.so.1"
+ #endif

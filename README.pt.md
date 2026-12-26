@@ -34,7 +34,7 @@ Abaixo do mínimo, o celular pode superaquecer. O DirectEC só foi medido em um 
 Gen 5. Os Dimensity e Exynos indicados são os mais próximos nos testes de velocidade públicos:
 o DirectEC nunca foi testado neles, e seus drivers Turnip são apenas para Adreno.
 
-As imagens geradas pelo Opti'FrameGen são calculadas com a NPU: elas exigem um Snapdragon.
+O Opti'FrameGen gera imagens em todos esses celulares com « × 2 »; « × 3 » usa a NPU de um Snapdragon.
 
 ## Verificar uma alteração
 

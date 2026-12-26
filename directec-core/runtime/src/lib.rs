@@ -29,7 +29,7 @@ pub use plan::{
     plan, play_safe_if_asked, split_arguments, steam_request, steam_words, LaunchPlan, Stack,
     SteamPage, Target,
 };
-pub use prefix::{Prefix, PrefixError, PrefixUpdate};
+pub use prefix::{base_of, Prefix, PrefixError, PrefixUpdate};
 pub use registry::{RegistryFile, Value};
 pub use select::{Missing, SYSTEM_DRIVER};
 pub use shaders::process_name;
