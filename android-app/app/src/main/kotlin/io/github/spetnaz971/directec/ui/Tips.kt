@@ -57,7 +57,7 @@ enum class Tip(val lesson: Lesson, private val french: String) {
     ),
     Play(
         Lesson.Launch,
-        "Le premier lancement prépare Windows et prend quelques instants. En jeu, la barre latérale s'ouvre avec le geste Retour, ou Select + Start.",
+        "Le premier lancement prépare Windows et prend quelques instants. En jeu, la barre latérale s'ouvre avec le geste Retour, ou le bouton Xbox de la manette.",
     ),
     Cover(Lesson.Discover, "Pochette ajoutée automatiquement. Touche-la pour la remplacer."),
     Power(

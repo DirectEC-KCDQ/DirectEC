@@ -746,6 +746,10 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             NativeCore.tellKey(if (event.isPrintingKey) 0 else event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.eventTime)
         }
         if (answers(event)) return true
+        if (isMenuOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) setMenu(false)
+            return true
+        }
         val isForGame = isAttached && !isMenuOpen && !isArranging && !isPreparing
         if (isMenuOpen && sounds.soundOf(event) != Sound.Back) sounds.hear(event)
         return isForGame && (controllers.key(event) || game.key(event)) || super.dispatchKeyEvent(event)
@@ -793,7 +797,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (!isDown) onBackPressedDispatcher.onBackPressed()
                 return
             }
-            if (isDown && overlay.isInTouchMode) {
+            if (isDown && keyCode != KeyEvent.KEYCODE_BUTTON_MODE && overlay.isInTouchMode) {
                 overlay.requestFocusFromTouch()
                 return
             }

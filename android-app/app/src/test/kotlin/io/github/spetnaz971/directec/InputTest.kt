@@ -122,11 +122,12 @@ class PadStateTest {
     }
 
     @Test
-    fun `back and start open the menu together only`() {
+    fun `only the Xbox button opens the side bar`() {
         val pad = PadState()
         pad.key(KeyEvent.KEYCODE_BUTTON_START, true)
-        assertFalse(pad.asksForMenu)
         pad.key(KeyEvent.KEYCODE_BUTTON_SELECT, true)
+        assertFalse(pad.asksForMenu)
+        pad.key(KeyEvent.KEYCODE_BUTTON_MODE, true)
         assertTrue(pad.asksForMenu)
         pad.release()
         assertEquals(0, pad.buttons)
@@ -301,9 +302,9 @@ class ControllersTest {
         override fun stop() = Unit
     }
 
-    private fun controllers(actsAsXbox: Boolean = true) = Controllers(
+    private fun controllers(actsAsXbox: Boolean = true, onMenu: () -> Unit = {}) = Controllers(
         ApplicationProvider.getApplicationContext<Context>().getSystemService(InputManager::class.java),
-        actsAsXbox, {}, {}, { log += "leaves $it" },
+        actsAsXbox, {}, onMenu, { log += "leaves $it" },
         object : PadSink {
             override fun send(slot: Int, vendor: Int, product: Int, version: Int, buttons: Int, axes: ShortArray, name: String) {
                 log += "$slot $name $buttons"
@@ -361,6 +362,20 @@ class ControllersTest {
         all.plug(7, 1, 2, "Pad", PadState(), null)
         assertTrue("gone 0" in log)
         assertEquals("0 Pad 0", log.last())
+    }
+
+    @Test
+    fun `the button that opens the side bar does not reach the game`() {
+        var opened = 0
+        val all = controllers(onMenu = { opened++ })
+        all.plug(7, 1, 2, "Pad", PadState(), null)
+        log.clear()
+        all.report(7, Pad.GUIDE or Pad.A, ShortArray(Pad.AXES))
+        assertEquals(1, opened)
+        assertTrue(log.isNotEmpty() && log.all { it.endsWith(" 0") })
+        all.report(7, Pad.BACK or Pad.START, ShortArray(Pad.AXES))
+        assertEquals(1, opened)
+        assertTrue(log.last().endsWith(" ${Pad.BACK or Pad.START}"))
     }
 
     @Test

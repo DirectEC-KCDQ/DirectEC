@@ -117,7 +117,7 @@ fun OptionsScreen(model: AppModel) {
                     tr("Manettes vues comme des Xbox"), options.actsAsXbox,
                     { change { old -> old.copy(actsAsXbox = it) } }, tr("Pour une compatibilité maximale."),
                 )
-                Help(tr("Le HUD (IPS, CPU, GPU, températures, consommation) s'active en jeu depuis la barre latérale : geste Retour, ou Select + Start."))
+                Help(tr("Le HUD (IPS, CPU, GPU, températures, consommation) s'active en jeu depuis la barre latérale : geste Retour, ou bouton Xbox de la manette."))
             }
         }
         item { PhonePanel() }

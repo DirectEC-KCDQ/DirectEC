@@ -268,7 +268,7 @@ private fun Bar(state: SidebarState, actions: SessionActions, width: Dp) {
                 Page.Settings -> SettingsPage(state, actions)
                 Page.Leave -> Closing(actions)
             }
-            Help(tr("Manette : Select + Start ouvre cette barre."))
+            Help(tr("Manette : le bouton Xbox ouvre et ferme cette barre."))
         }
     }
 }

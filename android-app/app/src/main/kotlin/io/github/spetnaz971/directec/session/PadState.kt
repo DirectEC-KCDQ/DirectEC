@@ -121,7 +121,7 @@ class PadState(
 
     val buttons: Int get() = keys or hat
 
-    val asksForMenu: Boolean get() = buttons and MENU == MENU
+    val asksForMenu: Boolean get() = buttons and Pad.GUIDE != 0
 
     fun key(keyCode: Int, isPressed: Boolean): Boolean {
         val trigger = when (keyCode) {
@@ -172,7 +172,6 @@ class PadState(
 
     companion object {
         private const val HALF = 0.5f
-        private const val MENU = Pad.BACK or Pad.START
 
         fun toShort(value: Float): Short = (value.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
 
