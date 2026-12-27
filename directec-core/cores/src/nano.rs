@@ -125,18 +125,25 @@ impl Nano {
     }
 
     pub fn present(&mut self, end: Nanos, target: Nanos, drawn: Option<Arc<OwnedFd>>) {
-        let Some(start) = self.since.replace(end).filter(|&start| start < end) else {
-            return;
-        };
-        let thread = THREAD.with(|thread| *thread);
+        if let Some(image) = self.made(end, target) {
+            self.follow(image, drawn);
+        }
+    }
+
+    pub fn made(&mut self, end: Nanos, target: Nanos) -> Option<Image> {
+        let start = self.since.replace(end).filter(|&start| start < end)?;
+        Some(Image {
+            thread: THREAD.with(|thread| *thread),
+            start,
+            end,
+            target,
+            drawn: None,
+        })
+    }
+
+    pub fn follow(&self, image: Image, drawn: Option<Arc<OwnedFd>>) {
         if let Some(news) = &self.news {
-            let _ = news.try_send(News::Image(Image {
-                thread,
-                start,
-                end,
-                target,
-                drawn,
-            }));
+            let _ = news.try_send(News::Image(Image { drawn, ..image }));
         }
     }
 }
@@ -211,6 +218,9 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
                 continue;
             }
         };
+        if image.end <= engine.last {
+            continue;
+        }
         let elapsed = looked.elapsed();
         made += 1;
         if elapsed >= LOOK {
@@ -648,6 +658,48 @@ mod tests {
         let log = fake.take();
         assert!(log[0].starts_with("follow ") && log[0].ends_with(" for 16"));
         assert_eq!(log[1..], ["report 7 7 None", "aim 33", "report 8 8 None"]);
+    }
+
+    #[test]
+    fn an_image_keeps_its_own_times_until_the_graphics_processor_has_its_work() {
+        let fake = Fake::default();
+        let system = fake.clone();
+        let mut nano = Nano::with(|| (), move || Some(system));
+        nano.resume(1);
+        nano.present(6, 16, None);
+        std::thread::sleep(LOOK + Duration::from_millis(20));
+        nano.resume(100);
+        let first = nano.made(107, 16).unwrap();
+        nano.resume(120);
+        let second = nano.made(129, 33).unwrap();
+        nano.follow(first, None);
+        nano.follow(second, None);
+        std::thread::sleep(Duration::from_millis(20));
+        drop(nano);
+        let log = fake.take();
+        assert_eq!(log[1..], ["report 7 7 None", "aim 33", "report 9 9 None"]);
+    }
+
+    #[test]
+    fn an_image_that_comes_after_a_newer_one_is_left_out() {
+        let fake = Fake::default();
+        let system = fake.clone();
+        let mut nano = Nano::with(|| (), move || Some(system));
+        nano.resume(1);
+        nano.present(6, 16, None);
+        std::thread::sleep(LOOK + Duration::from_millis(20));
+        nano.resume(100);
+        let first = nano.made(107, 16).unwrap();
+        nano.resume(120);
+        let second = nano.made(129, 33).unwrap();
+        nano.follow(second, None);
+        std::thread::sleep(LOOK + Duration::from_millis(20));
+        nano.follow(first, None);
+        std::thread::sleep(Duration::from_millis(20));
+        drop(nano);
+        let log = fake.take();
+        assert!(log[0].ends_with(" for 33"), "{log:?}");
+        assert_eq!(log[1..], ["report 9 9 None"]);
     }
 
     #[test]

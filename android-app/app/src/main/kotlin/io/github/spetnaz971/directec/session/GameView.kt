@@ -120,7 +120,15 @@ class GameView(context: Context) : SurfaceView(context) {
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previous: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previous)
         updateCapture()
+        if (gainFocus) hurry()
     }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        hurry()
+    }
+
+    private fun hurry() = requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK or InputDevice.SOURCE_CLASS_TRACKBALL)
 
     override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon =
         if (isPlayed) cursor else PointerIcon.getSystemIcon(context, PointerIcon.TYPE_ARROW)
@@ -135,6 +143,7 @@ class GameView(context: Context) : SurfaceView(context) {
         val time = event.eventTime
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                requestUnbufferedDispatch(event)
                 requestFocus()
                 touched = event.y
                 touchMouse.down(event.x, event.y, time)

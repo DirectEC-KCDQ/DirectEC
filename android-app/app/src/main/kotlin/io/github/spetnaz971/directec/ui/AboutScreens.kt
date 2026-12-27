@@ -62,6 +62,7 @@ fun AboutScreen(model: AppModel) = LazyColumn(
                 Image(painterResource(R.drawable.logo), tr("Logo de DirectEC"), Modifier.padding(16.dp).height(120.dp))
             }
             Text("DirectEC ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+            Text("KCDQ© French Freeware", style = MaterialTheme.typography.bodyMedium)
             Help(tr("Aucun compte, aucune publicité, aucun pisteur."))
         }
     }

@@ -137,6 +137,10 @@ impl Epic {
         })
     }
 
+    pub fn size(&self, session: &Session, game: &Game) -> Result<u64> {
+        Ok(self.build(session, game, 1)?.size())
+    }
+
     fn described(
         &self,
         session: &Session,
@@ -517,6 +521,25 @@ mod tests {
         place.remove().unwrap();
         place.remove().unwrap();
         assert!(Installed::all(root.path()).is_empty() && !place.folder.exists());
+    }
+
+    #[test]
+    fn the_size_of_a_game_is_known_before_it_is_installed() {
+        let fish = made(
+            "1.0",
+            &[("Bin/Otter.exe", b"program"), ("Data/a.pak", b"first")],
+        );
+        let store = store(shelf(&[("Fish", fish)]));
+        assert_eq!(store.epic().size(&session(), &game()).unwrap(), 7 + 5);
+        let asked = store.asked();
+        assert!(!asked.iter().any(|one| one.line.contains(".chunk")));
+
+        let mut other = game();
+        other.other_launcher = Some("The EA App".into());
+        assert_eq!(
+            store.epic().size(&session(), &other).unwrap_err().name(),
+            "epic-refused"
+        );
     }
 
     #[test]

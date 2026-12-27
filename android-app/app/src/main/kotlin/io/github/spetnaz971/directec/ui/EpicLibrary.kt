@@ -39,11 +39,14 @@ import io.github.spetnaz971.directec.data.Download
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.epicKey
+import io.github.spetnaz971.directec.data.weightKey
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun EpicList(model: AppModel, header: LazyListScope.() -> Unit) {
     val installed by model.epicInstalls.collectAsStateWithLifecycle()
     val owned by model.epicAccount.games.collectAsStateWithLifecycle()
+    val sizes by model.epicAccount.sizes.collectAsStateWithLifecycle()
     val games by model.library.games.collectAsStateWithLifecycle()
     val downloads by model.downloads.list.collectAsStateWithLifecycle()
     val searched = rememberTextFieldState()
@@ -63,7 +66,9 @@ internal fun EpicList(model: AppModel, header: LazyListScope.() -> Unit) {
         if (others.isNotEmpty()) item(key = "library") { Text(tr("Bibliothèque"), style = MaterialTheme.typography.titleLarge) }
         if (others.size >= LONG_LIST) item(key = "search") { SearchField(searched) }
         if (others.isNotEmpty() && found.isEmpty()) item(key = "nothing") { NothingFound(search) }
-        items(found, key = { epicKey(it.app) }) { game -> ProductRow(model, game, byKey[epicKey(game.app)]) }
+        items(found, key = { epicKey(it.app) }) { game ->
+            ProductRow(model, game, sizes[weightKey(game)], byKey[epicKey(game.app)])
+        }
     }
 }
 
@@ -182,7 +187,11 @@ private fun EpicCover(model: AppModel, game: EpicProduct) {
 }
 
 @Composable
-private fun ProductRow(model: AppModel, game: EpicProduct, download: Download?) = Panel(Modifier.fillMaxWidth()) {
+private fun ProductRow(model: AppModel, game: EpicProduct, bytes: Long?, download: Download?) = Panel(Modifier.fillMaxWidth()) {
+    LaunchedEffect(weightKey(game)) {
+        delay(SETTLED_MS)
+        model.weigh(game)
+    }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         EpicCover(model, game)
         Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
@@ -190,14 +199,17 @@ private fun ProductRow(model: AppModel, game: EpicProduct, download: Download?) 
             when {
                 download != null -> DownloadProgress(download)
                 game.otherLauncher != null -> Help(tr("S'installe avec le lanceur de son éditeur."))
+                bytes != null -> Help(readableSize(bytes))
             }
         }
         when {
             download != null -> DownloadActions(model, download)
-            game.otherLauncher == null -> InstallButton(model, game.name, null) { model.download(game, on = it) }
+            game.otherLauncher == null -> InstallButton(model, game.name, bytes) { model.download(game, on = it) }
         }
     }
 }
+
+private const val SETTLED_MS = 300L
 
 private fun isOld(one: EpicInstall, owned: EpicProduct?) = owned != null && owned.version != one.version
 

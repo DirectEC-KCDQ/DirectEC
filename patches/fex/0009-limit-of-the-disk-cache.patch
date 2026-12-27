@@ -1,0 +1,56 @@
+From: DirectEC
+Subject: The disk cache went beyond its limit when its file could not be mapped
+
+Licence: MIT, like FEX.
+
+`DiskCacheMaxFileSize` was compared with a size that was only read, and only kept up to date, when
+the file was mapped in memory. That takes the Unix library of FEX, which an application of Android
+does not have: the size stayed at 0 and the file grew for ever. Black Myth: Wukong filled 9.7 GB
+instead of 1, with an index of 1.3 GB that was read at each start. The size is now asked to the file
+itself, under its lock: several processes write to it.
+
+The code made is the same: the number of the disk cache does not change.
+
+---
+diff --git a/FEXCore/Source/Interface/Core/DiskCache.cpp b/FEXCore/Source/Interface/Core/DiskCache.cpp
+index dec607b..511934b 100644
+--- a/FEXCore/Source/Interface/Core/DiskCache.cpp
++++ b/FEXCore/Source/Interface/Core/DiskCache.cpp
+@@ -280,8 +280,7 @@ namespace DiskCache {
+       return false;
+     }
+ 
+-    if (MaxSizeReached || CacheFileSize + Blob.size() >= MaxFileSize) {
+-      MaxSizeReached = true;
++    if (MaxSizeReached) {
+       return false;
+     }
+ 
+@@ -291,6 +290,14 @@ namespace DiskCache {
+       return false;
+     }
+ 
++    const auto FileSize = CacheFOZ.Size();
++    if (FileSize < 0 || static_cast<uint64_t>(FileSize) + Blob.size() >= MaxFileSize) {
++      MaxSizeReached = true;
++      CacheFOZ.Unlock();
++      IndexFOZ.Unlock();
++      return false;
++    }
++
+     // write cache side first so we get offset for index
+     std::span<const uint8_t> BlobChunks[] = {Blob};
+     uint64_t BlobOffset = 0;
+diff --git a/FEXCore/Source/Interface/Core/DiskCache.h b/FEXCore/Source/Interface/Core/DiskCache.h
+index 45690ab..d70eafd 100644
+--- a/FEXCore/Source/Interface/Core/DiskCache.h
++++ b/FEXCore/Source/Interface/Core/DiskCache.h
+@@ -182,7 +182,7 @@ namespace DiskCache {
+     std::atomic<uint64_t> CacheFileSize;
+     FOZFile IndexFOZ;
+     bool ReadOnly = false;
+-    bool MaxSizeReached = false;
++    std::atomic<bool> MaxSizeReached {false};
+ 
+     FEX_CONFIG_OPT(MaxFileSize, DISKCACHEMAXFILESIZE);
+   };

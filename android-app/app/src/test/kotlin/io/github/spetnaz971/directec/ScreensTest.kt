@@ -885,6 +885,19 @@ class ScreensTest {
     }
 
     @Test
+    fun `the drivers of other makers are not said to be for an Adreno`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        waitUntil { model.hardware.value != null }
+        model.open(Screen.Main(Tab.Components))
+        waitFor("Windows (Proton)")
+        type("Xclipse")
+        waitFor("Pour d'autres puces graphiques")
+        waitFor("Xclipse 530 à 960")
+        compose.onAllNodes(hasText("Pour d'autres Adreno")).assertCountEquals(0)
+        picture("components-other-makers-night")
+    }
+
+    @Test
     fun `the former versions of DirectEC leave by themselves`() {
         val same = { id: String, kind: String, sha256: String -> JsonObject(FakeCore.component(id, kind) + ("sha256" to JsonPrimitive(sha256))) }
         val core = FakeCore.ready()
@@ -1700,6 +1713,81 @@ class ScreensTest {
         click("Se déconnecter")
         waitFor("sans quitter DirectEC")
         assertEquals(2, model.library.games.value.size)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun useNetwork(isMobile: Boolean) {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val network = application.getSystemService(android.net.ConnectivityManager::class.java)
+        val type = if (isMobile) android.net.ConnectivityManager.TYPE_MOBILE else android.net.ConnectivityManager.TYPE_WIFI
+        val (step, state) = android.net.NetworkInfo.DetailedState.CONNECTED to android.net.NetworkInfo.State.CONNECTED
+        shadowOf(network).setActiveNetworkInfo(org.robolectric.shadows.ShadowNetworkInfo.newInstance(step, type, 0, true, state))
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `the library of Epic tells what each game takes`() {
+        val core = FakeCore.ready()
+        fun product(app: String, name: String) = """{"app":"$app","namespace":"n","item":"i","name":"$name","version":"1","folder":"$app"}"""
+        core.epicGames = "[${product("Kestrel", "Alan Wake 2")},${product("Min", "Hades")}]"
+        core.epicSizes["Kestrel"] = 91_300_000_000
+        useNetwork(isMobile = true)
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Stores))
+        click("Epic Games")
+        waitFor("Se connecter")
+        model.signInToEpic("0123abcd")
+        waitFor("Alan Wake 2")
+        compose.mainClock.advanceTimeBy(1_000)
+        assertFalse("epic/size" in core.calls)
+        useNetwork(isMobile = false)
+        click("Steam")
+        click("Epic Games")
+        waitFor("91")
+        waitUntil { core.calls.count { it == "epic/size" } == 2 }
+        scrollTo("Hades")
+        picture("epic-sizes-night")
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
+    fun `sizes still to ask for wait when the phone leaves its Wi-Fi`() {
+        val core = FakeCore.ready()
+        fun product(app: String, name: String) = """{"app":"$app","namespace":"n","item":"i","name":"$name","version":"1","folder":"$app"}"""
+        core.epicGames = "[${product("Kestrel", "Alan Wake 2")},${product("Min", "Hades")}]"
+        core.epicSizes["Kestrel"] = 91_300_000_000
+        core.epicSizes["Min"] = 15_000_000_000
+        useNetwork(isMobile = false)
+        val (isAsked, isAnswered) = CountDownLatch(1) to CountDownLatch(1)
+        core.sizing = {
+            isAsked.countDown()
+            isAnswered.await(10, TimeUnit.SECONDS)
+        }
+        val model = show(core, Theme.Night)
+        model.open(Screen.Main(Tab.Stores))
+        click("Epic Games")
+        waitFor("Se connecter")
+        model.signInToEpic("0123abcd")
+        waitFor("Alan Wake 2")
+        compose.mainClock.advanceTimeBy(1_000)
+        waitUntil { isAsked.count == 0L }
+        compose.waitForIdle()
+        useNetwork(isMobile = true)
+        isAnswered.countDown()
+        waitUntil { model.epicAccount.sizes.value.isNotEmpty() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        Thread.sleep(300)
+        assertEquals(1, core.calls.count { it == "epic/size" })
+    }
+
+    @Test
+    fun `the page about DirectEC says whose freeware it is`() {
+        val model = show(FakeCore.ready(), Theme.Night)
+        model.open(Screen.About)
+        waitFor("KCDQ© French Freeware")
+        waitFor("Aucun compte, aucune publicité, aucun pisteur.")
+        picture("about-night")
     }
 
     @Test

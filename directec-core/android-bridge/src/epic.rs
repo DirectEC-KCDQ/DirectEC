@@ -35,6 +35,12 @@ struct Question {
 }
 
 #[derive(Deserialize)]
+struct Weighed {
+    session: Session,
+    game: Game,
+}
+
+#[derive(Deserialize)]
 struct Install {
     job: String,
     session: Session,
@@ -73,6 +79,10 @@ pub(crate) fn dispatch(core: &Core, method: &str, request: &str) -> Option<Resul
         }),
         "epic/games" => read(request).and_then(|question: Question| {
             answer(Epic::new(CONNECTIONS).games(&question.session, &question.language)?)
+        }),
+        "epic/size" => read(request).and_then(|one: Weighed| {
+            let bytes = Epic::new(1).size(&one.session, &one.game)?;
+            Ok(json!({ "bytes": bytes }))
         }),
         "epic/installed" => read(request).and_then(|all: Roots| {
             let games = all.roots.iter().flat_map(|root| Installed::all(root));
@@ -136,6 +146,7 @@ pub(crate) fn is_online(method: &str) -> bool {
         "epic/sign-in",
         "epic/sign-out",
         "epic/games",
+        "epic/size",
         "epic/install",
     ]
     .contains(&method)
@@ -147,6 +158,7 @@ pub(crate) fn understand(method: &str, request: &str) -> Result<(), Failure> {
         "epic/sign-in" => read::<Code>(request).map(drop),
         "epic/sign-out" => read::<Account>(request).map(drop),
         "epic/games" => read::<Question>(request).map(drop),
+        "epic/size" => read::<Weighed>(request).map(drop),
         _ => read::<Install>(request).map(drop),
     }
 }

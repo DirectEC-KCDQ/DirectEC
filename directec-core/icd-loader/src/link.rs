@@ -11,7 +11,7 @@ use directec_buffer_protocol::client::{
     directec_surface_sync_v1::{self, DirectecSurfaceSyncV1},
 };
 use directec_buffer_protocol::{join_time, split_time};
-use directec_cores::nano::Nano;
+use directec_cores::nano::{Image, Nano};
 use directec_frame_pacer::{Nanos, Pacer, PacerConfig, PresentPlan};
 use directec_npu::FLOWS;
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
@@ -45,6 +45,11 @@ pub enum When {
     Planned(PresentPlan),
     Now,
     From(Nanos),
+}
+
+pub struct Chosen {
+    pub when: When,
+    pub made: Option<Image>,
 }
 
 pub struct Moment {
@@ -148,16 +153,12 @@ impl Timeline {
         waits || suits_screen(&shown)
     }
 
-    fn made(&mut self, time: Nanos, rendered: Option<&Arc<OwnedFd>>, follows_screen: bool) {
+    fn made(&mut self, time: Nanos, follows_screen: bool, choice: Choice) -> Option<Image> {
         let config = self.pacer.config();
-        let images = if follows_screen {
-            self.choice.images
-        } else {
-            1
-        };
-        let target = time_for(config.refresh_period, config.target_fps, images);
-        self.nano.present(time, target, rendered.cloned());
+        let images = if follows_screen { choice.images } else { 1 };
+        let target = time_for(config.refresh_period, share_of(self.limit, choice), images);
         calls::report();
+        self.nano.made(time, target)
     }
 
     fn pass(&mut self, time: Nanos, rendered: Option<&Arc<OwnedFd>>) -> Option<Arc<OwnedFd>> {
@@ -300,7 +301,10 @@ impl Link {
         let mut timeline = self.common.timeline();
         let time = now();
         let follows_screen = timeline.follows_screen(self.waits);
-        timeline.made(time, frame.rendered.as_ref(), follows_screen);
+        let choice = timeline.choice;
+        if let Some(image) = timeline.made(time, follows_screen, choice) {
+            timeline.nano.follow(image, frame.rendered.clone());
+        }
         let when = if follows_screen {
             When::Planned(timeline.pacer.plan(time))
         } else {
@@ -309,8 +313,12 @@ impl Link {
         self.hand_over(timeline, frame, when)
     }
 
-    pub fn present_last(&self, frame: Submission<'_>, when: When) -> Result<(), WaylandError> {
-        self.hand_over(self.common.timeline(), frame, when)
+    pub fn present_last(&self, frame: Submission<'_>, chosen: Chosen) -> Result<(), WaylandError> {
+        let timeline = self.common.timeline();
+        if let Some(image) = chosen.made {
+            timeline.nano.follow(image, frame.rendered.clone());
+        }
+        self.hand_over(timeline, frame, chosen.when)
     }
 
     fn hand_over(
@@ -332,25 +340,25 @@ impl Link {
         Ok(())
     }
 
-    pub fn moments(&self, choice: Choice) -> Vec<Moment> {
+    pub fn moments(&self, choice: Choice) -> (Vec<Moment>, Option<Image>) {
         let mut timeline = self.common.timeline();
         let time = now();
         let follows_screen = timeline.follows_screen(self.waits);
-        timeline.made(time, None, follows_screen);
+        let made = timeline.made(time, follows_screen, choice);
         if !follows_screen {
             let spread = timeline.pacer.spread(time, choice.images);
             let moments = spread.into_iter().map(|(moment, time)| Moment {
                 when: When::From(moment),
                 time,
             });
-            return moments.collect();
+            return (moments.collect(), made);
         }
         let planned = timeline.pacer.plan_filled(time, choice.images);
         let moments = planned.into_iter().map(|between| Moment {
             when: When::Planned(between.plan),
             time: between.time,
         });
-        moments.collect()
+        (moments.collect(), made)
     }
 
     pub fn present_at(&self, frame: Submission<'_>, when: When) -> Result<(), WaylandError> {

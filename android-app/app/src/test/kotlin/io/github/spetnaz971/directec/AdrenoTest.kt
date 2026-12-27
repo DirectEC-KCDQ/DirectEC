@@ -38,6 +38,24 @@ class AdrenoTest {
     }
 
     @Test
+    fun `the phones of Arm and of Samsung get the drivers made for them`() {
+        fun offered(gpu: String) = drivers.filter { it.suits(gpu) }.map { it.id }
+        fun target(id: String) = drivers.first { it.id == id }.target!!
+        val panvk = target("panvk-27.0.0-fristonerr-4.0.1")
+        val radv = target("radv-xclipse-27.0.0-1.9.5")
+        assertEquals("Mali G57, G68, G77, G78" to "Xclipse 530 à 960", panvk.label to radv.label)
+        assertEquals("Mali, essai", panvk.labelFor("Mali-G610 MC6"))
+        assertEquals(panvk.label, panvk.labelFor("Mali-G78"))
+        for (gpu in listOf("Mali-G610 MC6", "Mali-G78", "Immortalis-G720 MC12")) assertEquals(gpu, listOf("panvk-27.0.0-fristonerr-4.0.1"), offered(gpu))
+        assertEquals(listOf("radv-xclipse-27.0.0-1.9.5"), offered("Samsung Xclipse 950"))
+        assertTrue(panvk.fits("Mali-G78") && radv.fits("Samsung Xclipse 950"))
+        assertFalse(panvk.fits("Mali-G610 MC6") || panvk.fits("Immortalis-G720 MC12"))
+        assertTrue(panvk.placeFor("Mali-G78")!! < panvk.placeFor("Mali-G610 MC6")!!)
+        assertNull(panvk.placeFor("Samsung Xclipse 950"))
+        assertTrue(drivers.filter { it.mali != null || it.xclipse != null }.none { it.required })
+    }
+
+    @Test
     fun `the drivers made for the phone come first`() {
         fun sorted(gpu: String) = drivers.filter { it.suits(gpu) }.sortedBy { it.target!!.placeFor(gpu) }.map { it.id }
         assertEquals(listOf("turnip-27.0.0-v41", "turnip-27.0.0-v41-patched"), sorted("Adreno (TM) 840").take(2))

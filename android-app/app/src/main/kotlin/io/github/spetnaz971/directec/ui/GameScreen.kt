@@ -116,9 +116,9 @@ private fun Controls(model: AppModel, game: Game, play: (Game) -> Unit) {
     val resolved = resolvedSettings(model, game)
 
     antiCheatNotice(game)?.let { notice ->
-        Panel(Modifier.fillMaxWidth(), tr("Multijoueur bloqué")) {
+        Panel(Modifier.fillMaxWidth(), tr("Multijoueur Avertissement")) {
             EmojiRow(Emoji.Blocked) { Text(notice) }
-            Help(tr("DirectEC ne contourne aucun anti-triche. Jouer en ligne peut entraîner un bannissement."))
+            Help(tr("Risque de bannissement : l'éditeur peut sanctionner un compte qui joue en ligne sur un système non prévu. DirectEC ne contourne aucun anti-triche."))
         }
     }
     if (resolved != null) MissingModules(model, game, resolved)

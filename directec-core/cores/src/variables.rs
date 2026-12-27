@@ -30,6 +30,8 @@ const ZINK: Group = &[
 
 const TURNIP: Group = &[("DXVK_CONFIG", "dxvk.tilerMode = False")];
 
+const AHEAD: Group = &[("VKD3D_SWAPCHAIN_LATENCY_FRAMES", "2")];
+
 const ONE_QUEUE: Group = &[("VKD3D_CONFIG", "no_staggered_submit")];
 
 pub fn for_phone(graphics: Graphics) -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -45,6 +47,7 @@ pub fn for_phone(graphics: Graphics) -> impl Iterator<Item = (&'static str, &'st
         (MESA_VULKAN, is_mesa),
         (ZINK, true),
         (TURNIP, is_turnip),
+        (AHEAD, true),
         (ONE_QUEUE, has_one_queue),
     ];
     groups

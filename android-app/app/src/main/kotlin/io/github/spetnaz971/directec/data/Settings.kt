@@ -192,7 +192,7 @@ val engineSettings get() = listOf(
     SettingGroup(
         tr("Composants"),
         listOf(
-            Setting.Component("gpu_driver", "gpu-driver", tr("Pilote graphique"), tr("Le pilote du téléphone, ou un pilote Turnip.")),
+            Setting.Component("gpu_driver", "gpu-driver", tr("Pilote graphique"), tr("Le pilote du téléphone, ou un pilote de l'écran « Composants ».")),
             Setting.Component("wine", "wine", tr("Windows"), tr("Version de Proton.")),
             Setting.Component("dxvk", "dxvk", "DXVK", tr("Direct3D 8 à 11.")),
             Setting.Component("vkd3d", "vkd3d", "VKD3D-Proton", tr("Direct3D 12.")),

@@ -3,7 +3,7 @@
 
 use crate::entry::Device;
 use crate::follower::{Follower, Job};
-use crate::link::{Choice, Link, Submission, When};
+use crate::link::{Choice, Chosen, Link, Submission, When};
 use crate::swapchain::{Shared, Slot};
 use ash::vk;
 use directec_npu::{size_for, FLOWS};
@@ -38,7 +38,7 @@ pub struct Finishing {
 
 pub struct Shown {
     pub rendered: Option<OwnedFd>,
-    pub when: Option<When>,
+    pub when: Option<Chosen>,
 }
 
 struct Drawn {
@@ -172,11 +172,11 @@ impl Finishing {
         Some(unsafe { self.draw_and_show(link, queue, slot, index, waits, done) })
     }
 
-    fn choose(&self, link: &Link) -> (Vec<(Drawn, Option<OwnedFd>)>, Option<When>) {
+    fn choose(&self, link: &Link) -> (Vec<(Drawn, Option<OwnedFd>)>, Option<Chosen>) {
         let Some(generator) = &self.generator else {
             return (Vec::new(), None);
         };
-        let mut moments = link.moments(self.choice);
+        let (mut moments, made) = link.moments(self.choice);
         let last = moments.pop();
         let mut chosen = Vec::with_capacity(moments.len());
         for between in moments.into_iter().filter(|_| generator.is_ready()) {
@@ -186,7 +186,11 @@ impl Finishing {
             let (time, when) = (between.time, between.when);
             chosen.push((Drawn { output, time, when }, fence));
         }
-        (chosen, last.map(|last| last.when))
+        let last = last.map(|last| Chosen {
+            when: last.when,
+            made,
+        });
+        (chosen, last)
     }
 
     unsafe fn draw_and_show(

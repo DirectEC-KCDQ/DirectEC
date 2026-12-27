@@ -6,7 +6,7 @@ use crate::chain;
 use crate::entry::Device;
 use crate::finishing::{Finishing, Shown};
 use crate::images::Images;
-use crate::link::{ImageRef, Link, Submission, When};
+use crate::link::{Chosen, ImageRef, Link, Submission};
 use crate::platform::Buffer;
 use crate::surface::MIN_IMAGES;
 use ash::vk;
@@ -429,7 +429,7 @@ impl Swapchain {
         self.mode.load(Ordering::Relaxed) == vk::PresentModeKHR::FIFO.as_raw()
     }
 
-    fn send(&self, submission: Submission<'_>, when: Option<When>) -> Result<(), vk::Result> {
+    fn send(&self, submission: Submission<'_>, when: Option<Chosen>) -> Result<(), vk::Result> {
         let Some(link) = &self.link else {
             return Ok(());
         };
@@ -446,7 +446,7 @@ impl Swapchain {
         index: u32,
         rendered: Option<OwnedFd>,
         present_id: u64,
-        when: Option<When>,
+        when: Option<Chosen>,
     ) -> Result<(), vk::Result> {
         let Some(shared) = &slot.shared else {
             return Err(vk::Result::ERROR_OUT_OF_DATE_KHR);

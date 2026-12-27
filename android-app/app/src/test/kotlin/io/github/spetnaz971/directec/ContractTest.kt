@@ -132,6 +132,7 @@ class ContractTest {
         { renewEpic(epicAccount) },
         { signOutOfEpic(epicAccount) },
         { epicGames(epicAccount, Language.entries.first()) },
+        { epicSize(epicAccount, epicGame) },
         { installedEpicGames(listOf("/none/epic")) },
         { installEpicGame("1", epicAccount, epicGame, "/none/epic", SteamSpeed.entries.first(), isRepair = true) },
         { removeEpicGame("/none/epic", "Kestrel", "AlanWake2") },

@@ -227,6 +227,7 @@ class TouchPadView(
             move(it, event)
             return true
         }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(event)
         val index = event.actionIndex
         val finger = event.getPointerId(index)
         when (event.actionMasked) {

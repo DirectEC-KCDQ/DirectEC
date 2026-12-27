@@ -895,3 +895,37 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   2.7.4, with its data. No game was started with it yet, and its new side bar was only seen in pictures.
 - 2026-12-27: `DirectEC-API` is private, at the request of the owner. Until it is public again, the application
   cannot download the components that are hosted there, nor the news of the catalogue.
+- 2026-12-27: version 3.0.0 (30000 for Android). What follows is in it.
+- The library of Epic Games shows what each game takes, installed or not. It is asked once for each version, one
+  game after the other as they are seen, and never on a plan that counts what comes. An answer that comes after
+  the player changed is for nobody. Eleven tests; not seen with a real account yet. If the phone leaves such a
+  plan while the list stays open, a weight is only asked when its line is seen again.
+- The first start of Windows is announced in a few words, without the wrong idea of one Windows for each game.
+- « Multijoueur Avertissement » replaces « Multijoueur bloqué », and tells the risk of a ban. DirectEC still
+  gets around no anti-cheat (ADR 6).
+- « À propos » tells « KCDQ© French Freeware ».
+- Direct3D 12: a game prepares two images at most ahead of the graphics processor, instead of three
+  (`VKD3D_SWAPCHAIN_LATENCY_FRAMES=2`); the variable of the player wins. Measured on a Redmagic 11 Pro at
+  1280 x 720. Cyberpunk 2077: 48.6 images per second without it, 49.3 and 48.9 with it, and the image is
+  finished 29 ms after the game hands it over instead of 48; with 1, it falls to 37.4. Black Myth: Wukong: 50.3
+  without it, 50.6 with it, 21 ms in both cases.
+- The controller and the touch controls of the screen reach the game without waiting for the next image of
+  Android. A wired controller was already read directly.
+- Nano Engine knows how long the graphics processor takes with generated images too: until now it was told
+  nothing, and kept the processors fast for nothing. Not measured on the phone yet.
+- Generated images cost Black Myth: Wukong 7 images per second of its own (43 instead of 50), as the graphics
+  processor is the limit. The owner keeps the rule of ADR 22: they are never held back.
+- Found, not solved: during a game, this phone draws every layer again with the graphics processor
+  (`forceClientComposition`), with and without a screen on HDMI. Wukong runs at 50.6 images per second
+  with that screen plugged in, and at 51.7 without it. DirectEC does not ask for it; its cause is looked for in
+  the settings of the phone.
+- The code that FEX keeps for a game stays within its limit of 1 GB, or that of the player. FEX only counted what
+  it wrote when it could map the file, which it cannot on Android: Black Myth: Wukong had filled 10.9 GB, with an
+  index of 1.3 GB read at each start. Corrected in FEX (patch 0009), and DirectEC starts a cache again when it is
+  twice as large as its limit, whatever the version of FEX.
+- Drivers for the graphics chips of Arm (PanVK) and of Samsung (RADV) are in the catalogue, revision 24, each
+  with the models its publisher names. They are never installed by themselves. No phone with such a chip was
+  tried.
+- Not in this version yet: Box64 built by DirectEC, the memory on a file, the presentation times of Android 17,
+  and the second engine for EAC and BattlEye. A Linux system for x86-64 runs on the phone for the latter, without
+  root; neither Wine nor a game was started with it.

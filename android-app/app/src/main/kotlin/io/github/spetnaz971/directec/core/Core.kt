@@ -64,6 +64,9 @@ data class Visit(
 @Serializable
 private data class EpicAnswer(val session: EpicSession? = null)
 
+@Serializable
+private data class EpicWeight(val bytes: Long)
+
 class Core(context: Context, private val backend: Backend = NativeBackend) {
     private val files = context.filesDir.path
     private val nativeLibs = context.applicationInfo.nativeLibraryDir
@@ -299,6 +302,11 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         epic(session)
         put("language", language.code)
     }
+
+    suspend fun epicSize(session: EpicSession, game: EpicProduct): Long = ask<EpicWeight>("epic/size") {
+        epic(session)
+        put("game", json.encodeToJsonElement(EpicProduct.serializer(), game))
+    }.bytes
 
     suspend fun installedEpicGames(roots: List<String>): List<EpicInstall> = ask("epic/installed") {
         put("roots", JsonArray(roots.map(::JsonPrimitive)))

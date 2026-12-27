@@ -11,16 +11,22 @@ use std::time::SystemTime;
 
 const SWITCH: &str = "FEX_DISKCACHE";
 const LOCATION: &str = "FEX_DISKCACHEPATH";
+const LIMIT: &str = "FEX_DISKCACHEMAXFILESIZE";
 
 const CHOICE: &str = "options-";
 
 const STAMP: &str = "used";
 
+const INDEX: &str = "_idx";
+
 const KEPT_FOR_OTHERS: u64 = 1 << 30;
+
+const USUAL_LIMIT: u64 = 1 << 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TranslationCache {
     folder: PathBuf,
+    limit: u64,
 }
 
 impl TranslationCache {
@@ -37,7 +43,9 @@ impl TranslationCache {
         }
         let folder = all.join(format!("{CHOICE}{:016x}", hasher.finish()));
         env.insert(LOCATION.into(), format!("{}/", folder.to_string_lossy()));
-        Some(Self { folder })
+        let limit = env.get(LIMIT).and_then(|limit| limit.trim().parse().ok());
+        let limit = limit.unwrap_or(USUAL_LIMIT);
+        Some(Self { folder, limit })
     }
 
     pub fn prepare(&self) -> io::Result<()> {
@@ -60,6 +68,32 @@ impl TranslationCache {
         }
         for path in beyond(KEPT_FOR_OTHERS, others) {
             fs::remove_dir_all(path)?;
+        }
+        self.restrain()
+    }
+
+    fn restrain(&self) -> io::Result<()> {
+        for bucket in fs::read_dir(&self.folder)?.flatten() {
+            let Ok(files) = fs::read_dir(bucket.path()) else {
+                continue;
+            };
+            let files: Vec<_> = files.flatten().map(|file| file.path()).collect();
+            for path in files {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let Some(stem) = name.strip_suffix(".foz") else {
+                    continue;
+                };
+                let is_index = stem.ends_with(INDEX);
+                if is_index || fs::metadata(&path)?.len() / 2 < self.limit {
+                    continue;
+                }
+                let index = path.with_file_name(format!("{stem}{INDEX}.foz"));
+                fs::remove_file(&path)?;
+                match fs::remove_file(index) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                    _ => {}
+                }
+            }
         }
         Ok(())
     }
@@ -162,6 +196,45 @@ mod tests {
         let left = caches.each_ref().map(|cache| cache.folder.exists());
         assert_eq!(left, [true, true, false, false]);
         assert!(caches[1].folder.join("0123/RWCacheDB_1.foz").exists());
+    }
+
+    #[test]
+    fn a_cache_far_beyond_its_limit_starts_again() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = choose(root.path(), "fex-1", "1").unwrap();
+        let file = |name: &str| cache.folder.join("0123").join(name);
+        write(&file("RWCacheDB_1.foz"), 9_000, 1);
+        write(&file("RWCacheDB_1_idx.foz"), 1_200, 1);
+        write(&file("RWCacheDB_2.foz"), 1_100, 1);
+        write(&file("RWCacheDB_2_idx.foz"), 140, 1);
+        write(&file("RWCacheDB_3.foz"), 1_000, 1);
+        write(&file("RWCacheDB_3_idx.foz"), 3_000, 1);
+        cache.prepare().unwrap();
+        assert!(file("RWCacheDB_3.foz").exists());
+        assert!(file("RWCacheDB_3_idx.foz").exists());
+        assert!(!file("RWCacheDB_1.foz").exists());
+        assert!(!file("RWCacheDB_1_idx.foz").exists());
+        assert!(file("RWCacheDB_2.foz").exists());
+        assert!(file("RWCacheDB_2_idx.foz").exists());
+    }
+
+    #[test]
+    fn the_limit_of_the_player_is_the_one_that_counts() {
+        let root = tempfile::tempdir().unwrap();
+        let mut env: Env = [
+            (SWITCH.into(), "1".into()),
+            (LOCATION.into(), root.path().to_string_lossy().into_owned()),
+            (LIMIT.into(), (4_u64 << 30).to_string()),
+        ]
+        .into();
+        let cache = TranslationCache::choose(Some("fex-1"), root.path(), &mut env).unwrap();
+        let file = cache.folder.join("0123/RWCacheDB_1.foz");
+        write(&file, 5_000, 1);
+        cache.prepare().unwrap();
+        assert!(file.exists());
+        write(&file, 9_000, 1);
+        cache.prepare().unwrap();
+        assert!(!file.exists());
     }
 
     #[test]

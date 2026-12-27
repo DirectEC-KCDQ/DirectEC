@@ -804,6 +804,11 @@ class AppModel @JvmOverloads constructor(
 
     fun refreshEpicGames() = attempt(tr("Bibliothèque non actualisée")) { epicAccount.refresh(Texts.language) }
 
+    fun weigh(game: EpicProduct) {
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        viewModelScope.launch { epicAccount.weigh(game) { !network.isActiveNetworkMetered } }
+    }
+
     fun download(game: EpicProduct, installed: EpicInstall? = null, isRepair: Boolean = false, on: InstallPlace? = null) = attempt {
         if (on != null) preferences.change { it.copy(lastPlace = on.volume) }
         val root = installed?.let { File(it.folder).parent } ?: on?.volume?.let(::epicRootOn) ?: epicRoots(context).first()

@@ -29,13 +29,17 @@ import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamAccount
 import io.github.spetnaz971.directec.data.Vault
 import io.github.spetnaz971.directec.data.epicCodeOf
+import io.github.spetnaz971.directec.data.epicPlayer
 import io.github.spetnaz971.directec.data.isEndOfEpicSignIn
 import io.github.spetnaz971.directec.data.pastedEpicCode
+import io.github.spetnaz971.directec.data.weightKey
 import io.github.spetnaz971.directec.session.complete
 import io.github.spetnaz971.directec.ui.pageOf
 import java.io.File
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
@@ -43,8 +47,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -302,6 +308,157 @@ class StoresTest {
         assertTrue("epic/sign-out" in backend.calls)
         assertEquals(SignIn.Out, second.state.value)
         assertEquals(emptyList<File>(), folder.root.walk().filter { it.isFile }.toList())
+    }
+
+    @Test
+    fun `the size of a game of Epic is asked once for each version`() = within {
+        val fish = EpicProduct("Fish", "n", "i", "Fish", "1", "Fish")
+        val other = EpicProduct("Fangtooth", "n", "i", "Survivor", "1", "Survivor", otherLauncher = "The EA App")
+        val account = epicAccount()
+        account.open()
+        account.weigh(fish)
+        assertFalse("epic/size" in backend.calls)
+        account.signIn("0123abcd")
+        backend.epicGames = """[{"app":"Fish","namespace":"n","item":"i","name":"Fish","version":"1","folder":"Fish"}]"""
+        account.refresh(Language.French)
+
+        backend.refusals["epic/size"] = "offline"
+        account.weigh(fish)
+        assertEquals(emptyMap<String, Long>(), account.sizes.value)
+        backend.refusals.remove("epic/size")
+        backend.epicSizes["Fish"] = 27_000_000_000
+        repeat(3) { account.weigh(fish) }
+        account.weigh(other)
+        assertEquals(mapOf("Fish 1" to 27_000_000_000), account.sizes.value)
+        assertEquals(2, backend.calls.count { it == "epic/size" })
+
+        val second = epicAccount()
+        second.open()
+        assertEquals(27_000_000_000, second.sizes.value["Fish 1"])
+        backend.epicSizes["Fish"] = 30_000_000_000
+        backend.epicGames = """[{"app":"Fish","namespace":"n","item":"i","name":"Fish","version":"2","folder":"Fish"}]"""
+        second.refresh(Language.French)
+        second.weigh(fish.copy(version = "2"))
+        assertEquals(mapOf("Fish 2" to 30_000_000_000), second.sizes.value)
+        second.leave()
+        assertEquals(emptyMap<String, Long>(), second.sizes.value)
+        assertEquals(emptyList<File>(), folder.root.walk().filter { it.isFile }.toList())
+    }
+
+    @Test
+    fun `the size asked by one player is not given to the next one`() = within {
+        val fish = EpicProduct("Fish", "n", "i", "Fish", "1", "Fish")
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        backend.epicSizes["Fish"] = 27_000_000_000
+        backend.sizing = {
+            backend.sizing = {}
+            runBlocking {
+                account.leave()
+                account.signIn("4567cdef")
+            }
+        }
+        account.weigh(fish)
+        assertEquals(emptyMap<String, Long>(), account.sizes.value)
+        assertFalse(File(folder.root, "epic.json.sizes").exists())
+        account.weigh(fish)
+        assertEquals(27_000_000_000, account.sizes.value["Fish 1"])
+    }
+
+    @Test
+    fun `a late refusal for one player does not sign the next one out`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        backend.refusals["epic/size"] = "sign-in-expired"
+        backend.sizing = {
+            backend.sizing = {}
+            runBlocking {
+                account.leave()
+                account.signIn("4567cdef")
+            }
+        }
+        account.weigh(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish"))
+        assertEquals(SignIn.In("Otter"), account.state.value)
+        assertTrue(vault().epicPlayer() != null)
+    }
+
+    @Test
+    fun `what one player was waiting for is not asked for the next one`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        backend.epicSizes["Fish"] = 27_000_000_000
+        backend.epicSizes["Bird"] = 9_000_000_000
+        var waiting: Job? = null
+        backend.sizing = {
+            backend.sizing = {}
+            waiting = launch(Dispatchers.Unconfined) { account.weigh(EpicProduct("Bird", "n", "i", "Bird", "1", "Bird")) }
+            runBlocking {
+                account.leave()
+                account.signIn("4567cdef")
+            }
+        }
+        account.weigh(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish"))
+        waiting!!.join()
+        assertEquals(1, backend.calls.count { it == "epic/size" })
+        assertEquals(emptyMap<String, Long>(), account.sizes.value)
+    }
+
+    @Test
+    fun `the games of one player are not shown to the next one`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        backend.epicGames = """[{"app":"Fish","namespace":"n","item":"i","name":"Fish","version":"1","folder":"Fish"}]"""
+        backend.listing = {
+            backend.listing = {}
+            runBlocking {
+                account.leave()
+                account.signIn("4567cdef")
+            }
+        }
+        account.refresh(Language.French)
+        assertEquals(emptyList<EpicProduct>(), account.games.value)
+        assertFalse(File(folder.root, "epic.json").exists())
+    }
+
+    @Test
+    fun `the network is looked at again once the player is signed in`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        backend.epicSizes["Fish"] = 27_000_000_000
+        var looks = 0
+        account.weigh(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish")) { ++looks == 1 }
+        assertFalse("epic/size" in backend.calls)
+        account.weigh(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish"))
+        assertEquals(27_000_000_000, account.sizes.value["Fish 1"])
+    }
+
+    @Test
+    fun `an authorization that cannot be kept does not stop the list`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        backend.epicSizes["Fish"] = 27_000_000_000
+        backend.renewal = epicSession("refresh-two")
+        assertTrue(folder.root.walk().first { it.name == "epic" }.resolveSibling("epic.part").mkdir())
+        account.weigh(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish"))
+        assertEquals(emptyMap<String, Long>(), account.sizes.value)
+    }
+
+    @Test
+    fun `a phone without room still shows the sizes`() = within {
+        val account = epicAccount()
+        account.signIn("0123abcd")
+        backend.epicSizes["Fish"] = 27_000_000_000
+        assertTrue(File(folder.root, "epic.json.sizes").mkdir())
+        account.weigh(EpicProduct("Fish", "n", "i", "Fish", "1", "Fish"))
+        assertEquals(27_000_000_000, account.sizes.value["Fish 1"])
+    }
+
+    @Test
+    fun `an extension bought later counts in the size`() {
+        val fish = EpicProduct("Fish", "n", "i", "Fish", "1", "Fish")
+        val more = fish.copy(extensions = JsonArray(listOf(JsonPrimitive("Night"))))
+        assertEquals("Fish 1", weightKey(fish))
+        assertTrue(weightKey(fish) != weightKey(more))
     }
 
     @Test

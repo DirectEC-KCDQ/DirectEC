@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 23,
+  "revision": 24,
   "components": [
     {
       "id": "proton-11.0-3_direct-ec-v8",
@@ -722,6 +722,35 @@
       "adreno": "8xx",
       "is_trial": true,
       "note": "Très expérimental : l'affichage du téléphone peut se bloquer jusqu'à son redémarrage. À choisir toi-même dans les options d'un jeu."
+    },
+    {
+      "id": "panvk-27.0.0-fristonerr-4.0.1",
+      "kind": "gpu-driver",
+      "name": "PanVK FristOneRR 4.0.1",
+      "url": "https://github.com/FristOneRR/FristOneRR-Panvk-Driver/releases/download/v4.0.1/PanVK-FristOneRR-v4.0.1.zip",
+      "sha256": "d047e424f2a12662e35e74d8c6c680756b6dafe163107ab9485e303be743f4a5",
+      "bytes": 8652867,
+      "license": "MIT",
+      "homepage": "https://github.com/FristOneRR/FristOneRR-Panvk-Driver",
+      "required": false,
+      "gpu": "Mali|Immortalis",
+      "mali": "G57 G68 G77 G78",
+      "trials": "G310 G610 G615 G710 G715 G720 G725 G925",
+      "note": "Pas encore essayé avec DirectEC sur un téléphone. Le pilote du téléphone reste utilisable."
+    },
+    {
+      "id": "radv-xclipse-27.0.0-1.9.5",
+      "kind": "gpu-driver",
+      "name": "RADV Xclipse 1.9.5",
+      "url": "https://github.com/JimVulkan/radv-xclipse/releases/download/v1.9.5/radv-xclipse-27.0.0-devel-1fb017b.zip",
+      "sha256": "fb3e499f9f15ace690423a983f07cb40d7288384895f64a286ba75aed141f216",
+      "bytes": 5429615,
+      "license": "MIT",
+      "homepage": "https://github.com/JimVulkan/radv-xclipse",
+      "required": false,
+      "gpu": "Xclipse",
+      "xclipse": "920 530 940 540 550 950 960",
+      "note": "Pas encore essayé avec DirectEC sur un téléphone. Le pilote du téléphone reste utilisable."
     },
     {
       "id": "directx-june-2010",

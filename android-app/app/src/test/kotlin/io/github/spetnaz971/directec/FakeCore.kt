@@ -29,6 +29,11 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
     var steam = """{"is_installed":false,"apps":[]}"""
     var epicGames = "[]"
     var epicInstalled = "[]"
+    val epicSizes = mutableMapOf<String, Long>()
+
+    var sizing: () -> Unit = {}
+
+    var listing: () -> Unit = {}
 
     var renewal: String? = null
     var achievements = "null"
@@ -80,6 +85,12 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
                 null -> if (method != "epic/install") """{"ok":null}""" else """{"ok":${epicInstall(body.getValue("game"), body.getValue("root").jsonPrimitive.content)}}"""
                 else -> """{"error":{"code":"$code","detail":""}}"""
             }
+        }
+        if (method == "epic/size") sizing()
+        if (method == "epic/games") listing()
+        if (method == "epic/size" && method !in refusals && body.getValue("game").jsonObject["app"]?.jsonPrimitive?.content !in epicSizes) {
+            synchronized(this) { calls += method }
+            return """{"error":{"code":"epic-refused","detail":""}}"""
         }
         return call(method, body)
     }
@@ -177,6 +188,7 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
         "epic/sign-in" -> parse("""{"session":${epicSession("refresh-one")}}""")
         "epic/renew" -> parse("""{"session":$renewal}""").also { renewal = null }
         "epic/games" -> parse(epicGames)
+        "epic/size" -> parse("""{"bytes":${epicSizes.getValue(body.getValue("game").jsonObject.getValue("app").jsonPrimitive.content)}}""")
         "epic/installed" -> parse(epicInstalled)
         "epic/sign-out", "epic/remove" -> JsonNull
         "steam/sign-in" -> {

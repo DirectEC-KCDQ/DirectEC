@@ -15,6 +15,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,9 +72,22 @@ suspend fun epicRoots(context: Context): List<String> =
 
 fun epicRootOn(volume: String) = "$volume/Epic Games"
 
+fun weightKey(game: EpicProduct) = "${game.app} ${game.version}" +
+    if (game.extensions.isEmpty()) "" else " ${game.extensions.toString().hashCode()}"
+
 class EpicAccount(private val core: Core, private val vault: Vault, private val memory: File) {
     private val mutableState = MutableStateFlow<SignIn>(SignIn.Unknown)
     private val mutableGames = MutableStateFlow<List<EpicProduct>>(emptyList())
+    private val mutableSizes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val sizeMemory = File(memory.path + ".sizes")
+
+    private val weighing = Mutex()
+    private val refused = ConcurrentHashMap.newKeySet<String>()
+
+    private val noting = Mutex()
+
+    @Volatile
+    private var visit = 0
 
     private val renewing = Mutex()
 
@@ -81,10 +95,13 @@ class EpicAccount(private val core: Core, private val vault: Vault, private val 
 
     val games: StateFlow<List<EpicProduct>> = mutableGames.asStateFlow()
 
+    val sizes: StateFlow<Map<String, Long>> = mutableSizes.asStateFlow()
+
     suspend fun open() {
         if (mutableState.value != SignIn.Unknown) return
         val session = vault.epicPlayer()
         mutableGames.value = if (session == null) emptyList() else withContext(Dispatchers.IO) { remembered() }
+        mutableSizes.value = if (session == null) emptyMap() else withContext(Dispatchers.IO) { rememberedSizes() }
         mutableState.value = session?.let { SignIn.In(it.account) } ?: SignIn.Out
     }
 
@@ -92,6 +109,41 @@ class EpicAccount(private val core: Core, private val vault: Vault, private val 
         decoded<List<EpicProduct>>(memory.readText()).orEmpty()
     } catch (_: IOException) {
         emptyList()
+    }
+
+    private fun rememberedSizes(): Map<String, Long> = try {
+        decoded<Map<String, Long>>(sizeMemory.readText()).orEmpty()
+    } catch (_: IOException) {
+        emptyMap()
+    }
+
+    suspend fun weigh(game: EpicProduct, isAllowed: () -> Boolean = { true }) {
+        val key = weightKey(game)
+        val asked = visit
+        if (game.otherLauncher != null) return
+        weighing.withLock {
+            if (asked != visit || mutableState.value !is SignIn.In) return
+            if (key in mutableSizes.value || key in refused || !isAllowed()) return
+            val bytes = try {
+                signedIn { if (isAllowed()) core.epicSize(it, game) else null } ?: return
+            } catch (error: CoreException) {
+                if (error.failure.code != "offline" && asked == visit) refused += key
+                return
+            } catch (_: IOException) {
+                return
+            }
+            noting.withLock {
+                if (asked != visit) return
+                val known = mutableGames.value.mapTo(mutableSetOf(), ::weightKey)
+                mutableSizes.value = mutableSizes.value.filterKeys { it in known } + (key to bytes)
+                withContext(Dispatchers.IO) { keepSizes() }
+            }
+        }
+    }
+
+    private fun keepSizes() = try {
+        sizeMemory.writeText(json.encodeToString(mutableSizes.value))
+    } catch (_: IOException) {
     }
 
     suspend fun signIn(code: String) {
@@ -114,10 +166,13 @@ class EpicAccount(private val core: Core, private val vault: Vault, private val 
     }
 
     suspend fun refresh(language: Language) {
+        val asked = visit
         val games = signedIn { core.epicGames(it, language) }
-        if (mutableState.value !is SignIn.In) return
-        mutableGames.value = games
-        withContext(Dispatchers.IO) { memory.writeText(json.encodeToString(games)) }
+        noting.withLock {
+            if (asked != visit || mutableState.value !is SignIn.In) return
+            mutableGames.value = games
+            withContext(Dispatchers.IO) { memory.writeText(json.encodeToString(games)) }
+        }
     }
 
     suspend fun install(job: String, game: EpicProduct, root: String, speed: SteamSpeed, isRepair: Boolean): EpicInstall =
@@ -135,10 +190,11 @@ class EpicAccount(private val core: Core, private val vault: Vault, private val 
 
     private suspend fun <T> signedIn(work: suspend (EpicSession) -> T): T {
         open()
+        val asked = visit
         try {
             return work(ready())
         } catch (error: CoreException) {
-            if (error.failure.code == "sign-in-expired") forget()
+            if (error.failure.code == "sign-in-expired") renewing.withLock { if (asked == visit) forget() }
             throw error
         }
     }
@@ -152,8 +208,16 @@ class EpicAccount(private val core: Core, private val vault: Vault, private val 
     }
 
     private suspend fun forget() {
+        visit++
         vault.erase(SECRET)
-        withContext(Dispatchers.IO) { memory.delete() }
+        noting.withLock {
+            mutableSizes.value = emptyMap()
+            refused.clear()
+            withContext(Dispatchers.IO) {
+                memory.delete()
+                sizeMemory.delete()
+            }
+        }
         mutableGames.value = emptyList()
         mutableState.value = SignIn.Out
     }

@@ -293,6 +293,35 @@
    "refresh_ends": 99999999999
   }
  },
+ "epic/size": {
+  "session": {
+   "account": "Otter",
+   "id": "a1",
+   "access": "access",
+   "refresh": "refresh",
+   "ends": 99999999999,
+   "refresh_ends": 99999999999
+  },
+  "game": {
+   "app": "Kestrel",
+   "namespace": "n1",
+   "item": "i1",
+   "name": "Alan Wake 2",
+   "version": "1.2",
+   "folder": "AlanWake2",
+   "cover": "https://cdn1.epicgames.com/a.jpg",
+   "is_offline": true,
+   "extensions": [
+    {
+     "app": "Night",
+     "item": "i2",
+     "version": "1",
+     "namespace": "n1",
+     "name": "Night Springs"
+    }
+   ]
+  }
+ },
  "games/artwork": {
   "folder": "/games/dmc4",
   "executable": "a.exe",

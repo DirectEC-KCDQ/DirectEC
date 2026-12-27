@@ -4,10 +4,10 @@ package io.github.spetnaz971.directec.data
 
 import io.github.spetnaz971.directec.core.tr
 
-class AdrenoTarget(names: String, private val isTrial: Boolean = false) {
+class AdrenoTarget(names: String, private val isTrial: Boolean = false) : DriverTarget {
     private val names = names.split(' ')
 
-    val label: String
+    override val label: String
         get() {
             val all = names.map { "A${it.replace("-gen", " gen")}" }
             val name = when (all.size) {
@@ -18,9 +18,9 @@ class AdrenoTarget(names: String, private val isTrial: Boolean = false) {
             return if (isTrial) tr("{0}, essai", name) else name
         }
 
-    fun fits(gpu: String): Boolean = placeFor(gpu) in 0..LAST_FIT
+    override fun fits(gpu: String): Boolean = placeFor(gpu) in 0..LAST_FIT
 
-    fun placeFor(gpu: String): Int? {
+    override fun placeFor(gpu: String): Int? {
         val model = modelOf(gpu) ?: return null
         val family = "${model.first()}xx"
         return when {
@@ -51,4 +51,6 @@ class AdrenoTarget(names: String, private val isTrial: Boolean = false) {
     }
 }
 
-val CatalogEntry.target: AdrenoTarget? get() = adreno?.let { AdrenoTarget(it, isTrial) }
+val CatalogEntry.target: DriverTarget? get() = adreno?.let { AdrenoTarget(it, isTrial) }
+    ?: mali?.let { ChipTarget("Mali", it, trials.orEmpty()) }
+    ?: xclipse?.let { ChipTarget("Xclipse", it, trials.orEmpty()) }

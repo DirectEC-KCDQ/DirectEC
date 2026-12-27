@@ -122,7 +122,7 @@ internal fun messageOf(state: SessionState): String? = when {
     state.phase == "closing" -> tr("Synchronisation des sauvegardes…\nDirectEC se fermera ensuite.")
     state.isClosing -> tr("Fermeture du jeu…")
     state.phase == "preparing" -> tr("Préparation des composants…")
-    state.phase == "booting" -> tr("Premier démarrage de Windows…\nUne seule fois par jeu.")
+    state.phase == "booting" -> tr("Premier démarrage de Windows…")
     state.phase == "shaders" -> tr("Préparation des shaders…\nPour une partie plus fluide.")
     state.phase == "connecting" -> tr("Connexion à Steam…")
     state.phase == "greeting" -> tr("Connexion à Epic Games…")

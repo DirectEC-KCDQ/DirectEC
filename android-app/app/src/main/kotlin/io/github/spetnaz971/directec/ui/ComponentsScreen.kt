@@ -35,6 +35,8 @@ import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.AdrenoTarget
 import io.github.spetnaz971.directec.data.CatalogEntry
+import io.github.spetnaz971.directec.data.ChipTarget
+import io.github.spetnaz971.directec.data.DriverTarget
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.InstallState
 import io.github.spetnaz971.directec.data.buildTraits
@@ -87,7 +89,7 @@ fun ComponentsScreen(model: AppModel) {
     val games by model.library.games.collectAsStateWithLifecycle()
     val gpu = hardware?.gpu.orEmpty()
     val targetOf = { id: String -> published.components.find { it.id == id }?.target ?: AdrenoTarget.named(id) }
-    val placeOf = { target: AdrenoTarget? -> target?.placeFor(gpu) ?: Int.MAX_VALUE }
+    val placeOf = { target: DriverTarget? -> target?.placeFor(gpu) ?: Int.MAX_VALUE }
     val modules by produceState(emptyList<WindowsModule>()) {
         value = try {
             model.modules()
@@ -124,7 +126,7 @@ fun ComponentsScreen(model: AppModel) {
                 .sortedWith(compareByDescending<Component> { it.key in fresh }.thenBy { if (kind == DRIVERS) placeOf(targetOf(it.id)) else 0 })
             val available = catalog.filter { it.kind == kind && isFound(search, title, tr(it.name), describeTraits(it.traits), it.note?.let(::tr), it.target?.label.orEmpty() + files(it.id)) }
                 .sortedBy { if (kind == DRIVERS) placeOf(it.target) else 0 }
-            val foreign = published.components.takeIf { kind == DRIVERS && AdrenoTarget.modelOf(gpu) != null }.orEmpty()
+            val foreign = published.components.takeIf { kind == DRIVERS && (AdrenoTarget.modelOf(gpu) != null || ChipTarget.isKnown(gpu)) }.orEmpty()
                 .filter { it.kind == kind && !it.suits(gpu) && installed?.none { one -> one.id == it.id } == true }
                 .filter { isFound(search, title, tr(it.name), it.target?.label, it.note?.let(::tr), "") }
             val isBuiltIn = kind == "upscaler" && isFound(search, title, "Opti'FrameGen", "SGSR 2", null, "")
@@ -149,13 +151,16 @@ fun ComponentsScreen(model: AppModel) {
                             if (components.isNotEmpty() || available.isNotEmpty()) Rule()
                         }
                         rows(components, available)
-                        if (foreign.isNotEmpty()) {
-                            if (components.isNotEmpty() || available.isNotEmpty()) Rule()
-                            val isShown = search.isNotBlank() || kind in open || foreign.any { states[it.id] != null }
+                        val (siblings, strangers) = foreign.partition { it.target is AdrenoTarget && AdrenoTarget.modelOf(gpu) != null }
+                        for ((group, name) in listOf(siblings to tr("Pour d'autres Adreno"), strangers to tr("Pour d'autres puces graphiques"))) {
+                            if (group.isEmpty()) continue
+                            if (components.isNotEmpty() || available.isNotEmpty() || group !== siblings && siblings.isNotEmpty()) Rule()
+                            val fold = "$kind $name"
+                            val isShown = search.isNotBlank() || fold in open || group.any { states[it.id] != null }
                             Fold(
-                                tr("Pour d'autres Adreno"), isShown, { open = if (it) open + kind else open - kind },
-                                detail = tr("Prévus pour un autre SoC que le tien."), count = foreign.size,
-                            ) { rows(emptyList(), foreign) }
+                                name, isShown, { open = if (it) open + fold else open - fold },
+                                detail = tr("Prévus pour un autre SoC que le tien."), count = group.size,
+                            ) { rows(emptyList(), group) }
                         }
                         val traits = components.flatMap { it.traits } + available.flatMap { it.traits }
                         Legend(buildTraits(traits).map { it.explanation })
@@ -231,8 +236,8 @@ private fun Detected(hardware: Hardware) {
     if (names.isNotEmpty()) Help(tr("{0} détecté", names.joinToString("  ·  ")))
 }
 
-private fun mark(target: AdrenoTarget?, gpu: String): (@Composable () -> Unit)? = target?.let {
-    { Badge(it.label, isSoft = !it.fits(gpu)) }
+private fun mark(target: DriverTarget?, gpu: String): (@Composable () -> Unit)? = target?.let {
+    { Badge(it.labelFor(gpu), isSoft = !it.fits(gpu)) }
 }
 
 @Composable

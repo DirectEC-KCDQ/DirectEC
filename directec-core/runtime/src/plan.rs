@@ -785,6 +785,15 @@ mod tests {
     }
 
     #[test]
+    fn a_game_does_not_prepare_images_long_before_they_are_seen() {
+        const AHEAD: &str = "VKD3D_SWAPCHAIN_LATENCY_FRAMES";
+        let mut settings = Settings::default();
+        assert_eq!(launch(&settings, &dmc4()).environment[AHEAD], "2");
+        settings.env.insert(AHEAD.into(), "3".into());
+        assert_eq!(launch(&settings, &dmc4()).environment[AHEAD], "3");
+    }
+
+    #[test]
     fn windows_speaks_the_chosen_language() {
         let mut settings = Settings::default();
         assert!(!launch(&settings, &dmc4())
