@@ -218,7 +218,7 @@ impl Launch {
         if host.is_cancelled() {
             return Ok(None);
         }
-        self.arrange_code(&plan, host);
+        self.arrange_code(&plan, host, true);
         let _shaders = crate::shaders::prepare(self, &plan, host, Some(host.shaders_patience()));
         if host.is_cancelled() {
             return Ok(None);
@@ -285,7 +285,7 @@ impl Launch {
             if is_stillborn && !host.is_cancelled() && self.forget_code(&usual, host) {
                 host.stop_all();
                 usual = self.plan(&self.target);
-                self.arrange_code(&usual, host);
+                self.arrange_code(&usual, host, true);
                 continue;
             }
             let has_fallen = is_failure && is_told && lived < STARTED;
@@ -401,9 +401,14 @@ impl Launch {
         }
     }
 
-    fn arrange_code(&self, plan: &LaunchPlan, host: &impl Host) -> bool {
+    fn arrange_code(&self, plan: &LaunchPlan, host: &impl Host, tell: bool) -> bool {
         if let Some(cache) = &plan.translation_cache {
-            if let Err(error) = cache.prepare_with(|line| host.note(line)) {
+            let result = if tell {
+                cache.prepare_with(|line| host.note(line))
+            } else {
+                cache.prepare()
+            };
+            if let Err(error) = result {
                 host.note(&format!("translated code not sorted: {error}"));
             }
         }
@@ -418,7 +423,7 @@ impl Launch {
     }
 
     fn translate(&self, plan: &LaunchPlan, host: &impl Host) {
-        if !self.arrange_code(plan, host) {
+        if !self.arrange_code(plan, host, false) {
             return;
         }
         let Some(cache) = plan.code_cache.as_ref().filter(|cache| cache.has_news()) else {
