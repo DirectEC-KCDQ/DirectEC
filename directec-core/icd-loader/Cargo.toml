@@ -28,8 +28,11 @@ rustix = { version = "1", features = ["event", "net", "pipe", "time"] }
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 wayland-client = "0.31"
 
-[target.'cfg(target_os = "android")'.dependencies]
-directec-hardware-buffer = { path = "../hardware-buffer" }
+[target.'cfg(unix)'.dependencies.directec-hardware-buffer]
+path = "../hardware-buffer"
+
+[target.'cfg(directec_guest)'.dependencies]
+directec-passage = { path = "../passage" }
 
 [dev-dependencies]
 tempfile = "3"

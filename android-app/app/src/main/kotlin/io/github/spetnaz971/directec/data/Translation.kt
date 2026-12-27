@@ -81,8 +81,11 @@ private fun fexSections() = listOf(
         listOf(
             TranslationOption("FEX_DISKCACHE", tr("Cache de code"), tr("Garde le code déjà traduit d'une partie à l'autre."), "0"),
             TranslationOption(
-                "FEX_DISKCACHEMAXFILESIZE", tr("Taille maximale"), tr("Espace réservé à ce cache."), "1073741824",
-                listOf("536870912" to tr("512 Mo"), "1073741824" to tr("1 Go"), "2147483648" to tr("2 Go"), "4294967296" to tr("4 Go")),
+                "FEX_DISKCACHEMAXFILESIZE", tr("Taille maximale"), tr("Un grand jeu en demande environ 10 Go. S'arrête avant de remplir le téléphone."), "17179869184",
+                listOf(
+                    "536870912" to tr("512 Mo"), "1073741824" to tr("1 Go"), "2147483648" to tr("2 Go"),
+                    "4294967296" to tr("4 Go"), "8589934592" to tr("8 Go"), "17179869184" to tr("16 Go"),
+                ),
             ),
             TranslationOption("FEX_DISKCACHEVALIDATION", tr("Vérifier le cache"), tr("Contrôle chaque bloc relu. Lent, pour un diagnostic."), "0"),
         ),

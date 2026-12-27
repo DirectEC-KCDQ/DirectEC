@@ -230,9 +230,18 @@ fn check_files(directory: &Path, info: &PackageInfo) -> Result<()> {
         return Err(Error::MissingFile(egl.into()));
     }
     if let Some(wine) = &info.wine {
-        let driver = Path::new(&wine.lib).join("wine/aarch64-unix/winewayland.so");
+        let driver = Path::new(&wine.unix()).join("winewayland.so");
         if !directory.join(driver).exists() {
             return Err(Error::NoWayland);
+        }
+        if let Some(linux) = &wine.linux {
+            let linux = Path::new(linux);
+            let parts = ["FEX", "FEXServer", "root"].map(|part| linux.join(part));
+            for part in parts.into_iter().chain([Path::new(&wine.bin).join("wine")]) {
+                if !directory.join(&part).exists() {
+                    return Err(Error::MissingFile(part));
+                }
+            }
         }
     }
     Ok(())
@@ -596,6 +605,34 @@ mod tests {
         assert!(matches!(result, Err(Error::NoWayland)), "{result:?}");
         let wine = install("lib/wine/aarch64-unix/winewayland.so").unwrap();
         assert_eq!(wine.info.kind, Kind::Wine);
+    }
+
+    #[test]
+    fn a_wine_with_its_linux_brings_what_translates_it() {
+        const PROFILE: &str = r#"{"type":"Wine","versionName":"11-x64",
+            "wine":{"binPath":"bin","libPath":"lib","linuxPath":"linux"}}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path().join("store")).unwrap();
+        let install = |names: &[&str]| {
+            let mut files = vec![
+                ("profile.json", PROFILE),
+                ("bin/wineserver", ""),
+                ("lib/wine/x86_64-unix/winewayland.so", ""),
+            ];
+            files.extend(names.iter().map(|name| (*name, "")));
+            let archive = package(dir.path(), "wine.zip", &files);
+            store.install(&request(&archive), &mut |_| true)
+        };
+        let half = install(&["linux/FEX", "linux/root/bin/sh"]);
+        assert!(matches!(half, Err(Error::MissingFile(_))), "{half:?}");
+        let whole = [
+            "linux/FEX",
+            "linux/FEXServer",
+            "linux/root/bin/sh",
+            "bin/wine",
+        ];
+        assert!(install(&whole[..3]).is_err());
+        assert_eq!(install(&whole).unwrap().info.kind, Kind::Wine);
     }
 
     #[test]

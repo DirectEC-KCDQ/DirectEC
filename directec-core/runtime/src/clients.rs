@@ -29,10 +29,13 @@ const PROGRAMS: [&str; 11] = [
 ];
 
 const CACHE: &str = "DiskCachePath";
+const CACHE_LIMIT: &str = "DiskCacheMaxFileSize";
+const CLIENT_LIMIT: u64 = 1 << 30;
 
-const FEX: [(&str, &str); 14] = [
+const FEX: [(&str, &str); 15] = [
     ("DiskCache", "1"),
     (CACHE, ""),
+    (CACHE_LIMIT, ""),
     ("EnableCodeCachingWIP", "0"),
     ("HalfBarrierTSOEnabled", "1"),
     ("MaxInst", "5000"),
@@ -95,20 +98,27 @@ impl ClientOptions {
                 }
             }
         }
-        let mut is_same = true;
+        let separate_cache = env.contains_key(&variable(CACHE))
+            && env.contains_key(&variable(CACHE_LIMIT))
+            && env.get("FEX_DISKCACHE").is_none_or(|v| v == "1");
+        let mut is_same = !separate_cache;
         for (name, usual) in FEX {
             let Some(asked) = env.get(&variable(name)) else {
                 continue;
             };
             let safe = match name {
                 CACHE => format!("{}-client/", asked.trim_end_matches('/')),
+                CACHE_LIMIT => {
+                    let asked = asked.parse().unwrap_or(CLIENT_LIMIT);
+                    CLIENT_LIMIT.min(asked).to_string()
+                }
                 _ => stable
                     .fex
                     .get(&variable(name))
                     .map_or(usual, String::as_str)
                     .to_owned(),
             };
-            is_same &= name == CACHE || safe == *asked;
+            is_same &= matches!(name, CACHE | CACHE_LIMIT) || safe == *asked;
             options.fex_game.insert(name, asked.clone());
             options.fex_client.insert(name, safe);
         }
@@ -124,6 +134,28 @@ impl ClientOptions {
             env.insert(FEX_LOCATION.into(), format!("Z:{windows}\\"));
         }
         (options != Self::default()).then_some(options)
+    }
+
+    pub(crate) fn linux_cache(env: &mut Env, home: &Path) -> Option<Self> {
+        let path = env.get(&variable(CACHE))?.clone();
+        let limit = env.get(&variable(CACHE_LIMIT))?.parse::<u64>().ok()?;
+        let mut options = Self::default();
+        options.fex_game.insert(CACHE, path.clone());
+        options.fex_game.insert(CACHE_LIMIT, limit.to_string());
+        options
+            .fex_client
+            .insert(CACHE, format!("{}-client/", path.trim_end_matches('/')));
+        options
+            .fex_client
+            .insert(CACHE_LIMIT, limit.min(CLIENT_LIMIT).to_string());
+        env.remove(&variable(CACHE));
+        env.remove(&variable(CACHE_LIMIT));
+        let home = home.to_string_lossy().replace('\\', "/");
+        env.insert(
+            FEX_LOCATION.into(),
+            format!("{}/{FEX_FOLDER}/", home.trim_end_matches('/')),
+        );
+        Some(options)
     }
 
     pub(crate) fn write(options: Option<&Self>, prefix: &Path) -> io::Result<()> {
@@ -235,6 +267,24 @@ mod tests {
     }
 
     #[test]
+    fn the_client_of_a_store_does_not_take_the_room_of_a_game() {
+        const LIMIT: &str = "FEX_DISKCACHEMAXFILESIZE";
+        let mut env = environment(&[(LIMIT, "17179869184")]);
+        let options = ClientOptions::split(&mut env, Path::new(PLAYER)).unwrap();
+        assert!(!env.contains_key(LIMIT));
+        assert_eq!(options.fex_game["DiskCacheMaxFileSize"], "17179869184");
+        assert_eq!(options.fex_client["DiskCacheMaxFileSize"], "1073741824");
+        let mut env = environment(&[(LIMIT, "1000")]);
+        let options = ClientOptions::split(&mut env, Path::new(PLAYER)).unwrap();
+        assert_eq!(options.fex_client["DiskCacheMaxFileSize"], "1000");
+        let mut env = Tuning::of(TranslationPreset::Stable).fex;
+        env.insert(LIMIT.into(), "17179869184".into());
+        let before = env.clone();
+        assert_eq!(ClientOptions::split(&mut env, Path::new(PLAYER)), None);
+        assert_eq!(env, before);
+    }
+
+    #[test]
     fn box64_reads_its_options_for_the_client() {
         let mut env = Tuning::of(TranslationPreset::Extreme).box64;
         let before = env.clone();
@@ -265,5 +315,45 @@ mod tests {
         let before = env.clone();
         assert_eq!(ClientOptions::split(&mut env, Path::new(PLAYER)), None);
         assert_eq!(env, before);
+    }
+
+    #[test]
+    fn stable_steam_and_game_keep_separate_budgets_on_both_engines() {
+        for linux in [false, true] {
+            for cap in [0_u64, 1 << 29, 16 << 30] {
+                let root = tempfile::tempdir().unwrap();
+                let home = root.path().join(HOME);
+                let mut env = Tuning::of(TranslationPreset::Stable).fex;
+                env.insert("FEX_DISKCACHE".into(), "1".into());
+                env.insert(variable(CACHE), "/c/options-01/".into());
+                env.insert(variable(CACHE_LIMIT), cap.to_string());
+                let options = if linux {
+                    ClientOptions::linux_cache(&mut env, &home)
+                } else {
+                    ClientOptions::split(&mut env, &home)
+                }
+                .unwrap();
+                assert!(!env.contains_key(&variable(CACHE_LIMIT)));
+                assert!(!env.contains_key(&variable(CACHE)));
+                if linux {
+                    let home = home.to_string_lossy().replace('\\', "/");
+                    assert_eq!(
+                        env[FEX_LOCATION],
+                        format!("{}/{FEX_FOLDER}/", home.trim_end_matches('/'))
+                    );
+                }
+                ClientOptions::write(Some(&options), root.path()).unwrap();
+                let config = |name: &str| -> Value {
+                    let bytes = fs::read(home.join(FEX_FOLDER).join(name)).unwrap();
+                    serde_json::from_slice::<Value>(&bytes).unwrap()["Config"].clone()
+                };
+                assert_eq!(config("Config.json")[CACHE_LIMIT], cap.to_string());
+                for program in ["steam.exe", "steamwebhelper.exe"] {
+                    let client = config(&format!("AppConfig/{program}.json"));
+                    assert_eq!(client[CACHE], "/c/options-01-client/");
+                    assert_eq!(client[CACHE_LIMIT], cap.min(CLIENT_LIMIT).to_string());
+                }
+            }
+        }
     }
 }

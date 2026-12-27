@@ -27,15 +27,19 @@ import io.github.spetnaz971.directec.data.EpicAccount
 import io.github.spetnaz971.directec.data.Order
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.SteamAccount
+import io.github.spetnaz971.directec.data.SteamSpeed
 import io.github.spetnaz971.directec.data.Vault
 import io.github.spetnaz971.directec.data.epicCodeOf
 import io.github.spetnaz971.directec.data.epicPlayer
 import io.github.spetnaz971.directec.data.isEndOfEpicSignIn
 import io.github.spetnaz971.directec.data.pastedEpicCode
+import io.github.spetnaz971.directec.data.steamPlayer
 import io.github.spetnaz971.directec.data.weightKey
 import io.github.spetnaz971.directec.session.complete
 import io.github.spetnaz971.directec.ui.pageOf
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +53,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -232,6 +237,198 @@ class StoresTest {
         assertEquals("sign-in-expired", refusal { account.refresh(Language.French) })
         assertEquals(SignIn.Out, account.state.value)
         assertNull(vault().read("steam"))
+    }
+
+    private suspend fun SteamAccount.join(name: String) = coroutineScope {
+        val signIn = async { signIn() }
+        state.filterIsInstance<SignIn.Waiting>().first()
+        backend.signInSteps += """{"session":{"account":"$name","token":"the-secret-of-$name"}}"""
+        signIn.await()
+    }
+
+    private fun known(playing: String, vararg waiting: String) = within {
+        vault().write("steam", """{"account":"$playing","token":"t"}""")
+        vault().write("steam-others", waiting.joinToString(",", "[", "]") { """{"account":"$it","token":"t"}""" })
+    }
+
+    private fun files() = folder.root.walk().filter { it.isFile }.toList()
+
+    @Test
+    fun `several players share the phone, one at a time`() = within {
+        val account = account()
+        account.join("otter")
+        backend.steamGames = """[{"id":1,"name":"Abzu"}]"""
+        account.refresh(Language.French)
+        account.join("badger")
+        assertEquals(SignIn.In("badger") to listOf("otter"), account.state.value to account.others.value)
+        assertEquals(emptyList<SteamGame>(), account.games.value)
+        backend.steamGames = """[{"id":2,"name":"Zelig"}]"""
+        account.refresh(Language.French)
+
+        account.switchTo("otter")
+        assertEquals(SignIn.In("otter") to listOf("badger"), account.state.value to account.others.value)
+        assertEquals(listOf(1), account.games.value.map { it.id })
+        assertEquals("otter", vault().steamPlayer()?.account)
+        account.switchTo("nobody")
+        assertEquals("otter", account.player)
+        val later = account()
+        later.open()
+        assertEquals(SignIn.In("otter") to listOf("badger"), later.state.value to later.others.value)
+        assertEquals(listOf(1), later.games.value.map { it.id })
+        for (file in files()) {
+            assertFalse(file.name, "secret" in file.readText())
+            assertFalse(file.name, "badger" in file.name || "otter" in file.name)
+        }
+
+        later.leave()
+        assertEquals(SignIn.Out to listOf("badger"), later.state.value to later.others.value)
+        later.switchTo("badger")
+        assertEquals(listOf(2), later.games.value.map { it.id })
+        later.leave()
+        assertEquals(emptyList<File>(), files())
+    }
+
+    @Test
+    fun `an account that is not added leaves the one who plays`() = within {
+        known("otter")
+        val account = account()
+        account.open()
+        val signIn = async { account.signIn() }
+        account.state.filterIsInstance<SignIn.Waiting>().first()
+        signIn.cancel()
+        signIn.join()
+        assertEquals(SignIn.In("otter"), account.state.value)
+        assertTrue("steam/sign-in-end" in backend.calls)
+        backend.refusals["steam/sign-in"] = "wrong-password"
+        assertEquals("wrong-password", refusal { account.signIn("badger", "wrong") })
+        assertEquals(SignIn.In("otter") to emptyList<String>(), account.state.value to account.others.value)
+        assertEquals("otter", vault().steamPlayer()?.account)
+    }
+
+    @Test
+    fun `an account that waits is forgotten alone`() = within {
+        known("otter", "badger", "otter", "stoat")
+        val account = account()
+        account.open()
+        assertEquals(listOf("badger", "stoat"), account.others.value)
+        account.forget("badger")
+        account.forget("nobody")
+        assertEquals(SignIn.In("otter") to listOf("stoat"), account.state.value to account.others.value)
+        assertEquals(
+            listOf(JsonPrimitive("badger") to JsonPrimitive(false)),
+            backend.forgotten.map { it["account"] to it["is_playing"] },
+        )
+    }
+
+    @Test
+    fun `what Steam answers after a change of player is for nobody else`() = within {
+        known("otter", "badger")
+        val account = account()
+        account.open()
+        val asked = CountDownLatch(1)
+        val answer = Semaphore(0)
+        backend.owning = {
+            asked.countDown()
+            answer.acquire()
+        }
+        backend.steamGames = """[{"id":1,"name":"Abzu"}]"""
+        val refresh = async(Dispatchers.Default) { account.refresh(Language.French) }
+        withContext(Dispatchers.IO) { asked.await() }
+        account.switchTo("badger")
+        answer.release()
+        refresh.await()
+        assertEquals(emptyList<SteamGame>(), account.games.value)
+
+        backend.owning = {}
+        account.switchTo("otter")
+        backend.refusals["steam/install"] = "sign-in-expired"
+        val order = Order.SteamFiles(SteamGame(7, "Celeste"), account = "badger")
+        assertEquals("sign-in-expired", refusal { account.install(order, Language.French, SteamSpeed.entries.first()) })
+        assertEquals(SignIn.In("otter") to emptyList<String>(), account.state.value to account.others.value)
+    }
+
+    @Test
+    fun `a download goes on with the account that asked for it`() = within {
+        known("otter", "badger")
+        val account = account()
+        for (asker in listOf("badger", "otter", null)) {
+            account.install(Order.SteamFiles(SteamGame(7, "Celeste"), account = asker), Language.French, SteamSpeed.entries.first())
+        }
+        assertEquals(listOf("badger", "otter", "otter"), backend.installers.toList())
+        val gone = Order.SteamFiles(SteamGame(8, "Braid"), account = "someone who left")
+        assertEquals("sign-in-expired", refusal { account.install(gone, Language.French, SteamSpeed.entries.first()) })
+        assertEquals(3, backend.installers.size)
+    }
+
+    private fun memoryName(account: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(account.encodeToByteArray())
+        return "steam-" + digest.take(8).joinToString("") { "%02x".format(it) } + ".json"
+    }
+
+    @Test
+    fun `the games of someone who waits never pass to another account`() = within {
+        known("otter", "badger")
+        val account = account()
+        account.open()
+        backend.steamGames = """[{"id":1,"name":"Abzu"}]"""
+        account.refresh(Language.French)
+        File(folder.root, memoryName("otter")).apply {
+            mkdirs()
+            File(this, "x").writeText("x")
+        }
+        account.switchTo("badger")
+        assertEquals(emptyList<SteamGame>(), account.games.value)
+    }
+
+    @Test
+    fun `a sign in after a stop never shows the games of the account that left`() = within {
+        known("otter")
+        val account = account()
+        account.open()
+        backend.steamGames = """[{"id":1,"name":"Abzu"}]"""
+        account.refresh(Language.French)
+        vault().erase("steam")
+        val later = account()
+        later.open()
+        later.join("badger")
+        assertEquals(emptyList<SteamGame>(), later.games.value)
+    }
+
+    @Test
+    fun `a download never goes on with the account of someone else`() = within {
+        known("otter", "badger")
+        val account = account()
+        account.open()
+        account.forget("badger")
+        val order = Order.SteamFiles(SteamGame(7, "Celeste"), account = "badger")
+        assertEquals("sign-in-expired", refusal { account.install(order, Language.French, SteamSpeed.entries.first()) })
+        assertTrue(backend.installers.isEmpty())
+    }
+
+    @Test
+    fun `a refusal that comes late does not sign out the account signed in again`() = within {
+        known("otter")
+        val account = account()
+        account.open()
+        backend.steamGames = """[{"id":1,"name":"Abzu"}]"""
+        val asked = CountDownLatch(1)
+        val answer = Semaphore(0)
+        backend.owning = {
+            asked.countDown()
+            answer.acquire()
+        }
+        val refresh = async(Dispatchers.Default) { runCatching { account.refresh(Language.French) } }
+        withContext(Dispatchers.IO) { asked.await() }
+        val again = async { account.signIn() }
+        account.state.filterIsInstance<SignIn.Waiting>().first()
+        backend.signInSteps += """{"session":{"account":"otter","token":"new-token"}}"""
+        again.await()
+        backend.refusals["steam/games"] = "sign-in-expired"
+        backend.owning = {}
+        answer.release()
+        refresh.await()
+        assertEquals(SignIn.In("otter"), account.state.value)
+        assertEquals("new-token", vault().steamPlayer()?.token)
     }
 
     private fun epicAccount() = EpicAccount(core, vault(), File(folder.root, "epic.json"))

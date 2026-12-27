@@ -96,6 +96,7 @@ fn wine(id: &str, path: PathBuf) -> Component {
                 lib: "lib".into(),
                 prefix_pack: None,
                 shares_files: true,
+                linux: None,
             }),
             library: None,
             min_api: None,

@@ -32,7 +32,7 @@ fn generated_images_never_slow_a_game_down() {
     assert!(took < Duration::from_millis(1_200), "{took:?}");
     std::thread::sleep(Duration::from_millis(20));
     let made = game.session.run(|server| server.take_made()).len() as u64;
-    assert_eq!(made, 2 * FRAMES - 1);
+    assert_eq!(made, FRAMES);
 
     game.session.run(|server| {
         server.presenter().frames.clear();

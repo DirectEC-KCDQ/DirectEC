@@ -379,6 +379,19 @@ unsafe extern "system" fn create_instance(
         .collect();
     info.enabled_extension_count = forwarded.len() as u32;
     info.pp_enabled_extension_names = forwarded.as_ptr();
+    #[cfg(directec_guest)]
+    let _without = {
+        let callbacks = [
+            vk::StructureType::DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+            vk::StructureType::DEBUG_REPORT_CALLBACK_CREATE_INFO_EXT,
+        ];
+        let without = unsafe { chain::Without::new(info.p_next, &callbacks, is_writable) };
+        let Some(without) = without else {
+            return vk::Result::ERROR_INITIALIZATION_FAILED;
+        };
+        info.p_next = without.head();
+        without
+    };
     let result = unsafe { (driver.create_instance)(&info, allocator, output) };
     if result == vk::Result::SUCCESS {
         let (handle, raw) = unsafe {

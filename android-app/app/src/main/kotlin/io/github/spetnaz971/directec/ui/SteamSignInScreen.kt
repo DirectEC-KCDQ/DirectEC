@@ -97,7 +97,7 @@ private fun ByApplication(model: AppModel, state: SignIn, side: Dp, modifier: Mo
         Box(Modifier.size(side), Alignment.Center) {
             when {
                 address != null -> QrCode(waiting.code, Modifier.fillMaxSize())
-                state is SignIn.Out -> ActionButton(tr("Nouveau code"), { model.signInToSteam() })
+                state is SignIn.Out || state is SignIn.In -> ActionButton(tr("Nouveau code"), { model.signInToSteam() })
                 else -> ProgressLine(null)
             }
         }

@@ -1542,6 +1542,33 @@ class ScreensTest {
 
     @Test
     @Config(qualifiers = PORTRAIT)
+    fun `a second account of Steam is added, then the first one plays again`() {
+        val core = FakeCore.ready()
+        val model = show(core, Theme.Night)
+        fun join(name: String, button: String) {
+            core.signInSteps += """{"session":{"account":"$name","token":"t"}}"""
+            scrollTo(button)
+            click(button)
+            waitUntil { model.steamAccount.state.value == SignIn.In(name) }
+        }
+        model.open(Screen.Main(Tab.Stores))
+        waitFor("Ton compte Steam")
+        join("otter", "Se connecter")
+        join("badger", "Ajouter un compte")
+        scrollTo("Autres comptes")
+        waitFor("otter")
+        scrollTo("Utiliser")
+        picture("steam-accounts-night")
+        click("Utiliser")
+        waitUntil { model.steamAccount.state.value == SignIn.In("otter") && model.steamAccount.others.value == listOf("badger") }
+        scrollTo("Retirer")
+        click("Retirer")
+        waitUntil { model.steamAccount.others.value.isEmpty() }
+        assertEquals(SignIn.In("otter"), model.steamAccount.state.value)
+    }
+
+    @Test
+    @Config(qualifiers = PORTRAIT)
     fun `Steam is offered, then shows its games`() {
         val core = FakeCore.ready()
         val model = show(core, Theme.Night)

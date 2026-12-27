@@ -28,6 +28,18 @@ pub struct WineLayout {
     pub prefix_pack: Option<String>,
     #[serde(default)]
     pub shares_files: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux: Option<String>,
+}
+
+impl WineLayout {
+    pub fn unix(&self) -> String {
+        let processor = match self.linux {
+            Some(_) => "x86_64",
+            None => "aarch64",
+        };
+        format!("{}/wine/{processor}-unix", self.lib)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +85,7 @@ struct WcpWine {
     prefix_pack: Option<String>,
     #[serde(default)]
     shares_files: bool,
+    linux_path: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -143,6 +156,7 @@ impl PackageInfo {
                     lib: relative(&w.lib_path)?,
                     prefix_pack: w.prefix_pack.as_deref().map(relative).transpose()?,
                     shares_files: w.shares_files,
+                    linux: w.linux_path.as_deref().map(relative).transpose()?,
                 })
             })
             .transpose()?;
@@ -220,6 +234,22 @@ mod tests {
                 "wine":{"binPath":"bin","libPath":"lib","sharesFiles":true}}"#,
         );
         assert!(info.unwrap().wine.unwrap().shares_files);
+    }
+
+    #[test]
+    fn a_wine_may_bring_its_own_linux() {
+        let read = |more: &str| {
+            let profile = format!(
+                r#"{{"type":"Wine","versionName":"11",
+                "wine":{{"binPath":"bin","libPath":"lib"{more}}}}}"#
+            );
+            PackageInfo::from_wcp_profile(&profile).map(|info| info.wine.unwrap())
+        };
+        assert_eq!(read("").unwrap().unix(), "lib/wine/aarch64-unix");
+        let second = read(r#","linuxPath":"linux/""#).unwrap();
+        assert_eq!(second.linux.as_deref(), Some("linux"));
+        assert_eq!(second.unix(), "lib/wine/x86_64-unix");
+        assert!(read(r#","linuxPath":"../linux""#).is_err());
     }
 
     #[test]

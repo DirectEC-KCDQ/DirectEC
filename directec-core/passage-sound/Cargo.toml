@@ -1,0 +1,18 @@
+[package]
+name = "directec-passage-sound"
+description = "libasound for a program for x86-64 that FEX translates, on top of the one of the phone"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.89"
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+name = "directec_passage_sound"
+crate-type = ["cdylib"]
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+directec-passage = { path = "../passage" }
+
+[lints]
+workspace = true

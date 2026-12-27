@@ -69,6 +69,14 @@ struct Account {
 #[derive(Deserialize)]
 struct Name {
     account: String,
+    #[serde(default)]
+    token: Option<String>,
+    #[serde(default = "yes")]
+    is_playing: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -269,7 +277,16 @@ fn hand_over(core: &Core, account: &Account) -> Result<Value, Failure> {
 }
 
 fn forget(core: &Core, name: &Name) -> Result<Value, Failure> {
-    big_picture::forget(core)?;
+    match &name.token {
+        Some(token) => {
+            let session = Session {
+                account: name.account.clone(),
+                token: token.clone(),
+            };
+            big_picture::forget_one(core, &session, name.is_playing)?;
+        }
+        None => big_picture::forget(core)?,
+    }
     let prefix = core.steam_prefix();
     if prefix.exists() {
         handover::forget(&prefix.join(LOCAL), &name.account)?;

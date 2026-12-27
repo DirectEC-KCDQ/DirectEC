@@ -7,6 +7,7 @@ use crate::environment::{self, Env};
 use crate::identity::Identity;
 use crate::layout::Layout;
 use crate::prefix::HOME;
+use crate::second;
 use crate::translation_cache::TranslationCache;
 use directec_auto_profiler::{
     Dlss, GpuFamily, PowerMode, Settings, TranslationPreset, Translator, Tristate,
@@ -399,21 +400,34 @@ pub fn plan(
         }
     }
 
+    let linux = second::linux_of(&stack.wine);
     let fex = stack.fex.as_ref().filter(|_| !(box32 && box64));
     let code_cache = CodeCache::choose(fex, &translated.join("code"), &mut env);
-    let version = fex.map(|fex| fex.id.as_str());
+    let version = fex.or(linux.as_ref().map(|_| &stack.wine));
+    let version = version.map(|package| package.id.as_str());
     let translation_cache = TranslationCache::choose(version, &translated.join("fex"), &mut env);
     if *target == Target::CodeCompiler {
         CodeCache::quieten(&mut env);
     }
     let client_options = match target {
-        Target::Steam { .. } | Target::SteamAgent | Target::SteamExit => {
+        Target::Steam { .. } | Target::SteamAgent | Target::SteamExit
+            if linux.is_some() && translation_cache.is_some() =>
+        {
+            ClientOptions::linux_cache(&mut env, &prefix.join(HOME))
+        }
+        Target::Steam { .. } | Target::SteamAgent | Target::SteamExit if linux.is_none() => {
             ClientOptions::split(&mut env, &prefix.join(HOME))
         }
         _ => None,
     };
 
-    let mut arguments = vec![text(&wine_unix.join("wine"))];
+    let mut arguments = match &linux {
+        Some(linux) => {
+            second::offer_anti_cheats(&layout.anti_cheats(), &mut env);
+            second::settle(&stack.wine, linux, &mut env)
+        }
+        None => vec![text(&wine_unix.join("wine"))],
+    };
     let working_directory = target_arguments(target, settings, prefix, &mut arguments);
     LaunchPlan {
         program: LINKER.into(),
@@ -660,6 +674,47 @@ mod tests {
     }
 
     #[test]
+    fn the_second_engine_is_translated_whole_in_its_own_linux() {
+        let mut stack = stack();
+        stack.wine = crate::select::tests::second_wine("11-x64");
+        (stack.fex, stack.wowbox64, stack.dxvk, stack.vkd3d) = (None, None, None, None);
+        let layout = Layout::new("/data/f", "/data/lib");
+        let start = |target: &Target| {
+            let settings = Settings::default();
+            plan(&layout, &stack, &settings, Path::new("/p"), "abc", target)
+        };
+        let plan = start(&dmc4());
+        assert_eq!(plan.program, Path::new("/system/bin/linker64"));
+        assert_eq!(
+            plan.arguments,
+            [
+                "/data/c/wine/11-x64/linux/FEX",
+                "/data/c/wine/11-x64/bin/wine",
+                "G:\\DevilMayCry4SpecialEdition.exe",
+            ]
+        );
+        let env = &plan.environment;
+        assert_eq!(env["FEX_ROOTFS"], "/data/c/wine/11-x64/linux/root");
+        assert_eq!(env["WINESERVER"], "/data/c/wine/11-x64/bin/wineserver");
+        assert!(env["DIRECTEC_ICD"].ends_with("turnip/libvulkan_freedreno.so"));
+        for name in ["LD_LIBRARY_PATH", "LD_PRELOAD", "XKB_CONFIG_ROOT"] {
+            assert!(!env.contains_key(name), "{name}");
+        }
+        assert!(!env["WINEDLLOVERRIDES"].contains("d3d11"));
+        assert!(plan.translation_cache.is_some());
+        let client = Target::Steam {
+            big_picture: false,
+            app_id: None,
+            page: None,
+            safe_mode: None,
+        };
+        let store = start(&client);
+        assert!(store.client_options.is_some());
+        assert!(store.environment["FEX_APP_CONFIG_LOCATION"].ends_with("/.fex-emu/"));
+        assert!(!store.environment.contains_key("FEX_DISKCACHEMAXFILESIZE"));
+    }
+
+    #[test]
     fn wine_finds_the_opengl_of_directec() {
         let mut stack = stack();
         let layout = Layout::new("/data/f", "/data/lib");
@@ -884,8 +939,13 @@ mod tests {
         };
         let mut settings = Settings::default();
         let plan = launch(&settings, &steam);
-        assert_eq!(plan.client_options, None);
-        assert_eq!(plan.environment["FEX_TSOENABLED"], "1");
+        assert_eq!(
+            plan.client_options.is_some(),
+            plan.translation_cache.is_some()
+        );
+        if plan.client_options.is_none() {
+            assert_eq!(plan.environment["FEX_TSOENABLED"], "1");
+        }
 
         settings.translation_preset = TranslationPreset::Extreme;
         let plan = launch(&settings, &steam);

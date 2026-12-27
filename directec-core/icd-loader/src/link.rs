@@ -12,6 +12,8 @@ use directec_buffer_protocol::client::{
 };
 use directec_buffer_protocol::{join_time, split_time};
 use directec_cores::nano::{Image, Nano};
+use directec_cores::pico::RenderAhead;
+use directec_cores::Power;
 use directec_frame_pacer::{Nanos, Pacer, PacerConfig, PresentPlan};
 use directec_npu::FLOWS;
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
@@ -124,6 +126,21 @@ fn time_for(refresh_period: Nanos, target_fps: Option<f64>, images: u32) -> Nano
     limit.max(shown)
 }
 
+fn is_unlimited(power: Power, follows_screen: bool, limit: u32) -> bool {
+    power == Power::Performance && !follows_screen && limit == 0
+}
+
+fn backlogged(queue: &VecDeque<Arc<OwnedFd>>) -> bool {
+    if queue.len() != MOST_UNDRAWN {
+        return false;
+    }
+    let mut fds = [
+        PollFd::new(&queue[0], PollFlags::IN),
+        PollFd::new(&queue[1], PollFlags::IN),
+    ];
+    matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
+}
+
 struct Timeline {
     pacer: Pacer,
     planned: VecDeque<(u32, u64)>,
@@ -133,9 +150,11 @@ struct Timeline {
     choice: Choice,
     limit: u32,
     nano: Nano,
+    power: Power,
     is_free: bool,
     turn: Option<Nanos>,
     undrawn: VecDeque<Arc<OwnedFd>>,
+    pico: RenderAhead,
 }
 
 impl Timeline {
@@ -154,10 +173,16 @@ impl Timeline {
     }
 
     fn made(&mut self, time: Nanos, follows_screen: bool, choice: Choice) -> Option<Image> {
+        if self.pacer.queued() >= 256 || self.planned.len() >= 256 {
+            self.pacer.on_surface_lost();
+            self.planned.clear();
+        }
         let config = self.pacer.config();
         let images = if follows_screen { choice.images } else { 1 };
         let target = time_for(config.refresh_period, share_of(self.limit, choice), images);
         calls::report();
+        let is_unlimited = is_unlimited(self.power, follows_screen, self.limit);
+        self.nano.set_unlimited(is_unlimited.then_some(target));
         self.nano.made(time, target)
     }
 
@@ -197,6 +222,7 @@ pub struct Link {
     queue: QueueHandle<Events>,
     surface: WlSurface,
     manager: DirectecBufferManagerV1,
+    output: wl_output::WlOutput,
     sync: DirectecSurfaceSyncV1,
     common: Arc<Common>,
     stop: Arc<OwnedFd>,
@@ -219,13 +245,22 @@ impl Link {
         let (globals, mut queue) =
             registry_queue_init::<Events>(&connection).map_err(|error| error.to_string())?;
         let handle = queue.handle();
+        let stop = Arc::new(eventfd(0, EventfdFlags::CLOEXEC).map_err(|error| error.to_string())?);
         let manager: DirectecBufferManagerV1 = globals
-            .bind(&handle, 5..=5, ())
+            .bind(&handle, 5..=7, ())
             .map_err(|error| format!("not running under DirectEC: {error}"))?;
-        let _output: wl_output::WlOutput = globals
-            .bind(&handle, 1..=1, ())
-            .map_err(|error| error.to_string())?;
-        let choice = Choice::from(|name| std::env::var(name).ok());
+        let output: wl_output::WlOutput = match globals.bind(&handle, 3..=3, ()) {
+            Ok(output) => output,
+            Err(error) => {
+                manager.destroy();
+                let _ = connection.flush();
+                return Err(error.to_string());
+            }
+        };
+        let mut choice = Choice::from(|name| std::env::var(name).ok());
+        if manager.version() < 6 {
+            choice.images = 1;
+        }
         let limit = limit_from(std::env::var("DIRECTEC_FPS_CAP").ok().as_deref());
         let common = Arc::new(Common {
             timeline: Mutex::new(Timeline {
@@ -240,9 +275,11 @@ impl Link {
                 choice,
                 limit,
                 nano: Nano::new(block_signals),
+                power: Power::from_environment(),
                 is_free: false,
                 turn: None,
                 undrawn: VecDeque::new(),
+                pico: RenderAhead::default(),
             }),
             changed: Condvar::new(),
         });
@@ -250,29 +287,29 @@ impl Link {
             common: common.clone(),
         };
         let sync = manager.get_surface_sync(&surface, &handle, ());
-        queue
-            .roundtrip(&mut events)
-            .map_err(|error| error.to_string())?;
-        let stop = eventfd(0, EventfdFlags::CLOEXEC).map_err(|error| error.to_string())?;
-        let stop = Arc::new(stop);
-        let thread = std::thread::Builder::new()
-            .name("directec-present".into())
-            .spawn({
-                let stop = stop.clone();
-                move || run(queue, events, &stop)
-            })
-            .map_err(|error| error.to_string())?;
-        Ok(Self {
+        let mut link = Self {
             connection,
             queue: handle,
             surface,
             manager,
+            output,
             sync,
             common,
             stop,
-            thread: Some(thread),
+            thread: None,
             waits: waits_for_screen(std::env::var("MESA_VK_WSI_PRESENT_MODE").ok().as_deref()),
-        })
+        };
+        queue
+            .roundtrip(&mut events)
+            .map_err(|error| error.to_string())?;
+        let stop = Arc::clone(&link.stop);
+        link.thread = Some(
+            std::thread::Builder::new()
+                .name("directec-present".into())
+                .spawn(move || run(queue, events, &stop))
+                .map_err(|error| error.to_string())?,
+        );
+        Ok(link)
     }
 
     pub fn create_buffer(
@@ -327,13 +364,43 @@ impl Link {
         frame: Submission<'_>,
         when: When,
     ) -> Result<(), WaylandError> {
+        let mut drain = None;
         let undrawn = match when {
-            When::Planned(_) => None,
-            _ => timeline.pass(now(), frame.rendered.as_ref()),
+            When::Planned(_) => {
+                timeline.pico.reset();
+                None
+            }
+            _ => {
+                if timeline.pico.enabled() {
+                    let period = timeline.pacer.config().refresh_period;
+                    let pending = frame.rendered.is_some() && backlogged(&timeline.undrawn);
+                    let ns = timeline.pico.budget(pending, period);
+                    if ns > 0 {
+                        drain = timeline.undrawn.back().cloned().map(|fd| (fd, ns));
+                    }
+                }
+                timeline.pass(now(), frame.rendered.as_ref())
+            }
         };
-        self.commit(timeline, frame, when)?;
+        self.commit(timeline, frame, when, false)?;
+        let start = now();
+        let mut waited = false;
         if let Some(undrawn) = undrawn {
             let _ = poll(&mut [PollFd::new(&undrawn, PollFlags::IN)], Some(&HANG));
+            waited = true;
+        }
+        if let Some((previous, ns)) = drain {
+            let left = ns - now().saturating_sub(start).max(0);
+            if left > 0 {
+                let timeout = Timespec {
+                    tv_sec: 0,
+                    tv_nsec: left as _,
+                };
+                let _ = poll(&mut [PollFd::new(&previous, PollFlags::IN)], Some(&timeout));
+                waited = true;
+            }
+        }
+        if waited {
             self.resume();
         }
         self.wait_for_turn();
@@ -362,7 +429,7 @@ impl Link {
     }
 
     pub fn present_at(&self, frame: Submission<'_>, when: When) -> Result<(), WaylandError> {
-        self.commit(self.common.timeline(), frame, when)
+        self.commit(self.common.timeline(), frame, when, true)
     }
 
     fn commit(
@@ -370,7 +437,11 @@ impl Link {
         mut timeline: MutexGuard<'_, Timeline>,
         frame: Submission<'_>,
         when: When,
+        generated: bool,
     ) -> Result<(), WaylandError> {
+        if generated {
+            self.sync.set_generated();
+        }
         timeline.commits = timeline.commits.wrapping_add(1);
         let commit = timeline.commits;
         timeline.presented.expect(commit, frame.present_id);
@@ -450,6 +521,7 @@ impl Link {
 impl Drop for Link {
     fn drop(&mut self) {
         self.sync.destroy();
+        self.output.release();
         self.manager.destroy();
         let _ = self.connection.flush();
         let _ = rustix::io::write(&self.stop, &1u64.to_ne_bytes());
@@ -501,7 +573,7 @@ struct Events {
 impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
     fn event(
         events: &mut Self,
-        _: &DirectecSurfaceSyncV1,
+        sync: &DirectecSurfaceSyncV1,
         event: directec_surface_sync_v1::Event,
         (): &(),
         _: &Connection,
@@ -536,6 +608,9 @@ impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
                 drop(timeline);
                 events.common.changed.notify_all();
             }
+            directec_surface_sync_v1::Event::PicoPacing { enabled } => {
+                events.common.timeline().pico.enable(enabled == 1);
+            }
             directec_surface_sync_v1::Event::FrameRate { limit, refresh } => {
                 let mut timeline = events.common.timeline();
                 timeline.limit = limit;
@@ -547,6 +622,7 @@ impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
             }
             directec_surface_sync_v1::Event::Finishing { images, flow } => {
                 let mut timeline = events.common.timeline();
+                let images = if sync.version() >= 6 { images } else { 1 };
                 let former = std::mem::replace(&mut timeline.choice, Choice::new(images, flow));
                 if former.images != timeline.choice.images {
                     timeline.reconfigure(|_| ());
@@ -615,7 +691,24 @@ wayland_client::delegate_noop!(Events: DirectecBufferManagerV1);
 
 #[cfg(test)]
 mod tests {
-    use super::{share_of, time_for, waits_for_screen, Choice, FREE_PACE};
+    use super::{is_unlimited, share_of, time_for, waits_for_screen, Choice, Power, FREE_PACE};
+
+    #[test]
+    fn portable_pacing_requires_two_unfinished_fences() {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+        use std::sync::Arc;
+        let (first, mut signal) = UnixStream::pair().unwrap();
+        let (second, _keep_open) = UnixStream::pair().unwrap();
+        let mut queue = std::collections::VecDeque::new();
+        assert!(!super::backlogged(&queue));
+        queue.push_back(Arc::new(first.into()));
+        assert!(!super::backlogged(&queue));
+        queue.push_back(Arc::new(second.into()));
+        assert!(super::backlogged(&queue));
+        signal.write_all(&[1]).unwrap();
+        assert!(!super::backlogged(&queue));
+    }
 
     #[test]
     fn a_game_only_draws_its_share_of_the_limit() {
@@ -641,6 +734,15 @@ mod tests {
         ] {
             assert_eq!(waits_for_screen(mode), waits, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn only_a_game_without_any_limit_keeps_its_speed() {
+        assert!(is_unlimited(Power::Performance, false, 0));
+        assert!(!is_unlimited(Power::Performance, true, 0));
+        assert!(!is_unlimited(Power::Performance, false, 60));
+        assert!(!is_unlimited(Power::Balanced, false, 0));
+        assert!(!is_unlimited(Power::Battery, false, 0));
     }
 
     #[test]

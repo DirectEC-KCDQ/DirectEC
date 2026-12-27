@@ -55,6 +55,7 @@ sealed interface Order {
         val game: SteamGame,
         val isRepair: Boolean = false,
         val disk: String? = null,
+        val account: String? = null,
     ) : Order {
         override val key get() = steamKey(game.id)
         override val name get() = game.name

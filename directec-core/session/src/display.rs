@@ -7,7 +7,7 @@ use crate::stats::{FrameTimes, Smoothness};
 use directec_compositor::input::InputEvent;
 use directec_compositor::scene::{Fit, SurfaceId};
 use directec_compositor::server::{Finishing, FrameRate, Monitor, PointerState, Server};
-use directec_cores::pico::{Pico, Stage, Wishes};
+use directec_cores::pico::{display_vote, Pico, Stage, Wishes};
 use directec_flux::{tell, Series};
 use directec_presenter::{signal_time, Event, SurfacePresenter, Window};
 use rustix::event::{eventfd, poll, EventfdFlags, PollFd, PollFlags, Timespec};
@@ -196,10 +196,13 @@ impl Drop for Display {
     }
 }
 
+const MAX_AWAITED: usize = 256;
+
 struct Awaited {
     fence: OwnedFd,
     surface: SurfaceId,
     commit: u32,
+    count_on_present: bool,
     latch_time: u64,
 }
 
@@ -218,6 +221,7 @@ struct Loop {
     pointer: PointerState,
     listeners: Listeners,
     pico: Pico,
+    pico_rate: FrameRate,
     stage: Stage,
     has_menu: bool,
     is_detached: bool,
@@ -237,7 +241,10 @@ impl Loop {
     ) -> io::Result<Self> {
         let looper = Looper::new().ok_or_else(|| io::Error::other("no looper"))?;
         let monitor = config.monitor;
-        let pico = Pico::start(config.wishes);
+        let notify = Arc::clone(&wake);
+        let pico = Pico::start_with_wake(config.wishes, move || {
+            let _ = rustix::io::write(&notify, &1u64.to_ne_bytes());
+        });
         let presenter = SurfacePresenter::new(window, size, (monitor.width, monitor.height))?;
         let mut server = Server::new(config.socket, monitor, &config.keyboard_layout, presenter)?;
         server.set_exclusive(config.is_exclusive);
@@ -255,6 +262,10 @@ impl Loop {
             pointer: PointerState::default(),
             listeners,
             pico,
+            pico_rate: FrameRate {
+                limit: 0,
+                refresh: u32::try_from(monitor.refresh).unwrap_or_default(),
+            },
             stage: Stage::Loading,
             has_menu: false,
             is_detached: false,
@@ -288,6 +299,10 @@ impl Loop {
                 (_, _, true) => Stage::Playing,
                 _ => Stage::Loading,
             });
+            let active = self.stage == Stage::Playing && self.pico.portable_active();
+            self.server.set_pico_pacing(active);
+            let vote = display_vote(active, self.pico_rate.refresh, self.pico_rate.limit);
+            self.server.presenter().pico_rate(vote);
             let pointer = self.server.pointer();
             if pointer != self.pointer {
                 self.pointer = pointer;
@@ -338,7 +353,13 @@ impl Loop {
             Command::Text(text) => self.server.commit_text(&text),
             Command::Clipboard(text) => self.server.set_clipboard(&text),
             Command::ReleaseKeys(time) => self.server.release_keys(time),
-            Command::LimitFrameRate(rate) => self.server.limit_frame_rate(rate),
+            Command::LimitFrameRate(rate) => {
+                self.pico_rate.limit = rate.limit;
+                if rate.refresh != 0 {
+                    self.pico_rate.refresh = rate.refresh;
+                }
+                self.server.limit_frame_rate(rate);
+            }
             Command::FinishImages(finishing) => self.server.finish_images(finishing),
             Command::ShowMenu(is_shown) => self.has_menu = is_shown,
             Command::LetOneWindowIn => self.server.let_one_window_in(),
@@ -354,42 +375,70 @@ impl Loop {
                 Event::Presented {
                     surface,
                     commit,
+                    count_on_present,
                     fence: Some(fence),
                     latch_time,
                 } => {
+                    if self.awaited.len() >= MAX_AWAITED {
+                        self.collect_presented();
+                        if self.awaited.len() >= MAX_AWAITED {
+                            let stale = self.awaited.remove(0);
+                            self.looper.remove(stale.fence.as_fd());
+                            tell!("presentation_backlog", discarded = stale.commit);
+                        }
+                    }
                     self.looper.add(fence.as_fd())?;
                     self.awaited.push(Awaited {
                         fence,
                         surface,
                         commit,
+                        count_on_present,
                         latch_time,
                     });
                 }
                 Event::Presented {
                     surface,
                     commit,
+                    count_on_present,
                     fence: None,
                     latch_time,
-                } => self.presented(surface, commit, latch_time),
+                } => self.presented(surface, commit, latch_time, count_on_present),
             }
         }
-        let mut index = 0;
-        while let Some(awaited) = self.awaited.get(index) {
-            let mut fds = [PollFd::new(&awaited.fence, PollFlags::IN)];
-            if matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0)) {
-                index += 1;
-                continue;
-            }
-            let awaited = self.awaited.remove(index);
-            self.looper.remove(awaited.fence.as_fd());
-            let time = signal_time(awaited.fence.as_fd()).unwrap_or(awaited.latch_time);
-            self.presented(awaited.surface, awaited.commit, time);
-        }
+        self.collect_presented();
         Ok(())
     }
 
-    fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64) {
-        if !self.server.is_free(surface) {
+    fn collect_presented(&mut self) {
+        let mut index = 0;
+        while let Some(awaited) = self.awaited.get(index) {
+            let mut fds = [PollFd::new(&awaited.fence, PollFlags::IN)];
+            let ready = match poll(&mut fds, Some(&Timespec::default())) {
+                Ok(0) | Err(rustix::io::Errno::INTR) => {
+                    index += 1;
+                    continue;
+                }
+                Ok(_) => fds[0].revents() == PollFlags::IN,
+                Err(_) => false,
+            };
+            let awaited = self.awaited.remove(index);
+            self.looper.remove(awaited.fence.as_fd());
+            if !ready {
+                tell!("presentation_fence_failed", commit = awaited.commit);
+                continue;
+            }
+            let time = signal_time(awaited.fence.as_fd()).unwrap_or(awaited.latch_time);
+            self.presented(
+                awaited.surface,
+                awaited.commit,
+                time,
+                awaited.count_on_present,
+            );
+        }
+    }
+
+    fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64, count_on_present: bool) {
+        if count_on_present {
             self.count(surface, time);
         }
         self.server.presented(surface, commit, time);
@@ -405,5 +454,17 @@ impl Loop {
         if is_late {
             self.pico.late();
         }
+    }
+}
+
+impl Drop for Loop {
+    fn drop(&mut self) {
+        for awaited in self.awaited.drain(..) {
+            self.looper.remove(awaited.fence.as_fd());
+        }
+        self.looper.remove(self.wake.as_ref().as_fd());
+        self.looper.remove(self.server.listening_fd());
+        self.looper.remove(self.server.clients_fd());
+        self.looper.remove(self.server.presenter().events_fd());
     }
 }

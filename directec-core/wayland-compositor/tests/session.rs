@@ -215,6 +215,7 @@ record! {
             ..
         } => Some(format!("presented {commit} at {seconds_low}.{nanoseconds:09}")),
         directec_surface_sync_v1::Event::FrameRate { limit, refresh } => Some(format!("limit {limit} at {refresh}")),
+        directec_surface_sync_v1::Event::PicoPacing { enabled } => Some(format!("pico {enabled}")),
         directec_surface_sync_v1::Event::Finishing { images, flow } => Some(format!("finishing {images}, flow {flow}")),
         _ => None,
     };
@@ -519,6 +520,8 @@ fn synchronised_subsurfaces_wait_for_their_parent() {
         .get_subsurface(&child, &parent, &handle, ());
     subsurface.set_position(30, 40);
     session.show(&child, 100, 100, [9; 4]);
+    child.damage(0, 0, 10, 10);
+    child.commit();
     session.pump();
     assert_eq!(session.recorder().layers.len(), 1);
     parent.commit();
@@ -1534,4 +1537,61 @@ fn texts_are_copied_between_windows_and_android() {
 
     picture.destroy();
     assert_eq!(session.log(), ["nothing"]);
+}
+
+#[test]
+fn interpolated_buffers_do_not_contribute_to_either_game_counter() {
+    let mut session = Session::new();
+    let (surface, _toplevel) = session.window(1920, 1080);
+    let handle = session.queue.handle();
+    let buffers: directec_buffer_manager_v1::DirectecBufferManagerV1 =
+        session.globals.bind(&handle, 6..=6, ()).unwrap();
+    let sync = buffers.get_surface_sync(&surface, &handle, ());
+    session.log();
+    for image in 1..=4 {
+        let buffer = session.hardware_image(image);
+        if image == 1 || image == 3 {
+            sync.set_generated();
+        }
+        if image >= 3 {
+            sync.set_target_time(0, 10 + u32::from(image), 0);
+        }
+        surface.attach(Some(&buffer), 0, 0);
+        surface.commit();
+        session.log();
+        assert_eq!(session.server.take_made().len(), usize::from(image == 2));
+        if image >= 3 {
+            let frames = std::mem::take(&mut session.recorder().frames);
+            assert!(frames
+                .iter()
+                .any(|f| *f.image == image && f.count_on_present == (image == 4)));
+        }
+    }
+}
+
+#[test]
+fn portable_pacing_is_versioned_and_replayed_to_new_windows() {
+    for version in [6, 7] {
+        let mut session = Session::new();
+        let (surface, _toplevel) = session.window(1920, 1080);
+        let handle = session.queue.handle();
+        session.server.set_pico_pacing(true);
+        let buffers: directec_buffer_manager_v1::DirectecBufferManagerV1 = session
+            .globals
+            .bind(&handle, version..=version, ())
+            .unwrap();
+        let _sync = buffers.get_surface_sync(&surface, &handle, ());
+        let votes = |s: &mut Session| {
+            s.log()
+                .into_iter()
+                .filter(|v| v.starts_with("pico "))
+                .collect::<Vec<_>>()
+        };
+        let count = usize::from(version == 7);
+        assert_eq!(votes(&mut session), vec!["pico 1"; count]);
+        session.server.set_pico_pacing(true);
+        assert!(votes(&mut session).is_empty());
+        session.server.set_pico_pacing(false);
+        assert_eq!(votes(&mut session), vec!["pico 0"; count]);
+    }
 }

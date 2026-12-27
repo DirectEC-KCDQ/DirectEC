@@ -64,10 +64,27 @@ pub struct Presented {
 }
 
 impl Presented {
+    const HISTORY: usize = 256;
+
     pub fn expect(&mut self, commit: u32, id: u64) {
-        if id != 0 {
-            self.waiting.push_back((commit, id));
+        while self
+            .waiting
+            .front()
+            .is_some_and(|&(old, _)| commit.wrapping_sub(old) > u32::MAX / 2)
+        {
+            self.waiting.pop_front();
         }
+        if id == 0 {
+            return;
+        }
+        if self.waiting.len() == Self::HISTORY {
+            if let Some((_, folded)) = self.waiting.remove(1) {
+                if let Some((_, next)) = self.waiting.get_mut(1) {
+                    *next = (*next).max(folded);
+                }
+            }
+        }
+        self.waiting.push_back((commit, id));
     }
 
     pub fn report(&mut self, commit: u32) {
@@ -136,6 +153,64 @@ mod tests {
         assert!(!presented.has_shown(12));
         presented.report(4);
         assert!(presented.has_shown(12));
+    }
+
+    #[test]
+    fn a_hidden_surface_never_acknowledges_an_unseen_frame() {
+        let mut presented = Presented::default();
+        for commit in 1..=10_000_u32 {
+            presented.expect(commit, u64::from(commit));
+        }
+        assert_eq!(presented.waiting.len(), Presented::HISTORY);
+        assert!(!presented.has_shown(1));
+        presented.report(1);
+        assert!(presented.has_shown(1));
+        assert!(!presented.has_shown(2));
+        assert!(!presented.has_shown(10_000));
+        presented.report(9_999);
+        assert!(presented.has_shown(9_999));
+        assert!(!presented.has_shown(10_000));
+        presented.report(10_000);
+        assert!(presented.waiting.is_empty());
+    }
+
+    #[test]
+    fn an_ambiguous_old_commit_cannot_block_new_reports() {
+        let mut presented = Presented::default();
+        presented.expect(1, 10);
+        presented.expect(0x8000_0001, 0);
+        assert!(!presented.has_shown(10));
+        presented.expect(0x8000_0002, 20);
+        presented.report(0x8000_0002);
+        assert!(presented.has_shown(20));
+    }
+
+    #[test]
+    fn fences_are_dropped_exactly_once_even_on_duplicate_or_invalid_release() {
+        use std::cell::Cell;
+        struct Fence<'a>(&'a Cell<usize>);
+        impl Drop for Fence<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+        let closed = Cell::new(0);
+        let mut images = Images::new(1);
+        let (index, initial) = images.acquire().unwrap();
+        assert!(initial.is_none());
+        assert!(images.present(index));
+        images.release(index, Some(Fence(&closed)));
+        images.release(index, Some(Fence(&closed)));
+        images.release(usize::MAX, Some(Fence(&closed)));
+        assert_eq!(closed.get(), 2);
+        let (_, transferred) = images.acquire().unwrap();
+        assert!(images.acquire().is_none());
+        assert!(images.present(index));
+        images.release(index, Some(Fence(&closed)));
+        drop(images);
+        assert_eq!(closed.get(), 3);
+        drop(transferred);
+        assert_eq!(closed.get(), 4);
     }
 
     #[test]

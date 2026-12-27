@@ -34,7 +34,16 @@ pub const REQUIRED: [&CStr; 4] = [
     c"VK_KHR_external_semaphore_fd",
 ];
 
+#[cfg(not(directec_guest))]
 const HIDDEN: [&CStr; 1] = [c"VK_ANDROID_native_buffer"];
+
+#[cfg(directec_guest)]
+const HIDDEN: [&CStr; 4] = [
+    c"VK_ANDROID_native_buffer",
+    c"VK_EXT_debug_report",
+    c"VK_EXT_debug_utils",
+    c"VK_EXT_device_memory_report",
+];
 
 fn name(properties: &vk::ExtensionProperties) -> &CStr {
     properties.extension_name_as_c_str().unwrap_or_default()

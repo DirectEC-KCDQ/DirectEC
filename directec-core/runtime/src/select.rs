@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use crate::plan::Stack;
+use crate::second;
 use directec_auto_profiler::{Dlss, GpuFamily, Settings};
 use directec_components::{modules, Component, Kind, Module};
 use std::cmp::Ordering;
@@ -105,7 +106,7 @@ impl Stack {
         };
         let choose = |kind, id: &str| {
             if id.is_empty() {
-                return Ok(default(kind, &|_| true));
+                return Ok(default(kind, &|found| second::linux_of(found).is_none()));
             }
             let chosen = of_kind(kind).find(|component| component.id == id);
             chosen.cloned().map(Some).ok_or_else(|| Missing {
@@ -118,26 +119,32 @@ impl Stack {
             "" => default(Kind::GpuDriver, &|driver| suits(driver, gpu)),
             id => choose(Kind::GpuDriver, id)?,
         };
+        let wine = choose(Kind::Wine, &settings.wine)?.ok_or(Missing {
+            kind: Kind::Wine,
+            id: String::new(),
+        })?;
+        let is_first = second::linux_of(&wine).is_none();
+        let of_first = |kind, id: &str| match is_first {
+            true => choose(kind, id),
+            false => Ok(None),
+        };
         Ok(Self {
-            wine: choose(Kind::Wine, &settings.wine)?.ok_or(Missing {
-                kind: Kind::Wine,
-                id: String::new(),
-            })?,
-            dxvk: choose(Kind::Dxvk, &settings.dxvk)?,
-            vkd3d: choose(Kind::Vkd3d, &settings.vkd3d)?,
-            d7vk: choose(Kind::D7vk, &settings.d7vk)?,
-            fex: choose(Kind::Fex, &settings.fex)?,
-            wowbox64: choose(Kind::Wowbox64, &settings.wowbox64)?,
-            box64ec: choose(Kind::Box64ec, &settings.box64ec)?,
+            wine,
+            dxvk: of_first(Kind::Dxvk, &settings.dxvk)?,
+            vkd3d: of_first(Kind::Vkd3d, &settings.vkd3d)?,
+            d7vk: of_first(Kind::D7vk, &settings.d7vk)?,
+            fex: of_first(Kind::Fex, &settings.fex)?,
+            wowbox64: of_first(Kind::Wowbox64, &settings.wowbox64)?,
+            box64ec: of_first(Kind::Box64ec, &settings.box64ec)?,
             gpu_driver,
             gpu,
-            runtime_libs: default(Kind::RuntimeLibs, &|_| true),
+            runtime_libs: of_first(Kind::RuntimeLibs, "")?,
             modules: select_modules(installed, settings),
             mono: default(Kind::Mono, &|_| true),
             upscaler: None,
             dlss: Dlss::Off,
             identity: None,
-            opengl: default(Kind::Opengl, &|_| true),
+            opengl: of_first(Kind::Opengl, "")?,
             compilers: None,
         })
     }
@@ -147,6 +154,7 @@ impl Stack {
 pub(crate) mod tests {
     use super::*;
     use directec_components::{FileMapping, PackageInfo, Target};
+    use std::path::Path;
 
     pub(crate) fn component(kind: Kind, id: &str, imported: bool) -> Component {
         Component {
@@ -285,6 +293,49 @@ pub(crate) mod tests {
         assert_eq!(chosen(GpuFamily::Adreno7xx, "").unwrap(), "a7xx");
         assert_eq!(chosen(GpuFamily::Adreno8xx, ""), None);
         assert_eq!(chosen(GpuFamily::Adreno8xx, "a8xx").unwrap(), "a8xx");
+    }
+
+    pub(crate) fn second_wine(id: &str) -> Component {
+        let mut wine = component(Kind::Wine, id, false);
+        wine.path = Path::new("/data/c/wine").join(id);
+        wine.info.wine = Some(directec_components::WineLayout {
+            bin: "bin".into(),
+            lib: "lib".into(),
+            prefix_pack: None,
+            shares_files: false,
+            linux: Some("linux".into()),
+        });
+        wine
+    }
+
+    #[test]
+    fn the_second_engine_is_only_for_those_who_ask() {
+        let mut installed = vec![second_wine("12-x64")];
+        let mut settings = Settings::default();
+        assert!(select(&installed, &settings).is_err());
+        installed.extend(
+            [
+                (Kind::Wine, "11"),
+                (Kind::Fex, "2612"),
+                (Kind::Dxvk, "3.2.1"),
+                (Kind::Vkd3d, "3.2"),
+                (Kind::RuntimeLibs, "1.0"),
+                (Kind::Opengl, "zink"),
+                (Kind::Mono, "10"),
+            ]
+            .map(|(kind, id)| component(kind, id, false)),
+        );
+        installed.push(driver("turnip", "libvulkan_freedreno.so"));
+        let first = select(&installed, &settings).unwrap();
+        assert_eq!(first.wine.id, "11");
+        assert!(first.fex.is_some() && first.dxvk.is_some());
+
+        settings.wine = "12-x64".into();
+        settings.dxvk = "gone".into();
+        let second = select(&installed, &settings).unwrap();
+        assert_eq!(second.wine.id, "12-x64");
+        let used: Vec<_> = second.used(&settings).iter().map(|c| c.info.kind).collect();
+        assert_eq!(used, [Kind::Wine, Kind::GpuDriver, Kind::Mono]);
     }
 
     #[test]

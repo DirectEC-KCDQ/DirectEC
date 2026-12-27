@@ -6,6 +6,7 @@ import io.github.spetnaz971.directec.core.Backend
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.data.identifierOf
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -20,7 +21,7 @@ fun epicSession(refresh: String) =
     """{"account":"Otter","id":"a1","access":"a-very-secret-access","refresh":"$refresh","ends":1,"refresh_ends":2}"""
 
 class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
-    val calls = mutableListOf<String>()
+    val calls: MutableList<String> = CopyOnWriteArrayList()
 
     val cancelled = mutableListOf<String>()
 
@@ -48,6 +49,11 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
     val refusals = mutableMapOf<String, String>()
     var hasNewSaves = false
+
+    @Volatile
+    var owning: () -> Unit = {}
+    val installers = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val forgotten = java.util.concurrent.CopyOnWriteArrayList<JsonObject>()
     var caches = 1_350_000_000L
     val saves = mutableListOf<JsonElement>()
 
@@ -76,6 +82,9 @@ class FakeCore(val parts: MutableList<JsonObject> = mutableListOf()) : Backend {
 
     override fun call(method: String, request: String): String {
         val body = json.parseToJsonElement(request).jsonObject
+        if (method == "steam/games") owning()
+        if (method == "steam/forget") forgotten += body
+        if (method == "steam/install") installers += body.getValue("session").jsonObject.getValue("account").jsonPrimitive.content
         if (method == "steam/install" || method == "steam/client" || method == "epic/install") {
             val refusal = synchronized(this) {
                 calls += method

@@ -627,7 +627,9 @@ class AppModel @JvmOverloads constructor(
         val former = signInJob
         signInJob = attempt(tr("Connexion impossible")) {
             former?.cancelAndJoin()
+            val before = steamAccount.player
             if (account == null) steamAccount.signIn() else steamAccount.signIn(account, password)
+            if (before != null && before != steamAccount.player) closeBigPicture()
             signInJob = null
             if (isBigPictureWanted) bigPictureCalls.trySend(Unit)
             if (screens.value.last() == Screen.SteamSignIn) back()
@@ -638,10 +640,22 @@ class AppModel @JvmOverloads constructor(
     fun confirmSteam(guard: SignInGuard, code: String) = attempt(tr("Connexion impossible")) { steamAccount.confirm(guard, code) }
 
     fun leaveSteam() = attempt {
-        if (openedBigPicture.isInitialized()) bigPicture.close()
-        BigPicture.forget(context)
+        closeBigPicture()
         steamAccount.leave()
     }
+
+    private fun closeBigPicture() {
+        if (openedBigPicture.isInitialized()) bigPicture.close()
+        BigPicture.forget(context)
+    }
+
+    fun switchSteam(account: String) = attempt(tr("Connexion impossible")) {
+        closeBigPicture()
+        steamAccount.switchTo(account)
+        steamAccount.refresh(Texts.language)
+    }
+
+    fun forgetSteam(account: String) = attempt { steamAccount.forget(account) }
 
     fun playSafely(game: Game, isSafe: Boolean) {
         change(game, mapOf("steam_safe_mode" to JsonPrimitive(isSafe)))
@@ -658,14 +672,17 @@ class AppModel @JvmOverloads constructor(
 
     suspend fun places(): List<InstallPlace> = placesOf(context)
 
-    fun download(game: SteamGame, isRepair: Boolean = false, on: InstallPlace? = null) {
+    fun askPlaces(answer: (List<InstallPlace>) -> Unit) = attempt { answer(places()) }
+
+    fun download(game: SteamGame, isRepair: Boolean = false, on: InstallPlace? = null, account: String? = steamAccount.player) {
         if (on != null) preferences.change { it.copy(lastPlace = on.volume) }
-        downloads.start(Order.SteamFiles(game, isRepair, on?.volume?.let { "$it/Steam" }))
+        downloads.start(Order.SteamFiles(game, isRepair, on?.volume?.let { "$it/Steam" }, account))
     }
 
     fun downloadAsLast(game: SteamGame) = attempt {
         val last = preferences.options.value.lastPlace
-        download(game, on = places().find { it.volume == last })
+        val who = steamAccount.player
+        download(game, on = places().find { it.volume == last }, account = who)
     }
 
     fun abandon(order: Order) = attempt(tr("Suppression incomplète")) {

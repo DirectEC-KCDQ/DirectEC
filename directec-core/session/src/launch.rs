@@ -7,7 +7,7 @@ use crate::steam::{Played, Player};
 use directec_auto_profiler::{anti_cheats_in, Settings};
 use directec_runtime::{
     base_of, plan, take_back, trim_shaders, CodeCache, LaunchPlan, Layout, Lesson, Prefix,
-    PrefixError, Replacement, Stack, Target, TranslationCache,
+    PrefixError, Replacement, Stack, Target,
 };
 use directec_steam::choices;
 use directec_steam_agent::end::End;
@@ -402,12 +402,10 @@ impl Launch {
     }
 
     fn arrange_code(&self, plan: &LaunchPlan, host: &impl Host) -> bool {
-        if let Some(Err(error)) = plan
-            .translation_cache
-            .as_ref()
-            .map(TranslationCache::prepare)
-        {
-            host.note(&format!("translated code not sorted: {error}"));
+        if let Some(cache) = &plan.translation_cache {
+            if let Err(error) = cache.prepare_with(|line| host.note(line)) {
+                host.note(&format!("translated code not sorted: {error}"));
+            }
         }
         match plan.code_cache.as_ref().map(CodeCache::prepare) {
             Some(Ok(())) => true,

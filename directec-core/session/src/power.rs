@@ -5,14 +5,31 @@ use directec_auto_profiler::PowerMode;
 use std::fs;
 use std::path::Path;
 
-pub(crate) const HIGH: i32 = -8;
+pub(crate) const HIGH: i32 = directec_cores::Power::PERFORMANCE_NICE;
 const FEWEST: usize = 4;
 
 pub fn apply(mode: PowerMode) {
     match mode {
         PowerMode::Balanced => {}
         PowerMode::Performance => {
-            unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, HIGH) };
+            let result = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, HIGH) };
+            let actual = fs::read_to_string("/proc/thread-self/stat")
+                .ok()
+                .and_then(|line| {
+                    line.rsplit_once(')')?
+                        .1
+                        .split_ascii_whitespace()
+                        .nth(16)?
+                        .parse::<i32>()
+                        .ok()
+                });
+            directec_flux::tell!(
+                "performance_base",
+                requested = HIGH,
+                obtained = actual.unwrap_or(20),
+                measured = actual.is_some(),
+                granted = result == 0 && actual == Some(HIGH)
+            );
         }
         PowerMode::Battery => {
             let speeds = speeds(Path::new("/sys/devices/system/cpu"));

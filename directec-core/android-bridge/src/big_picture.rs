@@ -189,7 +189,18 @@ pub(crate) fn close(core: &Core) {
 
 pub(crate) fn forget(core: &Core) -> std::io::Result<()> {
     close(core);
-    match std::fs::remove_dir_all(folder(core).join("choices")) {
+    gone(std::fs::remove_dir_all(folder(core).join("choices")))
+}
+
+pub(crate) fn forget_one(core: &Core, session: &Session, is_playing: bool) -> std::io::Result<()> {
+    if is_playing {
+        close(core);
+    }
+    gone(std::fs::remove_file(choices(core, Some(session))))
+}
+
+fn gone(left: std::io::Result<()>) -> std::io::Result<()> {
+    match left {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
@@ -418,6 +429,38 @@ mod tests {
             "machine": { "language": "french" }, "country": "FR", "back": "Retour \"DEC\"",
         });
         ask(core, "big-picture/open", opening).unwrap()
+    }
+
+    #[test]
+    fn the_account_that_leaves_only_takes_its_own_choices() {
+        let (_files, core) = core();
+        let [otter, badger] = [
+            "e30.eyJzdWIiOiI3NjU2MTE5Nzk2MDI2NTcyOSJ9.c2ln",
+            "e30.eyJzdWIiOiI3NjU2MTE5Nzk2MDI2NTczMCJ9.c2ln",
+        ]
+        .map(|token| Session {
+            account: "one".into(),
+            token: token.into(),
+        });
+        let write = |session: &Session| {
+            let path = choices(&core, Some(session));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "{}").unwrap();
+            path
+        };
+        let (mine, other) = (write(&otter), write(&badger));
+        assert_ne!(mine, other);
+        opened(&core);
+        forget_one(&core, &badger, false).unwrap();
+        assert!(mine.exists() && !other.exists());
+        assert!(lock(&core.big_picture).is_some());
+        write(&badger);
+        forget_one(&core, &otter, true).unwrap();
+        assert!(!mine.exists() && other.exists());
+        assert!(lock(&core.big_picture).is_none());
+        forget_one(&core, &otter, true).unwrap();
+        forget(&core).unwrap();
+        assert!(!other.exists());
     }
 
     #[test]

@@ -94,6 +94,12 @@ extern "C" {
         control: *mut ASurfaceControl,
         visibility: i8,
     );
+    fn ASurfaceTransaction_setFrameRate(
+        transaction: *mut ASurfaceTransaction,
+        control: *mut ASurfaceControl,
+        rate: f32,
+        compatibility: i8,
+    );
     fn ASurfaceTransaction_setZOrder(
         transaction: *mut ASurfaceTransaction,
         control: *mut ASurfaceControl,
@@ -300,6 +306,11 @@ impl Transaction {
         unsafe {
             ASurfaceTransaction_setVisibility(self.raw(), control.0.as_ptr(), is_visible.into());
         }
+    }
+
+    pub fn frame_rate(&mut self, control: &Control, millihertz: u32) {
+        let hz = millihertz as f32 / 1000.0;
+        unsafe { ASurfaceTransaction_setFrameRate(self.raw(), control.0.as_ptr(), hz, 0) }
     }
 
     pub fn set_order(&mut self, control: &Control, order: i32) {

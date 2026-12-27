@@ -42,6 +42,7 @@ impl<H: Send + Sync + 'static> SurfaceState<H> {
         buffer: &WlBuffer,
         acquire: Option<OwnedFd>,
         target_time: Option<u64>,
+        generated: bool,
     ) -> bool {
         let Some(data) = buffer.data::<HardwareBuffer<H>>() else {
             return false;
@@ -59,6 +60,7 @@ impl<H: Send + Sync + 'static> SurfaceState<H> {
                 acquire,
                 target_time,
                 commit: self.commits,
+                count_on_present: !self.is_free && !generated,
             },
             is_over: false,
             moment: 0,
@@ -156,6 +158,13 @@ impl<P: Presenter> Compositor<P> {
         syncs.for_each(|sync| tell_rate(sync, rate));
     }
 
+    pub(super) fn set_pico_pacing(&mut self, enabled: bool) {
+        self.pico_pacing = enabled;
+        for sync in self.surfaces.values().filter_map(|s| s.sync.as_ref()) {
+            tell_pico(sync, enabled);
+        }
+    }
+
     pub(super) fn finish_images(&mut self, finishing: Finishing) {
         self.finishing = Some(finishing);
         let syncs = self
@@ -200,6 +209,12 @@ impl<P: Presenter> Compositor<P> {
 fn tell_rate(sync: &DirectecSurfaceSyncV1, rate: FrameRate) {
     if sync.version() >= directec_surface_sync_v1::EVT_FRAME_RATE_SINCE {
         sync.frame_rate(rate.limit, rate.refresh);
+    }
+}
+
+fn tell_pico(sync: &DirectecSurfaceSyncV1, enabled: bool) {
+    if sync.version() >= directec_surface_sync_v1::EVT_PICO_PACING_SINCE {
+        sync.pico_pacing(u32::from(enabled));
     }
 }
 
@@ -271,6 +286,7 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
             Request::GetSurfaceSync { id, surface } => {
                 let surface = surface.data::<SurfaceId>().copied().unwrap_or_default();
                 let sync = init.init(id, surface);
+                let pacing = state.pico_pacing;
                 let (rate, finishing) = (state.frame_rate, state.finishing);
                 let Some(state) = state.surfaces.get_mut(&surface) else {
                     return;
@@ -281,6 +297,9 @@ impl<P: Presenter> Dispatch<DirectecBufferManagerV1, ()> for Compositor<P> {
                 }
                 let sync = state.sync.insert(sync);
                 state.commits = 0;
+                if pacing {
+                    tell_pico(sync, true);
+                }
                 if let Some(rate) = rate {
                     tell_rate(sync, rate);
                 }
@@ -317,6 +336,7 @@ impl<P: Presenter> Dispatch<DirectecSurfaceSyncV1, SurfaceId> for Compositor<P> 
             } => {
                 surface.pending.target_time = join_time(seconds_high, seconds_low, nanoseconds);
             }
+            directec_surface_sync_v1::Request::SetGenerated => surface.pending.generated = true,
             directec_surface_sync_v1::Request::SetFree => surface.pending.is_free = true,
             _ => {}
         }

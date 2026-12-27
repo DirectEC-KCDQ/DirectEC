@@ -27,6 +27,7 @@ pub enum Event {
     Presented {
         surface: SurfaceId,
         commit: u32,
+        count_on_present: bool,
         fence: Option<OwnedFd>,
         latch_time: u64,
     },
@@ -52,7 +53,7 @@ struct Shown {
 
 struct Completed {
     replaced: Vec<(SurfaceId, Held, Option<OwnedFd>)>,
-    shown: Vec<(SurfaceId, u32)>,
+    shown: Vec<(SurfaceId, u32, bool)>,
     fence: Option<OwnedFd>,
     latch_time: u64,
 }
@@ -63,6 +64,7 @@ pub struct SurfacePresenter {
     monitor: (i32, i32),
     placements: Placements,
     shown: HashMap<SurfaceId, Shown>,
+    pico_rate: u32,
     uploads: HashMap<SurfaceId, Upload>,
     dying: Vec<(SurfaceId, Shown)>,
     pool: Pool<HardwareBuffer, OwnedFd>,
@@ -84,6 +86,7 @@ impl SurfacePresenter {
             monitor,
             placements: Placements::new(Fit::new(monitor, display)),
             shown: HashMap::new(),
+            pico_rate: 0,
             uploads: HashMap::new(),
             dying: Vec::new(),
             pool: Pool::default(),
@@ -93,6 +96,24 @@ impl SurfacePresenter {
         };
         presenter.place_stage(display);
         Ok(presenter)
+    }
+
+    pub fn pico_rate(&mut self, millihertz: u32) {
+        if self.pico_rate == millihertz {
+            return;
+        }
+        self.pico_rate = millihertz;
+        let mut transaction = Transaction::new();
+        let mut changed = false;
+        for shown in self.shown.values() {
+            if matches!(shown.held, Held::Rendered) {
+                transaction.frame_rate(&shown.control, millihertz);
+                changed = true;
+            }
+        }
+        if changed {
+            transaction.apply(None::<fn(&Stats)>);
+        }
     }
 
     fn place_stage(&mut self, display: (i32, i32)) {
@@ -122,6 +143,7 @@ impl SurfacePresenter {
     }
 
     pub fn detach(&mut self) {
+        self.pico_rate(0);
         let mut transaction = Transaction::new();
         transaction.reparent(&self.stage, None);
         if let Some(background) = &self.background {
@@ -146,14 +168,18 @@ impl SurfacePresenter {
                     Held::Rendered => events.push(Event::Retired { surface, fence }),
                 }
             }
-            for (surface, commit) in completed.shown {
+            let mut fence = completed.fence;
+            let mut shown = completed.shown.into_iter();
+            while let Some((surface, commit, count_on_present)) = shown.next() {
                 events.push(Event::Presented {
                     surface,
                     commit,
-                    fence: completed
-                        .fence
-                        .as_ref()
-                        .and_then(|fence| fence.try_clone().ok()),
+                    count_on_present,
+                    fence: if shown.len() == 0 {
+                        fence.take()
+                    } else {
+                        fence.as_ref().and_then(|fd| fd.try_clone().ok())
+                    },
                     latch_time: completed.latch_time,
                 });
             }
@@ -261,6 +287,7 @@ impl Presenter for SurfacePresenter {
             transaction.reparent(&shown.control, None);
             replaced.push((surface, shown.held, shown.control));
         }
+        let rate = self.pico_rate;
         for frame in frames {
             self.drop_upload(frame.surface);
             let Some(shown) = self.control(frame.surface) else {
@@ -276,6 +303,9 @@ impl Presenter for SurfacePresenter {
                 );
                 continue;
             };
+            if rate != 0 && !matches!(shown.held, Held::Rendered) {
+                transaction.frame_rate(&shown.control, rate);
+            }
             transaction.set_buffer(&shown.control, &frame.image, frame.acquire, true);
             transaction.set_colours(&shown.control, frame.is_hdr10);
             if let Some(time) = frame.target_time {
@@ -283,7 +313,7 @@ impl Presenter for SurfacePresenter {
             }
             let held = std::mem::replace(&mut shown.held, Held::Rendered);
             replaced.push((frame.surface, held, shown.control.clone()));
-            presented.push((frame.surface, frame.commit));
+            presented.push((frame.surface, frame.commit, frame.count_on_present));
         }
         for layer in layers {
             let Some(upload) = self.uploads.remove(&layer.surface) else {
@@ -293,6 +323,9 @@ impl Presenter for SurfacePresenter {
                 self.pool.give_back(upload.slot, None);
                 continue;
             };
+            if rate != 0 && matches!(shown.held, Held::Rendered) {
+                transaction.frame_rate(&shown.control, 0);
+            }
             let held = std::mem::replace(&mut shown.held, Held::Upload(upload.slot));
             let control = shown.control.clone();
             if let Some(buffer) = self.pool.get(upload.slot) {

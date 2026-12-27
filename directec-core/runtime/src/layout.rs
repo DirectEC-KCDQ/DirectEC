@@ -20,6 +20,10 @@ impl Layout {
         self.files.join("components")
     }
 
+    pub fn anti_cheats(&self) -> PathBuf {
+        self.files.join("anticheat")
+    }
+
     pub fn prefixes(&self) -> PathBuf {
         self.files.join("prefixes")
     }

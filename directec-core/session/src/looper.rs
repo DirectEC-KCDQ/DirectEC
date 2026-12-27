@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
+#![allow(clippy::missing_const_for_thread_local)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::ffi::{c_int, c_void};
 use std::io;
 use std::marker::PhantomData;
@@ -51,10 +53,54 @@ extern "C" {
     );
 }
 
+thread_local! {
+    static NEXT: Cell<usize> = const { Cell::new(1) };
+    static TIMES: RefCell<BTreeMap<usize, Option<i64>>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+struct Ticket(usize, PhantomData<*mut ()>);
+
+impl Ticket {
+    fn new() -> Option<Self> {
+        let id = NEXT.get();
+        NEXT.set(id.checked_add(1)?);
+        TIMES.with_borrow_mut(|slots| {
+            slots.insert(id, None);
+        });
+        Some(Self(id, PhantomData))
+    }
+
+    fn take(&self) -> Option<i64> {
+        TIMES.with_borrow_mut(|slots| slots.get_mut(&self.0)?.take())
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let _ = TIMES.try_with(|slots| {
+            let mut slots = slots.borrow_mut();
+            slots.remove(&self.0);
+            if slots.is_empty() {
+                *slots = BTreeMap::new();
+            }
+        });
+    }
+}
+
+unsafe extern "C" fn callback(time: i64, data: *mut c_void) {
+    let _ = TIMES.try_with(|slots| {
+        if let Ok(mut slots) = slots.try_borrow_mut() {
+            if let Some(slot) = slots.get_mut(&(data as usize)) {
+                *slot = Some(time);
+            }
+        }
+    });
+}
+
 pub struct Looper {
     looper: NonNull<ALooper>,
     choreographer: NonNull<AChoreographer>,
-    vsync: &'static Cell<Option<i64>>,
+    vsync: Ticket,
     is_posted: Cell<bool>,
     _not_send: PhantomData<*mut ()>,
 }
@@ -66,7 +112,7 @@ impl Looper {
         Some(Self {
             looper,
             choreographer,
-            vsync: Box::leak(Box::default()),
+            vsync: Ticket::new()?,
             is_posted: Cell::new(false),
             _not_send: PhantomData,
         })
@@ -95,21 +141,22 @@ impl Looper {
     }
 
     pub fn request_vsync(&self) {
-        unsafe extern "C" fn callback(time: i64, vsync: *mut c_void) {
-            unsafe { &*vsync.cast::<Cell<Option<i64>>>() }.set(Some(time));
-        }
         if !self.is_posted.replace(true) {
             unsafe {
                 AChoreographer_postFrameCallback64(
                     self.choreographer.as_ptr(),
                     callback,
-                    ptr::from_ref(self.vsync).cast_mut().cast(),
+                    ptr::without_provenance_mut(self.vsync.0),
                 );
             }
         }
     }
 
     pub fn wait(&self) -> io::Result<Option<i64>> {
+        if let Some(time) = self.vsync.take() {
+            self.is_posted.set(false);
+            return Ok(Some(time));
+        }
         let status =
             unsafe { ALooper_pollOnce(-1, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
         if status == POLL_ERROR {
@@ -120,5 +167,47 @@ impl Looper {
             self.is_posted.set(false);
         }
         Ok(vsync)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_one_ticket_preserves_the_other_and_each_time_is_consumed_once() {
+        let first = Ticket::new().unwrap();
+        let second = Ticket::new().unwrap();
+        unsafe {
+            callback(42, ptr::without_provenance_mut(second.0));
+            callback(11, ptr::without_provenance_mut(first.0));
+        }
+        drop(first);
+        assert_eq!(second.take(), Some(42));
+        assert_eq!(second.take(), None);
+        drop(second);
+        TIMES.with_borrow(|slots| assert!(slots.is_empty()));
+    }
+
+    #[test]
+    fn late_vsync_cannot_reach_a_new_display() {
+        let old = Ticket::new().unwrap();
+        let token = old.0;
+        drop(old);
+        let fresh = Ticket::new().unwrap();
+        unsafe {
+            callback(1, ptr::without_provenance_mut(token));
+        }
+        assert_eq!(fresh.take(), None);
+        unsafe {
+            callback(2, ptr::without_provenance_mut(fresh.0));
+        }
+        assert_eq!(fresh.take(), Some(2));
+        let current = fresh.0;
+        drop(fresh);
+        TIMES.with_borrow(|slots| {
+            assert!(!slots.contains_key(&token));
+            assert!(!slots.contains_key(&current));
+        });
     }
 }

@@ -5,6 +5,7 @@ use crate::clients::ClientOptions;
 use crate::layout::{replace_link, Layout};
 use crate::plan::{LaunchPlan, Stack};
 use crate::registry::{RegistryFile, Value};
+use crate::second;
 use crate::windows::{self, Laying, Windows};
 use directec_auto_profiler::{AudioBackend, Settings};
 use directec_components::archive::extract_mapped;
@@ -345,6 +346,9 @@ impl Prefix {
 
         self.write_registry(stack, settings)?;
         ClientOptions::write(plan.client_options.as_ref(), &self.path)?;
+        if second::linux_of(&stack.wine).is_some() {
+            second::prepare_meeting(&self.path.join(HOME))?;
+        }
         let is_new = stamp.wine.is_empty();
         self.write_stamp(&Stamp {
             wine: stamp.wine,

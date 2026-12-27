@@ -16,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,11 +32,11 @@ import io.github.spetnaz971.directec.data.InstallPlace
 import io.github.spetnaz971.directec.data.SignIn
 import io.github.spetnaz971.directec.data.isActive
 import io.github.spetnaz971.directec.data.isPending
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun SteamAccountPanel(model: AppModel) {
     val state by model.steamAccount.state.collectAsStateWithLifecycle()
+    val others by model.steamAccount.others.collectAsStateWithLifecycle()
     val account = (state as? SignIn.In)?.account
     Panel(Modifier.fillMaxWidth(), tr("Ton compte Steam")) {
         if (account == null) {
@@ -49,8 +48,24 @@ internal fun SteamAccountPanel(model: AppModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton(tr("Actualiser la bibliothèque"), { model.refreshSteamGames() })
                 ActionButton(tr("Se déconnecter"), { model.leaveSteam() })
+                ActionButton(tr("Ajouter un compte"), { model.open(Screen.SteamSignIn) })
             }
         }
+        if (others.isNotEmpty()) {
+            Rule()
+            Text(tr("Autres comptes"), style = MaterialTheme.typography.titleMedium)
+            for (other in others) OtherAccount(model, other)
+            Help(tr("Un seul compte joue à la fois. Les jeux installés sont communs. Comme sur PC, certains jeux gardent leurs sauvegardes au même endroit pour tous les comptes."))
+        }
+    }
+}
+
+@Composable
+private fun OtherAccount(model: AppModel, account: String) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Text(account)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionButton(tr("Utiliser"), { model.switchSteam(account) })
+        ActionButton(tr("Retirer"), { model.forgetSteam(account) })
     }
 }
 
@@ -64,16 +79,33 @@ internal fun OwnedRow(model: AppModel, game: SteamGame, download: Download?) = P
             if (game.isShared) Badge(tr("Partage familial"))
             if (download == null) Help(readableSize(game.bytes)) else DownloadProgress(download)
         }
-        if (download == null) InstallButton(model, game.name, game.bytes) { model.download(game, on = it) } else DownloadActions(model, download)
+        if (download == null) {
+            SteamInstallButton(model, game) { who, on -> model.download(game, on = on, account = who) }
+        } else DownloadActions(model, download)
+    }
+}
+
+@Composable
+private fun SteamInstallButton(model: AppModel, game: SteamGame, install: (String?, InstallPlace?) -> Unit) {
+    var places by remember { mutableStateOf<List<InstallPlace>>(emptyList()) }
+    var account by remember { mutableStateOf<String?>(null) }
+    val options by model.preferences.options.collectAsStateWithLifecycle()
+    ActionButton(tr("Installer"), {
+        val who = model.steamAccount.player
+        account = who
+        model.askPlaces { if (it.size > 1) places = it else install(who, null) }
+    })
+    if (places.isNotEmpty()) PlaceDialog(game.name, game.bytes, places, options.lastPlace, { places = emptyList() }) {
+        places = emptyList()
+        install(account, it)
     }
 }
 
 @Composable
 internal fun InstallButton(model: AppModel, name: String, bytes: Long?, install: (InstallPlace?) -> Unit) {
-    val scope = rememberCoroutineScope()
     var places by remember { mutableStateOf<List<InstallPlace>>(emptyList()) }
     val options by model.preferences.options.collectAsStateWithLifecycle()
-    ActionButton(tr("Installer"), { scope.launch { model.places().let { if (it.size > 1) places = it else install(null) } } })
+    ActionButton(tr("Installer"), { model.askPlaces { if (it.size > 1) places = it else install(null) } })
     if (places.isNotEmpty()) PlaceDialog(name, bytes, places, options.lastPlace, { places = emptyList() }) {
         places = emptyList()
         install(it)

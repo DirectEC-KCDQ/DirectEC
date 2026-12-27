@@ -920,12 +920,73 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   with that screen plugged in, and at 51.7 without it. DirectEC does not ask for it; its cause is looked for in
   the settings of the phone.
 - The code that FEX keeps for a game stays within its limit of 1 GB, or that of the player. FEX only counted what
-  it wrote when it could map the file, which it cannot on Android: Black Myth: Wukong had filled 10.9 GB, with an
-  index of 1.3 GB read at each start. Corrected in FEX (patch 0009), and DirectEC starts a cache again when it is
-  twice as large as its limit, whatever the version of FEX.
+  it wrote when it could map the file, which it cannot on Android. Corrected in FEX (patch 0009), and DirectEC
+  starts a cache again when it is twice as large as its limit, whatever the version of FEX. This limit was wrong:
+  Black Myth: Wukong needs about 9.7 GB, and stuttered more than with 2.8.0. See 3.1.1.
 - Drivers for the graphics chips of Arm (PanVK) and of Samsung (RADV) are in the catalogue, revision 24, each
   with the models its publisher names. They are never installed by themselves. No phone with such a chip was
   tried.
 - Not in this version yet: Box64 built by DirectEC, the memory on a file, the presentation times of Android 17,
   and the second engine for EAC and BattlEye. A Linux system for x86-64 runs on the phone for the latter, without
   root; neither Wine nor a game was started with it.
+- 2026-12-27: version 3.1.3 (30103 for Android). What follows is in it.
+- - Direct'EC Cores, from the audit: the cache of FEX now says in the launch log (look for translation-cache) what
+  it asked, what the free room allows and what the files really hold, index apart; a cache already built stays when
+  the room shrinks.
+- - On the second engine, Nano gives Android its advice again (ADPF through the native passage of the Vulkan layer),
+  and Flux tells apart why it could not. Not measured in a game yet.
+- - In the mode Performance, the workers of a game that stay busy and wait for the processor come down by steps of
+  2, to 8 at most; sound, controller, presentation and cache threads are left as they are.
+- - Pico: a portable pacing for Mali, Immortalis and Xclipse (Android's own timing); the protocol of the buffer is
+  version 7.
+- - Second engine, for trials only: FEX for Linux now serves the memory above the address space of the phone (about
+  512 GB): Wine sees a 47-bit space, the helper buffers of the starter of EAC, its images, their code and their
+  atomic operations work; the starter goes past its first error and then stops on a null read inside services. EAC
+  and BattlEye still do not work, and the file system view of /proc is unchanged.
+- The code that FEX keeps may take 16 GB for each kind of program, 64 and 32 bits. At each start, when the room that
+  is left is known, the limit of a file is also held below 7/16 of what is left beyond 6 GB: two new files and their
+  indexes, which were measured at up to a seventh of them, fit in it; what the game itself writes meanwhile is not
+  foreseen. The pages of the stores keep up to 1 GB for each file. Black Myth: Wukong on a Redmagic 11 Pro at 1280 x
+  720, second start: 8 images longer than 50 ms instead of 19 with 3.0.0, first image after 40 s instead of 63, 50.5
+  images per second.
+- In the mode « Performance », Android no longer hears of the images that a game without any limit makes faster than
+  120 per second, or than the screen of the phone if it is faster, each image being judged alone: it slowed the
+  processors down for them. AIO-Graphics-Test on a Redmagic 11 Pro, three runs before and one after: 616 and 928
+  images per second in Vulkan, 461 and 699 in Direct3D 12, 423 and 639 in Direct3D 10, 245 and 481 in Direct3D 9,
+  252 and 483 in Direct3D 8, 6606 and 6513 in Direct3D 11. The hottest processor reached 99.6 °C for a moment
+  instead of 79. Android is asked every two seconds, and hears of every image again once it says that it limits the
+  phone because of its heat. That last part has tests, and was not measured on a phone; on the Redmagic, Android
+  still told of no limit with processors read at 99.6 °C, so it may well not act there. A trial of 20 minutes is due
+  before players get this version. No other phone was tried, and no change for a game below 120.
+- Several accounts of Steam share the phone: one plays at a time, the others wait with their games; only the tokens
+  are encrypted, as before. A game that runs keeps the account it started with. Installed games are common; as on a
+  PC, some games keep one save for all accounts. A sign-in that fails while another plays leaves that account in
+  place, and a refusal that arrives after an account signed in again leaves its new token in place.
+- « Installer » starts what it was pressed for even if the list of the store changes at that very moment: the press
+  was lost, without a word, and a test failed now and then since 3.0.0. With several places to install to, the
+  question may still close by itself when the list changes.
+- The second engine, for trials only: a whole Proton for x86-64 Linux, translated by our FEX, with the graphics
+  driver of the phone, without root. DirectEC knows how to start it, and never chooses it by itself. No version of
+  it is in the catalogue. The one that was tried comes from Kron4ek, and will not be delivered.
+- What was seen with it on the phone, the engine being read in the process each time. AIO-Graphics-Test 2.5.1 draws
+  and shows Vulkan and Direct3D 9 to 12; Direct3D 8 crashed, then froze, then worked. Cyberpunk 2077 started and
+  waited for the list of the network cards, which Android refuses, until it closed itself. FEX now answers in its
+  place: the game shows its menus and ends its own benchmark, at 43.2 images per second against 49.1 with the usual
+  engine and the same settings (1 % low 13.4 against 18.0), then at 44.4 in a second run without closing it. Its
+  owner heard the sound and played with a controller. The first images stayed black, as Proton takes the surface of
+  a window away: our patch 0011 of Wine brings them back.
+- With `FEX_SMCCHECKS=none`, FEX for Linux kept the translation of a library that was unloaded, and ran it in the
+  place of the next one: six wrong answers out of nine in a program made for this, none since. It is the likely
+  cause of the failures of Direct3D 8, which worked the only time it was started since. This was not seen with the
+  usual engine.
+- The second engine looked faster than the usual one before this version, most likely because Android slowed the
+  usual one down. With this version both are level in Vulkan and Direct3D 10, and the second is behind by 8 % in
+  Direct3D 12 and 18 to 29 % in Direct3D 8, 9 and 11. All but Direct3D 11 read each image back, which few games do.
+- With the second engine, Wine is shown the official libraries of the anti-cheats when they are in
+  `files/anticheat` (their publisher's, untouched), and told how Proton loads them. Nothing else.
+- EAC and BattlEye do not work in this version. The genuine starter of EAC may freeze with the second engine. With a
+  FEX that was corrected since, and is not in this version, it runs, then stops by itself: it wants memory at
+  addresses that Android does not give on this phone. The official bridge of BattlEye loads; no game was started
+  with it. [EAC-TEST.md](EAC-TEST.md) tells what was seen.
+- Not in this version: 32-bit programs with the second engine; Box64 built by DirectEC; a safer memory on a file;
+  the presentation times of Android 17.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
-#![cfg(target_os = "android")]
+#![cfg(any(target_os = "android", directec_guest))]
 
 use std::ffi::{c_int, c_void};
 use std::io;
@@ -43,8 +43,51 @@ pub const USAGE_GPU_COLOR_OUTPUT: u64 = 1 << 9;
 const USAGE_COMPOSER_OVERLAY: u64 = 1 << 11;
 pub const USAGE_DISPLAY: u64 = USAGE_GPU_SAMPLED_IMAGE | USAGE_COMPOSER_OVERLAY;
 
-#[link(name = "nativewindow")]
-extern "C" {
+macro_rules! native {
+    ($(fn $name:ident($($argument:ident: $type:ty),* $(,)?) $(-> $result:ty)?;)*) => {
+        #[cfg(target_os = "android")]
+        #[link(name = "nativewindow")]
+        extern "C" {
+            $(fn $name($($argument: $type),*) $(-> $result)?;)*
+        }
+
+        $(
+            #[cfg(not(target_os = "android"))]
+            #[allow(non_snake_case)]
+            unsafe fn $name($($argument: $type),*) $(-> $result)? {
+                static FOUND: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+                let found = *FOUND.get_or_init(|| guest::find(concat!(stringify!($name), "\0")));
+                let function = unsafe {
+                    std::mem::transmute::<
+                        usize,
+                        unsafe extern "C" fn($($type),*) $(-> $result)?,
+                    >(found)
+                };
+                unsafe { function($($argument),*) }
+            }
+        )*
+    };
+}
+
+#[cfg(not(target_os = "android"))]
+mod guest {
+    use directec_passage::{reach, Library};
+    use std::ffi::CStr;
+    use std::sync::OnceLock;
+
+    pub fn find(name: &'static str) -> usize {
+        static LIBRARY: OnceLock<Library> = OnceLock::new();
+        let library = LIBRARY.get_or_init(|| {
+            Library::open(c"libnativewindow.so").expect("Android has this library")
+        });
+        let name = CStr::from_bytes_with_nul(name.as_bytes()).expect("ends with a zero");
+        let address = library.symbol(name);
+        assert!(!address.is_null(), "Android has {name:?}");
+        unsafe { reach(address) as usize }
+    }
+}
+
+native! {
     fn AHardwareBuffer_allocate(
         description: *const Description,
         buffer: *mut *mut AHardwareBuffer,

@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 
 use crate::places::{Load, Places};
-use crate::threads::role;
-use crate::{adpf, Power};
+use crate::threads::{background, parallel, role, Role};
+use crate::{adpf, thermal, Power};
 use directec_flux::{tell, Series, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -57,6 +57,48 @@ pub trait System {
     fn warn(&mut self, change: Change);
 }
 
+struct Unlimited<S> {
+    system: S,
+    target: Nanos,
+    unlimited: Arc<AtomicI64>,
+    heat: fn() -> i32,
+    looked: Option<Instant>,
+    is_hot: bool,
+}
+
+impl<S> Unlimited<S> {
+    fn is_hot(&mut self) -> bool {
+        if self.looked.is_none_or(|looked| looked.elapsed() >= LOOK) {
+            self.looked = Some(Instant::now());
+            self.is_hot = (self.heat)() > 0;
+        }
+        self.is_hot
+    }
+}
+
+impl<S: System> System for Unlimited<S> {
+    fn follow(&mut self, threads: &[i32], target: Nanos) -> bool {
+        self.target = target;
+        self.system.follow(threads, target)
+    }
+
+    fn aim(&mut self, target: Nanos) {
+        self.target = target;
+        self.system.aim(target);
+    }
+
+    fn report(&mut self, work: &Work) {
+        let has_no_limit = self.target == self.unlimited.load(Ordering::Relaxed);
+        if !has_no_limit || work.total >= self.target || self.is_hot() {
+            self.system.report(work);
+        }
+    }
+
+    fn warn(&mut self, change: Change) {
+        self.system.warn(change);
+    }
+}
+
 enum News {
     Image(Image),
     Compiled,
@@ -91,11 +133,30 @@ pub struct Nano {
     thread: Option<JoinHandle<()>>,
     is_closing: Arc<AtomicBool>,
     since: Option<Nanos>,
+    unlimited: Arc<AtomicI64>,
 }
 
 impl Nano {
     pub fn new(prepare: fn()) -> Self {
-        Self::with(prepare, || adpf::open(Power::from_environment()))
+        let unlimited = Arc::new(AtomicI64::new(0));
+        let told = unlimited.clone();
+        let open = || {
+            Some(Unlimited {
+                system: adpf::open(Power::from_environment())?,
+                target: 0,
+                unlimited: told,
+                heat: thermal::status,
+                looked: None,
+                is_hot: false,
+            })
+        };
+        let mut nano = Self::with(prepare, open);
+        nano.unlimited = unlimited;
+        nano
+    }
+
+    pub fn set_unlimited(&self, target: Option<Nanos>) {
+        self.unlimited.store(target.unwrap_or(0), Ordering::Relaxed);
     }
 
     fn with<S: System>(prepare: fn(), open: impl FnOnce() -> Option<S> + Send + 'static) -> Self {
@@ -117,6 +178,7 @@ impl Nano {
             thread,
             is_closing,
             since: None,
+            unlimited: Arc::default(),
         }
     }
 
@@ -165,6 +227,9 @@ const LATE: Nanos = 110;
 struct Task {
     name: String,
     used: u64,
+    nice: i32,
+    started: u64,
+    waiting: Option<u64>,
     processor: usize,
 }
 
@@ -176,8 +241,9 @@ struct Engine<S> {
     target: Nanos,
     drawn: Nanos,
     warned: Option<Instant>,
-    placed: HashSet<i32>,
+    placed: HashMap<i32, u64>,
     may_place: bool,
+    performance: bool,
     last: Nanos,
     images: Series<4>,
     held_back: u32,
@@ -190,14 +256,16 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
     if system.is_none() {
         eprintln!("directec-cores: this phone takes no advice on its speed");
     }
+    let power = Power::from_environment();
     let mut engine = Engine {
         system,
         followed: Vec::new(),
         target: 0,
         drawn: 0,
         warned: None,
-        placed: HashSet::new(),
+        placed: HashMap::new(),
         may_place: true,
+        performance: power == Power::Performance,
         last: 0,
         images: images(),
         held_back: 0,
@@ -205,8 +273,18 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
         worked: HashMap::new(),
         clock: worked,
     };
-    let mut places = Places::new(Power::from_environment());
+    let mut workers = Workers::default();
+    let mut places = Places::new(power);
     let mut before = usage();
+    let main = unsafe { libc::getpid() };
+    if let Some(task) = before.get(&main) {
+        tell!(
+            "inherited",
+            thread = main,
+            nice = task.nice,
+            mode = power.name()
+        );
+    }
     engine.place(&before, &raise);
     let mut looked = Instant::now();
     let mut made = 0;
@@ -225,7 +303,20 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
         made += 1;
         if elapsed >= LOOK {
             let after = usage();
+            if engine.followed.iter().any(|id| {
+                before
+                    .get(id)
+                    .zip(after.get(id))
+                    .is_none_or(|(a, b)| !same_thread(a, b))
+            }) {
+                engine.followed.clear();
+                engine.worked.clear();
+                engine.held_back = 0;
+            }
             engine.place(&after, &raise);
+            if power == Power::Performance {
+                workers.sample(&before, &after, elapsed, main, image.thread, &set_worker);
+            }
             let loads = loads(&before, &after, elapsed);
             places.arrange(&loads, are_late(made, elapsed, image.target));
             made = 0;
@@ -243,18 +334,28 @@ fn run<S: System>(system: Option<S>, news: &Receiver<News>, is_closing: &AtomicB
 
 impl<S: System> Engine<S> {
     fn place(&mut self, threads: &Usage, raise: &dyn Fn(i32, i32) -> bool) {
-        self.placed.retain(|thread| threads.contains_key(thread));
+        self.placed
+            .retain(|thread, started| threads.get(thread).is_some_and(|t| t.started == *started));
         for (&thread, Task { name, .. }) in threads {
             let Some(role) = role(name).filter(|_| self.may_place) else {
                 continue;
             };
-            if self.placed.insert(thread) {
+            if role == Role::Helper && self.performance {
+                continue;
+            }
+            if self
+                .placed
+                .insert(thread, threads[&thread].started)
+                .is_none()
+            {
                 self.may_place = raise(thread, role.nice());
                 tell!(
                     "placed",
                     thread = thread,
                     name = name,
                     nice = role.nice(),
+                    inherited = threads[&thread].nice,
+                    obtained = task_stat(thread).map_or(20, |task| task.nice),
                     done = self.may_place
                 );
             }
@@ -270,7 +371,13 @@ impl<S: System> Engine<S> {
         let Some(system) = &mut self.system else {
             return;
         };
-        if threads != self.followed && system.follow(&threads, target) {
+        if threads != self.followed {
+            self.worked.clear();
+            if !system.follow(&threads, target) {
+                self.followed.clear();
+                self.held_back = 0;
+                return;
+            }
             if self.followed.is_empty() {
                 let count = threads.len();
                 eprintln!("directec-cores: Android follows {count} threads of the game");
@@ -396,8 +503,17 @@ fn wait_for(drawn: &OwnedFd, is_closing: &AtomicBool) -> Option<Nanos> {
     };
     let limit = now() + LONGEST_WORK;
     while !is_closing.load(Ordering::Relaxed) && now() < limit {
-        if unsafe { libc::poll(&mut wait, 1, PATIENCE.as_millis() as i32) } == 1 {
-            return Some(now());
+        match unsafe { libc::poll(&mut wait, 1, PATIENCE.as_millis() as i32) } {
+            0 => continue,
+            1 if wait.revents & libc::POLLIN != 0
+                && wait.revents & (libc::POLLERR | libc::POLLNVAL) == 0 =>
+            {
+                return Some(now())
+            }
+            -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
+                continue
+            }
+            _ => return None,
         }
     }
     None
@@ -446,7 +562,13 @@ fn loads(before: &Usage, after: &Usage, elapsed: Duration) -> Vec<Load> {
     let ticks = (elapsed.as_millis() as u64 / 10).max(1);
     (after.iter())
         .map(|(&thread, task)| {
-            let former = before.get(&thread).map_or(0, |former| former.used);
+            let former = before.get(&thread).map_or(0, |former| {
+                if same_thread(former, task) {
+                    former.used
+                } else {
+                    task.used
+                }
+            });
             Load {
                 thread,
                 share: task.used.saturating_sub(former) * 100 / ticks,
@@ -460,9 +582,15 @@ fn loads(before: &Usage, after: &Usage, elapsed: Duration) -> Vec<Load> {
 fn busiest(before: &Usage, after: &Usage, elapsed: Duration, presenter: i32) -> Vec<i32> {
     let least = elapsed.as_millis() as u64 / 10 * LEAST_SHARE / 100;
     let mut threads: Vec<(u64, i32)> = (after.iter())
-        .filter(|&(&thread, _)| thread != presenter)
+        .filter(|&(&thread, task)| thread != presenter && !background(&task.name))
         .map(|(&thread, task)| {
-            let former = before.get(&thread).map_or(0, |former| former.used);
+            let former = before.get(&thread).map_or(0, |former| {
+                if same_thread(former, task) {
+                    former.used
+                } else {
+                    task.used
+                }
+            });
             (task.used.saturating_sub(former), thread)
         })
         .filter(|&(used, _)| used > least)
@@ -484,7 +612,13 @@ fn usage() -> Usage {
         .filter_map(|entry| {
             let thread = entry.file_name().to_str()?.parse().ok()?;
             let stat = fs::read(entry.path().join("stat")).ok()?;
-            Some((thread, read_stat(&String::from_utf8_lossy(&stat))?))
+            let mut task = read_stat(&String::from_utf8_lossy(&stat))?;
+            if parallel(&task.name) {
+                task.waiting = fs::read_to_string(entry.path().join("schedstat"))
+                    .ok()
+                    .and_then(|line| line.split_ascii_whitespace().nth(1)?.parse().ok());
+            }
+            Some((thread, task))
         })
         .collect()
 }
@@ -493,12 +627,166 @@ fn read_stat(stat: &str) -> Option<Task> {
     let (start, end) = stat.rsplit_once(')')?;
     let (_, name) = start.split_once('(')?;
     let mut fields = end.split_ascii_whitespace();
-    let mut number = |skipped| fields.nth(skipped)?.parse::<u64>().ok();
+    let user = fields.nth(11)?.parse::<u64>().ok()?;
+    let kernel = fields.next()?.parse::<u64>().ok()?;
+    let nice = fields.nth(3)?.parse::<i32>().ok()?;
+    let started = fields.nth(2)?.parse().ok()?;
+    let processor = fields.nth(16)?.parse().ok()?;
     Some(Task {
         name: name.to_owned(),
-        used: number(11)? + number(0)?,
-        processor: number(23)? as usize,
+        used: user.saturating_add(kernel),
+        nice,
+        started,
+        waiting: None,
+        processor,
     })
+}
+
+fn task_stat(thread: i32) -> Option<Task> {
+    let bytes = fs::read(format!("/proc/self/task/{thread}/stat")).ok()?;
+    read_stat(&String::from_utf8_lossy(&bytes))
+}
+
+fn same_thread(a: &Task, b: &Task) -> bool {
+    a.started == b.started && a.name == b.name
+}
+
+fn set_worker(thread: i32, sample: &Task, wanted: i32) -> Option<i32> {
+    let current = task_stat(thread)?;
+    if !same_thread(sample, &current) || current.nice != sample.nice || !parallel(&current.name) {
+        return None;
+    }
+    let status = unsafe { libc::setpriority(libc::PRIO_PROCESS, thread as _, wanted) };
+    let error = if status == 0 {
+        0
+    } else {
+        std::io::Error::last_os_error().raw_os_error().unwrap_or(-1)
+    };
+    let actual = task_stat(thread)?;
+    if !same_thread(sample, &actual) {
+        return None;
+    }
+    tell!(
+        "worker_priority",
+        thread = thread,
+        requested = wanted,
+        obtained = actual.nice,
+        errno = error
+    );
+    Some(actual.nice)
+}
+
+const PERFORMANCE_BASE: i32 = Power::PERFORMANCE_NICE;
+
+struct History {
+    inherited: i32,
+    expected: i32,
+    hot: u8,
+    quiet: u8,
+    blocked: bool,
+}
+
+#[derive(Default)]
+struct Workers(HashMap<i32, History>);
+
+impl Workers {
+    fn sample(
+        &mut self,
+        before: &Usage,
+        after: &Usage,
+        elapsed: Duration,
+        main: i32,
+        presenter: i32,
+        change: &dyn Fn(i32, &Task, i32) -> Option<i32>,
+    ) {
+        self.0.retain(|id, _| {
+            before.get(id).zip(after.get(id)).is_some_and(|(a, b)| {
+                *id != main && *id != presenter && same_thread(a, b) && parallel(&b.name)
+            })
+        });
+        if elapsed < LOOK {
+            return;
+        }
+        let nanos = elapsed.as_nanos();
+        for (&id, task) in after {
+            if id <= 0 || id == main || id == presenter || !parallel(&task.name) {
+                continue;
+            }
+            let Some(old) = before.get(&id).filter(|old| same_thread(old, task)) else {
+                continue;
+            };
+            let state = self.0.entry(id).or_insert_with(|| {
+                tell!(
+                    "worker_inherited",
+                    thread = id,
+                    name = &task.name,
+                    nice = old.nice
+                );
+                History {
+                    inherited: old.nice,
+                    expected: old.nice,
+                    hot: 0,
+                    quiet: 0,
+                    blocked: false,
+                }
+            });
+            if state.expected != task.nice
+                || state.inherited > 0
+                || state.inherited <= PERFORMANCE_BASE
+            {
+                state.blocked = true;
+            }
+            if state.blocked {
+                continue;
+            }
+            let Some(wait) = task
+                .waiting
+                .zip(old.waiting)
+                .and_then(|(a, b)| a.checked_sub(b))
+            else {
+                state.hot = 0;
+                state.quiet = 0;
+                continue;
+            };
+            let load = u128::from(task.used.saturating_sub(old.used)) * 1_000_000_000 / nanos;
+            let delay = u128::from(wait) * 100 / nanos;
+            let busy = load >= 35 && delay >= 2 && elapsed <= LOOK * 2;
+            state.hot = if busy { state.hot.saturating_add(1) } else { 0 };
+            state.quiet = if load < 15 {
+                state.quiet.saturating_add(1)
+            } else {
+                0
+            };
+            let wanted = if state.hot >= 2 {
+                (task.nice - 2).max(PERFORMANCE_BASE)
+            } else if state.quiet >= 3 {
+                (task.nice + 2).min(state.inherited)
+            } else {
+                continue;
+            };
+            if wanted == task.nice {
+                continue;
+            }
+            let result = change(id, task, wanted);
+            tell!(
+                "worker",
+                thread = id,
+                name = &task.name,
+                inherited = state.inherited,
+                previous = task.nice,
+                requested = wanted,
+                obtained = result.unwrap_or(20),
+                cpu_pct = load.min(100) as u64,
+                wait_pct = delay.min(100) as u64,
+                done = result == Some(wanted)
+            );
+            if result == Some(wanted) {
+                state.expected = wanted;
+            } else {
+                state.blocked = true;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -522,6 +810,9 @@ mod tests {
     fn task(name: &str, used: u64, processor: usize) -> Task {
         Task {
             name: name.into(),
+            nice: 0,
+            started: 88,
+            waiting: None,
             used,
             processor,
         }
@@ -607,8 +898,9 @@ mod tests {
             target: 16,
             drawn: 0,
             warned: None,
-            placed: HashSet::new(),
+            placed: HashMap::new(),
             may_place: true,
+            performance: false,
             last: 0,
             images: images(),
             held_back: 0,
@@ -626,6 +918,71 @@ mod tests {
             target,
             drawn: None,
         }
+    }
+
+    #[test]
+    fn android_never_slows_down_a_game_that_nothing_limits() {
+        let fake = Fake::default();
+        let unlimited = Arc::new(AtomicI64::new(16));
+        let mut system = Unlimited {
+            system: fake.clone(),
+            target: 0,
+            unlimited: unlimited.clone(),
+            heat: || 0,
+            looked: None,
+            is_hot: false,
+        };
+        let work = |total| Work {
+            start: 0,
+            total,
+            cpu: 4,
+            gpu: None,
+        };
+        assert!(system.follow(&[1], 16));
+        fake.take();
+        system.report(&work(5));
+        assert!(fake.take().is_empty());
+        system.report(&work(17));
+        assert_eq!(fake.take(), ["report 17 4 None"]);
+        system.aim(30);
+        system.report(&work(20));
+        assert_eq!(fake.take(), ["aim 30", "report 20 4 None"]);
+        system.aim(16);
+        unlimited.store(0, Ordering::Relaxed);
+        system.report(&work(5));
+        assert_eq!(fake.take(), ["aim 16", "report 5 4 None"]);
+    }
+
+    #[test]
+    fn a_phone_that_gets_hot_may_slow_down_after_all() {
+        static HEAT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+        let fake = Fake::default();
+        let mut system = Unlimited {
+            system: fake.clone(),
+            target: 16,
+            unlimited: Arc::new(AtomicI64::new(16)),
+            heat: || HEAT.load(Ordering::Relaxed),
+            looked: None,
+            is_hot: false,
+        };
+        let work = Work {
+            start: 0,
+            total: 5,
+            cpu: 4,
+            gpu: None,
+        };
+        system.report(&work);
+        assert!(fake.take().is_empty());
+        HEAT.store(1, Ordering::Relaxed);
+        system.report(&work);
+        assert!(fake.take().is_empty());
+        system.looked = Instant::now().checked_sub(LOOK);
+        system.report(&work);
+        assert_eq!(fake.take(), ["report 5 4 None"]);
+        HEAT.store(0, Ordering::Relaxed);
+        system.looked = Instant::now().checked_sub(LOOK);
+        system.report(&work);
+        assert!(fake.take().is_empty());
     }
 
     #[test]
@@ -888,5 +1245,105 @@ mod tests {
         let (thread, nice) = place();
         assert!(raise(thread, nice + 5));
         assert_eq!(place(), (thread, nice));
+    }
+
+    #[test]
+    fn replay_parallel_workers_without_touching_the_presenter_or_cache() {
+        let series: [[(u64, u64); 7]; 130] = include!("worker_samples.in");
+        let ids = [2360, 2361, 2362, 2363, 2364, 2365, 2367];
+        let mut before = Usage::new();
+        for (i, id) in ids.iter().enumerate() {
+            before.insert(*id, task(&format!("redDispatcher{}", i + 1), 0, 0));
+        }
+        for (id, name, nice) in [
+            (2148, "GameThread", -10),
+            (2159, "FEX:DiskCache", 19),
+            (10, "AudioWorker", 0),
+            (11, "InputWorker", 0),
+            (12, "PresentWorker", 0),
+            (13, "Background Work", 0),
+            (14, "ShaderWorker", 0),
+            (15, "Worker", 0),
+            (16, "DiskWorker", 0),
+            (17, "Worker", 19),
+            (18, "FEX:disk$0", 19),
+        ] {
+            let mut item = task(name, 0, 0);
+            item.nice = nice;
+            before.insert(id, item);
+        }
+        for t in before.values_mut() {
+            t.waiting = Some(0);
+        }
+        let mut workers = Workers::default();
+        for (window, samples) in series.chunks(4).enumerate() {
+            let mut after = before.clone();
+            for (&id, t) in &mut after {
+                let (load, wait) = if let Some(i) = ids.iter().position(|v| *v == id) {
+                    samples
+                        .iter()
+                        .fold((0, 0), |(a, b), s| (a + s[i].0, b + s[i].1))
+                } else {
+                    (260, 40)
+                };
+                t.used += load / 2;
+                t.waiting = Some(t.waiting.unwrap() + wait * 5_000_000);
+            }
+            let changes = RefCell::new(Vec::new());
+            workers.sample(
+                &before,
+                &after,
+                Duration::from_millis(samples.len() as u64 * 500),
+                2148,
+                15,
+                &|id, old, nice| {
+                    assert!(window > 0 && ids.contains(&id));
+                    assert_eq!(nice, old.nice - 2);
+                    changes.borrow_mut().push((id, nice));
+                    Some(nice)
+                },
+            );
+            for (id, nice) in changes.into_inner() {
+                after.get_mut(&id).unwrap().nice = nice;
+            }
+            before = after;
+        }
+        for id in ids {
+            assert_eq!(before[&id].nice, -8);
+        }
+        assert_eq!(before[&2148].nice, -10);
+        assert_eq!(before[&2159].nice, 19);
+    }
+
+    #[test]
+    fn worker_denial_is_local_and_reused_ids_have_no_history() {
+        let mut workers = Workers::default();
+        let mut before = Usage::from([(1, task("Job.Worker", 0, 0)), (2, task("TaskGraph", 0, 0))]);
+        let calls = RefCell::new(Vec::new());
+        for i in 0..5 {
+            let mut after = before.clone();
+            for t in after.values_mut() {
+                t.used += 100;
+                t.waiting = Some(100_000_000 * (i + 1));
+            }
+            if i == 3 {
+                after.get_mut(&2).unwrap().started += 1;
+            }
+            workers.sample(&before, &after, LOOK, 8, 9, &|id, _, nice| {
+                calls.borrow_mut().push(id);
+                if id == 1 {
+                    None
+                } else {
+                    Some(nice)
+                }
+            });
+            before = after;
+        }
+        let mut calls = calls.into_inner();
+        calls.sort_unstable();
+        assert_eq!(calls, [1, 2]);
+        assert!(!parallel("CacheWorker"));
+        assert!(!parallel("AudioDispatcher"));
+        assert!(parallel("PoolWorker"));
     }
 }

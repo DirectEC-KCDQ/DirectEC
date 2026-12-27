@@ -36,6 +36,8 @@ pub enum Power {
 }
 
 impl Power {
+    pub const PERFORMANCE_NICE: i32 = -8;
+
     pub const VARIABLE: &'static str = "DIRECTEC_POWER";
 
     pub fn name(self) -> &'static str {

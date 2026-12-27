@@ -1,7 +1,8 @@
 # Trying Easy Anti-Cheat for real
 
 How to learn whether the genuine Easy Anti-Cheat (EAC) runs in DirectEC, without cheating
-anybody and without risking the account of a player. Nothing here has been run yet.
+anybody and without risking the account of a player. The test itself has not been run yet; what was
+seen on the way is at the end.
 
 ## Why not with an emulator of EAC
 
@@ -65,3 +66,27 @@ code, and nothing is done to hide what it saw.
 - The account and the product, which only the owner can create.
 - The second engine: x86-64 Proton and FEX for Linux inside the application (ADR 6). The
   engine of today is made of ARM64 programs and cannot load the module of Linux.
+
+## What was seen on 2026-12-27
+
+On a Redmagic 11 Pro, Android 16, kernel 6.12, with the second engine and no account of any player.
+
+- The starter of EAC that comes with Rocket League, signed by EasyAntiCheat Oy, was run alone. It first
+  froze: FEX did not hold the locks of its disk cache while a process copied itself, and the copy could wait
+  for ever. A program made for this shows 4 frozen copies out of 800 before the correction, and none out of
+  1200 since. This correction of FEX for Linux is not in the repository yet, nor in version 3.1.1, where the
+  starter may still freeze.
+- It then says « Failed to initialize Wine helper buffer » and stops. It asks for memory at ten fixed
+  addresses, from `0x700100000000` to `0x700a00000000`. The kernel of this phone gives 39 bits of addresses to a
+  program, up to `0x7fffffffff`. FEX would have to answer for the addresses beyond.
+- Something else probably waits behind it. Android shows `/proc` to applications with `hidepid=invisible`, and
+  [another project](https://github.com/Droid-Deck/DroidDeck/pull/3641) reports that EAC refuses this with its
+  error 261. That project shows EAC a list of mounts without this word. DirectEC does not:
+  [ADR 6](adr/0006-anti-cheats-run-untouched-or-not-at-all.md) says that nothing is hidden from an anti-cheat.
+  We have not reached this point ourselves.
+- The official bridge of BattlEye for Proton loads, and offers its two functions. None was called. No game with
+  BattlEye was started, and no server was reached.
+- The FEX for Linux of the second engine now carries the fidelity series of
+  [StonkGuy/FEX](https://github.com/StonkGuy/FEX), branch `eac-2612` (MIT, on FEX-2612.1): emulated ptrace, signals,
+  seccomp and `/proc` for the anti-cheats. It was merged on 2026-12-27 and built for Android; a copy of a process
+  still finishes its 400 copies. The starter was not run again with it: the memory above 39 bits comes first.

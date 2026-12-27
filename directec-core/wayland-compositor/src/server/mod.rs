@@ -58,6 +58,7 @@ pub struct Frame<H> {
     pub acquire: Option<OwnedFd>,
     pub target_time: Option<u64>,
     pub commit: u32,
+    pub count_on_present: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +100,7 @@ struct Pending {
     acquire: Option<OwnedFd>,
     target_time: Option<u64>,
     is_free: bool,
+    generated: bool,
     callbacks: Vec<WlCallback>,
     children: Vec<ChildChange>,
 }
@@ -113,16 +115,27 @@ enum ChildChange {
 }
 
 impl Pending {
-    fn merge(&mut self, newer: Self) {
-        if let Some(Some(replaced)) = newer.buffer.as_ref().and(self.buffer.take()) {
-            replaced.release();
+    fn discard_attachment(&mut self, sync: Option<&DirectecSurfaceSyncV1>) {
+        if let Some(Some(buffer)) = self.buffer.take() {
+            if buffer.is_alive() {
+                match (sync, self.acquire.take()) {
+                    (Some(sync), Some(fence)) => sync.released(&buffer, fence.as_fd()),
+                    _ => buffer.release(),
+                }
+            }
         }
-        if newer.buffer.is_some() {
+        self.acquire = None;
+    }
+
+    fn merge(&mut self, newer: Self, sync: Option<&DirectecSurfaceSyncV1>) {
+        if let Some(buffer) = newer.buffer {
+            self.discard_attachment(sync);
+            self.buffer = Some(buffer);
             self.acquire = newer.acquire;
             self.target_time = newer.target_time;
             self.is_free = newer.is_free;
+            self.generated = newer.generated;
         }
-        self.buffer = newer.buffer.or(self.buffer.take());
         self.scale = newer.scale.or(self.scale);
         self.source = newer.source.or(self.source);
         self.destination = newer.destination.or(self.destination);
@@ -177,6 +190,7 @@ pub struct Compositor<P: Presenter> {
     frame_callbacks: Vec<WlCallback>,
     frame_rate: Option<FrameRate>,
     finishing: Option<Finishing>,
+    pico_pacing: bool,
     seat: seat::Seat,
     keymap: String,
     pixels: Vec<u8>,
@@ -200,6 +214,9 @@ impl<P: Presenter> Compositor<P> {
     fn remove_surface(&mut self, id: SurfaceId) {
         if let Some(mut state) = self.surfaces.remove(&id) {
             state.drop_images();
+            if let Some(mut cached) = state.cached.take() {
+                cached.discard_attachment(state.sync.as_ref());
+            }
             if let Some(parent) = state.parent.and_then(|p| self.surfaces.get_mut(&p)) {
                 parent.children.retain(|&child| child != id);
             }
@@ -234,10 +251,13 @@ impl<P: Presenter> Compositor<P> {
         };
         let pending = std::mem::take(&mut state.pending);
         if synchronised {
-            state.cached.get_or_insert_default().merge(pending);
+            state
+                .cached
+                .get_or_insert_default()
+                .merge(pending, state.sync.as_ref());
         } else {
             let mut all = state.cached.take().unwrap_or_default();
-            all.merge(pending);
+            all.merge(pending, state.sync.as_ref());
             self.apply(id, all);
             self.configure_if_new(id);
         }
@@ -260,7 +280,7 @@ impl<P: Presenter> Compositor<P> {
         if let Some(buffer) = new.buffer {
             let moment = new.target_time.filter(|_| new.is_free);
             let target_time = new.target_time.filter(|_| !new.is_free);
-            self.attach(id, buffer, new.acquire, target_time, moment);
+            self.attach(id, buffer, new.acquire, target_time, moment, new.generated);
         }
         let Some(state) = self.surfaces.get_mut(&id) else {
             return;
@@ -307,6 +327,7 @@ impl<P: Presenter> Compositor<P> {
         acquire: Option<OwnedFd>,
         target_time: Option<u64>,
         moment: Option<u64>,
+        generated: bool,
     ) {
         let soon = now() + self.half_refresh();
         let has_a_moment = |state: &SurfaceState<P::Hardware>| {
@@ -318,8 +339,8 @@ impl<P: Presenter> Compositor<P> {
         if let Some(state) = self.surfaces.get_mut(&id) {
             let former = state.next.take();
             if let Some(buffer) = &buffer {
-                if state.attach_hardware(id, buffer, acquire, target_time) {
-                    if state.is_free {
+                if state.attach_hardware(id, buffer, acquire, target_time, generated) {
+                    if state.is_free && !generated {
                         self.made.push((id, now()));
                     }
                     match moment.filter(|&moment| moment > soon) {
@@ -403,7 +424,7 @@ impl<P: Presenter> Server<P> {
         handle.create_global::<Compositor<P>, WpCursorShapeManagerV1, ()>(2, ());
         handle.create_global::<Compositor<P>, ZwpTextInputManagerV3, ()>(1, ());
         handle.create_global::<Compositor<P>, ZwlrDataControlManagerV1, ()>(1, ());
-        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(5, ());
+        handle.create_global::<Compositor<P>, DirectecBufferManagerV1, ()>(7, ());
         handle.create_global::<Compositor<P>, DirectecWindowManagerV1, ()>(1, ());
         Ok(Self {
             display,
@@ -426,6 +447,7 @@ impl<P: Presenter> Server<P> {
                 frame_callbacks: Vec::new(),
                 frame_rate: None,
                 finishing: None,
+                pico_pacing: false,
                 seat: seat::Seat::default(),
                 keymap: crate::input::keymap(layout),
                 pixels: Vec::new(),
@@ -526,6 +548,13 @@ impl<P: Presenter> Server<P> {
 
     pub fn finish_images(&mut self, finishing: Finishing) {
         self.state.finish_images(finishing);
+    }
+
+    pub fn set_pico_pacing(&mut self, enabled: bool) {
+        if self.state.pico_pacing != enabled {
+            self.state.set_pico_pacing(enabled);
+            self.flush();
+        }
     }
 
     pub fn input(&mut self, event: InputEvent, time: u32) {

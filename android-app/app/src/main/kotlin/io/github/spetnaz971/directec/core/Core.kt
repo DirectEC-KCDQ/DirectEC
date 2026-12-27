@@ -186,8 +186,15 @@ class Core(context: Context, private val backend: Backend = NativeBackend) {
         request("steam/hand-over", buildJsonObject { account(session, language) })
     }
 
-    suspend fun forgetSteam(account: String) {
-        request("steam/forget", buildJsonObject { put("account", account) })
+    suspend fun forgetSteam(account: String, token: String? = null, isPlaying: Boolean = true) {
+        val request = buildJsonObject {
+            put("account", account)
+            if (token != null || !isPlaying) {
+                put("token", token)
+                put("is_playing", isPlaying)
+            }
+        }
+        request("steam/forget", request)
     }
 
     suspend fun installSteamGame(

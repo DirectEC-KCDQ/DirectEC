@@ -54,6 +54,77 @@ pub fn role(name: &str) -> Option<Role> {
     .map(|(_, role)| role)
 }
 
+pub fn parallel(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if background(&name) || matches!(role(&name), Some(Role::Sound | Role::Input | Role::Image)) {
+        return false;
+    }
+    let protected = [
+        "audio",
+        "sound",
+        "input",
+        "present",
+        "mixer",
+        "display",
+        "renderthread",
+        "render thread",
+        "swapchain",
+        "compositor",
+        "controller",
+        "gamepad",
+    ];
+    !protected.iter().any(|part| name.contains(*part))
+        && [
+            "dispatcher",
+            "job.worker",
+            "jobworker",
+            "job worker",
+            "worker",
+            "taskgraph",
+            "task graph",
+            "threadpool",
+            "thread pool",
+            "parallel",
+            "poolthread",
+            "foreground wor",
+        ]
+        .iter()
+        .any(|part| name.contains(*part))
+}
+
+pub fn background(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "cache",
+        "background",
+        "backgr",
+        "lowprio",
+        "low prio",
+        "bgworker",
+        "bg worker",
+        "bg_",
+        "shader",
+        "compil",
+        "stream",
+        "loading",
+        "loader",
+        "disk",
+        "network",
+        "telemetry",
+        "logging",
+        "garbage",
+        "asyncio",
+        "io worker",
+        "ioworker",
+        "fileworker",
+        "fex:",
+        "directec-",
+        "winepool",
+    ]
+    .iter()
+    .any(|part| name.contains(*part))
+}
+
 impl Role {
     pub fn nice(self) -> i32 {
         match self {

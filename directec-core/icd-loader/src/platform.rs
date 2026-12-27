@@ -5,7 +5,7 @@ use ash::vk;
 use std::io;
 use std::os::fd::BorrowedFd;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", directec_guest))]
 mod imp {
     use super::{io, vk, BorrowedFd};
     use directec_hardware_buffer as ahb;
@@ -42,7 +42,7 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", directec_guest)))]
 mod imp {
     use super::{io, vk, BorrowedFd};
     use std::sync::atomic::{AtomicU8, Ordering};
