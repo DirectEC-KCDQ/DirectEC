@@ -1,6 +1,6 @@
 # 6. Anti-cheats run untouched, or not at all
 
-Date: 2026-12-23. Status: accepted.
+Date: 2026-12-23, amended 2026-12-27. Status: accepted.
 
 ## Context
 
@@ -36,6 +36,13 @@ get around them. What is known today:
   a Linux user space inside the application, and corrections of FEX, written by us from the
   behaviour of Linux with tests of our own. Corrections that make the emulation *right* are
   welcome; those whose purpose is to *conceal* the emulator are not.
+- **What the program sees of its container** (amendment of 2026-12-27, approved by the owner):
+  Android mounts `/proc` with `hidepid=invisible`; an ordinary Linux container does not. The
+  second engine shows `/proc/mounts` and `mountinfo` with the line of `/proc` alone without
+  `hidepid=`, `gid=` and `subset=`, and every other line identical to the byte. That is the
+  description of the container the program runs in, not another device and not a false answer:
+  the emulator stays in the table and nothing else is hidden. [EAC-TEST.md](../EAC-TEST.md)
+  says how it was measured.
 - **ACE**: nothing to build until its publisher or a studio opens it to Wine. The way is to
   ask them.
 
