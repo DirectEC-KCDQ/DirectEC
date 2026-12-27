@@ -3,13 +3,9 @@
 package io.github.spetnaz971.directec.session
 
 import android.os.SystemClock
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.CoreException
@@ -38,10 +36,7 @@ import io.github.spetnaz971.directec.data.TaskOrder
 import io.github.spetnaz971.directec.data.TaskPriority
 import io.github.spetnaz971.directec.data.TaskSource
 import io.github.spetnaz971.directec.ui.ActionButton
-import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Help
-import io.github.spetnaz971.directec.ui.SwitchRow
-import io.github.spetnaz971.directec.ui.focusFrame
 import io.github.spetnaz971.directec.ui.readableSize
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -50,19 +45,21 @@ private const val PERIOD_MS = 1_500L
 
 private const val MOST_THREADS = 30
 
-private class Loaded<T>(val items: List<T>, val loads: Map<Int, Double>)
+private class Loaded<T>(val items: List<T>, val loads: Map<Int, Double>, val isRead: Boolean)
 
 @Composable
 private fun <T> watch(vararg keys: Any?, id: (T) -> Int, used: (T) -> Long, read: suspend () -> List<T>): Loaded<T>? {
     val state by produceState<Loaded<T>?>(null, *keys) {
         val meter = LoadMeter(Runtime.getRuntime().availableProcessors())
         while (true) {
+            var isRead = true
             val items = try {
                 read()
             } catch (_: CoreException) {
+                isRead = false
                 emptyList()
             }
-            value = Loaded(items, meter.update(SystemClock.elapsedRealtime(), items.associate { id(it) to used(it) }))
+            value = Loaded(items, meter.update(SystemClock.elapsedRealtime(), items.associate { id(it) to used(it) }), isRead)
             delay(PERIOD_MS)
         }
     }
@@ -74,12 +71,29 @@ private fun percent(load: Double?): String? = load?.let { tr("{0} %", "%.0f".for
 private fun join(vararg parts: String?): String = parts.filterNotNull().joinToString("  ·  ")
 
 @Composable
-internal fun ColumnScope.TasksPanel(source: TaskSource) {
-    var order by remember { mutableStateOf(TaskOrder.Processor) }
-    var showsSystem by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf<Int?>(null) }
+internal fun TasksPage(source: TaskSource, layout: SidebarLayout) {
+    val known = watch(source, id = Task::id, used = Task::cpuMs) { source.list() } ?: return Text(tr("Lecture en cours…"))
+    val summary = join(
+        tr(known.items.size, "{0} programme|{0} programmes"),
+        readableSize(known.items.sumOf { it.memory + it.swapped }),
+        percent(known.loads.values.sum().takeIf { known.loads.isNotEmpty() }),
+    )
+    LaunchedEffect(summary) { layout.heading = summary }
+    StepRow(tr("Trier"), TaskOrder.entries.map { it to it.label }, layout.order) { layout.order = it }
+    for (task in layout.order.sort(known.items.filter { layout.showsSystem || !it.isSystem }, known.loads)) key(task.id) {
+        GoRow(layout, Spot(Part.Program, "${task.id}", task.name), facts(task, known.loads[task.id]))
+    }
+    SwitchCard(tr("Afficher ceux de Windows"), layout.showsSystem, { layout.showsSystem = it })
+}
+
+private fun facts(task: Task, load: Double?) =
+    join(tr(task.threads, "{0} thread|{0} threads"), readableSize(task.memory + task.swapped), percent(load))
+
+@Composable
+internal fun ProgramPage(source: TaskSource, id: Int, layout: SidebarLayout) {
     var refresh by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var isEnding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val act: (String, suspend () -> Unit) -> Unit = { failure, action ->
         scope.launch {
@@ -94,62 +108,18 @@ internal fun ColumnScope.TasksPanel(source: TaskSource) {
     }
     val all = watch(source, refresh, id = Task::id, used = Task::cpuMs) { source.list() }
     var shown by remember { mutableStateOf<Loaded<Task>?>(null) }
-    LaunchedEffect(all) { if (all != null) shown = all }
-    val known = shown
-    if (known == null) {
-        Text(tr("Lecture en cours…"))
-        return
+    LaunchedEffect(all) {
+        if (all == null || !all.isRead) return@LaunchedEffect
+        shown = all
+        if (all.items.none { it.id == id }) layout.back()
     }
-    val total = known.items.sumOf { it.memory + it.swapped }
-    Text(
-        join(
-            tr(known.items.size, "{0} programme|{0} programmes"),
-            readableSize(total),
-            percent(known.loads.values.sum().takeIf { known.loads.isNotEmpty() }),
-        ),
-        style = MaterialTheme.typography.titleMedium,
-    )
-    Choice(TaskOrder.entries.map { it to it.label }, order, { order = it })
-    SwitchRow(tr("Afficher ceux de Windows"), showsSystem, { showsSystem = it })
+    val known = shown ?: return
+    val task = known.items.find { it.id == id } ?: return
+    LoadedRow("PID ${task.id}", facts(task, known.loads[task.id]))
+    if (task.swapped > 0) Help(tr("Dont {0} compressés ou déplacés par Android.", readableSize(task.swapped)), Modifier.padding(horizontal = 4.dp))
     problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    for (task in order.sort(known.items.filter { showsSystem || !it.isSystem }, known.loads)) key(task.id) {
-        val facts = join(
-            "PID ${task.id}",
-            tr(task.threads, "{0} thread|{0} threads"),
-            readableSize(task.memory + task.swapped),
-            percent(known.loads[task.id]),
-        )
-        Line(task.name, facts, task.id == chosen, { chosen = task.id.takeIf { it != chosen } }) {
-            TaskDetails(source, task, act)
-        }
-    }
-}
-
-@Composable
-private fun Line(name: String, facts: String, isOpen: Boolean, toggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(
-            Modifier.fillMaxWidth().focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
-                .clickable(source, null, onClick = toggle).padding(vertical = 6.dp),
-        ) {
-            Text(
-                name, style = MaterialTheme.typography.titleMedium,
-                color = if (isOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-            Help(facts)
-        }
-        if (isOpen) Column(Modifier.padding(start = 12.dp), Arrangement.spacedBy(10.dp), content = content)
-    }
-}
-
-@Composable
-private fun TaskDetails(source: TaskSource, task: Task, act: (String, suspend () -> Unit) -> Unit) {
-    var isEnding by remember { mutableStateOf(false) }
-    var showsThreads by remember { mutableStateOf(false) }
-    if (task.swapped > 0) Help(tr("Dont {0} compressés ou déplacés par Android.", readableSize(task.swapped)))
-    Text(tr("Priorité"), style = MaterialTheme.typography.titleMedium)
-    Choice(TaskPriority.entries.map { it to it.label }, TaskPriority.of(task.nice), { priority ->
+    Heading(tr("Priorité"))
+    Segments(TaskPriority.entries.map { it to it.label }, TaskPriority.of(task.nice), { priority ->
         act(tr("Android a refusé cette priorité.")) { source.setPriority(task.id, priority) }
     })
     if (isEnding) {
@@ -161,31 +131,29 @@ private fun TaskDetails(source: TaskSource, task: Task, act: (String, suspend ()
             },
         )
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Pair {
+        val half = Modifier.weight(1f).heightIn(min = TARGET)
         if (isEnding) {
-            ActionButton(tr("Annuler"), { isEnding = false })
-            ActionButton(tr("Arrêter"), { act(tr("Ce programme n'a pas pu être arrêté.")) { source.end(task.id) } }, isMain = true)
+            ActionButton(tr("Annuler"), { isEnding = false }, half)
+            ActionButton(tr("Arrêter"), { act(tr("Ce programme n'a pas pu être arrêté.")) { source.end(task.id) } }, half, isHarmful = true)
         } else {
-            ActionButton(if (showsThreads) tr("Masquer les threads") else tr("Voir les threads"), { showsThreads = !showsThreads })
-            if (task.canEnd) ActionButton(tr("Arrêter"), { isEnding = true })
+            val spot = Spot(Part.Threads, "${task.id}")
+            ActionButton(tr("Voir les threads"), { layout.open(spot) }, half.leadsTo(layout, spot), isTight = true)
+            if (task.canEnd) ActionButton(tr("Arrêter"), { isEnding = true }, half, isHarmful = true)
         }
     }
-    if (showsThreads) Threads(source, task)
 }
 
 @Composable
-private fun Threads(source: TaskSource, task: Task) {
-    val known = watch(source, task.id, id = TaskThread::id, used = TaskThread::cpuMs) { source.threads(task.id) } ?: return
-    var chosen by remember { mutableStateOf<Int?>(null) }
+internal fun ThreadsPage(source: TaskSource, task: Int, layout: SidebarLayout) {
+    val known = watch(source, task, id = TaskThread::id, used = TaskThread::cpuMs) { source.threads(task) } ?: return Text(tr("Lecture en cours…"))
     val busiest = known.items.sortedWith(compareByDescending<TaskThread> { known.loads[it.id] ?: 0.0 }.thenByDescending { it.cpuMs })
-    Help(tr("Touche un thread pour voir sa pile."))
+    Help(tr("Touche un thread pour voir sa pile."), Modifier.padding(horizontal = 4.dp))
     for (thread in busiest.take(MOST_THREADS)) key(thread.id) {
         val facts = join("TID ${thread.id}", describe(thread.activity), percent(known.loads[thread.id]), tr("priorité {0}", -thread.nice))
-        Line(thread.name, facts, thread.id == chosen, { chosen = thread.id.takeIf { it != chosen } }) {
-            StackOf(source, task.id, thread.id)
-        }
+        GoRow(layout, Spot(Part.Stack, "$task/${thread.id}", thread.name), facts)
     }
-    if (busiest.size > MOST_THREADS) Help(tr("Les {0} plus actifs sur {1}.", MOST_THREADS, busiest.size))
+    if (busiest.size > MOST_THREADS) Help(tr("Les {0} plus actifs sur {1}.", MOST_THREADS, busiest.size), Modifier.padding(horizontal = 4.dp))
 }
 
 private fun describe(activity: TaskActivity): String = when (activity) {
@@ -197,7 +165,7 @@ private fun describe(activity: TaskActivity): String = when (activity) {
 }
 
 @Composable
-private fun StackOf(source: TaskSource, task: Int, thread: Int) {
+internal fun StackPage(source: TaskSource, task: Int, thread: Int) {
     var refresh by remember { mutableIntStateOf(0) }
     val stack by produceState<Result<TaskStack>?>(null, refresh) {
         value = try {
@@ -211,12 +179,15 @@ private fun StackOf(source: TaskSource, task: Int, thread: Int) {
     known.onSuccess {
         Help(tr("Pile : {0} utilisés, fonction en cours en premier.", readableSize(it.used)))
         for (frame in it.frames) {
+            var isRead by remember { mutableStateOf(false) }
             Text(
                 "${frame.module ?: tr("code créé en mémoire")} + ${frame.offset}",
+                Modifier.fillMaxWidth().onFocusChanged { state -> isRead = state.isFocused }.focusable(),
+                color = if (isRead) MaterialTheme.colorScheme.primary else Color.Unspecified,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
             )
         }
     }
-    ActionButton(tr("Relire"), { refresh++ })
+    ActionButton(tr("Relire"), { refresh++ }, Modifier.fillMaxWidth().heightIn(min = TARGET))
 }

@@ -16,6 +16,7 @@ class FakeTasks : TaskSource {
     val done = mutableListOf<String>()
     var reads = 0
     var isRefusing = false
+    var isUnreadable = false
     private var tasks = listOf(
         Task(4242, "DevilMayCry4SpecialEdition.exe", threads = 3, memory = 2_100L shl 20, swapped = 96L shl 20, cpuMs = 81_000, nice = 0),
         Task(4200, "services.exe", isSystem = true, threads = 9, memory = 9L shl 20, cpuMs = 300),
@@ -24,6 +25,7 @@ class FakeTasks : TaskSource {
 
     override suspend fun list(): List<Task> {
         reads++
+        if (isUnreadable) throw CoreException(Failure("io", "refused"))
         return tasks
     }
 

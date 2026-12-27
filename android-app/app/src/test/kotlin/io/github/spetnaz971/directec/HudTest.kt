@@ -18,6 +18,7 @@ import io.github.spetnaz971.directec.data.topOf
 import io.github.spetnaz971.directec.session.CpuMeter
 import io.github.spetnaz971.directec.session.Heat
 import io.github.spetnaz971.directec.session.HeatGuard
+import io.github.spetnaz971.directec.session.GpuMeter
 import io.github.spetnaz971.directec.session.busyShare
 import io.github.spetnaz971.directec.session.hottest
 import io.github.spetnaz971.directec.session.processTimes
@@ -70,6 +71,18 @@ class SensorsTest {
         assertEquals(42, busyShare("  420000 1000000\n"))
         assertEquals(0, busyShare("       0       0"))
         assertNull(busyShare("nothing"))
+    }
+
+    @Test
+    fun `a reading without figures is not a gpu at rest`() {
+        val meter = GpuMeter()
+        assertNull(meter.share(0, "       0       0"))
+        assertEquals(97, meter.share(1_000, " 970000 1000000"))
+        assertEquals(97, meter.share(2_000, "       0       0"))
+        assertEquals(97, meter.share(5_000, "       0       0"))
+        assertEquals(0, meter.share(6_000, "       0       0"))
+        assertEquals(0, meter.share(7_000, "       0 1000000"))
+        assertNull(meter.share(8_000, "nothing"))
     }
 
     @Test

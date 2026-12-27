@@ -144,6 +144,8 @@ private const val STEAM_CLIENT = "steam-client"
 
 private const val PICTURES_AT_ONCE = 4
 
+private const val RESOLUTIONS = 8
+
 sealed interface Screen {
     data class Main(val tab: Tab) : Screen
 
@@ -510,6 +512,10 @@ class AppModel @JvmOverloads constructor(
             val modules = JsonObject(chosen + (module.id to JsonPrimitive(isOn)))
             current.copy(player = JsonObject(current.player + ("modules" to modules)))
         }
+    }
+
+    val resolutions = object : LinkedHashMap<Pair<JsonObject, JsonObject>, Resolved>() {
+        override fun removeEldestEntry(eldest: Map.Entry<Pair<JsonObject, JsonObject>, Resolved>) = size > RESOLUTIONS
     }
 
     suspend fun resolve(game: Game): Resolved =

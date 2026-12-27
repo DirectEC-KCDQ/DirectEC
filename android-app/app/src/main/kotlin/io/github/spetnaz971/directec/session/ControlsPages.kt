@@ -7,110 +7,166 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.RumbleTarget
 import io.github.spetnaz971.directec.ui.ActionButton
-import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Help
-import io.github.spetnaz971.directec.ui.SliderRow
-import io.github.spetnaz971.directec.ui.SwitchRow
 import kotlin.math.roundToInt
 
 @Composable
-internal fun CommandsPage(state: SidebarState, actions: SessionActions) {
-    TouchSections(state, actions.controls, actions.layout)
-    DeviceSections(state, actions)
-}
-
-@Composable
-private fun TouchSections(state: SidebarState, actions: ControlActions, layout: SidebarLayout) {
+internal fun CommandsPage(state: SidebarState, layout: SidebarLayout, room: Dp) {
     val controls = state.controls
-    Section(layout, Part.Pad) {
-        val hasController = state.peripherals.any { it.player != null }
-        SwitchRow(
-            tr("Afficher les boutons"), state.showsTouchPad, { actions.change(controls.copy(showsPad = it)) },
-            if (hasController) tr("Masqués tant qu'une manette est branchée.") else null,
-        )
-        if (state.showsTouchPad) {
-            SliderRow(tr("Opacité des boutons"), controls.padOpacity, 20..100, 10, { actions.change(controls.copy(padOpacity = it)) })
-            ActionButton(tr("Changer la disposition"), { actions.arrange(null) })
-            TouchCommands(controls, state.keyboard, actions)
-        }
-        SliderRow(tr("Sensibilité de la souris virtuelle"), controls.mouseSpeed, 20..300, 20, { actions.change(controls.copy(mouseSpeed = it)) })
-        Help(tr("Vitesse de la caméra au toucher. Sans effet dans les menus."))
+    val height = tileHeight(room, 0.dp, rows = 3)
+    Pair {
+        val isShown = state.showsTouchPad && state.peripherals.none { it.player != null }
+        val pad = if (isShown) tr("Affichés, {0} %", controls.padOpacity) else tr("Masqués")
+        LinkTile(layout, Part.Pad, R.drawable.ic_pad, Part.Pad.label, pad, height)
+        val aim = if (!state.hasGyroscope) tr("Absent") else if (controls.aimsByGyro) tr("Activé") else tr("Désactivé")
+        LinkTile(layout, Part.Gyroscope, R.drawable.ic_gyroscope, tr("Gyroscope"), aim, height)
     }
-    Section(layout, Part.Gyroscope) {
-        if (!state.hasGyroscope) {
-            Text(tr("Ce téléphone n'a pas de gyroscope."))
-            return@Section
-        }
-        SwitchRow(
-            tr("Viser en bougeant le téléphone"), controls.aimsByGyro, { actions.change(controls.copy(aimsByGyro = it)) },
-            tr("Simule le stick droit avec une manette ou les boutons virtuels, sinon la souris."),
-        )
-        if (controls.aimsByGyro) {
-            SliderRow(tr("Sensibilité horizontale"), controls.gyroSpeedX, 20..300, 20, { actions.change(controls.copy(gyroSpeedX = it)) })
-            SliderRow(tr("Sensibilité verticale"), controls.gyroSpeedY, 20..300, 20, { actions.change(controls.copy(gyroSpeedY = it)) })
-        }
+    Pair {
+        val count = state.peripherals.size
+        val devices = if (count == 0) tr("Aucun") else tr(count, "{0} connecté|{0} connectés")
+        LinkTile(layout, Part.Devices, R.drawable.ic_devices, Part.Devices.label, devices, height)
+        LinkTile(layout, Part.Controller, R.drawable.ic_games, Part.Controller.label, controllerLine(state), height)
+    }
+    Pair {
+        val rumble = controls.rumble.label + if (controls.rumble == RumbleTarget.Off) "" else ", ${tr("{0} %", controls.rumbleStrength)}"
+        LinkTile(layout, Part.Rumble, R.drawable.ic_vibration, Part.Rumble.label, rumble, height)
+        LinkTile(layout, Part.Keyboard, R.drawable.ic_keyboard, Part.Keyboard.label, tr("Ouvrir, coller"), height)
     }
 }
 
+private fun controllerLine(state: SidebarState): String {
+    val pad = state.peripherals.find { it.player != null } ?: return tr("Non connectée")
+    return listOfNotNull(tr("Joueur {0}", pad.player), pad.battery?.let { tr("{0} %", it) }).joinToString(", ")
+}
+
+private val WHOLE = Modifier.fillMaxWidth().heightIn(min = TARGET)
+
 @Composable
-private fun DeviceSections(state: SidebarState, actions: SessionActions) {
+private fun Advice(text: String) = Help(text, Modifier.padding(horizontal = 4.dp))
+
+@Composable
+internal fun PadPage(state: SidebarState, actions: ControlActions, layout: SidebarLayout) {
     val controls = state.controls
-    val layout = actions.layout
-    val change = actions.controls.change
+    val hasController = state.peripherals.any { it.player != null }
+    SwitchCard(
+        tr("Afficher les boutons"), state.showsTouchPad, { actions.change(controls.copy(showsPad = it)) },
+        if (hasController) tr("Masqués tant qu'une manette est branchée.") else null,
+    )
+    if (state.showsTouchPad) {
+        SliderCard(tr("Opacité"), controls.padOpacity, 20..100, 10, { actions.change(controls.copy(padOpacity = it)) }, tr("Opacité des boutons"))
+    }
+    SliderCard(
+        tr("Souris virtuelle"), controls.mouseSpeed, 20..300, 20, { actions.change(controls.copy(mouseSpeed = it)) },
+        tr("Sensibilité de la souris virtuelle"),
+    )
+    if (state.showsTouchPad) {
+        Pair {
+            val half = Modifier.weight(1f).heightIn(min = TARGET)
+            ActionButton(tr("Disposition"), { actions.arrange(null) }, half)
+            val spot = Spot(Part.Touch)
+            ActionButton(tr("Commandes"), { layout.open(spot) }, half.leadsTo(layout, spot))
+        }
+    }
+    Advice(tr("Vitesse de la caméra au toucher. Sans effet dans les menus."))
+}
+
+@Composable
+internal fun GyroscopePage(state: SidebarState, actions: ControlActions) {
+    val controls = state.controls
+    if (!state.hasGyroscope) return Text(tr("Ce téléphone n'a pas de gyroscope."))
+    SwitchCard(tr("Viser en bougeant le téléphone"), controls.aimsByGyro, { actions.change(controls.copy(aimsByGyro = it)) })
+    if (controls.aimsByGyro) {
+        SliderCard(tr("Sensibilité horizontale"), controls.gyroSpeedX, 20..300, 20, { actions.change(controls.copy(gyroSpeedX = it)) })
+        SliderCard(tr("Sensibilité verticale"), controls.gyroSpeedY, 20..300, 20, { actions.change(controls.copy(gyroSpeedY = it)) })
+    }
+    Advice(tr("Simule le stick droit avec une manette ou les boutons virtuels, sinon la souris."))
+}
+
+@Composable
+internal fun DevicesPage(state: SidebarState, layout: SidebarLayout) {
+    if (state.peripherals.isEmpty()) Text(tr("Aucun. Branche ou associe une manette, une souris ou un clavier."))
+    for (device in state.peripherals) {
+        if (device.player == null) FactCard(device.name, describe(device))
+        else GoRow(layout, Spot(Part.Controller, "${device.player}"), describe(device), device.name)
+    }
+    Advice(tr("Manette : le bouton Xbox ouvre et ferme cette barre."))
+}
+
+@Composable
+internal fun ControllerPage(state: SidebarState, actions: ControlActions, layout: SidebarLayout) {
+    val controls = state.controls
+    if (state.peripherals.none { it.player != null }) return Text(tr("Aucune manette connectée."))
+    Segments(
+        listOf(emptyMap<Int, Int>() to tr("Normaux"), Pad.lettersSwapped to tr("A/B et X/Y inversés")),
+        controls.buttons,
+        { actions.change(controls.copy(buttons = it)) },
+    )
+    SliderCard(tr("Sensibilité des sticks"), controls.stickSpeed, 50..200, 10, { actions.change(controls.copy(stickSpeed = it)) })
+    SliderCard(tr("Zone morte des sticks"), controls.deadZone, 0..40, 5, { actions.change(controls.copy(deadZone = it)) })
+    val spot = Spot(Part.Remap)
+    ActionButton(tr("Changer un bouton"), { layout.open(spot) }, WHOLE.leadsTo(layout, spot))
+    Advice(tr("À augmenter si la caméra bouge sans action."))
+}
+
+@Composable
+internal fun RemapPage(state: SidebarState, actions: ControlActions) {
+    val awaited = Pad.names.find { it.first == state.awaited }?.second
+    if (awaited != null) {
+        Notice(tr("Appuie sur le bouton à associer à « {0} ».", awaited))
+        ActionButton(tr("Annuler"), { actions.await(null) }, WHOLE)
+        DisposableEffect(Unit) { onDispose { actions.await(null) } }
+        return
+    }
+    Advice(tr("Le nom du jeu, puis le bouton de ta manette."))
+    Grid(Pad.names) { (button, name) ->
+        val pressed = Pad.names.first { (bit) -> (state.controls.buttons[bit] ?: bit) == button }.second
+        Cell("$name ← $pressed", name != pressed) { actions.await(button) }
+    }
+}
+
+@Composable
+internal fun RumblePage(state: SidebarState, actions: ControlActions) {
+    val controls = state.controls
     val pads = state.peripherals.filter { it.player != null }
-    Section(layout, Part.Devices) {
-        if (state.peripherals.isEmpty()) Text(tr("Aucun. Branche ou associe une manette, une souris ou un clavier."))
-        for (device in state.peripherals) Column {
-            Text(device.name, style = MaterialTheme.typography.titleMedium)
-            Help(describe(device))
-        }
+    StepRow(tr("Sur"), RumbleTarget.entries.map { it to it.label }, controls.rumble) { actions.change(controls.copy(rumble = it)) }
+    if (controls.rumble != RumbleTarget.Off) {
+        SliderCard(
+            tr("Force"), controls.rumbleStrength, 10..100, 10, { actions.change(controls.copy(rumbleStrength = it)) }, tr("Force des vibrations"),
+        )
+        RumbleTest(state, pads, actions)
     }
-    if (pads.isNotEmpty()) {
-        Section(layout, Part.Controller) {
-            Exchange(state, actions.controls)
-            SliderRow(tr("Sensibilité des sticks"), controls.stickSpeed, 50..200, 10, { change(controls.copy(stickSpeed = it)) })
-            SliderRow(tr("Zone morte des sticks"), controls.deadZone, 0..40, 5, { change(controls.copy(deadZone = it)) })
-            Help(tr("À augmenter si la caméra bouge sans action."))
-        }
-    }
-    Section(layout, Part.Rumble) {
-        Choice(RumbleTarget.entries.map { it to it.label }, controls.rumble, { change(controls.copy(rumble = it)) })
-        if (controls.rumble == RumbleTarget.Auto) {
-            Help(tr("Manette connectée en priorité, sinon le téléphone."))
-        }
-        if (controls.rumble != RumbleTarget.Off) {
-            SliderRow(tr("Force des vibrations"), controls.rumbleStrength, 10..100, 10, { change(controls.copy(rumbleStrength = it)) })
-            RumbleTest(state, pads, actions.controls)
-        }
-    }
-    Section(layout, Part.Keyboard) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton(tr("Clavier à l'écran"), actions.openKeyboard)
-            ActionButton(tr("Coller le texte du téléphone"), actions.paste)
-        }
-        Help(tr("Le clavier s'ouvre seul quand tu touches une zone de texte."))
-    }
+    if (controls.rumble == RumbleTarget.Auto) Advice(tr("Manette connectée en priorité, sinon le téléphone."))
+}
+
+@Composable
+internal fun KeyboardPage(actions: SessionActions) {
+    ActionButton(tr("Clavier à l'écran"), actions.openKeyboard, WHOLE)
+    ActionButton(tr("Coller le texte du téléphone"), actions.paste, WHOLE)
+    Advice(tr("Le clavier s'ouvre seul quand tu touches une zone de texte."))
 }
 
 @Composable
@@ -123,14 +179,14 @@ private fun RumbleTest(state: SidebarState, pads: List<Peripheral>, actions: Con
         onPhone -> tr("Tester le téléphone")
         else -> tr("Tester la manette")
     }
-    ActionButton(text, actions.testRumble, isEnabled = onController || onPhone)
+    ActionButton(text, actions.testRumble, WHOLE, isEnabled = onController || onPhone)
     if (state.canAllowRumble && target.takesController) {
-        Help(tr("DirectEC peut faire vibrer cette manette, avec ton accord. Coche « Toujours ouvrir » pour ne donner cet accord qu'une fois."))
-        ActionButton(tr("Activer les vibrations"), actions.allowRumble)
+        Advice(tr("DirectEC peut faire vibrer cette manette, avec ton accord. Coche « Toujours ouvrir » pour ne donner cet accord qu'une fois."))
+        ActionButton(tr("Activer les vibrations"), actions.allowRumble, WHOLE)
         return
     }
     if (onController || target != RumbleTarget.Controller && target != RumbleTarget.Both) return
-    Help(if (pads.isEmpty()) tr("Aucune manette connectée.") else tr("Cette manette ne propose pas de vibrations à Android."))
+    Advice(if (pads.isEmpty()) tr("Aucune manette connectée.") else tr("Cette manette ne propose pas de vibrations à Android."))
 }
 
 private fun describe(device: Peripheral): String = listOfNotNull(
@@ -138,33 +194,6 @@ private fun describe(device: Peripheral): String = listOfNotNull(
     device.battery?.let { tr("batterie {0} %", it) },
     if (device.player != null && !device.vibrates) tr("sans vibration") else null,
 ).joinToString("  ·  ")
-
-@Composable
-private fun Exchange(state: SidebarState, actions: ControlActions) {
-    val controls = state.controls
-    var isOpen by remember { mutableStateOf(false) }
-    Text(tr("Boutons"), style = MaterialTheme.typography.titleMedium)
-    Choice(
-        listOf(emptyMap<Int, Int>() to tr("Normaux"), Pad.lettersSwapped to tr("A/B et X/Y inversés")),
-        controls.buttons,
-        { actions.change(controls.copy(buttons = it)) },
-    )
-    val awaited = Pad.names.find { it.first == state.awaited }?.second
-    if (awaited != null) {
-        Text(tr("Appuie sur le bouton à associer à « {0} ».", awaited), color = MaterialTheme.colorScheme.primary)
-        ActionButton(tr("Annuler"), { actions.await(null) })
-        return
-    }
-    ActionButton(if (isOpen) tr("Masquer les boutons") else tr("Changer un bouton"), { isOpen = !isOpen })
-    if (!isOpen) return
-    Help(tr("Le nom du jeu, puis le bouton de ta manette."))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((button, name) in Pad.names) {
-            val pressed = Pad.names.first { (bit) -> (controls.buttons[bit] ?: bit) == button }.second
-            ActionButton("$name ← $pressed", { actions.await(button) })
-        }
-    }
-}
 
 @Composable
 internal fun ArrangeBar(arranging: Arranging, modifier: Modifier = Modifier) {

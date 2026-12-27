@@ -17,6 +17,9 @@ const GRAPHICS: [&str; 8] = [
     "dxgi.dll",
     "opengl32.dll",
 ];
+const PROGRAMS: [&str; 10] = [
+    "bin", "bin32", "bin64", "binaries", "win32", "win64", "wingdk", "x64", "x86", "x86_64",
+];
 const ASIDE: &str = ".directec-doctor";
 
 pub fn write(path: &Path, value: &impl Serialize) -> io::Result<()> {
@@ -52,6 +55,12 @@ pub fn own_graphics(folder: &Path, executable: &str) -> Vec<PathBuf> {
     found
 }
 
+pub fn is_partial(folder: &Path, executable: &str) -> bool {
+    let is_inside = !executable.is_empty() && !executable.contains(['/', '\\']);
+    let name = folder.file_name().unwrap_or_default().to_string_lossy();
+    is_inside && PROGRAMS.contains(&name.to_ascii_lowercase().as_str())
+}
+
 fn aside(file: &Path) -> PathBuf {
     let mut name = file.as_os_str().to_owned();
     name.push(ASIDE);
@@ -80,11 +89,15 @@ pub fn put_back(files: &[PathBuf]) -> io::Result<()> {
         if !kept.try_exists()? {
             continue;
         }
-        if file.try_exists()? {
-            fs::remove_file(kept)?;
-        } else {
-            fs::rename(kept, file)?;
+        let mut target = file.clone();
+        let mut number = 0;
+        while target.try_exists()? {
+            number += 1;
+            let mut name = kept.as_os_str().to_owned();
+            name.push(format!(".{number}"));
+            target = name.into();
         }
+        fs::rename(kept, target)?;
     }
     Ok(())
 }

@@ -271,7 +271,20 @@ fn diagnose(source: Source, text: &str) -> Option<Finding> {
             None,
         );
     }
-    if source == Source::Vkd3d && text.contains("feature level") {
+    let answer = (source == Source::Vkd3d)
+        .then(|| text.rsplit_once("vr "))
+        .flatten()
+        .map(|(_, number)| number.trim_end_matches('.'));
+    match answer {
+        Some("-4") => return diagnose(source, "VK_ERROR_DEVICE_LOST"),
+        Some("-2") => return diagnose(source, "VK_ERROR_OUT_OF_DEVICE_MEMORY"),
+        _ => {}
+    }
+    let level = text.to_ascii_lowercase();
+    if source == Source::Vkd3d
+        && level.contains("feature level")
+        && (level.contains("not supported") || level.contains("unsupported"))
+    {
         return finding(
             "feature-level",
             Severity::Fatal,
@@ -304,7 +317,7 @@ fn missing_library_finding(name: &str) -> Option<Finding> {
     )
 }
 
-fn module_of(library: &str) -> Option<&'static str> {
+pub fn module_of(library: &str) -> Option<&'static str> {
     #[derive(Deserialize)]
     struct Manifest {
         modules: Vec<Module>,

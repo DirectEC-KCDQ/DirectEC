@@ -6,6 +6,7 @@ import android.content.Context
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.json
 import io.github.spetnaz971.directec.core.tr
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -20,6 +21,8 @@ data class CatalogEntry(
     val homepage: String,
     val required: Boolean,
     val gpu: String? = null,
+    val adreno: String? = null,
+    @SerialName("is_trial") val isTrial: Boolean = false,
     val note: String? = null,
     val origin: String? = null,
     val replaces: List<String> = emptyList(),

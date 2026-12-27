@@ -38,6 +38,7 @@ import io.github.spetnaz971.directec.data.Wallpaper
 import io.github.spetnaz971.directec.data.frameLimits
 import io.github.spetnaz971.directec.session.ControlActions
 import io.github.spetnaz971.directec.session.Part
+import io.github.spetnaz971.directec.session.Spot
 import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.SessionActions
 import io.github.spetnaz971.directec.session.SessionOverlay
@@ -196,11 +197,10 @@ class LanguagesTest {
     fun `the side bar is translated while a game runs`() {
         var controls by mutableStateOf(Controls())
         val actions = SessionActions({}, {}, {}, {}, {}, {}, ControlActions({ controls = it }, {}, {}, {}), FakeTasks())
-        actions.layout.open += Part.entries
         val pad = Peripheral(1, "Xbox", Peripheral.Kind.Controller, player = 1, battery = 60, vibrates = true)
         compose.setContent {
             val state = SidebarState(
-                game.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = true, hud = Hud(), readings = Readings(heat = 64),
+                game.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = true, hud = Hud(isShown = true), readings = Readings(heat = 64),
                 showsTouchPad = true, limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = 30,
                 controls = controls, peripherals = listOf(pad), hasGyroscope = true,
             )
@@ -212,6 +212,16 @@ class LanguagesTest {
                 compose.waitForIdle()
                 compose.onAllNodes(hasText(tr(page)))[0].performScrollTo().performClick()
                 leftovers("$language, $page")
+            } + Part.entries.flatMap { part ->
+                val spot = when (part) {
+                    Part.Assign -> Spot(part, "A", "A")
+                    Part.Program, Part.Threads -> Spot(part, "4242", "4242")
+                    Part.Stack -> Spot(part, "4242/4243", "4243")
+                    else -> Spot(part)
+                }
+                compose.runOnUiThread { actions.layout.open(spot) }
+                compose.waitForIdle()
+                leftovers("$language, $part").also { compose.runOnUiThread { actions.layout.back() } }
             }
         }
         assertTrue(found.joinToString("\n"), found.isEmpty())

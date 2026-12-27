@@ -46,6 +46,7 @@ pub struct Config {
 #[derive(Default)]
 struct Status {
     has_windows: AtomicBool,
+    has_shown: AtomicBool,
     frames: Mutex<FrameTimes>,
 }
 
@@ -139,6 +140,10 @@ impl Display {
 
     pub fn has_windows(&self) -> bool {
         self.status.has_windows.load(Ordering::Relaxed)
+    }
+
+    pub fn has_shown(&self) -> bool {
+        self.status.has_shown.load(Ordering::Relaxed)
     }
 
     pub fn smoothness(&self) -> Smoothness {
@@ -274,6 +279,9 @@ impl Loop {
             self.status
                 .has_windows
                 .store(has_windows, Ordering::Relaxed);
+            if has_windows {
+                self.status.has_shown.store(true, Ordering::Relaxed);
+            }
             self.enter(match (self.is_detached, self.has_menu, has_windows) {
                 (true, _, _) => Stage::Paused,
                 (_, true, _) => Stage::Menu,

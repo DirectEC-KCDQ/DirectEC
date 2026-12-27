@@ -22,6 +22,8 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +57,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -143,6 +146,7 @@ import io.github.spetnaz971.directec.session.DifferingSaves
 import io.github.spetnaz971.directec.session.HudState
 import io.github.spetnaz971.directec.session.HudView
 import io.github.spetnaz971.directec.session.Pad
+import io.github.spetnaz971.directec.session.Part
 import io.github.spetnaz971.directec.session.Peripheral
 import io.github.spetnaz971.directec.session.Platform
 import io.github.spetnaz971.directec.session.SessionActions
@@ -152,6 +156,7 @@ import io.github.spetnaz971.directec.session.SessionOverlay
 import io.github.spetnaz971.directec.session.SessionState
 import io.github.spetnaz971.directec.session.ShaderProgress
 import io.github.spetnaz971.directec.session.SidebarState
+import io.github.spetnaz971.directec.session.Spot
 import io.github.spetnaz971.directec.session.Step
 import io.github.spetnaz971.directec.session.TouchPadView
 import io.github.spetnaz971.directec.ui.App
@@ -708,6 +713,22 @@ class ScreensTest {
     }
 
     @Test
+    fun `the settings are where the player left them after the custom translation`() {
+        val custom = JsonObject(mapOf("translation_preset" to JsonPrimitive("custom")))
+        val model = show(FakeCore.ready(), Theme.Night, listOf(dmc.copy(player = custom)))
+        model.open(Screen.Engine(dmc.id))
+        waitFor("Direct Shaders Delivery")
+        compose.onNode(hasScrollToNodeAction()).performScrollToKey("Traduction du processeur")
+        click("Réglages personnalisés")
+        waitFor("FEX traduit ce jeu.")
+        click("Extrême")
+        waitUntil { model.library.games.value.first { it.id == dmc.id }.player["translation_base"] == JsonPrimitive("extreme") }
+        compose.runOnIdle { model.back() }
+        waitFor("D'après « Extrême »")
+        compose.onNode(hasText("Réglages personnalisés")).assertIsDisplayed()
+    }
+
+    @Test
     fun `the translation of the processor is adjusted option by option`() {
         val model = show(FakeCore.ready(), Theme.Night, games)
         fun kept(key: String) = model.library.games.value.first { it.id == dmc.id }.player[key]
@@ -827,6 +848,40 @@ class ScreensTest {
         waitFor("Aucun résultat pour « rien de tel ».")
         compose.onNodeWithContentDescription("Effacer la recherche").performClick()
         waitFor("Windows (Proton)")
+    }
+
+    @Test
+    fun `the drivers made for the chip of the phone come first`() {
+        val core = FakeCore.ready()
+        core.parts += listOf(
+            FakeCore.component("wn-turnip-1.19-p-axxx", "gpu-driver"), FakeCore.component("turnip-27.0.0-v38-patched", "gpu-driver"),
+            FakeCore.component("turnip-27.0.0-v41", "gpu-driver"),
+        )
+        val model = show(core, Theme.Night)
+        waitUntil { model.hardware.value != null }
+        model.open(Screen.Main(Tab.Components))
+        waitFor("Windows (Proton)")
+        type("turnip")
+        compose.waitUntilAtLeastOneExists(hasText("Adreno 840", substring = true), 5_000)
+        picture("components-drivers-night")
+        fun top(text: String) = compose.onAllNodes(hasText(text))[0].fetchSemanticsNode().positionInRoot.y
+        val catalog = model.setup.catalog.value
+        val names = model.setup.installed.value!!.filter { it.kind == "gpu-driver" }.associate { it.id to catalog.titleOf(it) }
+        assertTrue(top(names.getValue("turnip-27.0.0-v41")) < top(names.getValue("wn-turnip-1.19-p-axxx")))
+        assertTrue(top(names.getValue("turnip-27.0.0-v38-patched")) < top(names.getValue("wn-turnip-1.19-p-axxx")))
+        assertTrue(compose.onAllNodes(hasText("A8xx")).fetchSemanticsNodes().size > 2)
+        compose.onAllNodes(hasText("A6xx à A8xx"))[0].assertExists()
+        type("A7xx gen1")
+        waitFor("Pour d'autres Adreno")
+        waitFor("A7xx gen1")
+        waitUntil { compose.onAllNodes(hasText("A8xx")).fetchSemanticsNodes().isEmpty() }
+        type("")
+        waitFor("Windows (Proton)")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Pour d'autres Adreno"))
+        picture("components-foreign-night")
+        compose.onAllNodes(hasText("A7xx gen1")).assertCountEquals(0)
+        compose.onNodeWithText("Pour d'autres Adreno").performScrollTo().performClick()
+        waitFor("A7xx gen1")
     }
 
     @Test
@@ -1984,32 +2039,48 @@ class ScreensTest {
         picture("sidebar-night")
         show("Protection contre la surchauffe")
         show("72 images par seconde, dont 36 calculées par le jeu.")
-        click("Vitesse stable")
+        click("Selon la chauffe")
         waitUntil { !hud.steadiesSpeed }
-        click("Vitesse stable")
+        click("Selon la chauffe")
         waitUntil { hud.steadiesSpeed }
         show("Batterie à 41 °C pendant la charge")
         picture("sidebar-steady-night")
         click("Réglages de la batterie")
-        show("Images par seconde")
+        show("Images par seconde, mémorisé pour ce jeu")
         picture("sidebar-limit-night")
         click("40")
         compose.onAllNodes(hasText("Direct Debug")).assertCountEquals(0)
         click("Réglages")
         click("Afficher sur le jeu")
-        show("Choisir les mesures")
-        click("Complet")
+        waitFor("Classique, vertical")
+        picture("sidebar-settings-night")
+        press("Complet")
         waitUntil { hud == Hud(isShown = true, measures = Measure.entries.toSet()) }
-        click("Choisir les mesures")
+        click("Mesures")
         waitFor("Chauffe : 64 %")
         click("RAM")
         compose.onAllNodes(hasText("Direct Shaders Delivery")).assertCountEquals(0)
+        picture("sidebar-measures-night")
+        press("Mesures")
+        click("Design")
+        press("Cadran")
+        waitUntil { hud.design == HudDesign.Dial }
+        press("Horizontal")
+        waitUntil { hud.isHorizontal == true }
+        picture("sidebar-design-night")
+        press("Design")
+        waitFor("Cadran, horizontal")
+        click("Taille")
+        waitFor("Transparence : 40 %")
         show("Pendant la partie : touche le HUD pour le tourner, glisse pour le placer, pince pour le redimensionner.")
+        press("Taille et transparence")
+        click("Position")
         click("Bas droite")
         picture("sidebar-hud-night")
         waitUntil { hud.measures == Measure.entries.toSet() - Measure.Ram && hud.corner == Corner.BottomEnd }
         show("Reprendre")
         click("Commandes")
+        picture("sidebar-commands-menu-night")
         compose.onAllNodes(hasText("Coller le texte du téléphone")).assertCountEquals(0)
         click("Clavier")
         show("Le clavier s'ouvre seul quand tu touches une zone de texte.")
@@ -2058,6 +2129,89 @@ class ScreensTest {
     }
 
     @Test
+    fun `a controller goes into a page of the side bar and comes back where it was`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        var resumed = 0
+        var controls by mutableStateOf(Controls())
+        val actions = SessionActions({ resumed++ }, {}, {}, {}, {}, {}, ControlActions({ controls = it }))
+        var back: OnBackPressedDispatcher? = null
+        compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            val sidebar = SidebarState(
+                dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(), readings = readings, showsTouchPad = true,
+                limits = emptyList(), limit = 0, coolingLimit = null, controls = controls,
+                peripherals = listOf(Peripheral(4, "Xbox Wireless Controller", Peripheral.Kind.Controller, player = 1, vibrates = true)),
+            )
+            DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) }
+        }
+        fun isOn(text: String) = compose.onAllNodes(hasText(text) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        fun press(key: Key) = compose.onAllNodes(isFocused())[0].performKeyInput { pressKey(key) }
+        waitUntil { isOn("Reprendre") }
+        press(Key.ButtonR1)
+        waitUntil { isOn("Performances") }
+        press(Key.ButtonL1)
+        waitUntil { isOn("Commandes") }
+        press(Key.ButtonL1)
+        compose.waitForIdle()
+        assertTrue(isOn("Commandes"))
+        compose.onNode(hasText("Vibrations")).requestFocus()
+        press(Key.DirectionCenter)
+        waitUntil { isOn("Sur") }
+        press(Key.DirectionRight)
+        waitUntil { controls.rumble == RumbleTarget.Controller }
+        press(Key.DirectionLeft)
+        press(Key.DirectionLeft)
+        waitUntil { controls.rumble == RumbleTarget.Off }
+        assertTrue(isOn("Sur"))
+        picture("sidebar-page-controller-night")
+        compose.runOnUiThread { back!!.onBackPressed() }
+        waitUntil { isOn("Vibrations") }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        compose.onNode(hasText("Vibrations")).performTouchInput { click() }
+        waitUntil { compose.onAllNodes(hasText("Sur")).fetchSemanticsNodes().isNotEmpty() }
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        compose.runOnUiThread { back!!.onBackPressed() }
+        waitUntil { isOn("Vibrations") }
+        assertEquals(0, resumed)
+        compose.runOnUiThread { back!!.onBackPressed() }
+        waitUntil { resumed == 1 }
+    }
+
+    @Test
+    fun `everything in the side bar is large enough for a thumb`() {
+        val tasks = FakeTasks()
+        val actions = SessionActions({}, {}, {}, {}, {}, {}, tasks = tasks)
+        val sidebar = SidebarState(
+            dmc.name, Smoothness(71.6, 58.2, 24.3), "21:45", isHot = false, hud = Hud(isShown = true), readings = readings, showsTouchPad = true,
+            limits = frameLimits(listOf(60f, 90f, 120f, 144f), 0), limit = 60, coolingLimit = null, hasGyroscope = true,
+        )
+        compose.setContent { DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar, actions) } }
+        waitFor("Reprendre")
+        val density = ApplicationProvider.getApplicationContext<Application>().resources.displayMetrics.density
+        val bar = compose.onNodeWithTag("sidebar").fetchSemanticsNode().boundsInRoot
+        for (menu in listOf("Commandes", "Performances", "Réglages")) {
+            compose.onAllNodes(hasText(menu))[0].performClick()
+            compose.waitForIdle()
+            fun touched() = compose.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("sidebar"))).fetchSemanticsNodes()
+            assertTrue("$menu: ${touched().size}", touched().size > 5)
+            for (node in touched()) {
+                assertTrue("$menu, ${node.config}", node.size.height / density >= 39)
+                val end = node.positionInRoot.y + node.size.height
+                assertTrue("$menu, ${node.config}: $end", node.positionInRoot.y >= bar.top && end <= bar.bottom + 1)
+            }
+        }
+        for (part in Part.entries - setOf(Part.Assign, Part.Program, Part.Threads, Part.Stack)) {
+            compose.runOnUiThread { actions.layout.open(Spot(part)) }
+            compose.waitForIdle()
+            for (node in compose.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("sidebar"))).fetchSemanticsNodes()) {
+                assertTrue("$part, ${node.config}: ${node.size.height / density} dp", node.size.height / density >= 39)
+            }
+            compose.runOnUiThread { actions.layout.back() }
+            compose.waitForIdle()
+        }
+    }
+
+    @Test
     fun `the side bar changes what is added to the images`() {
         val settings = JsonObject(mapOf("frame_gen" to JsonPrimitive("x2")))
         var finishing by mutableStateOf(Finishing.of(settings))
@@ -2075,6 +2229,7 @@ class ScreensTest {
         }
         waitFor("Reprendre")
         click("Performances")
+        waitFor("× 2, Équilibré")
         click("Opti'FrameGen")
         compose.onNode(hasText("Recommandé.")).performScrollTo()
         compose.onNode(hasText("Équilibré")).assertIsSelected()
@@ -2158,13 +2313,17 @@ class ScreensTest {
         compose.setContent {
             DirectEcTheme(Theme.Night) { SessionOverlay(dmc.name, SessionState.Active("running"), false, sidebar(), actions) }
         }
-        click("Visée gyroscopique")
+        fun back() = compose.onNode(hasContentDescription("Retour")).performClick()
+        click("Gyroscope")
         click("Viser en bougeant le téléphone")
         waitFor("Sensibilité verticale : 100 %")
         waitUntil { controls.aimsByGyro }
         picture("sidebar-touch-night")
-        click("Changer la disposition")
-        click("Changer les commandes")
+        back()
+        click("Boutons virtuels")
+        click("Disposition")
+        picture("sidebar-pad-night")
+        compose.onAllNodes(hasText("Commandes"))[1].performScrollTo().performClick()
         click("RT")
         waitFor("« RT » envoie :")
         click("Le placer sur l'écran")
@@ -2178,8 +2337,10 @@ class ScreensTest {
         click("Espace")
         waitFor("A → Espace")
         waitUntil { controls.touch.size == 2 }
-        show("Le stick droit envoie")
-        click("Touches ZQSD")
+        show("Stick droit")
+        val sticks = compose.onAllNodes(hasContentDescription("Suivant"))
+        sticks[0].performScrollTo().performClick()
+        waitFor("ZQSD")
         picture("sidebar-commands-night")
         val space = Command(Command.Kind.Key, 57)
         assertEquals(mapOf("RT" to Command(Command.Kind.Mouse, BUTTON_LEFT), "A" to space), controls.touch)
@@ -2190,9 +2351,11 @@ class ScreensTest {
         waitUntil { controls.touch.keys == setOf("RT") }
         click("Remettre les commandes d'origine")
         waitUntil { controls.touch.isEmpty() && controls.sticks.isEmpty() }
+        back()
         click("Afficher les boutons")
         waitUntil { controls.showsPad == false }
-        show("Reprendre")
+        back()
+        waitFor("Non connectée")
         click("Périphériques")
         waitFor("Aucun. Branche ou associe")
         peripherals = listOf(
@@ -2200,9 +2363,10 @@ class ScreensTest {
             Peripheral(5, "Logitech G305", Peripheral.Kind.Mouse),
         )
         waitFor("Manette, joueur 1  ·  batterie 80 %")
-        click("Vibrations")
-        click("Visée gyroscopique")
-        compose.onAllNodes(hasText("Manette"))[0].performScrollTo().performClick()
+        picture("sidebar-devices-night")
+        back()
+        waitFor("Joueur 1, 80 %")
+        click("Manette")
         picture("sidebar-controls-night")
         show("Changer un bouton")
         click("A/B et X/Y inversés")
@@ -2212,8 +2376,13 @@ class ScreensTest {
         waitFor("à associer à « LB »")
         assertEquals(Pad.LEFT_SHOULDER, awaited)
         click("Annuler")
+        back()
+        back()
+        click("Vibrations")
         click("Tester la manette")
-        click("Les deux")
+        picture("sidebar-rumble-night")
+        val next = compose.onNode(hasContentDescription("Suivant"))
+        repeat(3) { next.performClick() }
         waitUntil { controls.rumble == RumbleTarget.Both }
         click("Tester la manette et le téléphone")
         controls = controls.copy(rumble = RumbleTarget.Phone)
@@ -2249,14 +2418,21 @@ class ScreensTest {
         }
         click("Performances")
         assertEquals(0, tasks.reads)
-        click("Gestionnaire de processus")
+        click("Processus")
         waitFor("programmes")
+        picture("tasks-list-night")
         compose.onAllNodes(hasText("services.exe")).assertCountEquals(0)
         click("Afficher ceux de Windows")
         waitFor("services.exe")
         click("DevilMayCry4SpecialEdition.exe")
         waitFor("compressés ou déplacés")
         show("Voir les threads")
+        tasks.isUnreadable = true
+        val reads = tasks.reads
+        waitUntil { tasks.reads >= reads + 2 }
+        compose.waitForIdle()
+        show("Voir les threads")
+        tasks.isUnreadable = false
         picture("tasks-night")
         tasks.isRefusing = true
         click("Haute")
@@ -2271,7 +2447,7 @@ class ScreensTest {
         waitFor("code créé en mémoire + 1f40")
         show("Relire")
         picture("tasks-stack-night")
-        click("Masquer les threads")
+        repeat(2) { compose.onNode(hasContentDescription("Retour")).performClick() }
         click("Arrêter")
         waitFor("seront perdues")
         click("Annuler")

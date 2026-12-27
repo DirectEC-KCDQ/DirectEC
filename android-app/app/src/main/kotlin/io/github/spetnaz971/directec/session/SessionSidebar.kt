@@ -4,21 +4,27 @@ package io.github.spetnaz971.directec.session
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +33,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -36,10 +41,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -47,16 +54,21 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -76,6 +88,7 @@ import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.MOST_WITHOUT_NPU
 import io.github.spetnaz971.directec.data.Measure
 import io.github.spetnaz971.directec.data.Readings
+import io.github.spetnaz971.directec.data.TaskOrder
 import io.github.spetnaz971.directec.data.Upscaler
 import io.github.spetnaz971.directec.data.UpscalerState
 import io.github.spetnaz971.directec.data.framePresets
@@ -85,14 +98,11 @@ import io.github.spetnaz971.directec.data.hudPresets
 import io.github.spetnaz971.directec.data.hudSizes
 import io.github.spetnaz971.directec.data.isTurned
 import io.github.spetnaz971.directec.ui.ActionButton
-import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Emoji
 import io.github.spetnaz971.directec.ui.EmojiRow
-import io.github.spetnaz971.directec.ui.Fold
 import io.github.spetnaz971.directec.ui.Help
-import io.github.spetnaz971.directec.ui.Panel
-import io.github.spetnaz971.directec.ui.SliderRow
-import io.github.spetnaz971.directec.ui.SwitchRow
+import io.github.spetnaz971.directec.ui.LocalSounds
+import io.github.spetnaz971.directec.ui.Sound
 import io.github.spetnaz971.directec.ui.answering
 import io.github.spetnaz971.directec.ui.focusFrame
 
@@ -130,39 +140,91 @@ internal enum class Page(private val french: String, val icon: Int) {
     val label: String get() = tr(french)
 }
 
-internal enum class Part(private val french: String) {
+internal enum class Part(private val french: String? = null) {
     Pad("Boutons virtuels"),
+    Touch("Commandes tactiles"),
+    Assign,
     Gyroscope("Visée gyroscopique"),
     Devices("Périphériques"),
     Controller("Manette"),
+    Remap("Changer un bouton"),
     Rumble("Vibrations"),
     Keyboard("Clavier"),
-    Smoothness("Fluidité"),
     Images("Opti'FrameGen"),
-    Tasks("Gestionnaire de processus"),
-    Hud("HUD"),
+    Tasks("Processus"),
+    Program,
+    Threads("Threads"),
+    Stack,
+    Measures("Mesures"),
+    Design("Design"),
+    Size("Taille et transparence"),
+    Position("Position"),
     ;
 
-    val label: String get() = tr(french)
+    val label: String get() = french?.let(::tr).orEmpty()
+
+    val isPassing: Boolean get() = this in setOf(Assign, Remap, Program, Threads, Stack)
+}
+
+internal data class Spot(val part: Part, val key: String = "", val name: String = "") {
+    val title: String get() = name.ifEmpty { part.label }
 }
 
 class SidebarLayout {
     internal var page by mutableStateOf(Page.Commands)
-    internal val open = mutableStateSetOf(Part.Pad, Part.Smoothness, Part.Hud)
-}
+        private set
 
-@Composable
-internal fun Section(layout: SidebarLayout, part: Part, content: @Composable ColumnScope.() -> Unit) {
-    Panel(Modifier.fillMaxWidth(), room = PANEL_ROOM) {
-        Fold(
-            part.label, part in layout.open, { if (it) layout.open += part else layout.open -= part },
-            MaterialTheme.typography.titleLarge, content = content,
-        )
+    internal val path = mutableStateListOf<Spot>()
+
+    internal var left: Spot? = null
+
+    internal var isEntering = false
+    internal var isTurning = false
+
+    internal var heading by mutableStateOf<String?>(null)
+    internal var order by mutableStateOf(TaskOrder.Processor)
+    internal var showsSystem by mutableStateOf(false)
+    private val scrolls = mutableMapOf<Any, ScrollState>()
+
+    internal fun scrollOf(place: Any): ScrollState = scrolls.getOrPut(place) { ScrollState(0) }
+
+    internal fun open(spot: Spot) {
+        scrolls -= spot
+        left = null
+        heading = null
+        isEntering = true
+        path += spot
+    }
+
+    internal fun back() {
+        heading = null
+        isEntering = false
+        left = path.removeLastOrNull()
+    }
+
+    internal fun turnTo(page: Page) {
+        heading = null
+        left = null
+        isEntering = false
+        path.clear()
+        this.page = page
+    }
+
+    internal fun turn(by: Int) {
+        turnTo(Page.entries.getOrNull(page.ordinal + by) ?: return)
+        isTurning = true
+    }
+
+    internal fun reopen() {
+        if (page == Page.Leave) turnTo(Page.Commands)
+        left = null
+        isEntering = false
+        while (path.lastOrNull()?.part?.isPassing == true) path.removeLastOrNull()
     }
 }
 
 @Composable
-private fun Menus(page: Page, onSelect: (Page) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+private fun Menus(page: Page, chosen: FocusRequester, onSelect: (Page) -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, letterSpacing = 0.sp)
     val measurer = rememberTextMeasurer()
@@ -182,7 +244,7 @@ private fun Menus(page: Page, onSelect: (Page) -> Unit) = BoxWithConstraints(Mod
             val isChosen = one == page
             val color = if (isChosen) colors.onSecondaryContainer else colors.onSurfaceVariant
             Column(
-                Modifier
+                (if (isChosen) Modifier.focusRequester(chosen) else Modifier)
                     .width(width)
                     .focusFrame(source, MaterialTheme.shapes.small, growth = 1f)
                     .background(if (isChosen) colors.secondaryContainer else Color.Transparent, MaterialTheme.shapes.small)
@@ -202,7 +264,13 @@ internal fun barScale(width: Float): Float = (width / COMFORTABLE_WIDTH).coerceI
 
 @Composable
 fun SessionSidebar(state: SidebarState, actions: SessionActions) {
-    BackHandler(onBack = actions.resume)
+    val layout = actions.layout
+    val sounds = LocalSounds.current
+    BackHandler {
+        if (layout.path.isEmpty()) return@BackHandler actions.resume()
+        sounds?.answer(Sound.Back)
+        layout.back()
+    }
     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visibility, enter = fadeIn()) {
@@ -232,71 +300,231 @@ internal const val BAR_SHARE = 0.321f
 private const val UPRIGHT_SHARE = 0.75f
 private const val COMFORTABLE_WIDTH = 350f
 private const val SMALLEST_SCALE = 0.7f
-private val PANEL_ROOM = 14.dp
+
+private val LEAST_HEIGHT = 430.dp
+
+private val EDGE = 6.dp
 
 @Composable
 private fun Bar(state: SidebarState, actions: SessionActions, width: Dp) {
     val first = remember { FocusRequester() }
+    val tab = remember { FocusRequester() }
     val layout = actions.layout
     val input = LocalInputModeManager.current
     LaunchedEffect(Unit) {
+        layout.reopen()
         if (state.peripherals.isNotEmpty()) input.requestInputMode(InputMode.Keyboard)
         first.requestFocus()
-        if (layout.page == Page.Leave) layout.page = Page.Commands
+    }
+    LaunchedEffect(layout.page) {
+        if (layout.isTurning) tab.requestFocus()
+        layout.isTurning = false
+    }
+    val turned = Modifier.onPreviewKeyEvent {
+        val by = when (it.key) {
+            Key.ButtonL1 -> -1
+            Key.ButtonR1 -> 1
+            else -> return@onPreviewKeyEvent false
+        }
+        if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) layout.turn(by)
+        true
     }
     Surface(
-        Modifier.fillMaxHeight().width(width).testTag("sidebar"),
+        Modifier.fillMaxHeight().width(width).then(turned).testTag("sidebar"),
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
         contentColor = MaterialTheme.colorScheme.onBackground,
         shape = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp),
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(state.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Help(state.phone)
-                if (state.isHot) {
-                    EmojiRow(Emoji.Hot) {
-                        Text(tr("Téléphone chaud : une limite d'images plus basse est conseillée."), color = MaterialTheme.colorScheme.primary)
+        BoxWithConstraints {
+            val height = maxHeight.coerceAtLeast(LEAST_HEIGHT)
+            Box(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().height(height).padding(8.dp, 14.dp), Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(10.dp)) {
+                        Header(state)
+                        Resume(actions.resume, first, hasController(state))
+                        Menus(layout.page, tab, layout::turnTo)
+                    }
+                    Body(state, actions, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+private fun hasController(state: SidebarState) = state.peripherals.any { it.player != null }
+
+@Composable
+private fun Header(state: SidebarState) = Row(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    val colors = MaterialTheme.colorScheme
+    Text(state.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+    Text(
+        if (state.isHot) "${tr("Chaud")}  ·  ${state.phone}" else state.phone,
+        color = if (state.isHot) colors.primary else colors.onSurfaceVariant, maxLines = 1, style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun Resume(resume: () -> Unit, first: FocusRequester, hasController: Boolean) = Box {
+    ActionButton(
+        tr("Reprendre"), resume, Modifier.fillMaxWidth().heightIn(min = TARGET).answering().focusRequester(first), isMain = true,
+    )
+    if (hasController) KeyMark("Xbox", Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).clearAndSetSemantics {}, isOnMain = true)
+}
+
+@Composable
+private fun Body(state: SidebarState, actions: SessionActions, modifier: Modifier) {
+    val layout = actions.layout
+    val spot = layout.path.lastOrNull()
+    Column(modifier, Arrangement.spacedBy(6.dp)) {
+        val way = remember { FocusRequester() }
+        if (spot != null) WayBack(layout.heading ?: spot.title, hasController(state), way, layout::back)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val room = maxHeight
+            key(spot ?: layout.page) {
+                val inside = remember { FocusRequester() }
+                Followed(layout, inside, way)
+                Column(
+                    Modifier.fillMaxSize().appearing().focusRequester(inside).focusGroup()
+                        .verticalScroll(layout.scrollOf(spot ?: layout.page)).padding(horizontal = EDGE),
+                    Arrangement.spacedBy(GAP),
+                ) {
+                    if (spot != null) {
+                        PageOf(spot, state, actions)
+                    } else {
+                        when (layout.page) {
+                            Page.Commands -> CommandsPage(state, layout, room)
+                            Page.Performance -> PerformancePage(state, actions, room)
+                            Page.Settings -> SettingsPage(state, actions, room)
+                            Page.Leave -> Closing(actions)
+                        }
                     }
                 }
             }
-            ActionButton(tr("Reprendre"), actions.resume, Modifier.fillMaxWidth().answering().focusRequester(first), isMain = true)
-            Menus(layout.page) { layout.page = it }
-            when (layout.page) {
-                Page.Commands -> CommandsPage(state, actions)
-                Page.Performance -> PerformancePage(state, actions)
-                Page.Settings -> SettingsPage(state, actions)
-                Page.Leave -> Closing(actions)
-            }
-            Help(tr("Manette : le bouton Xbox ouvre et ferme cette barre."))
         }
     }
 }
 
 @Composable
-private fun PerformancePage(state: SidebarState, actions: SessionActions) {
-    Section(actions.layout, Part.Smoothness) {
-        Heading(tr("Images par seconde"))
-        Choice(state.limits, state.limit, actions.limitFrameRate)
-        Help(tr("Mémorisé pour ce jeu."))
-        SwitchRow(
-            tr("Vitesse stable"), state.hud.steadiesSpeed,
-            { actions.changeHud(state.hud.copy(steadiesSpeed = it)) },
-            tr("Ajuste progressivement la limite d'images selon la chauffe. Sous 45 images par seconde, Opti'FrameGen compense."),
-        )
-        state.step?.let { Text(stepLine(it), color = MaterialTheme.colorScheme.primary) }
-        BatteryAdvice(state.readings, actions.openBatterySettings)
-        SwitchRow(
-            tr("Protection contre la surchauffe"), state.hud.avoidsHeat,
-            { actions.changeHud(state.hud.copy(avoidsHeat = it)) },
-            tr("À 95 % de chauffe, limite le jeu à 30 images par seconde. La limite remonte par paliers après refroidissement."),
-        )
-        if (state.coolingLimit != null) {
-            Text(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit), color = MaterialTheme.colorScheme.primary)
+private fun Followed(layout: SidebarLayout, inside: FocusRequester, way: FocusRequester) {
+    val input = LocalInputModeManager.current
+    LaunchedEffect(Unit) {
+        if (input.inputMode != InputMode.Keyboard) return@LaunchedEffect
+        if (layout.isEntering) {
+            layout.isEntering = false
+            repeat(PATIENCE) {
+                withFrameNanos {}
+                if (inside.requestFocus()) return@LaunchedEffect
+            }
+            way.requestFocus()
+        } else if (layout.left != null) {
+            repeat(PATIENCE) {
+                withFrameNanos {}
+                if (layout.left == null) return@LaunchedEffect
+            }
+            layout.left = null
+            inside.requestFocus()
         }
     }
-    Section(actions.layout, Part.Images) { ImagesPanel(state, actions.finishImages) }
-    actions.tasks?.let { Section(actions.layout, Part.Tasks) { TasksPanel(it) } }
+}
+
+private const val PATIENCE = 30
+
+@Composable
+private fun Modifier.appearing(): Modifier {
+    val away = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { away.animateTo(0f, tween(APPEAR_MS)) }
+    return graphicsLayer {
+        alpha = 1 - away.value
+        translationX = away.value * 14.dp.toPx()
+    }
+}
+
+private const val APPEAR_MS = 140
+
+@Composable
+private fun WayBack(title: String, hasController: Boolean, way: FocusRequester, back: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val description = tr("Retour")
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = EDGE).heightIn(min = 50.dp).focusRequester(way)
+            .focusFrame(source, MaterialTheme.shapes.medium, growth = 1f).clickable(source, null, onClickLabel = description, role = Role.Button, onClick = back)
+            .padding(horizontal = 4.dp),
+        Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_back), description, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+        if (hasController) KeyMark("B", Modifier.clearAndSetSemantics {})
+    }
+}
+
+@Composable
+private fun PageOf(spot: Spot, state: SidebarState, actions: SessionActions) {
+    val layout = actions.layout
+    when (spot.part) {
+        Part.Pad -> PadPage(state, actions.controls, layout)
+        Part.Touch -> TouchPage(state.controls, state.keyboard, actions.controls, layout)
+        Part.Assign -> AssignPage(spot.key, state.controls, state.keyboard, actions.controls, layout)
+        Part.Gyroscope -> GyroscopePage(state, actions.controls)
+        Part.Devices -> DevicesPage(state, layout)
+        Part.Controller -> ControllerPage(state, actions.controls, layout)
+        Part.Remap -> RemapPage(state, actions.controls)
+        Part.Rumble -> RumblePage(state, actions.controls)
+        Part.Keyboard -> KeyboardPage(actions)
+        Part.Images -> ImagesPage(state, actions.finishImages)
+        Part.Tasks -> actions.tasks?.let { TasksPage(it, layout) }
+        Part.Program -> actions.tasks?.let { ProgramPage(it, spot.key.toInt(), layout) }
+        Part.Threads -> actions.tasks?.let { ThreadsPage(it, spot.key.toInt(), layout) }
+        Part.Stack -> actions.tasks?.let { StackPage(it, spot.key.substringBefore('/').toInt(), spot.key.substringAfter('/').toInt()) }
+        Part.Measures -> MeasuresPage(state, actions.changeHud)
+        Part.Design -> DesignPage(state, actions.changeHud)
+        Part.Size -> SizePage(state.hud, actions.changeHud)
+        Part.Position -> PositionPage(state.hud, actions.changeHud)
+    }
+}
+
+private val VALUES = TARGET + 24.dp
+
+@Composable
+private fun PerformancePage(state: SidebarState, actions: SessionActions, room: Dp) {
+    val (hud, change) = state.hud to actions.changeHud
+    val height = tileHeight(room, VALUES + GAP, rows = 2)
+    if (state.isHot) {
+        EmojiRow(Emoji.Hot) { Notice(tr("Téléphone chaud : une limite d'images plus basse est conseillée.")) }
+    }
+    BatteryAdvice(state.readings, actions.openBatterySettings)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Heading(tr("Images par seconde, mémorisé pour ce jeu"))
+        Segments(state.limits, state.limit, actions.limitFrameRate)
+    }
+    state.step?.let { Notice(stepLine(it)) }
+    if (state.coolingLimit != null) Notice(tr("Limite baissée à {0} le temps de refroidir.", state.coolingLimit))
+    Pair {
+        SwitchTile(R.drawable.ic_steady, tr("Vitesse stable"), tr("Selon la chauffe"), hud.steadiesSpeed, height) { change(hud.copy(steadiesSpeed = it)) }
+        SwitchTile(R.drawable.ic_heat, tr("Anti-surchauffe"), tr("{0} IPS à {1} %", 30, 95), hud.avoidsHeat, height) { change(hud.copy(avoidsHeat = it)) }
+    }
+    Pair {
+        LinkTile(actions.layout, Part.Images, R.drawable.ic_frames, Part.Images.label, imagesLine(state), height)
+        if (actions.tasks != null) {
+            LinkTile(actions.layout, Part.Tasks, R.drawable.ic_tasks, Part.Tasks.label, tr("Voir et gérer"), height)
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+    Explained(tr("Vitesse stable"), tr("Ajuste progressivement la limite d'images selon la chauffe. Sous 45 images par seconde, Opti'FrameGen compense."))
+    Explained(tr("Protection contre la surchauffe"), tr("À 95 % de chauffe, limite le jeu à 30 images par seconde. La limite remonte par paliers après refroidissement."))
+}
+
+@Composable
+private fun Explained(title: String, text: String) = Column(Modifier.padding(horizontal = 4.dp)) {
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    Help(text)
+}
+
+private fun imagesLine(state: SidebarState): String {
+    val images = state.step?.images ?: state.finishing.possible(state.hasNpu).images
+    val name = generatedImages.first { it.first == images }.second
+    return if (images == 1) name else "$name, ${framePresets.first { it.first == state.finishing.preset }.second}"
 }
 
 private fun stepLine(step: Step): String =
@@ -306,30 +534,24 @@ private fun stepLine(step: Step): String =
 @Composable
 private fun BatteryAdvice(readings: Readings, openSettings: () -> Unit) {
     val heat = readings.battery?.takeIf { readings.isPlugged && it >= HOT_BATTERY } ?: return
-    Text(tr("Batterie à {0} °C pendant la charge", "%.0f".format(Texts.locale, heat)), style = MaterialTheme.typography.titleMedium)
-    Help(tr("Active la charge directe si le téléphone la propose, ou débranche le chargeur."))
-    ActionButton(tr("Réglages de la batterie"), openSettings)
+    Column(Modifier.padding(horizontal = 4.dp)) {
+        Text(tr("Batterie à {0} °C pendant la charge", "%.0f".format(Texts.locale, heat)), style = MaterialTheme.typography.titleMedium)
+        Help(tr("Active la charge directe si le téléphone la propose, ou débranche le chargeur."))
+    }
+    ActionButton(tr("Réglages de la batterie"), openSettings, Modifier.fillMaxWidth().heightIn(min = TARGET))
 }
 
 @Composable
-private fun LoadedRow(label: String, value: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-    val style = MaterialTheme.typography.bodyMedium
-    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
-    Text(value, Modifier.weight(1f), fontWeight = FontWeight.Medium, textAlign = TextAlign.End, style = style)
-}
-
-@Composable
-private fun ImagesPanel(state: SidebarState, change: (Finishing) -> Unit) {
+private fun ImagesPage(state: SidebarState, change: (Finishing) -> Unit) {
     val (finishing, hasNpu) = state.finishing to state.hasNpu
     val images = finishing.possible(hasNpu).images
-    Choice(generatedImages, images, { change(finishing.copy(images = it)) }, isEnabled = { hasNpu || it <= MOST_WITHOUT_NPU })
-    if (!hasNpu) Text(tr("Ce téléphone n'a pas de NPU compatible."), color = MaterialTheme.colorScheme.primary)
-    Text(tr("Préréglage"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Choice(framePresets, finishing.preset, { change(finishing.with(it, state.gpu)) })
-    HorizontalDivider()
+    Segments(generatedImages, images, { change(finishing.copy(images = it)) }, isEnabled = { hasNpu || it <= MOST_WITHOUT_NPU })
+    if (!hasNpu) Notice(tr("Ce téléphone n'a pas de NPU compatible."))
+    Heading(tr("Préréglage"))
+    Segments(framePresets, finishing.preset, { change(finishing.with(it, state.gpu)) })
     if (hasNpu) LoadedRow(tr("Flux optique"), tr("{0} %", finishing.preset.flow))
     LoadedRow(tr("Modèle d'Upscaler"), modelOf(finishing.upscaler, state.upscaler))
-    Help(whyModel(finishing.upscaler, state.upscaler) ?: textOf(finishing.preset))
+    Help(whyModel(finishing.upscaler, state.upscaler) ?: textOf(finishing.preset), Modifier.padding(horizontal = 4.dp))
 }
 
 private fun modelOf(wanted: Upscaler?, state: UpscalerState?): String {
@@ -357,41 +579,62 @@ private fun textOf(preset: FramePreset): String = when (preset) {
 }
 
 @Composable
-private fun SettingsPage(state: SidebarState, actions: SessionActions) {
-    Section(actions.layout, Part.Hud) { HudPanel(state, actions.changeHud) }
-}
-
-@Composable
-private fun HudPanel(state: SidebarState, change: (Hud) -> Unit) {
-    val hud = state.hud
-    var isChoosing by remember { mutableStateOf(false) }
-    SwitchRow(tr("Afficher sur le jeu"), hud.isShown, { change(hud.copy(isShown = it)) })
+private fun SettingsPage(state: SidebarState, actions: SessionActions, room: Dp) {
+    val (hud, layout) = state.hud to actions.layout
+    SwitchCard(tr("Afficher sur le jeu"), hud.isShown, { actions.changeHud(hud.copy(isShown = it)) })
     if (!hud.isShown) return
-    Choice(hudPresets, hud.measures, { change(hud.copy(measures = it)) })
-    ActionButton(if (isChoosing) tr("Masquer les mesures") else tr("Choisir les mesures"), { isChoosing = !isChoosing })
-    if (isChoosing) {
-        for (measure in Measure.entries) {
-            val lines = hudLines(setOf(measure), state.smoothness, state.readings)
-            SwitchRow(measure.label, measure in hud.measures, { isOn ->
-                change(hud.copy(measures = if (isOn) hud.measures + measure else hud.measures - measure))
-            }, helpFor(measure, lines))
-        }
+    Segments(hudPresets, hud.measures, { actions.changeHud(hud.copy(measures = it)) })
+    val height = tileHeight(room, (TARGET + GAP) * 2, rows = 2)
+    val way = if (isTurned(state)) tr("Horizontal") else tr("Vertical")
+    Pair {
+        LinkTile(layout, Part.Measures, R.drawable.ic_measures, Part.Measures.label, tr("{0} sur {1}", hud.measures.size, Measure.entries.size), height)
+        LinkTile(layout, Part.Design, R.drawable.ic_design, Part.Design.label, "${hud.design.label}, ${way.lowercase(Texts.locale)}", height)
     }
-    Heading(tr("Design"))
-    Choice(HudDesign.entries.map { it to it.label }, hud.design, { change(hud.copy(design = it)) })
-    Heading(tr("Orientation"))
-    val count = hudLines(hud.measures, state.smoothness, state.readings).size
-    Choice(listOf(false to tr("Vertical"), true to tr("Horizontal")), hud.isTurned(count), { change(hud.copy(isHorizontal = it)) })
-    SliderRow(tr("Taille"), hud.size, hudSizes, 10, { change(hud.copy(size = it)) }, tr("Taille du HUD"))
-    SliderRow(tr("Transparence"), hud.transparency, 0..100, 10, { change(hud.copy(transparency = it)) }, tr("Transparence du HUD"))
-    Heading(tr("Position"))
-    val corner = hud.corner.takeIf { hud.place == null }
-    Choice(Corner.entries.map { it to it.label }, corner, { change(hud.copy(corner = it, place = null)) })
-    Help(tr("Pendant la partie : touche le HUD pour le tourner, glisse pour le placer, pince pour le redimensionner."))
+    Pair {
+        LinkTile(layout, Part.Size, R.drawable.ic_size, tr("Taille"), tr("{0} %, transp. {1} %", hud.size, hud.transparency), height)
+        LinkTile(layout, Part.Position, R.drawable.ic_place, Part.Position.label, if (hud.place == null) hud.corner.label else tr("Libre"), height)
+    }
+}
+
+private fun isTurned(state: SidebarState) = state.hud.isTurned(hudLines(state.hud.measures, state.smoothness, state.readings).size)
+
+@Composable
+private fun MeasuresPage(state: SidebarState, change: (Hud) -> Unit) {
+    val hud = state.hud
+    for (measure in Measure.entries) {
+        val lines = hudLines(setOf(measure), state.smoothness, state.readings)
+        SwitchCard(measure.label, measure in hud.measures, { isOn ->
+            change(hud.copy(measures = if (isOn) hud.measures + measure else hud.measures - measure))
+        }, helpFor(measure, lines))
+    }
 }
 
 @Composable
-private fun Heading(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+private fun DesignPage(state: SidebarState, change: (Hud) -> Unit) {
+    val hud = state.hud
+    Segments(HudDesign.entries.map { it to it.label }, hud.design, { change(hud.copy(design = it)) })
+    Heading(tr("Orientation"))
+    Segments(listOf(false to tr("Vertical"), true to tr("Horizontal")), isTurned(state), { change(hud.copy(isHorizontal = it)) })
+}
+
+@Composable
+private fun SizePage(hud: Hud, change: (Hud) -> Unit) {
+    SliderCard(tr("Taille"), hud.size, hudSizes, 10, { change(hud.copy(size = it)) }, tr("Taille du HUD"))
+    SliderCard(tr("Transparence"), hud.transparency, 0..100, 10, { change(hud.copy(transparency = it)) }, tr("Transparence du HUD"))
+    ByHand()
+}
+
+@Composable
+private fun PositionPage(hud: Hud, change: (Hud) -> Unit) {
+    val corner = hud.corner.takeIf { hud.place == null }
+    Grid(Corner.entries, columns = 2) { Cell(it.label, it == corner) { change(hud.copy(corner = it, place = null)) } }
+    ByHand()
+}
+
+@Composable
+private fun ByHand() = Help(
+    tr("Pendant la partie : touche le HUD pour le tourner, glisse pour le placer, pince pour le redimensionner."), Modifier.padding(horizontal = 4.dp),
+)
 
 private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): String {
     val known = lines.filter { it.second != null }
@@ -406,11 +649,12 @@ private fun helpFor(measure: Measure, lines: List<Pair<String, String?>>): Strin
 
 @Composable
 private fun Closing(actions: SessionActions) {
-    Panel(Modifier.fillMaxWidth(), tr("Fermer le jeu ?"), PANEL_ROOM) {
-        Text(tr("Toute progression non sauvegardée sera perdue."))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ActionButton(tr("Rester"), actions.resume)
-            ActionButton(tr("Fermer"), actions.close, isMain = true)
-        }
+    Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), Arrangement.spacedBy(4.dp)) {
+        Text(tr("Fermer le jeu ?"), style = MaterialTheme.typography.titleLarge)
+        Help(tr("Toute progression non sauvegardée sera perdue."))
+    }
+    Pair {
+        ActionButton(tr("Rester"), actions.resume, Modifier.weight(1f).heightIn(min = TARGET))
+        ActionButton(tr("Fermer"), actions.close, Modifier.weight(1f).heightIn(min = TARGET), isHarmful = true)
     }
 }

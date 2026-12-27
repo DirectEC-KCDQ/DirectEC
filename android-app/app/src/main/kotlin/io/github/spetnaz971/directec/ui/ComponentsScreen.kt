@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,14 +30,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.spetnaz971.directec.R
 import io.github.spetnaz971.directec.core.Component
 import io.github.spetnaz971.directec.core.CoreException
+import io.github.spetnaz971.directec.core.Hardware
 import io.github.spetnaz971.directec.core.WindowsModule
 import io.github.spetnaz971.directec.core.tr
+import io.github.spetnaz971.directec.data.AdrenoTarget
 import io.github.spetnaz971.directec.data.CatalogEntry
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.InstallState
 import io.github.spetnaz971.directec.data.buildTraits
 import io.github.spetnaz971.directec.data.componentKinds
 import io.github.spetnaz971.directec.data.describeTraits
+import io.github.spetnaz971.directec.data.target
 import io.github.spetnaz971.directec.data.titleOf
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -81,6 +85,9 @@ fun ComponentsScreen(model: AppModel) {
     }
     val fresh by model.setup.fresh.collectAsStateWithLifecycle()
     val games by model.library.games.collectAsStateWithLifecycle()
+    val gpu = hardware?.gpu.orEmpty()
+    val targetOf = { id: String -> published.components.find { it.id == id }?.target ?: AdrenoTarget.named(id) }
+    val placeOf = { target: AdrenoTarget? -> target?.placeFor(gpu) ?: Int.MAX_VALUE }
     val modules by produceState(emptyList<WindowsModule>()) {
         value = try {
             model.modules()
@@ -113,28 +120,43 @@ fun ComponentsScreen(model: AppModel) {
         for ((kind, title) in kinds) {
             val users = modules.takeIf { kind == "windows-modules" }.orEmpty()
             fun files(id: String) = users.filter { id in it.packages }.joinToString(" ") { it.files.joinToString(" ") }
-            val components = installed?.filter { it.kind == kind && isFound(search, title, published.titleOf(it), describeTraits(it.traits), files(it.id)) }.orEmpty()
-                .sortedByDescending { it.key in fresh }
-            val available = catalog.filter { it.kind == kind && isFound(search, title, tr(it.name), describeTraits(it.traits), it.note?.let(::tr), files(it.id)) }
+            val components = installed?.filter { it.kind == kind && isFound(search, title, published.titleOf(it), describeTraits(it.traits), targetOf(it.id)?.label.takeIf { kind == DRIVERS }, files(it.id)) }.orEmpty()
+                .sortedWith(compareByDescending<Component> { it.key in fresh }.thenBy { if (kind == DRIVERS) placeOf(targetOf(it.id)) else 0 })
+            val available = catalog.filter { it.kind == kind && isFound(search, title, tr(it.name), describeTraits(it.traits), it.note?.let(::tr), it.target?.label.orEmpty() + files(it.id)) }
+                .sortedBy { if (kind == DRIVERS) placeOf(it.target) else 0 }
+            val foreign = published.components.takeIf { kind == DRIVERS && AdrenoTarget.modelOf(gpu) != null }.orEmpty()
+                .filter { it.kind == kind && !it.suits(gpu) && installed?.none { one -> one.id == it.id } == true }
+                .filter { isFound(search, title, tr(it.name), it.target?.label, it.note?.let(::tr), "") }
             val isBuiltIn = kind == "upscaler" && isFound(search, title, "Opti'FrameGen", "SGSR 2", null, "")
-            if (components.isEmpty() && available.isEmpty() && !isBuiltIn) continue
+            if (components.isEmpty() && available.isEmpty() && foreign.isEmpty() && !isBuiltIn) continue
             isEmpty = false
             val rows = @Composable { present: List<Component>, others: List<CatalogEntry> ->
                 Ruled(present) { component ->
                     if (component.key in fresh) NewMark(nextStep(component, usersOf(component, games, modules)))
-                    InstalledRow(published.titleOf(component), component, canRemove = kind != "runtime-libs") { removed = component }
+                    InstalledRow(published.titleOf(component), component, kind != "runtime-libs", mark(targetOf(component.id).takeIf { kind == DRIVERS }, gpu)) {
+                        removed = component
+                    }
                 }
                 if (present.isNotEmpty() && others.isNotEmpty()) Rule()
-                Ruled(others) { AvailableRow(model, it, states[it.id]) }
+                Ruled(others) { AvailableRow(model, it, states[it.id], mark(it.target, gpu)) }
             }
             item(key = kind) {
                 Panel(Modifier.fillMaxWidth(), title) {
+                    if (kind == DRIVERS) hardware?.let { Detected(it) }
                     if (users.isEmpty()) {
                         if (isBuiltIn) {
                             Line("Opti'FrameGen", tr("SGSR 2 compris. Fonctionne avec DXVK et VKD3D-Proton Direct'EC.")) { Badge(tr("Intégré")) }
                             if (components.isNotEmpty() || available.isNotEmpty()) Rule()
                         }
                         rows(components, available)
+                        if (foreign.isNotEmpty()) {
+                            if (components.isNotEmpty() || available.isNotEmpty()) Rule()
+                            val isShown = search.isNotBlank() || kind in open || foreign.any { states[it.id] != null }
+                            Fold(
+                                tr("Pour d'autres Adreno"), isShown, { open = if (it) open + kind else open - kind },
+                                detail = tr("Prévus pour un autre SoC que le tien."), count = foreign.size,
+                            ) { rows(emptyList(), foreign) }
+                        }
                         val traits = components.flatMap { it.traits } + available.flatMap { it.traits }
                         Legend(buildTraits(traits).map { it.explanation })
                         return@Panel
@@ -201,11 +223,22 @@ private fun nextStep(component: Component, users: List<Game>): String = when {
 }
 
 private const val OTHERS = "others"
+private const val DRIVERS = "gpu-driver"
 
 @Composable
-private fun AvailableRow(model: AppModel, entry: CatalogEntry, state: InstallState?) {
+private fun Detected(hardware: Hardware) {
+    val names = listOfNotNull(hardware.gpu.replace(" (TM)", ""), chipName(hardware.soc)).filter { it.isNotBlank() }
+    if (names.isNotEmpty()) Help(tr("{0} détecté", names.joinToString("  ·  ")))
+}
+
+private fun mark(target: AdrenoTarget?, gpu: String): (@Composable () -> Unit)? = target?.let {
+    { Badge(it.label, isSoft = !it.fits(gpu)) }
+}
+
+@Composable
+private fun AvailableRow(model: AppModel, entry: CatalogEntry, state: InstallState?, mark: (@Composable () -> Unit)?) {
     val about = tr("{0} · licence {1}", readableSize(entry.bytes), entry.license)
-    Line(tr(entry.name), listOfNotNull(about, describeTraits(entry.traits)).joinToString(" · ")) {
+    Line(tr(entry.name), listOfNotNull(about, describeTraits(entry.traits)).joinToString(" · "), mark) {
         if (!state.isBusy) ActionButton(installVerb(listOf(state)), { model.install(listOf(entry)) })
     }
     entry.note?.let { Help(tr(it)) }
@@ -213,20 +246,27 @@ private fun AvailableRow(model: AppModel, entry: CatalogEntry, state: InstallSta
 }
 
 @Composable
-private fun InstalledRow(title: String, component: Component, canRemove: Boolean, onRemove: () -> Unit) {
+private fun InstalledRow(title: String, component: Component, canRemove: Boolean, mark: (@Composable () -> Unit)?, onRemove: () -> Unit) {
     val origin = if (component.imported) tr("importé") else tr("installé")
     val facts = listOfNotNull(origin, readableSize(component.unpackedBytes), describeTraits(component.traits))
-    Line(title, facts.joinToString(" · ")) {
+    Line(title, facts.joinToString(" · "), mark) {
         if (canRemove) IconAction(R.drawable.ic_delete, tr("Supprimer {0}", title), onRemove)
     }
 }
 
 @Composable
-fun Line(title: String, detail: String, action: @Composable () -> Unit) {
+fun Line(title: String, detail: String, mark: (@Composable () -> Unit)? = null, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Help(detail)
+            if (mark == null) {
+                Help(detail)
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Help(detail)
+                    mark()
+                }
+            }
         }
         action()
     }

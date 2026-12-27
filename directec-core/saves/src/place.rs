@@ -23,7 +23,6 @@ pub struct Place {
 pub(crate) struct Found {
     pub name: String,
     pub path: PathBuf,
-    pub bytes: u64,
     pub modified: u64,
 }
 
@@ -218,7 +217,6 @@ impl Scan {
             self.files.push(Found {
                 name,
                 path: entry.path(),
-                bytes,
                 modified,
             });
         }

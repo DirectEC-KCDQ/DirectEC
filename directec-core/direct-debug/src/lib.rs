@@ -7,7 +7,7 @@ mod diagnosis;
 mod parser;
 mod redact;
 
-pub use diagnosis::{Action, Finding, Severity, Watcher, PHASE, RUNNING};
+pub use diagnosis::{module_of, Action, Finding, Severity, Watcher, PHASE, RUNNING};
 pub use parser::{parse_line, Level, Line, Source};
 pub use redact::redact;
 

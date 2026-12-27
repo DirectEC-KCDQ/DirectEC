@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +76,9 @@ fun EngineScreen(model: AppModel, id: String) {
         val hasModules = group.title == tr(COMPONENTS) && isFound(search, group.title, *modules)
         if (found.isEmpty() && !hasModules) null else Triple(group.title, found, hasModules)
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val (short, whole) = rememberLazyListState() to rememberLazyListState()
+    val state = if (resolved != null && usual != null) whole else short
+    LazyColumn(Modifier.fillMaxSize(), state, screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { ScreenTitle(tr("Moteur PC"), model::back) }
         item { Help(tr("{0}. Appliqué au prochain lancement.", game.name)) }
         item(key = "search") { SearchField(searched) }

@@ -180,6 +180,7 @@ private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorS
         }
         when (cause.opens) {
             "storage" -> ActionButton(tr("Voir le stockage"), { model.open(Screen.Storage) })
+            "add-game" -> ActionButton(tr("Ajouter le jeu à nouveau"), model::startImport)
             "components" -> ActionButton(tr("Voir les composants"), { model.open(Screen.Main(Tab.Components)) })
         }
         for ((index, treatment) in cause.treatments.withIndex()) {

@@ -875,3 +875,23 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   the owner, and confirmed on the phone. Held down, it could open the bar again at the next move of a stick
   (found by the review): corrected, not on the phone yet. The complete verification was not run on the
   computer, at their request: GitHub ran it, and it passed.
+- 2026-12-26: version 2.8.0. The side bar is made of tiles and inner pages, from a mock-up approved by the
+  owner. A menu fits without scrolling on a Redmagic 11 Pro, nothing is smaller than a thumb, LB and RB turn
+  the menus and B goes back one page. Its functions are all there. Its tests take the new ways to the same
+  assertions.
+- 2026-12-26: the HUD « Classique » has a new design, from the same mock-up. « Cadran » and « Courbe » did not
+  change.
+- 2026-12-26: the HUD no longer shows 0 % for the graphics processor now and then: the driver of Qualcomm
+  answers « 0 0 » when it has counted nothing yet. The last figure stays for up to five seconds.
+- 2026-12-26: a change of « Traduction personnalisée » no longer brings the settings back to their top.
+- 2026-12-26: a single automatic copy of the saves stays after each game, instead of twelve, at the request of
+  the owner. A second one only lives between going back to a copy, or importing one, and the next game.
+- 2026-12-26: drivers are sorted for the chip of the phone, with the Adreno each was made for beside it. Those
+  for other phones are folded away. The Adreno comes from the notes of their publishers (`adreno` in the
+  catalogue, revision 23).
+- 2026-12-26: Direct'Doctor was graded on 10,000 failures made in Wine (ADR 9).
+- 2026-12-27: 2.8.0 (20800 for Android) passed the complete verification: 599 tests of the engine, 353 of the
+  application. Built debuggable, signed with the key of the owner and installed on a Redmagic 11 Pro over
+  2.7.4, with its data. No game was started with it yet, and its new side bar was only seen in pictures.
+- 2026-12-27: `DirectEC-API` is private, at the request of the owner. Until it is public again, the application
+  cannot download the components that are hosted there, nor the news of the catalogue.

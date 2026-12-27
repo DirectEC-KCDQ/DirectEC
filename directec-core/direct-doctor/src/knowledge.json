@@ -1,5 +1,5 @@
 {
- "revision": 2,
+ "revision": 3,
  "never": [
   "turnip-26.0.0-a8xx"
  ],
@@ -11,6 +11,7 @@
    "dxvk-2.4.1-arm64ec"
   ]
  },
+ "optional": ["nvapi", "nvwgf2um", "nvcuda", "nvngx", "atiadlx", "amdxc", "igd", "openvr_api", "wineopenxr", "openxr", "vrclient", "drvstore", "devobj", "api-ms-", "ext-ms-", "gameoverlayrenderer", "steamclient", "d3d12sdklayers", "dxgidebug", "renderdoc", "wine"],
  "harmless": [
   "no Kerberos support",
   "Services\\\\winebth",
@@ -18,7 +19,7 @@
   "Wayland compositor doesn't support",
   "poll_events bind failed",
   "lsteamclient disabled",
-  "Failed to get EDID reg key size"
+  "Failed to get EDID reg key size", "Failed to parse display metadata"
  ],
  "cases": [
   {
@@ -38,32 +39,81 @@
    "advice": "Vérifie l'installation des composants requis."
   },
   {
+   "id": "wrong-folder",
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Dossier du jeu incomplet",
+   "opens": "add-game",
+   "advice": "Seul le dossier du programme a été ajouté : les données du jeu sont ailleurs. Ajoute le jeu à nouveau en choisissant son dossier principal."
+  },
+  {
+   "id": "broken-windows",
+   "early": true,
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "Windows endommagé",
+   "opens": "components",
+   "signs": ["could not load kernel32.dll", "could not load ntdll.so"],
+   "advice": "Un fichier de Proton manque ou est abîmé. Supprime Proton dans « Composants », puis réinstalle-le.",
+   "words": "kernel32 ntdll wineboot prefix"
+  },
+  {
+   "id": "stale-server",
+   "origin": "directec",
+   "severity": "fatal",
+   "title": "Session précédente encore ouverte",
+   "said": ["wrong wineserver is still running"],
+   "advice": "Une partie précédente ne s'est pas fermée en entier. Ferme DirectEC depuis les paramètres du téléphone, puis relance le jeu."
+  },
+  {
+   "id": "translator-missing",
+   "origin": "translator",
+   "severity": "fatal",
+   "title": "Traducteur du processeur absent",
+   "opens": "components",
+   "signs": ["fex.dll\", status", "fex.dll\"; status"],
+   "advice": "FEX ne se charge pas. Une autre version peut suffire, sinon réinstalle-le dans « Composants ».",
+   "treatments": [{ "other": "fex" }]
+  },
+  {
+   "id": "bad-program",
+   "said": ["ShellExecuteEx failed", "winevdm: can't exec"],
+   "early": true,
+   "origin": "game",
+   "severity": "fatal",
+   "title": "Programme du jeu illisible",
+   "signs": ["is a dll, not an executable", "failed to create main module for", "failed to start L\"", "failed to open \"", "failed to open L\""],
+   "advice": "Le fichier choisi n'est pas un programme Windows complet. Choisis un autre programme du jeu, ou vérifie ses fichiers.",
+   "words": "executable main module"
+  },
+  {
    "id": "no-mono",
+   "early": true,
    "origin": "directec",
    "severity": "fatal",
    "title": "Mono requis",
    "opens": "components",
    "signs": [
     "Wine Mono is not installed",
-    "mscoree.dll not found, IL-only binary"
-   ],
+    "mscoree.dll not found, IL-only binary", "Could not load Mono into this process"],
    "advice": "Ce programme utilise .NET. Installe Mono depuis « Composants ».",
    "words": "mscoree mono clr runtime assembly dotnet"
   },
   {
    "id": "wrong-architecture",
+   "early": true,
    "origin": "game",
    "severity": "fatal",
    "title": "Fichier du jeu incompatible",
    "signs": [
     "failed (error c000007b)",
-    "failed, status c000007b"
-   ],
+    "failed, status c000007b", "failed (error c000012f)", "failed (error c0000020)", "failed (error c0000221)", "failed (error c000011b)", "failed (error c000012e)", "failed (error c0000130)", "failed (error c0000131)", "failed, status c000012f", "file probably truncated"],
    "advice": "Bibliothèque endommagée ou d'architecture différente. Vérifie les fichiers du jeu ou réinstalle-le.",
    "words": "import library loading architecture invalid image"
   },
   {
    "id": "no-gpu",
+   "early": true,
    "origin": "driver",
    "severity": "fatal",
    "title": "Échec du pilote graphique",
@@ -72,8 +122,7 @@
     "Failed to create Vulkan instance",
     "Failed to enumerate physical devices",
     "Failed to enumerate adapters",
-    "Failed to load vulkan-1 library"
-   ],
+    "Failed to load vulkan-1 library", "Could not find Vulkan physical device"],
    "advice": "Pilote incompatible avec ce téléphone.",
    "words": "vulkan instance adapter physical device icd loader winevulkan",
    "treatments": [
@@ -84,6 +133,7 @@
   },
   {
    "id": "driver-features",
+   "early": true,
    "origin": "driver",
    "severity": "fatal",
    "title": "Fonctions graphiques manquantes",
@@ -94,8 +144,7 @@
     "not supported by this implementation",
     "not supported. This is required",
     "Failed to create Vulkan device",
-    "Failed to initialize DXVK"
-   ],
+    "Failed to initialize DXVK", "Minimum required feature level", "Device does not support required feature", "Device does not support Vulkan"],
    "advice": "Le jeu nécessite des fonctions absentes de ce pilote. Un autre pilote ou une version antérieure de DXVK peut suffire.",
    "words": "vulkan extension feature required unsupported device create level robustness",
    "symptoms": [
@@ -153,8 +202,7 @@
    "title": "Le pilote graphique a cessé de répondre",
    "signs": [
     "contains DEVICE_LOST",
-    "contains WATCHDOG_TIMEOUT"
-   ],
+    "contains WATCHDOG_TIMEOUT", "is lost (reason", "Device lost detected", "DXVK: Hang detected"],
    "advice": "Réduire la charge du processeur graphique ou changer de pilote peut suffire.",
    "words": "gpu hang lost submission fence watchdog timeout fault",
    "symptoms": [
@@ -263,8 +311,7 @@
    "title": "Shaders refusés par le pilote",
    "signs": [
     "Failed to compile pipeline",
-    "Failed to create base pipeline"
-   ],
+    "Failed to create base pipeline", "Failed to create Vulkan graphics pipeline", "Failed to create Vulkan compute pipeline", "Failed to create graphics pipeline", "Failed to compile shader, vkd3d result"],
    "advice": "Certains éléments peuvent manquer à l'écran. Essaie un autre pilote ou une autre version de DXVK.",
    "words": "shader pipeline compile spirv graphics compute library missing objects",
    "symptoms": [
@@ -287,8 +334,7 @@
    "signs": [
     "Failed to create Vulkan swapchain",
     "Failed to create Vulkan surface",
-    "Failed to get surface capabilities"
-   ],
+    "Failed to get surface capabilities", "Failed to create swapchain, vr", "Failed to create surface, vr", "Surface is not supported for presentation"],
    "advice": "Le jeu fonctionne sans s'afficher. Un mode d'affichage plus simple peut suffire.",
    "words": "presenter swapchain surface present wayland window format color",
    "symptoms": [
@@ -327,6 +373,7 @@
   },
   {
    "id": "illegal-instruction",
+   "early": true,
    "origin": "translator",
    "severity": "fatal",
    "title": "Instruction non prise en charge",
@@ -379,7 +426,19 @@
    "words": "anticheat easyanticheat battleye eac ace driver service kernel"
   },
   {
+   "id": "unimplemented",
+   "early": true,
+   "origin": "wine",
+   "severity": "fatal",
+   "title": "Fonction de Windows manquante",
+   "signs": ["to unimplemented function", "Unimplemented function"],
+   "advice": "Le jeu appelle une fonction que cette version de Proton n'a pas. Une autre version peut l'avoir.",
+   "words": "unimplemented function call stub",
+   "treatments": [{ "other": "wine" }]
+  },
+  {
    "id": "module-refused",
+   "early": true,
    "origin": "game",
    "severity": "fatal",
    "title": "Échec d'une bibliothèque du jeu",
@@ -430,8 +489,7 @@
    "severity": "degraded",
    "title": "Sortie audio indisponible",
    "signs": [
-    "could be initialized. "
-   ],
+    "could be initialized. ", "Failed to create main loop thread"],
    "symptoms": [
     "no-sound"
    ],
@@ -502,6 +560,8 @@
   },
   {
    "id": "crash",
+   "said": ["Unhandled Exception:", "Unhandled exception. System."],
+   "signs": ["stack overflow"],
    "origin": "game",
    "severity": "fatal",
    "title": "Plantage du jeu",

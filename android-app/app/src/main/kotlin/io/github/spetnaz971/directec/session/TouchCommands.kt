@@ -2,15 +2,15 @@
 // Copyright (c) 2026 Spetnaz971. All rights reserved.
 package io.github.spetnaz971.directec.session
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.spetnaz971.directec.core.tr
 import io.github.spetnaz971.directec.data.Command
@@ -18,7 +18,6 @@ import io.github.spetnaz971.directec.data.Controls
 import io.github.spetnaz971.directec.data.KeyboardLayout
 import io.github.spetnaz971.directec.data.StickUse
 import io.github.spetnaz971.directec.ui.ActionButton
-import io.github.spetnaz971.directec.ui.Choice
 import io.github.spetnaz971.directec.ui.Help
 
 internal val LETTER_KEYS = listOf(17, 31, 30, 32)
@@ -58,63 +57,44 @@ internal val touchButtons = listOf(
 )
 
 @Composable
-internal fun TouchCommands(controls: Controls, layout: KeyboardLayout, actions: ControlActions) {
+internal fun TouchPage(controls: Controls, keyboard: KeyboardLayout, actions: ControlActions, layout: SidebarLayout) {
     val change = actions.change
-    var isOpen by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf<String?>(null) }
-    ActionButton(if (isOpen) tr("Masquer les commandes") else tr("Changer les commandes"), {
-        isOpen = !isOpen
-        chosen = null
-    })
-    if (!isOpen) return
-    val button = touchButtons.find { it.first == chosen }
-    if (button != null) {
-        Assign(button, controls, layout, actions) { chosen = null }
-        return
-    }
-    Help(tr("Touche un bouton pour lui associer une commande, une touche ou un clic."))
-    Buttons(touchButtons) { (name, bit) ->
+    Help(tr("Touche un bouton pour lui associer une commande, une touche ou un clic."), Modifier.padding(horizontal = 4.dp))
+    Grid(touchButtons) { (name, bit) ->
         val command = controls.touch[name]
         val title = titleOf(bit)
-        ActionButton(if (command == null) title else "$title → ${nameOf(command, layout)}", { chosen = name }, isMain = command != null)
+        val spot = Spot(Part.Assign, name, tr("« {0} » envoie :", title))
+        Cell(if (command == null) title else "$title → ${nameOf(command, keyboard)}", command != null, Modifier.leadsTo(layout, spot)) { layout.open(spot) }
     }
-    for ((name, title) in listOf("left-stick" to tr("Le stick gauche envoie"), "right-stick" to tr("Le stick droit envoie"))) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        val letters = LETTER_KEYS.sorted().joinToString("") { nameOf(Command(Command.Kind.Key, it), layout) }
-        Choice(
-            listOf(StickUse.Stick to tr("Stick"), StickUse.Letters to tr("Touches {0}", letters), StickUse.Arrows to tr("Flèches")),
-            controls.sticks[name] ?: StickUse.Stick,
-            { change(controls.copy(sticks = if (it == StickUse.Stick) controls.sticks - name else controls.sticks + (name to it))) },
-        )
+    val letters = LETTER_KEYS.sorted().joinToString("") { nameOf(Command(Command.Kind.Key, it), keyboard) }
+    val uses = listOf(StickUse.Stick to tr("Stick"), StickUse.Letters to letters, StickUse.Arrows to tr("Flèches"))
+    for ((name, title) in listOf("left-stick" to tr("Stick gauche"), "right-stick" to tr("Stick droit"))) {
+        StepRow(title, uses, controls.sticks[name] ?: StickUse.Stick) {
+            change(controls.copy(sticks = if (it == StickUse.Stick) controls.sticks - name else controls.sticks + (name to it)))
+        }
     }
     if (controls.touch.isNotEmpty() || controls.sticks.isNotEmpty()) {
-        ActionButton(tr("Remettre les commandes d'origine"), { change(controls.copy(touch = emptyMap(), sticks = emptyMap())) })
+        ActionButton(
+            tr("Remettre les commandes d'origine"), { change(controls.copy(touch = emptyMap(), sticks = emptyMap())) },
+            Modifier.fillMaxWidth().heightIn(min = TARGET),
+        )
     }
 }
 
 private fun titleOf(bit: Int): String = nameOf(Command(Command.Kind.Pad, bit), KeyboardLayout.French)
 
 @Composable
-private fun Assign(button: Pair<String, Int>, controls: Controls, layout: KeyboardLayout, actions: ControlActions, close: () -> Unit) {
-    val (name, bit) = button
-    val usual = Command(Command.Kind.Pad, bit)
+internal fun AssignPage(name: String, controls: Controls, keyboard: KeyboardLayout, actions: ControlActions, layout: SidebarLayout) {
+    val usual = Command(Command.Kind.Pad, touchButtons.first { it.first == name }.second)
     val current = controls.touch[name] ?: usual
     var kind by remember { mutableStateOf(current.kind) }
-    ActionButton(tr("Le placer sur l'écran"), { actions.arrange(name) })
-    Text(tr("« {0} » envoie :", titleOf(bit)), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-    Choice(Command.Kind.entries.map { it to it.label }, kind, { kind = it })
-    Buttons(choicesOf(kind, layout)) { (code, label) ->
+    ActionButton(tr("Le placer sur l'écran"), { actions.arrange(name) }, Modifier.fillMaxWidth().heightIn(min = TARGET))
+    Segments(Command.Kind.entries.map { it to it.label }, kind, { kind = it })
+    Grid(choicesOf(kind, keyboard)) { (code, label) ->
         val command = Command(kind, code)
-        ActionButton(label, {
+        Cell(label, command == current) {
             actions.change(controls.copy(touch = if (command == usual) controls.touch - name else controls.touch + (name to command)))
-            close()
-        }, isMain = command == current)
+            layout.back()
+        }
     }
-    ActionButton(tr("Annuler"), close)
 }
-
-@Composable
-private fun <T> Buttons(all: List<T>, button: @Composable (T) -> Unit) =
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (one in all) button(one)
-    }

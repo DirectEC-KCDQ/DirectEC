@@ -266,6 +266,24 @@ fn a_mod_is_set_aside_and_put_back() {
 }
 
 #[test]
+fn a_file_of_the_player_is_never_lost() {
+    let mut clinic = Clinic::new();
+    fs::write(clinic.game("bin/dxgi.dll"), "mod").unwrap();
+    clinic.play(CRASH, Some(lasting(5)));
+    clinic.treat(None, "own-graphics");
+    fs::write(clinic.game("bin/dxgi.dll"), "store").unwrap();
+    let id = clinic.consult(None).treatments[0].id;
+    clinic.doctor.restore(id, &clinic.player).unwrap();
+    assert_eq!(fs::read(clinic.game("bin/dxgi.dll")).unwrap(), b"store");
+    let kept = clinic.game("bin/dxgi.dll.directec-doctor.1");
+    assert_eq!(fs::read(kept).unwrap(), b"mod");
+    clinic.play(CRASH, Some(lasting(5)));
+    let treatment = clinic.treat(None, "own-graphics");
+    assert_eq!(treatment.files, ["dxgi.dll"]);
+    assert!(!clinic.game("bin/dxgi.dll").exists());
+}
+
+#[test]
 fn files_come_back_when_the_game_leaves() {
     let mut clinic = Clinic::new();
     fs::write(clinic.game("bin/d3d11.dll"), "mod").unwrap();
@@ -403,4 +421,177 @@ fn unknown_errors_are_remembered_with_what_cured_them() {
     let codec = causes.iter().find(|cause| cause.id == "codec").unwrap();
     assert_eq!(codec.certainty, Certainty::Likely);
     assert!(codec.treatments[0].has_worked);
+}
+
+fn silent() -> End {
+    End {
+        has_shown: Some(false),
+        ..lasting(9)
+    }
+}
+
+#[test]
+fn a_game_that_leaves_before_its_first_window_is_not_well() {
+    let mut clinic = Clinic::new();
+    clinic.play("info:  DXVK: v3.2.1", Some(silent()));
+    assert_eq!(clinic.causes(None), ["stopped"]);
+    let well = [
+        End {
+            is_closed: true,
+            ..silent()
+        },
+        End {
+            has_shown: Some(true),
+            ..silent()
+        },
+        End {
+            has_shown: None,
+            ..silent()
+        },
+        End {
+            seconds: 600,
+            ..silent()
+        },
+    ];
+    for end in well {
+        clinic.play("info:  DXVK: v3.2.1", Some(end.clone()));
+        assert!(clinic.consult(None).is_healthy, "{end:?}");
+    }
+}
+
+#[test]
+fn directx_12_is_treated_by_its_own_translator() {
+    const LOST: &str = "0024:err:vkd3d-proton:d3d12_pipeline_state_create_graphics: Failed to create Vulkan graphics pipeline, vr -13.";
+    let mut clinic = Clinic::new();
+    let list = ["vkd3d-proton-3.2-arm64ec", "vkd3d-proton-3.1-arm64ec"];
+    let vkd3d = ("vkd3d".to_owned(), list.map(String::from).to_vec());
+    clinic.patient.offered.extend([vkd3d]);
+    clinic.patient.used.insert("vkd3d".into(), list[0].into());
+    clinic.play(LOST, Some(lasting(5)));
+    let first = clinic.consult(None).causes.remove(0);
+    let keys: Vec<&str> = first.treatments.iter().map(|t| t.key.as_str()).collect();
+    assert_eq!(first.id, "pipeline");
+    assert!(keys.contains(&"vkd3d=vkd3d-proton-3.1-arm64ec"), "{keys:?}");
+    assert!(keys.iter().all(|key| !key.starts_with("dxvk=")), "{keys:?}");
+}
+
+#[test]
+fn a_game_that_never_showed_anything_did_not_go_well() {
+    const NO_GPU: &str = "err:   DxvkInstance::createInstance: Failed to create Vulkan instance";
+    let mut clinic = Clinic::new();
+    let end = |has_shown| End {
+        has_shown: Some(has_shown),
+        is_closed: true,
+        ..lasting(600)
+    };
+    clinic.play(NO_GPU, Some(end(false)));
+    assert_eq!(clinic.causes(None)[0], "no-gpu");
+    clinic.play(NO_GPU, Some(end(true)));
+    assert!(clinic.consult(None).is_healthy);
+}
+
+#[test]
+fn what_a_game_does_without_does_not_condemn_a_treatment() {
+    const LACKING: &str =
+        "wine: Call from 00006FFFFFC5A5B8 to unimplemented function dxgi.dll.CreateDXGIFactory3, aborting";
+    let mut clinic = Clinic::new();
+    let list = ["proton-11.0-3-direct-ec-v8", "proton-10.0-4-arm64ec"];
+    let wine = ("wine".to_owned(), list.map(String::from).to_vec());
+    clinic.patient.offered.extend([wine]);
+    clinic.patient.used.insert("wine".into(), list[0].into());
+    clinic.play(LACKING, Some(lasting(5)));
+    clinic.treat(None, "unimplemented");
+    clinic.play(LACKING, Some(lasting(600)));
+    let found = clinic.consult(None);
+    assert!(found.is_healthy);
+    assert_eq!(found.treatments[0].has_worked, Some(true));
+}
+
+#[test]
+fn a_library_missed_long_before_the_end_is_not_its_cause() {
+    let mut clinic = Clinic::new();
+    let missed = r#"0024:warn:module:load_dll Failed to load module L"atl90.dll"; status=c0000135"#;
+    let mut log = format!("{missed}\n");
+    let end = End {
+        code: Some(1),
+        ..lasting(20)
+    };
+    clinic.play(&log, Some(end.clone()));
+    assert_eq!(clinic.causes(None)[0], "missing-atl90.dll");
+    log.push_str(&"info:  Presenter: Actual swapchain properties\n".repeat(200));
+    clinic.play(&log, Some(end.clone()));
+    assert!(!clinic
+        .causes(None)
+        .contains(&"missing-atl90.dll".to_owned()));
+}
+
+#[test]
+fn a_mod_beside_a_game_that_is_not_there_whole_is_not_touched() {
+    let mut clinic = Clinic::new();
+    let root = clinic.folder.path().join("City");
+    for file in [
+        "bin/x64/game.exe",
+        "bin/x64/dxgi.dll",
+        "EasyAntiCheat/a.sys",
+    ] {
+        fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        fs::write(root.join(file), "data").unwrap();
+    }
+    clinic.patient.folder = Some(root.join("bin/x64"));
+    clinic.patient.executable = "game.exe".into();
+    clinic.play(CRASH, Some(lasting(5)));
+    let causes = clinic.causes(None);
+    assert!(causes.iter().any(|id| id == "wrong-folder"), "{causes:?}");
+    assert!(causes.iter().all(|id| id != "own-graphics"), "{causes:?}");
+}
+
+#[test]
+fn a_game_given_without_its_data_is_told() {
+    let mut clinic = Clinic::new();
+    let root = clinic.folder.path().join("City");
+    for file in ["bin/x64/game.exe", "archive/pc/content/a.archive"] {
+        fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        fs::write(root.join(file), "data").unwrap();
+    }
+    clinic.patient.folder = Some(root.join("bin/x64"));
+    clinic.patient.executable = "game.exe".into();
+    clinic.play("", Some(silent()));
+    let first = clinic.consult(None).causes.remove(0);
+    assert_eq!(
+        (first.id.as_str(), first.certainty),
+        ("wrong-folder", Certainty::Likely)
+    );
+    assert_eq!(first.opens.as_deref(), Some("add-game"));
+    assert!(
+        first.evidence[0].ends_with("bin/x64"),
+        "{:?}",
+        first.evidence
+    );
+    assert_eq!(clinic.causes(Some("no-start"))[0], "wrong-folder");
+    clinic.play_well();
+    assert!(clinic.consult(None).is_healthy);
+
+    clinic.patient.folder = Some(root);
+    clinic.patient.executable = "bin/x64/game.exe".into();
+    clinic.play("", Some(silent()));
+    assert_eq!(clinic.causes(None), ["stopped"]);
+}
+
+#[test]
+fn a_game_that_android_ends_is_told_from_one_the_player_ends() {
+    let mut clinic = Clinic::new();
+    let killed = End {
+        seconds: 300,
+        signal: Some(9),
+        has_shown: Some(true),
+        ..End::default()
+    };
+    clinic.play("info:  DXVK: v3.2.1", Some(killed.clone()));
+    assert_eq!(clinic.causes(Some("crash"))[0], "killed");
+    let closed = End {
+        is_closed: true,
+        ..killed
+    };
+    clinic.play("info:  DXVK: v3.2.1", Some(closed));
+    assert!(clinic.consult(None).is_healthy);
 }

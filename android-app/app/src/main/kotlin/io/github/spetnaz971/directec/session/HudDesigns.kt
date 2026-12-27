@@ -59,16 +59,23 @@ import kotlin.math.sin
 
 @Composable
 internal fun TableHud(figures: List<HudFigure>, isHorizontal: Boolean, opacity: Float, modifier: Modifier) {
-    val framed = modifier.background(Color.Black.copy(alpha = opacity), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 5.dp)
+    val framed = modifier.background(NightColors.background.copy(alpha = opacity), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 7.dp)
     if (isHorizontal) {
-        FlowRow(framed, Arrangement.spacedBy(12.dp)) {
-            for (figure in figures) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Figure(figure, plain(13.sp)) }
+        FlowRow(framed, Arrangement.spacedBy(14.dp)) {
+            for (figure in figures) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Line(figure) }
         }
     } else {
-        Column(framed.width(IntrinsicSize.Max)) {
-            for (figure in figures) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) { Figure(figure, plain(13.sp), Modifier.weight(1f)) }
+        Column(framed.width(IntrinsicSize.Max), Arrangement.spacedBy(1.dp)) {
+            for (figure in figures) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) { Line(figure, Modifier.weight(1f)) }
         }
     }
+}
+
+@Composable
+private fun Line(figure: HudFigure, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum")
+    OutlinedText(figure.name, style.copy(color = NightColors.onSurfaceVariant), modifier)
+    OutlinedText(figure.value ?: UNKNOWN, style.copy(color = NightColors.onSurface, fontWeight = FontWeight.SemiBold))
 }
 
 @Composable
@@ -225,9 +232,6 @@ private fun toneOf(share: Float): Color = lerp(NightColors.primary, Color(0xFFFF
 @Composable
 private fun lettered(family: FontFamily, size: TextUnit, style: FontStyle = FontStyle.Normal): TextStyle =
     MaterialTheme.typography.labelMedium.copy(fontFamily = family, fontWeight = FontWeight.Bold, fontStyle = style, fontSize = size, letterSpacing = 0.sp)
-
-@Composable
-private fun plain(size: TextUnit) = lettered(FontFamily.Monospace, size)
 
 @Composable
 private fun racing(size: TextUnit) = lettered(ChakraPetch, size, FontStyle.Italic)

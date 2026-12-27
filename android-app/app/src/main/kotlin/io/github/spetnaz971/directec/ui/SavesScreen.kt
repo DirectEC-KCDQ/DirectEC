@@ -67,7 +67,7 @@ fun SavesScreen(model: AppModel, id: String) {
         item { ScreenTitle(tr("Sauvegardes"), model::back) }
         item {
             Panel(Modifier.fillMaxWidth(), sharedName(game) ?: game.name) {
-                Text(tr("Copie automatique après chaque partie. Les 12 dernières versions sont conservées."))
+                Text(tr("Copie automatique après chaque partie. Seule la dernière est conservée."))
                 if (game.isFromSteam) Help(tr("En complément du cloud de Steam. Chaque copie regroupe tous les jeux de Steam."))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton(tr("Copier maintenant"), {

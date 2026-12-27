@@ -378,6 +378,8 @@ impl Session {
                     }
                 };
                 end.seconds = start.elapsed().as_secs();
+                end.has_shown = Some(host.display.has_shown());
+                end.is_closed = host.is_cancelled();
                 journal.end = Some(end);
                 if let Err(error) = journal.write(&logs) {
                     host.note(&format!("the doctor will not know how it ended: {error}"));

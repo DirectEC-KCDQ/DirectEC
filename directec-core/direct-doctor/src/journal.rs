@@ -27,6 +27,8 @@ pub struct End {
     pub code: Option<i32>,
     pub signal: Option<i32>,
     pub error: Option<String>,
+    pub has_shown: Option<bool>,
+    pub is_closed: bool,
 }
 
 impl Journal {

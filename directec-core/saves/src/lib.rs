@@ -16,8 +16,7 @@ use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const TICK_MS: u64 = 2_000;
-const KEPT: usize = 12;
+const KEPT: usize = 1;
 const LIST: &str = "directec-saves.json";
 const SCHEMA: u32 = 1;
 
@@ -211,41 +210,48 @@ impl Vault {
     }
 
     pub fn keep(&self, place: &Place, reason: Reason) -> Result<Option<Summary>, Error> {
-        self.keep_found(place.scan().files, reason)
+        self.keep_found(place.scan().files, reason, None)
     }
 
-    fn keep_found(&self, found: Vec<Found>, reason: Reason) -> Result<Option<Summary>, Error> {
+    fn keep_found(
+        &self,
+        found: Vec<Found>,
+        reason: Reason,
+        spared: Option<u64>,
+    ) -> Result<Option<Summary>, Error> {
         if found.is_empty() {
             return Ok(None);
         }
-        let last = self.copies().0.into_iter().next();
         let mut files = Vec::with_capacity(found.len());
         for file in found {
-            let is_settled = |copy: &&Copy| file.modified.saturating_add(TICK_MS) < copy.id;
-            let settled = last.iter().filter(is_settled);
-            let known = settled.flat_map(|copy| &copy.files).find(|known| {
-                (&known.name, known.bytes, known.modified)
-                    == (&file.name, file.bytes, file.modified)
-                    && self.content(&known.sha256).exists()
-            });
-            let entry = match known {
-                Some(known) => known.clone(),
-                None => {
-                    let (bytes, sha256) = self.store(File::open(&file.path)?)?;
-                    Entry {
-                        name: file.name,
-                        bytes,
-                        modified: file.modified,
-                        sha256,
-                    }
-                }
+            let (bytes, sha256) =
+                copy_hashed(File::open(&file.path)?, &mut io::sink(), LARGEST_FILE)?;
+            let (bytes, sha256) = if self.content(&sha256).exists() {
+                (bytes, sha256)
+            } else {
+                self.store(File::open(&file.path)?)?
             };
-            files.push(entry);
+            files.push(Entry {
+                name: file.name,
+                bytes,
+                modified: file.modified,
+                sha256,
+            });
         }
-        if last.is_some_and(|last| last.has_same_contents(&files)) {
+        let (mut copies, is_complete) = self.copies();
+        let same = copies.iter().position(|copy| match spared {
+            Some(id) => copy.id == id,
+            None => copy.reason == Reason::Session,
+        });
+        let same = same.filter(|same| spared.is_some() || *same == 0);
+        if let Some(same) = same.filter(|same| copies[*same].has_same_contents(&files)) {
+            if spared.is_none() && is_complete {
+                let last = copies.remove(same);
+                self.forget_oldest(&last, copies, None)?;
+            }
             return Ok(None);
         }
-        self.add(reason, files).map(Some)
+        self.add(reason, files, spared).map(Some)
     }
 
     fn store(&self, input: impl Read) -> Result<(u64, String), Error> {
@@ -258,7 +264,12 @@ impl Vault {
         Ok((bytes, digest))
     }
 
-    fn add(&self, reason: Reason, files: Vec<Entry>) -> Result<Summary, Error> {
+    fn add(
+        &self,
+        reason: Reason,
+        files: Vec<Entry>,
+        spared: Option<u64>,
+    ) -> Result<Summary, Error> {
         let (copies, is_complete) = self.copies();
         let after = copies.first().map_or(0, |newest| newest.id + 1);
         let copy = Copy {
@@ -273,14 +284,23 @@ impl Vault {
             Ok(file.write_all(&text)?)
         })?;
         if is_complete {
-            self.forget_oldest(&copy, &copies)?;
+            self.forget_oldest(&copy, copies, spared)?;
         }
         Ok(copy.summary())
     }
 
-    fn forget_oldest(&self, newest: &Copy, others: &[Copy]) -> Result<(), Error> {
-        let (kept, forgotten) = others.split_at(others.len().min(KEPT - 1));
-        for copy in forgotten {
+    fn forget_oldest(
+        &self,
+        newest: &Copy,
+        others: Vec<Copy>,
+        spared: Option<u64>,
+    ) -> Result<(), Error> {
+        let (kept, forgotten): (Vec<_>, Vec<_>) = others
+            .into_iter()
+            .enumerate()
+            .partition(|(i, copy)| i + 1 < KEPT || Some(copy.id) == spared);
+        let kept: Vec<Copy> = kept.into_iter().map(|(_, copy)| copy).collect();
+        for (_, copy) in forgotten {
             fs::remove_file(self.root.join(format!("{}.json", copy.id)))?;
         }
         let kept = kept.iter().chain([newest]);
@@ -319,7 +339,7 @@ impl Vault {
             .iter()
             .map(|file| (file.name.clone(), file.path.clone()))
             .collect();
-        self.keep_found(present, Reason::BeforeRestore)?;
+        self.keep_found(present, Reason::BeforeRestore, Some(id))?;
         for (_, path) in &targets {
             place.prepare(path)?;
         }
@@ -390,7 +410,9 @@ impl Vault {
                 return Err(Error::Damaged(file.name.clone()));
             }
         }
-        self.add(Reason::Imported, copy.files)
+        let copies = self.copies().0;
+        let own = copies.iter().find(|copy| copy.reason != Reason::Imported);
+        self.add(Reason::Imported, copy.files, own.map(|copy| copy.id))
     }
 }
 

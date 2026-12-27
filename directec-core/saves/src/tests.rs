@@ -205,6 +205,154 @@ fn only_the_last_copies_are_kept() {
 }
 
 #[test]
+fn each_game_leaves_a_single_copy() {
+    let f = Fixture::new();
+    for i in 0..12 {
+        f.write(PROFILE, &format!("state {i}"));
+        f.keep().unwrap();
+        assert_eq!((f.vault.list().len(), f.contents()), (1, 1));
+    }
+}
+
+#[test]
+fn going_back_never_loses_a_state_before_the_next_game() {
+    let f = Fixture::new();
+    f.write(PROFILE, "mission 1");
+    let first = f.keep().unwrap();
+    f.write(PROFILE, "mission 9");
+    f.vault.restore(&f.place, first.id).unwrap();
+    assert_eq!(f.read(PROFILE).unwrap(), "mission 1");
+    for state in ["mission 9", "mission 1", "mission 9"] {
+        let copies = f.vault.list();
+        assert_eq!(copies.len(), 2, "{state}");
+        f.vault.restore(&f.place, copies[0].id).unwrap();
+        assert_eq!(f.read(PROFILE).unwrap(), state);
+    }
+    f.write(PROFILE, "played");
+    f.keep().unwrap();
+    assert_eq!((f.vault.list().len(), f.contents()), (1, 1));
+}
+
+#[test]
+fn going_back_twice_to_the_same_copy_loses_nothing() {
+    let f = Fixture::new();
+    f.write(PROFILE, "mission 1");
+    let first = f.keep().unwrap();
+    f.write(PROFILE, "mission 9");
+    f.vault.restore(&f.place, first.id).unwrap();
+    f.vault.restore(&f.place, first.id).unwrap();
+    let copies = f.vault.list();
+    assert_eq!(copies.len(), 2);
+    f.vault.restore(&f.place, copies[0].id).unwrap();
+    assert_eq!(f.read(PROFILE).unwrap(), "mission 9");
+    f.keep().unwrap();
+    assert_eq!((f.vault.list().len(), f.contents()), (1, 1));
+    assert_eq!(f.vault.list()[0].reason, Reason::Session);
+    assert_eq!(f.keep(), None);
+}
+
+#[test]
+fn the_times_of_another_phone_are_not_trusted() {
+    let export = |vault: &Vault, id| {
+        let mut archive = Cursor::new(Vec::new());
+        vault.export(id, &mut archive).unwrap();
+        archive
+    };
+    let then = SystemTime::now() - Duration::from_secs(3_600);
+    let dated = |f: &Fixture, text: &str| {
+        f.write(PROFILE, text);
+        let file = File::options().write(true).open(f.path(PROFILE)).unwrap();
+        file.set_modified(then).unwrap();
+    };
+    let old = Fixture::new();
+    dated(&old, "theirs");
+    let mut archive = export(&old.vault, old.keep().unwrap().id);
+    let new = Fixture::new();
+    dated(&new, "mine!!");
+    let own = new.keep().unwrap();
+    new.vault.import(&mut archive).unwrap();
+    new.vault.import(&mut archive).unwrap();
+    assert!(new.vault.list().iter().any(|copy| copy.id == own.id));
+    new.write("user/Saved Games/other.sav", "played");
+    let kept = new.keep().unwrap();
+    new.write(PROFILE, "lost");
+    new.vault.restore(&new.place, kept.id).unwrap();
+    assert_eq!(new.read(PROFILE).unwrap(), "mine!!");
+}
+
+#[test]
+fn a_state_that_was_imported_then_played_is_one_of_this_phone() {
+    let archive = |text: &str| {
+        let f = Fixture::new();
+        f.write(PROFILE, text);
+        let mut archive = Cursor::new(Vec::new());
+        let id = f.keep().unwrap().id;
+        f.vault.export(id, &mut archive).unwrap();
+        archive
+    };
+    let f = Fixture::new();
+    let imported = f.vault.import(&mut archive("mission 5")).unwrap();
+    f.vault.restore(&f.place, imported.id).unwrap();
+    f.keep();
+    let own = f.vault.list();
+    assert_eq!((own.len(), own[0].reason), (1, Reason::Session));
+    f.vault.import(&mut archive("mission 7")).unwrap();
+    assert!(f.vault.list().iter().any(|copy| copy.id == own[0].id));
+}
+
+#[test]
+fn the_copies_of_the_former_versions_are_told_apart() {
+    let f = Fixture::new();
+    let then = SystemTime::now() - Duration::from_secs(3_600);
+    let play = |text: &str| {
+        f.write(PROFILE, text);
+        let file = File::options().write(true).open(f.path(PROFILE)).unwrap();
+        file.set_modified(then).unwrap();
+    };
+    play("state B");
+    let older = f.keep().unwrap();
+    let text = fs::read(f.vault.root.join(format!("{}.json", older.id))).unwrap();
+    let content = fs::read_dir(f.vault.contents())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    let (name, kept) = (content.file_name(), fs::read(content.path()).unwrap());
+    play("state A");
+    f.keep().unwrap();
+    fs::write(f.vault.root.join(format!("{}.json", older.id)), text).unwrap();
+    fs::write(f.vault.contents().join(name), kept).unwrap();
+    assert_eq!(f.vault.list().len(), 2);
+    f.vault.restore(&f.place, older.id).unwrap();
+    assert_eq!(f.read(PROFILE).unwrap(), "state B");
+    let last = f.keep().unwrap();
+    f.write(PROFILE, "lost");
+    f.vault.restore(&f.place, last.id).unwrap();
+    assert_eq!(f.read(PROFILE).unwrap(), "state B");
+}
+
+#[test]
+fn what_is_imported_stands_beside_the_last_game() {
+    let old = Fixture::new();
+    old.write(PROFILE, "mission 9");
+    let copy = old.keep().unwrap();
+    let mut archive = Cursor::new(Vec::new());
+    old.vault.export(copy.id, &mut archive).unwrap();
+
+    let new = Fixture::new();
+    new.write(PROFILE, "mission 1");
+    let own = new.keep().unwrap();
+    let imported = new.vault.import(&mut archive).unwrap();
+    let ids: Vec<u64> = new.vault.list().iter().map(|copy| copy.id).collect();
+    assert_eq!(ids, [imported.id, own.id]);
+    new.vault.restore(&new.place, imported.id).unwrap();
+    assert_eq!(new.read(PROFILE).unwrap(), "mission 9");
+    let undo = new.vault.list()[0].id;
+    new.vault.restore(&new.place, undo).unwrap();
+    assert_eq!(new.read(PROFILE).unwrap(), "mission 1");
+}
+
+#[test]
 fn saves_move_to_another_phone() {
     let old = Fixture::new();
     old.write(PROFILE, "mission 9");

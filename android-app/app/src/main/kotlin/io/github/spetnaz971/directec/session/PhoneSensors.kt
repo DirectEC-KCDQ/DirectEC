@@ -27,6 +27,7 @@ class PhoneSensors(private val context: Context) {
         cores = Os.sysconf(OsConstants._SC_NPROCESSORS_CONF).toInt(),
         ticksPerSecond = Os.sysconf(OsConstants._SC_CLK_TCK),
     )
+    private val gpu = GpuMeter()
     private val zones = thermalZones(File("/sys/class/thermal"))
     private var hasHeadroom = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
     private var lastGpu: Int? = null
@@ -61,7 +62,7 @@ class PhoneSensors(private val context: Context) {
     }
 
     private fun gpuLoad(): Int? {
-        read(File("/sys/class/kgsl/kgsl-3d0/gpubusy"))?.let { return busyShare(it) }
+        read(File("/sys/class/kgsl/kgsl-3d0/gpubusy"))?.let { return gpu.share(SystemClock.elapsedRealtime(), it) }
         if (hasHeadroom && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) headroom()?.let { lastGpu = it }
         return lastGpu
     }
@@ -119,6 +120,21 @@ internal fun timeOf(stat: String): Long? {
     return user + system
 }
 
+class GpuMeter {
+    private var last: Int? = null
+    private var lastTime = 0L
+
+    fun share(now: Long, text: String): Int? {
+        if (text.trim().matches(Regex("0\\s+0"))) {
+            if (last != null && now - lastTime >= LONGEST_SILENCE_MS) last = 0
+            return last
+        }
+        last = busyShare(text)
+        lastTime = now
+        return last
+    }
+}
+
 internal fun busyShare(text: String): Int? {
     val (busy, total) = text.trim().split(Regex("\\s+")).mapNotNull(String::toLongOrNull)
         .takeIf { it.size == 2 } ?: return null
@@ -154,5 +170,6 @@ private fun read(file: File): String? = try {
 }
 
 private const val HEADROOM_WINDOW_MS = 1000
+private const val LONGEST_SILENCE_MS = 5000
 
 private const val LARGEST_MILLIAMPERES = 15_000

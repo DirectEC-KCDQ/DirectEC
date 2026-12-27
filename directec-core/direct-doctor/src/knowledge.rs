@@ -40,6 +40,10 @@ pub struct Case {
     #[serde(default)]
     pub signs: Vec<String>,
     #[serde(default)]
+    pub said: Vec<String>,
+    #[serde(default)]
+    pub early: bool,
+    #[serde(default)]
     pub words: String,
     #[serde(default)]
     pub symptoms: Vec<String>,
@@ -75,6 +79,7 @@ pub struct Knowledge {
     pub revision: u32,
     pub never: Vec<String>,
     pub first: BTreeMap<String, Vec<String>>,
+    pub optional: Vec<String>,
     pub harmless: Vec<String>,
     pub cases: Vec<Case>,
 }
@@ -95,6 +100,16 @@ impl Knowledge {
 
     pub fn is_harmless(&self, text: &str) -> bool {
         self.harmless.iter().any(|part| text.contains(part))
+    }
+
+    pub fn is_optional(&self, library: &str) -> bool {
+        library.ends_with(".drv") || self.optional.iter().any(|name| library.starts_with(name))
+    }
+
+    pub fn of_program(&self, text: &str) -> Option<&Case> {
+        self.cases
+            .iter()
+            .find(|case| case.said.iter().any(|said| text.contains(said)))
     }
 
     pub fn of_line(&self, text: &str) -> Option<&Case> {

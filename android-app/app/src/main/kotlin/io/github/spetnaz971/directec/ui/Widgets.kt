@@ -106,6 +106,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -126,6 +127,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -179,6 +181,8 @@ fun ActionButton(
     icon: Int? = null,
     isStart: Boolean = false,
     detail: String? = null,
+    isHarmful: Boolean = false,
+    isTight: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val isFocused by source.collectIsFocusedAsState()
@@ -187,12 +191,12 @@ fun ActionButton(
     val frame = BorderStroke(2.dp, if (isMain) scheme.onSurface else scheme.primary).takeIf { isFocused }
     val colors = ButtonDefaults.buttonColors(
         containerColor = if (isMain) scheme.primary else scheme.surfaceContainerHigh,
-        contentColor = if (isMain) scheme.onPrimary else scheme.onSurface,
+        contentColor = if (isMain) scheme.onPrimary else if (isHarmful) scheme.error else scheme.onSurface,
         disabledContainerColor = scheme.surfaceContainerHigh,
     )
     Button(
         onClick, modifier.kept(source, isStart).heightIn(min = if (detail == null) 48.dp else 60.dp).scale(scale), isEnabled, CircleShape, colors,
-        border = frame, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp), interactionSource = source,
+        border = frame, contentPadding = PaddingValues(horizontal = if (isTight) 10.dp else 22.dp, vertical = 8.dp), interactionSource = source,
     ) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.padding(end = 8.dp).size(20.dp))
         val weight = if (isMain) FontWeight.SemiBold else FontWeight.Medium
@@ -329,7 +333,7 @@ fun Label(text: String, officialName: String? = null) = FlowRow(
 }
 
 @Composable
-private fun Toggle(isOn: Boolean) {
+fun Toggle(isOn: Boolean) {
     val colors = MaterialTheme.colorScheme
     val place by animateFloatAsState(if (isOn) 1f else 0f, label = "toggle")
     val isDay = LocalLight.current.isDay
@@ -683,6 +687,8 @@ fun <T> Choice(
     modifier: Modifier = Modifier,
     isNew: (T) -> Boolean = { false },
     isEnabled: (T) -> Boolean = { true },
+    fills: Boolean = false,
+    height: Dp = 42.dp,
 ) {
     val scroll = rememberScrollState()
     var chosen by remember { mutableStateOf<IntRange?>(null) }
@@ -691,8 +697,8 @@ fun <T> Choice(
         scroll.scrollTo((place.first + place.last - scroll.viewportSize) / 2)
     }
     val shape = RoundedCornerShape(15.dp)
-    Row(
-        modifier
+    Shared(
+        (if (fills) modifier.fillMaxWidth() else modifier)
             .selectableGroup()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -700,8 +706,6 @@ fun <T> Choice(
             .horizontalScroll(scroll)
             .pulled(scroll)
             .padding(3.dp),
-        Arrangement.spacedBy(2.dp),
-        Alignment.CenterVertically,
     ) {
         for ((value, label) in options) {
             val isSelected = value == selected
@@ -709,7 +713,26 @@ fun <T> Choice(
                 val start = it.positionInParent().x.roundToInt()
                 if (isSelected) chosen = start..start + it.size.width
             }
-            Chip(label, isSelected, { onSelect(value) }, isNew(value), isEnabled(value), place)
+            Chip(label, isSelected, { onSelect(value) }, isNew(value), isEnabled(value), place, height)
+        }
+    }
+}
+
+@Composable
+private fun Shared(modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { items, limits ->
+    val gap = 2.dp.roundToPx()
+    val wanted = items.map { it.maxIntrinsicWidth(limits.maxHeight) }
+    val left = (limits.minWidth - wanted.sum() - gap * (items.size - 1)).coerceAtLeast(0)
+    val placed = items.mapIndexed { index, item ->
+        val more = left / items.size + if (index < left % items.size) 1 else 0
+        item.measure(Constraints(minWidth = wanted[index] + more, maxWidth = wanted[index] + more, maxHeight = limits.maxHeight))
+    }
+    val height = (placed.maxOfOrNull { it.height } ?: 0).coerceAtLeast(limits.minHeight)
+    layout(placed.sumOf { it.width } + gap * (placed.size - 1).coerceAtLeast(0), height) {
+        var x = 0
+        for (item in placed) {
+            item.placeRelative(x, (height - item.height) / 2)
+            x += item.width + gap
         }
     }
 }
@@ -780,13 +803,13 @@ fun TwoSides(first: String, second: String, isSecond: Boolean, onChange: (Boolea
 private val cyrillicLetters = '\u0400'..'\u045F'
 
 @Composable
-private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew: Boolean, isEnabled: Boolean, modifier: Modifier) {
+private fun Chip(label: String, isSelected: Boolean, onClick: () -> Unit, isNew: Boolean, isEnabled: Boolean, modifier: Modifier, height: Dp) {
     val source = remember { MutableInteractionSource() }
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.small
     val isFocused by source.collectIsFocusedAsState()
     Surface(
-        modifier.kept(source).height(42.dp).hinted(source, shape).selectable(isSelected, source, null, isEnabled, Role.RadioButton, onClick),
+        modifier.kept(source).height(height).hinted(source, shape).selectable(isSelected, source, null, isEnabled, Role.RadioButton, onClick),
         shape,
         if (isSelected) LocalLight.current.chosen else Color.Transparent,
         when {
@@ -848,12 +871,12 @@ fun IconAction(icon: Int, label: String, onClick: () -> Unit, isEnabled: Boolean
 }
 
 @Composable
-fun Badge(text: String, isWarning: Boolean = false) {
+fun Badge(text: String, isWarning: Boolean = false, isSoft: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = if (isWarning) colors.errorContainer else colors.secondaryContainer,
-        contentColor = if (isWarning) colors.onErrorContainer else colors.onSecondaryContainer,
+        color = if (isWarning) colors.errorContainer else if (isSoft) colors.surfaceContainerHighest else colors.secondaryContainer,
+        contentColor = if (isWarning) colors.onErrorContainer else if (isSoft) colors.onSurfaceVariant else colors.onSecondaryContainer,
     ) {
         Text(text, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
     }

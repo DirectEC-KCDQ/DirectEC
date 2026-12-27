@@ -52,9 +52,10 @@ import kotlinx.serialization.json.contentOrNull
 
 @Composable
 fun resolvedSettings(model: AppModel, game: Game, player: JsonObject = game.player): Resolved? {
-    val resolved by produceState<Resolved?>(null, player, game.inspection) {
+    val asked = game.inspection to player
+    val resolved by produceState(model.resolutions[asked], player, game.inspection) {
         value = try {
-            model.resolve(game.copy(player = player))
+            model.resolve(game.copy(player = player)).also { model.resolutions[asked] = it }
         } catch (_: CoreException) {
             null
         }
