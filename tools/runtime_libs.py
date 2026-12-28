@@ -42,6 +42,11 @@ def fetch(entry, cache):
 
 
 def download(entry, cache):
+    # Termux removes older releases from its rolling package index.
+    bundled = Path(__file__).resolve().parents[1] / "third_party/termux" / PurePosixPath(entry["url"]).name
+    if bundled.is_file():
+        check(entry, bundled)
+        return bundled.read_bytes()
     return fetch(entry, cache).read_bytes()
 
 

@@ -73,3 +73,7 @@ Any modified file originating from a third-party project MUST carry an explicit
 header comment recording the modification date and summary of changes.
 
 See [official binary distribution](docs/DISTRIBUTION.md) for applicable rights and checks.
+
+## Archived Termux package
+
+[Fontconfig 2.18.4 for AArch64](third_party/termux/fontconfig_2.18.4_aarch64.deb) is an unmodified Termux package. Its [original copyright and permission notice](third_party/termux/COPYING.fontconfig) applies. The [runtime manifest](third_party/manifests/runtime-libs.json) records the original URL and SHA-256. The build verifies the archived package against that digest before use.
