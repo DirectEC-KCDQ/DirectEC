@@ -5,7 +5,7 @@ use crate::messages as m;
 use crate::{Client, Code, Error, Result};
 use directec_steam::handover;
 use rand_core::RngCore;
-use rsa::{BigUint, Pkcs1v15Encrypt, RsaPublicKey};
+use rsa::{BoxedUint, PublicKey};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::Path;
@@ -137,12 +137,12 @@ fn missing(what: &str) -> Error {
 fn encrypted(password: &str, key: &m::PasswordKeyAnswer) -> Result<String> {
     let number = |text: &Option<String>| {
         let text = text.as_deref().unwrap_or_default();
-        BigUint::parse_bytes(text.as_bytes(), 16).ok_or_else(|| missing("key"))
+        BoxedUint::from_str_radix_vartime(text, 16).map_err(|_| missing("key"))
     };
-    let key = RsaPublicKey::new(number(&key.modulus)?, number(&key.exponent)?)
+    let key = PublicKey::new(number(&key.modulus)?, number(&key.exponent)?)
         .map_err(|error| Error::Unexpected(error.to_string()))?;
     let bytes = key
-        .encrypt(&mut rand_core::OsRng, Pkcs1v15Encrypt, password.as_bytes())
+        .pkcs1v15_encrypt(password.as_bytes())
         .map_err(|error| Error::Unexpected(error.to_string()))?;
     Ok(base64(&bytes))
 }
@@ -288,7 +288,7 @@ mod tests {
     use crate::messages::kind;
     use prost::Message;
     use rsa::traits::PublicKeyParts;
-    use rsa::RsaPrivateKey;
+    use rsa::{Generate, PrivateKey};
     use std::sync::{Arc, Mutex};
 
     fn service(question: &Packet) -> &str {
@@ -368,10 +368,10 @@ mod tests {
 
     #[test]
     fn a_password_only_leaves_encrypted() {
-        let key = RsaPrivateKey::new(&mut rand_core::OsRng, 1024).unwrap();
+        let key = PrivateKey::generate();
         let answer = m::PasswordKeyAnswer {
-            modulus: Some(key.n().to_str_radix(16)),
-            exponent: Some(key.e().to_str_radix(16)),
+            modulus: Some(key.n().to_string_radix_vartime(16)),
+            exponent: Some(key.e().to_string_radix_vartime(16)),
             time: Some(5),
         };
         let codes = Arc::new(Mutex::new(Vec::new()));
@@ -419,7 +419,7 @@ mod tests {
         assert!(!asked.iter().any(is_clear));
         let sent = m::SignInByPassword::decode(&*asked[2].body).unwrap();
         assert_eq!(sent.account.as_deref(), Some("otter"));
-        assert_eq!(sent.password.unwrap().len(), 172);
+        assert_eq!(sent.password.unwrap().len(), key.size().div_ceil(3) * 4);
     }
 
     #[test]

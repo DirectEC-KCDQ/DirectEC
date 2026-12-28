@@ -280,12 +280,12 @@ impl Writer<'_> {
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).map_err(to_io)?;
             self.count_entry()?;
-            let name = entry.name().replace('\\', "/");
+            let name = entry.name().map_err(to_io)?.replace('\\', "/");
             let Some(relative) = self.mapped(Path::new(&name))? else {
                 continue;
             };
             if entry.is_symlink() {
-                return Err(Error::UnsafePath(entry.name().to_owned()));
+                return Err(Error::UnsafePath(name));
             }
             if name.ends_with('/') {
                 fs::create_dir_all(self.resolve(&relative)?)?;

@@ -16,11 +16,11 @@ lzxd = "0.2.7"
 ruzstd = "0.8"
 lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "xz"] }
 tar = { version = "0.4", default-features = false }
-zip = { version = "6", default-features = false, features = ["deflate"] }
-sevenz-rust2 = { version = "0.20", default-features = false }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+sevenz-rust2 = { version = "0.21.1", default-features = false }
 
 [dev-dependencies]
-sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress"] }
+sevenz-rust2 = { version = "0.21.1", default-features = false, features = ["compress"] }
 tempfile = "3"
 
 [lints]

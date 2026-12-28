@@ -24,7 +24,12 @@ android {
     System.getenv("ANDROID_NDK_HOME")?.let { ndkPath = it }
 
     defaultConfig {
-        applicationId = "com.direct.EC"
+        applicationId = when (providers.gradleProperty("directec.package").orNull ?: "original") {
+            "original" -> "com.direct.EC"
+            "redmagic" -> "com.miHoYo.Yuanshen"
+            "antutu" -> "com.antutu.ABenchMark"
+            else -> error("Unknown directec.package value")
+        }
         minSdk = 31
         targetSdk = 36
         versionCode = 30103
@@ -49,7 +54,7 @@ android {
             isDebuggable = providers.gradleProperty("directec.debuggable").isPresent
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

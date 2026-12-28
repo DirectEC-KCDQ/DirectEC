@@ -51,6 +51,6 @@ de shaders, el formato, los análisis, las pruebas y la aplicación Android, has
 
 ## Licencia
 
-El código original de DirectEC se rige por la GNU GPL versión 3 únicamente (GPL-3.0-only), excepto DirectEC Cores, Direct Shader Delivery y sus archivos específicos. Estos elementos propietarios no se pueden modificar ni redistribuir sin autorización previa por escrito, salvo disposición legal imperativa. Consulta [LICENSING.md](LICENSING.md), [LICENSE](LICENSE) y [LICENSE.proprietary](LICENSE.proprietary). SpetNaz971 autoriza instalar y usar los motores del APK oficial con fines personales no comerciales. Los derechos GPL se mantienen. Se permiten las modificaciones para uso propio y la ingeniería inversa para depurarlas en la medida exigida por la LGPL, incluida la sustitución de bibliotecas compatibles.
+El código original de DirectEC se rige por la GNU GPL versión 3 únicamente (GPL-3.0-only), excepto DirectEC Cores, Direct Shader Delivery y sus archivos específicos. Estos elementos propietarios no se pueden modificar ni redistribuir sin autorización previa por escrito, salvo disposición legal imperativa. Consulta [LICENSE.scope](LICENSE.scope), [LICENSE](LICENSE) y [LICENSE.proprietary](LICENSE.proprietary). SpetNaz971 autoriza instalar y usar los motores del APK oficial con fines personales no comerciales. Los derechos GPL se mantienen. Se permiten las modificaciones para uso propio y la ingeniería inversa para depurarlas en la medida exigida por la LGPL, incluida la sustitución de bibliotecas compatibles.
 
 [Third-party notices](THIRD_PARTY_NOTICES.md)

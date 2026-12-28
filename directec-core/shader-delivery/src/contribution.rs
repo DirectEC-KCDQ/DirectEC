@@ -418,7 +418,7 @@ pub(crate) mod tests {
             let mut file = archive.by_index(index).unwrap();
             let mut content = Vec::new();
             file.read_to_end(&mut content).unwrap();
-            files.push((file.name().to_owned(), content));
+            files.push((file.name().unwrap().into_owned(), content));
         }
         let open = |change: &dyn Fn(&mut Files)| {
             let mut files = files.clone();

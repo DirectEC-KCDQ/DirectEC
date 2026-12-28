@@ -21,7 +21,7 @@ do. The owner of DirectEC decided: it must never need root, and never ask for it
   steps, since it warms and cools slowly.
 - The side bar sends the player to the settings of the phone for a direct charge, which some
   makers offer. DirectEC cannot turn it on.
-- No code of NeuralScale is copied: it is under GPL-3.0, and DirectEC was proprietary when this decision was recorded. See [current licensing](../../LICENSING.md).
+- No code of NeuralScale is copied: it is under GPL-3.0, and DirectEC was proprietary when this decision was recorded. See [current licensing](../../LICENSE.scope).
 
 ## Consequences
 

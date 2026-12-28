@@ -4,7 +4,7 @@ description = "What the Android application calls"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file = "../../LICENSING.md"
+license-file = "../../LICENSE.scope"
 publish.workspace = true
 
 [lib]
@@ -45,7 +45,7 @@ libc.workspace = true
 ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 data-encoding = "2"
 tempfile = "3"
-zip = { version = "6", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "android")'.dev-dependencies]
 directec-hardware-buffer = { path = "../hardware-buffer" }

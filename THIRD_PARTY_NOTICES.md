@@ -1,6 +1,6 @@
 # Third-Party Notices — DirectEC
 
-See [LICENSING.md](LICENSING.md) for the separation between GPL-3.0-only files and the reserved DirectEC Cores and Direct Shader Delivery files. All upstream components retain their own licences. See [licence texts](licenses/).
+See [LICENSE.scope](LICENSE.scope) for the separation between GPL-3.0-only files and the reserved DirectEC Cores and Direct Shader Delivery files. All upstream components retain their own licences. See [licence texts](licenses/).
 
 ## 1. Permissive Components
 
@@ -60,9 +60,9 @@ via the public mirror repository or accompanying source archive.
 | Component | Status & Action Required |
 | :--- | :--- |
 | Proton 11 - ARM64 fork | Multi-license assembly. Audit exact fork commit line by line before importing any component; export all LGPL/GPL modifications to `patches/copyleft-export/proton/`. |
-| Logo of Steam | **TRADEMARK (Valve).** ©2026 Valve Corporation. Steam and the Steam logo are trademarks and/or registered trademarks of Valve Corporation in the U.S. and/or other countries. Used under the rules of its [guide](https://partner.steamgames.com/doc/marketing/branding): white on dark or black on light, never altered nor joined to anything. The written agreement of Valve has to be asked before the public release. |
-| Logo of Epic Games | **TRADEMARK (Epic Games).** Epic Games and its logo are trademarks of Epic Games, Inc. in the U.S. and elsewhere. White on dark or dark on light, never altered nor joined to anything, as its [guide](https://dev.epicgames.com/docs/epic-online-services/accounts-and-social/eos-epic-account-services/epic-account-services-design-guidelines) asks. DirectEC is neither published nor approved by Epic Games. The written agreement of Epic Games has to be asked before the public release. |
-| Logo of Discord | **TRADEMARK (Discord).** Discord and its logo are trademarks of Discord Inc. Only used to lead to the Discord server of DirectEC, white on dark or black on light, never altered, as its [guide](https://discord.com/branding) allows. DirectEC is neither made nor sponsored by Discord. |
+| Steam | Steam is a trademark of Valve. Plain labels identify the service. No affiliation or endorsement is implied. |
+| Epic Games | Epic Games is a trademark of Epic Games. Plain labels identify the service. No affiliation or endorsement is implied. |
+| Discord | Discord is a trademark of Discord. Plain labels identify the service. No affiliation or endorsement is implied. |
 | Steam Client / Big Picture | **PROPRIETARY (Valve).** DO NOT commit into this repository or bundle inside the APK. Download strictly client-side from official Valve endpoints. |
 | Pages, sounds and symbols of Big Picture | **PROPRIETARY (Valve).** They belong to Valve. The phone downloads them from Valve; DirectEC does not distribute them: DO NOT commit them into this repository nor bundle them inside the APK. |
 | Microsoft DirectX (June 2010) and Visual C++ redistributables | **PROPRIETARY (Microsoft).** DO NOT commit into this repository, host, or bundle inside the APK. Downloaded by the phone from the servers of Microsoft, at the request of the player. |

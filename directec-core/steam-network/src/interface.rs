@@ -237,7 +237,7 @@ fn archive_of(mut files: Vec<u8>) -> zip::result::ZipResult<Vec<u8>> {
         if file.is_file() {
             let options = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Stored);
-            to.start_file(file.name().to_owned(), options)?;
+            to.start_file(file.name()?.into_owned(), options)?;
             let mut content = Vec::new();
             file.read_to_end(&mut content)?;
             to.write_all(&content)?;

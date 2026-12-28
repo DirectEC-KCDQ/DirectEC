@@ -4,7 +4,7 @@ description = "Vulkan loader opening Android drivers and presenting through the 
 version.workspace = true
 edition.workspace = true
 rust-version = "1.89"
-license-file = "../../LICENSING.md"
+license-file = "../../LICENSE.scope"
 publish.workspace = true
 
 [lib]

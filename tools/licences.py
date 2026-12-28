@@ -98,8 +98,9 @@ def main(cache: Path, output: Path) -> None:
     parts = [(f"{c['name']} {c['version']}", c["license"], crate_text(c)) for c in crates()]
     apache = next(text for name, licence, text in parts if licence == "Apache-2.0" and "Apache License" in text)
     parts.append((", ".join(android_libraries()), "Apache-2.0", apache))
-    for filename in ("LICENSING.md", "LICENSE.proprietary", "LICENSE"):
+    for filename in ("LICENSE.scope", "LICENSE.proprietary", "LICENSE"):
         parts.append(("DirectEC", filename, (ROOT / filename).read_text(encoding="utf-8").strip()))
+    parts.append(("Android robot (Google)", "CC BY 3.0", "The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. https://creativecommons.org/licenses/by/3.0/"))
     for name in INCLUDED:
         licence, project = name.split("-", 1)
         parts.append((project, licence, own_text(name)))
