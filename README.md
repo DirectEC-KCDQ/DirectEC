@@ -23,7 +23,7 @@
 
 **Direct’EC s’inscrit dans la continuité de [GameHubLite Plus](https://github.com/Spetnaz971/GameHubLite-Plus).**
 
-**Direct’EC est le projet [original](docs/ORIGINE.md) de SpetNaz971.** Son idée est de réunir dans une même application **Direct’EC Cores** (Nano Engine et Pico Engine), **Direct Shader Delivery** et **Direct’Doctor**. GitHub date la création du dépôt du **18 décembre 2026 à 18 h 28 min 38 s UTC**. SpetNaz971 indique l’avoir créé en privé.
+**Direct’EC est le projet [original](docs/ORIGINE.md) de SpetNaz971.** Son idée est de réunir dans une même application **Direct’EC Cores** (Nano Engine et Pico Engine), **Direct Shader Delivery** et **Direct’Doctor**. GitHub date la création du dépôt du **18 décembre 2026 à 18 h 28 min 38 s UTC**.
 
 Direct’EC associe une couche d’exécution ARM64EC à un compositeur qui présente directement les images du jeu sur Android.
 
@@ -93,7 +93,7 @@ SpetNaz971 conserve les droits d’auteur sur ses contributions originales à Ga
 
 **Tous droits réservés sur Direct’EC Cores et Direct Shader Delivery.** Ces deux modules et leurs fichiers dédiés restent sous [licence propriétaire](LICENSE.proprietary). Sous réserve des droits impératifs, des conditions d’hébergement et des autorisations nécessaires au titre de la LGPL, leur extraction, leur rétro-ingénierie, leur modification, leur reproduction, leur redistribution et leur réutilisation publique ou commerciale nécessitent l’autorisation écrite préalable de SpetNaz971.
 
-**À propos de [The412Banner/DirectGames](https://github.com/The412Banner/DirectGames)** — SpetNaz971 soupçonne un fork non déclaré de Direct’EC. Il précise n’avoir accordé à ce projet aucune autorisation de reprendre ou de modifier **Direct’EC Cores** ou **Direct Shader Delivery**. GitHub ne répertorie pas DirectGames comme fork et les [éléments disponibles](docs/ORIGINE.md) ne permettent pas d’établir une copie de ces moteurs. DirectGames n’est pas une édition officielle de Direct’EC.
+**À propos de [The412Banner/DirectGames](https://github.com/The412Banner/DirectGames)** — Un fork non déclaré de Direct’EC. Ce projet n'as aucune autorisation de reprendre ou de modifier **Direct’EC Cores** ou **Direct Shader Delivery**. GitHub ne répertorie pas DirectGames comme fork et les [éléments disponibles](docs/ORIGINE.md) ne permettent pas d’établir une copie de ces moteurs.
 
 **APK officiel** — SpetNaz971 utilise ses propres contributions sous un régime distinct pour distribuer l’application complète. Les droits sur les sources libres restent inchangés. Cette distinction ne donne pas aux tiers le droit de diffuser les moteurs réservés. Voir les [conditions de distribution](docs/DISTRIBUTION.md).
 
