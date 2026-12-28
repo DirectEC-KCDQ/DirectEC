@@ -1,0 +1,66 @@
+# DIRECTEC PROPRIETARY SOURCE LICENSE
+
+**Copyright (c) 2026 Spetnaz971. All rights reserved.**
+
+## 1. SCOPE OF THIS LICENSE
+
+The copyright holder is SpetNaz971. The Software consists only of the
+original DirectEC Cores and Direct Shader Delivery material listed in
+LICENSING.md under Reserved files. LicenseRef-DirectEC-Proprietary
+identifies this text. Third-party material and GPL-3.0-only files are
+excluded. Mandatory law and applicable third-party rights prevail.
+
+## 2. RESERVED RIGHTS AND OFFICIAL BINARIES
+
+You may read lawfully accessible source. Hosting permissions, including
+those granted by the applicable GitHub Terms of Service, remain unaffected.
+Except as provided below, copying, modifying, adapting, extracting,
+redistributing, sublicensing or selling the Software requires prior written
+permission from the copyright holder. Public visibility grants no additional
+permission to modify the Software.
+
+Recipients of an official binary distributed by the copyright holder may
+install and run the Software for personal, non-commercial use. This grant
+applies only to the reserved parts. No term here limits any separate GPL
+or other third-party rights.
+
+## 3. MANDATORY RIGHTS AND LIBRARY REPLACEMENT
+
+No restriction here prevents acts permitted by mandatory law, including
+applicable backup, study, testing and interoperability rights. The holder
+reserves error correction to the extent allowed by law. Otherwise reverse
+engineering of the Software requires prior written consent.
+
+Notwithstanding any other term, recipients may modify the combined work
+for their own use, replace LGPL libraries with compatible modified versions,
+relink, rebuild, repackage, re-sign and install the result and reverse
+engineer it for debugging such changes to the extent required by the
+applicable LGPL. No redistribution right in the reserved modules is
+granted by this clause. Rights in free components remain unaffected.
+
+## 4. COMBINED BUILDS
+
+The copyright holder may use the holder's own code under separate terms
+for an official binary. This does not grant third parties an exception to
+the GPL or permission to distribute the combined application. Contributions
+from others require an independent compatible grant for that use.
+
+## 5. NO WARRANTY & LIMITATION OF LIABILITY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF,
+OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## 6. TRADEMARKS
+
+"DirectEC" and associated branding/logos are reserved. This License does
+not grant permission to use them for endorsement or derivative projects.
+
+## 7. GOVERNING LAW
+
+This License is governed by the laws of France, without regard to conflict
+of laws principles.

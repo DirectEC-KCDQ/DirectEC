@@ -4,7 +4,7 @@ description = "Direct Shader Delivery: recipes of pipelines, kept, shared and co
 version.workspace = true
 edition.workspace = true
 rust-version = "1.89"
-license-file.workspace = true
+license-file = "../../LICENSE.proprietary"
 publish.workspace = true
 
 [[bin]]

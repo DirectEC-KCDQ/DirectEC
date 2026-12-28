@@ -4,7 +4,7 @@ description = "Records the pipelines of games, and compiles them again ahead of 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license-file = "../../LICENSE.proprietary"
 publish.workspace = true
 
 [[bin]]

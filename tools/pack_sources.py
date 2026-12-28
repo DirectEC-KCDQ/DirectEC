@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Spetnaz971.
 """Gathers the source code that has to go with programs under the LGPL.
 
 usage: pack_sources.py <archive of sources.json> <cache folder> <output.tar.gz>

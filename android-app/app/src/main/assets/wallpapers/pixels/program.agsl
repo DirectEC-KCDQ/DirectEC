@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 vec3 pixels(vec2 p){
   vec2 l2 = normalize(vec2(.52, .68) + .35 * M);
   float light = bell((p - vec2(.95, -.30) - .03 * M) * vec2(.62, 1.), 2.6);

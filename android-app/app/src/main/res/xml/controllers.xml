@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary -->
-<!-- Copyright (c) 2026 Spetnaz971. All rights reserved. -->
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Copyright (c) 2026 Spetnaz971. -->
 <resources>
     <usb-device class="255" subclass="93" protocol="1" />
 </resources>

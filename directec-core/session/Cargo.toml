@@ -4,7 +4,7 @@ description = "Runs a Windows program and shows its windows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license-file = "../../LICENSING.md"
 publish.workspace = true
 
 [target.'cfg(unix)'.dependencies]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Spetnaz971.
 """Writes the licences of everything inside the application, which shows them.
 
 usage: licences.py <cache folder of runtime_libs.py> <output.txt>
@@ -19,8 +19,12 @@ from pathlib import Path, PurePosixPath
 from runtime_libs import debian_files, download
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCES = """Le code source complet des bibliothèques sous licence LGPL se trouve dans la publication
-« components » de DirectEC-API sur GitHub : RuntimeLibs-1.0-DirectEC-source.tar.gz."""
+SOURCES = """Direct’EC © 2026 SpetNaz971
+Les sources libres sont proposées sous GPL-3.0-only. DirectEC Cores et Direct Shader Delivery
+restent sous licence propriétaire. Les composants tiers conservent leurs licences.
+Sources des bibliothèques LGPL à fournir au même emplacement que l’APK :
+RuntimeLibs-1.0-DirectEC-source.tar.gz. Les droits de remplacement et de débogage
+prévus par les licences applicables sont préservés."""
 NAMES = ("license", "licence", "copying", "copyright", "notice", "unlicense")
 INCLUDED = (
     "MIT-Fossilize", "MIT-miniz", "MIT-RapidJSON", "MIT-volk", "MIT-SPIRV-Headers",
@@ -94,6 +98,8 @@ def main(cache: Path, output: Path) -> None:
     parts = [(f"{c['name']} {c['version']}", c["license"], crate_text(c)) for c in crates()]
     apache = next(text for name, licence, text in parts if licence == "Apache-2.0" and "Apache License" in text)
     parts.append((", ".join(android_libraries()), "Apache-2.0", apache))
+    for filename in ("LICENSING.md", "LICENSE.proprietary", "LICENSE"):
+        parts.append(("DirectEC", filename, (ROOT / filename).read_text(encoding="utf-8").strip()))
     for name in INCLUDED:
         licence, project = name.split("-", 1)
         parts.append((project, licence, own_text(name)))

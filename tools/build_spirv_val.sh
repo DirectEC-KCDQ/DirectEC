@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Spetnaz971.
 set -euo pipefail
 output=$1
 tools=340b4c41f92610d914abbf3754ba2354856a580f

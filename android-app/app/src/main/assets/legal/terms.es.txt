@@ -1,8 +1,8 @@
-Versión del 23 de diciembre de 2026. Traducción: si hay diferencias, prevalece el texto en francés.
+Versión del 28 de diciembre de 2026. Traducción: si hay diferencias, prevalece el texto en francés.
 
 # 1. Qué es DirectEC
 DirectEC es una aplicación gratuita, publicada por Spetnaz971, que permite probar programas de Windows en un teléfono Android. No contiene ni Windows ni ningún juego.
-Al usar DirectEC aceptas estas condiciones. Si no las aceptas, desinstala la aplicación.
+Estas condiciones no limitan los derechos otorgados por las licencias libres aplicables.
 
 # 2. Tus juegos
 Usa solo juegos y programas que tengas derecho a usar. DirectEC no ayuda a eludir una protección contra copia.
@@ -12,7 +12,7 @@ Las condiciones de los juegos, de Steam y de las demás tiendas siguen siendo ap
 DirectEC no elude ningún antitrampas ni se hace pasar por otro sistema. Un juego protegido puede negarse a arrancar, y su editor puede sancionar una cuenta. Juegas en línea bajo tu responsabilidad.
 
 # 4. Lo que puedes hacer con DirectEC
-Puedes instalar y usar DirectEC gratis, para tu uso personal. El código propio de DirectEC sigue siendo propiedad de su autor: no lo vendas, no lo modifiques para redistribuirlo y no lo hagas pasar por tuyo sin su acuerdo.
+El código original de DirectEC se rige por la GNU GPL versión 3 únicamente (GPL-3.0-only), excepto DirectEC Cores, Direct Shader Delivery y sus archivos específicos. Estos elementos propietarios no se pueden modificar ni redistribuir sin autorización previa por escrito, salvo disposición legal imperativa. Consulta LICENSING.md, LICENSE y LICENSE.proprietary. SpetNaz971 autoriza instalar y usar los motores del APK oficial con fines personales no comerciales. Los derechos GPL se mantienen. Se permiten las modificaciones para uso propio y la ingeniería inversa para depurarlas en la medida exigida por la LGPL, incluida la sustitución de bibliotecas compatibles.
 El software libre incluido en DirectEC, o descargado por él, conserva su propia licencia, que prevalece sobre estas condiciones en lo que le concierne. La lista está en «Licencias y avisos legales».
 
 # 5. Módulos de Microsoft

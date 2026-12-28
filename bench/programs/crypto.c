@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 #define WIN32_NO_STATUS
 #include "check.h"
 #undef WIN32_NO_STATUS

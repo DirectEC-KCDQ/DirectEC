@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 
 use directec_big_picture::{
     bridge, Battery, Game, GameState, Header, Host, Letter, Link, LogoPlace, Look, Machine,

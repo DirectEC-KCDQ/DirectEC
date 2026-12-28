@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 #define _GNU_SOURCE
 #define VK_USE_PLATFORM_ANDROID_KHR
 #define VK_NO_PROTOTYPES

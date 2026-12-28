@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 vec3 halo(vec2 p){
   float a = bell((p - vec2(.80, .14) - .05 * M) * vec2(.80, 1.), 3.3);
   float b = bell((p - vec2(.46, -.50)) * vec2(.62, 1.), 5.2);

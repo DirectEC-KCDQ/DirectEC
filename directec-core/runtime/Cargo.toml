@@ -4,7 +4,7 @@ description = "Builds Wine prefixes and launch plans from resolved settings"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license-file = "../../LICENSING.md"
 publish.workspace = true
 
 [dependencies]

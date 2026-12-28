@@ -1,10 +1,8 @@
 # Third-Party Notices — DirectEC
 
-The proprietary core of DirectEC (`directec-core/`, `android-app/`) excludes all
-third-party code listed below. Each component remains governed by its original
-license. Copies of full license texts must be placed in `licenses/`.
+See [LICENSING.md](LICENSING.md) for the separation between GPL-3.0-only files and the reserved DirectEC Cores and Direct Shader Delivery files. All upstream components retain their own licences. See [licence texts](licenses/).
 
-## 1. Permissive Components (Compatible with Proprietary Core)
+## 1. Permissive Components
 
 | Component | Upstream URL | Commit / Version | License | Integration Boundary | License File |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -38,8 +36,7 @@ license. Copies of full license texts must be placed in `licenses/`.
 | Android robot (head of the icon of Direct'Doctor) | https://developer.android.com/distribute/marketing-tools/brand-guidelines | drawn again in `ic_doctor.xml` after a picture supplied by the owner | CC BY 3.0, Google | Picture of the application. Portions are modifications based on work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License | none; the attribution is in « Licences » |
 | `androidx.webkit` | https://developer.android.com/jetpack/androidx/releases/webkit | 1.18.0 | Apache-2.0 | Compiled into the application | none; the list of the application, which `tools/licences.py` writes |
 
-The exact sources and every notice of the components hosted by DirectEC are
-published beside them, in the release `components`: `<name>-notices.txt`.
+Provide the exact corresponding sources and notices alongside each hosted component, including `<name>-notices.txt`.
 
 SDL3, Oboe and PRoot are not distributed: DirectEC has its own code for
 controllers (`sdl-shim`) and sound (AAudio), and needs no PRoot.
@@ -56,7 +53,7 @@ via the public mirror repository or accompanying source archive.
 | VKD3D-Proton 3.2, 3.1, 2.14.1 | https://github.com/HansKristian-Work/vkd3d-proton | `16ff748bd71a8662ac993fdf66f79370357608c4` (3.2); the others in `third_party/manifests/catalog.json` | LGPL v2.1+ (`licenses/LGPL-VKD3D-Proton.txt`) | Separate PE DLL; replaceable | none: unmodified |
 | Wine Mono 10.4.1 | https://github.com/wine-mono/wine-mono | `9265ad1416e250ba394fbc2903275a30e725b29e` | MIT, LGPL v2.1, MS-PL and Zlib; SharpZipLib: GPL with an exception | Separate PE DLLs, unmodified and replaceable. Not hosted by DirectEC: the phone downloads the file of WineHQ, which publishes the complete source code beside it (`wine-mono-10.4.1-src.tar.xz`) | none: no modification |
 | FSR 4.1.2 Lite and FSR 3.1.6 of the AMD FSR SDK 2.4.0 | https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK | tag `v2.4.0`, commit `7539ae8b6568ad29ed78a753404351daf3b5cca7`, `Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll` | AMD FSR SDK (`licenses/AMD-FSR-SDK.txt`): binary form only, no reverse engineering | One PE DLL signed by AMD, never modified nor looked into, hosted with its license and downloaded only if the player asks for it. Opened by `nvngx.dll` through its public API | none: no modification |
-| Libraries of Termux in the application: libgcrypt, GMP, GnuTLS, libgpg-error, libiconv, libidn2, Nettle, libtasn1, libunistring | https://github.com/termux/termux-packages | versions and sources in `third_party/manifests/sources.json` | LGPL v2.1+ or v3+ | Separate shared libraries in `runtime-libs.zip`; replaceable | none: built by Termux. Source code: `runtime-libs-1-source.tar.gz` |
+| Libraries of Termux in the application: libgcrypt, GMP, GnuTLS, libgpg-error, libiconv, libidn2, Nettle, libtasn1, libunistring | https://github.com/termux/termux-packages | versions and sources in `third_party/manifests/sources.json` | LGPL v2.1+ or v3+ (LGPL branch selected for dual-licensed packages) | Separate shared libraries in `runtime-libs.zip`. Validate replacement before release | none: built by Termux. Source code: `RuntimeLibs-1.0-DirectEC-source.tar.gz` |
 
 ## 3. High-Risk / Mixed Components (Mandatory Pre-Release Audit)
 
@@ -69,8 +66,10 @@ via the public mirror repository or accompanying source archive.
 | Steam Client / Big Picture | **PROPRIETARY (Valve).** DO NOT commit into this repository or bundle inside the APK. Download strictly client-side from official Valve endpoints. |
 | Pages, sounds and symbols of Big Picture | **PROPRIETARY (Valve).** They belong to Valve. The phone downloads them from Valve; DirectEC does not distribute them: DO NOT commit them into this repository nor bundle them inside the APK. |
 | Microsoft DirectX (June 2010) and Visual C++ redistributables | **PROPRIETARY (Microsoft).** DO NOT commit into this repository, host, or bundle inside the APK. Downloaded by the phone from the servers of Microsoft, at the request of the player. |
-| ACE / EAC & EOS syscall emulation patches | **[AUDIT JURIDIQUE & LICENCE OBLIGATOIRE.]** Verify exact upstream license of every patch (no GPL code linked into proprietary core) and assess publisher ToS / TPM risks before inclusion. |
+| ACE / EAC & EOS syscall emulation patches | **[AUDIT JURIDIQUE & LICENCE OBLIGATOIRE.]** Verify exact upstream license of every patch (check compatibility with both GPL and reserved components) and assess publisher ToS / TPM risks before inclusion. |
 
 ## 4. Modification Notice (Zlib / LGPL / GPL Compliance)
 Any modified file originating from a third-party project MUST carry an explicit
 header comment recording the modification date and summary of changes.
+
+See [official binary distribution](docs/DISTRIBUTION.md) for applicable rights and checks.

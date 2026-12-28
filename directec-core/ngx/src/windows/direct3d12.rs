@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 
 use super::com::{call, readable, writable, Guid, Outcome, Own, Raw};
 use super::com::{CONVERT, R32_UINT, RGBA16_FLOAT, UPSCALE};

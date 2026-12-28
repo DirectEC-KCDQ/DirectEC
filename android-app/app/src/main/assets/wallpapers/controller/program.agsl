@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 vec2 padH(vec2 p){
   vec2 a = rot(.17) * (p - vec2(.325, -.215));
   float dpad = smin(box(a, vec2(.225, .076), .030), box(a, vec2(.076, .225), .030), .030);

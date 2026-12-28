@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Spetnaz971.
 """Follows what a session does on a phone connected to this computer, and sums it up.
 
     python flux.py follow <folder> [--adb <path>]

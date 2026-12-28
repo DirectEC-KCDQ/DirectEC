@@ -51,5 +51,6 @@ de shaders, a formatação, as análises, os testes e o aplicativo Android, até
 
 ## Licença
 
-Proprietária, veja [LICENSE](LICENSE). Os componentes de terceiros mantêm suas próprias licenças,
-listadas em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+O código original do DirectEC segue a GNU GPL versão 3 apenas (GPL-3.0-only), exceto DirectEC Cores, Direct Shader Delivery e seus arquivos específicos. Esses componentes proprietários não podem ser modificados nem redistribuídos sem autorização prévia por escrito, respeitada a legislação obrigatória. Consulte [LICENSING.md](LICENSING.md), [LICENSE](LICENSE) e [LICENSE.proprietary](LICENSE.proprietary). SpetNaz971 permite instalar e usar os motores do APK oficial para fins pessoais não comerciais. Os direitos da GPL permanecem intactos. A LGPL permite, na medida exigida, alterações para uso próprio e engenharia reversa para depurá-las, inclusive a substituição de bibliotecas compatíveis.
+
+[Third-party notices](THIRD_PARTY_NOTICES.md)

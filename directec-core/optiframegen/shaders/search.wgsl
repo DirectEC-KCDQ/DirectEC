@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 // Portions Copyright (C) 2024 Advanced Micro Devices, Inc., see licenses/MIT-FidelityFX.txt
 
 var<private> texel: vec2<f32>;

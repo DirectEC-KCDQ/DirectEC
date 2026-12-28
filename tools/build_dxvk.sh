@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Spetnaz971.
 set -euo pipefail
 mkdir -p "$1"
 work=$(cd "$1" && pwd)

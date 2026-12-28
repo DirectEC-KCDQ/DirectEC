@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-# Copyright (c) 2026 Spetnaz971. All rights reserved.
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (c) 2026 Spetnaz971.
 """Builds the package of shared libraries Wine loads at run time.
 
     runtime_libs.py build  <manifest.json> <cache folder> <output.zip>

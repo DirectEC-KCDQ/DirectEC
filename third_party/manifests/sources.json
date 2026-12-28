@@ -191,6 +191,12 @@
     },
     "RuntimeLibs-1.0-DirectEC": {
       "files": [
+        "LICENSE",
+        "licenses/LGPL-3.0.txt",
+        "licenses/LGPL-VKD3D-Proton.txt",
+        "third_party/manifests/fonts.conf",
+        "third_party/manifests/sources.json",
+        "docs/DISTRIBUTION.md",
         "third_party/manifests/runtime-libs.json",
         "tools/runtime_libs.py"
       ],

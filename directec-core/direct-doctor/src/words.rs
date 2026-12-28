@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 
 const COMMON: [&str; 26] = [
     "error", "errors", "err", "warn", "failed", "failure", "fail", "could", "cannot", "unable",

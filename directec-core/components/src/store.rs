@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 use crate::archive::{sha256_file, Limits};
 use crate::opening::{open, Opened};
 use crate::{traits, Error, Kind, PackageInfo, Result, Trait};

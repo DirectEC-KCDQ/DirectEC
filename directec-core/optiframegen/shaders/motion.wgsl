@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-DirectEC-Proprietary
-// Copyright (c) 2026 Spetnaz971. All rights reserved.
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Spetnaz971.
 
 fn difference(at: vec2<f32>, motion: vec2<f32>) -> f32 {
     let before = at - motion * pass_.pixel * pass_.time;

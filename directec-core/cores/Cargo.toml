@@ -4,7 +4,7 @@ description = "DirectEC Cores: gives the running game the processors it needs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license-file = "../../LICENSE.proprietary"
 publish.workspace = true
 
 [target.'cfg(unix)'.dependencies]

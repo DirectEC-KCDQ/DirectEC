@@ -4,7 +4,7 @@ description = "What the Android application calls"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license-file = "../../LICENSING.md"
 publish.workspace = true
 
 [lib]
