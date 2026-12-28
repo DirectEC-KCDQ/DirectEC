@@ -36,19 +36,6 @@ públicas: DirectEC nunca se ha probado en ellos, y sus controladores Turnip son
 
 Opti'FrameGen genera imágenes en todos estos teléfonos con « × 2 »; « × 3 » usa la NPU de un Snapdragon.
 
-## Comprobar un cambio
-
-```sh
-bash tools/verify.sh
-```
-
-Este comando comprueba los encabezados de licencia, la ausencia de secretos, la API pública, la biblioteca
-de shaders, el formato, los análisis, las pruebas y la aplicación Android, hasta el APK. Se necesita:
-
-- Rust con los destinos `aarch64-linux-android` y `x86_64-pc-windows-msvc`, y
-  `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` apuntando al clang del NDK de Android;
-- un JDK 21, Python 3 y `ANDROID_HOME` apuntando al SDK de Android.
-
 ## Licencia
 
 El código original de DirectEC se rige por la GNU GPL versión 3 únicamente (GPL-3.0-only), excepto DirectEC Cores, Direct Shader Delivery y sus archivos específicos. Estos elementos propietarios no se pueden modificar ni redistribuir sin autorización previa por escrito, salvo disposición legal imperativa. Consulta [LICENSE.scope](LICENSE.scope), [LICENSE](LICENSE) y [LICENSE.proprietary](LICENSE.proprietary). SpetNaz971 autoriza instalar y usar los motores del APK oficial con fines personales no comerciales. Los derechos GPL se mantienen. Se permiten las modificaciones para uso propio y la ingeniería inversa para depurarlas en la medida exigida por la LGPL, incluida la sustitución de bibliotecas compatibles.

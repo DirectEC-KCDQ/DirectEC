@@ -14,7 +14,7 @@
   <img alt="Sans root" src="https://img.shields.io/badge/Root-Non_requis-0f766e?style=for-the-badge">
 </p>
 
-<p align="center"><a href="#debut">Prise en main</a> · <a href="#editions">APK</a> · <a href="#moteurs">Moteurs</a> · <a href="#materiel">Configuration</a> · <a href="#dev">Développement</a> · <a href="#droits">Licences et crédits</a></p>
+<p align="center"><a href="#debut">Prise en main</a> · <a href="#editions">APK</a> · <a href="#moteurs">Moteurs</a> · <a href="#materiel">Configuration</a> · <a href="#droits">Licences et crédits</a></p>
 
 ---
 
@@ -74,32 +74,6 @@ Le projet est en développement. *Devil May Cry 4 Special Edition* a été lanc�
 | Refroidissement | ventilateur externe de 20 W | ventilateur externe de 30 W, avec plaque thermique |
 
 Ces repères sont indicatifs. Le modèle testé utilise un Snapdragon 8 Elite Gen 5. Les valeurs Dimensity et Exynos restent à valider sur appareil. Les pilotes Turnip concernent les GPU Adreno. Le minimum technique d’installation de l’APK est Android 12 (API 31). Pour jouer, visez Android 14 ou plus récent.
-
-</details>
-
-<a id="dev"></a>
-## 🛠️ Développement et vérification
-
-<details>
-<summary><strong>Compiler et tester une copie de travail</strong></summary>
-
-Prévoyez le SDK Android, le NDK, un JDK 21, Python 3.11 ou ultérieur et Rust avec les cibles `aarch64-linux-android` et `x86_64-pc-windows-msvc`. Définissez `ANDROID_HOME` et `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`.
-
-```sh
-bash tools/verify.sh
-```
-
-Après la préparation des bibliothèques natives, sélectionnez une édition depuis `android-app`. La valeur par défaut est `original`.
-
-```sh
-./gradlew :app:assembleRelease -Pdirectec.package=original
-./gradlew :app:assembleRelease -Pdirectec.package=redmagic
-./gradlew :app:assembleRelease -Pdirectec.package=antutu
-```
-
-Copiez la sortie de chaque compilation avant de lancer la suivante. Sans configuration de signature, la sortie Release reste non signée. Ne publiez jamais de clé ni de fichier de signature.
-
-[Architecture](docs/adr) · [API](docs/API.md) · [Identité visuelle](brand) · [Préparer une distribution](docs/DISTRIBUTION.md)
 
 </details>
 
