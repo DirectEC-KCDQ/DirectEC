@@ -93,7 +93,7 @@ SpetNaz971 conserve les droits d’auteur sur ses contributions originales à Ga
 
 **Tous droits réservés sur Direct’EC Cores et Direct Shader Delivery.** Ces deux modules et leurs fichiers dédiés restent sous [licence propriétaire](LICENSE.proprietary). Sous réserve des droits impératifs, des conditions d’hébergement et des autorisations nécessaires au titre de la LGPL, leur extraction, leur rétro-ingénierie, leur modification, leur reproduction, leur redistribution et leur réutilisation publique ou commerciale nécessitent l’autorisation écrite préalable de SpetNaz971.
 
-**À propos de [The412Banner/DirectGames](https://github.com/The412Banner/DirectGames)** — Un fork non déclaré de Direct’EC. Ce projet n'as aucune autorisation de reprendre ou de modifier **Direct’EC Cores** ou **Direct Shader Delivery**. GitHub ne répertorie pas DirectGames comme fork et les [éléments disponibles](docs/ORIGINE.md) ne permettent pas d’établir une copie de ces moteurs.
+**À propos de [The412Banner/DirectGames](https://github.com/The412Banner/DirectGames)** — Un fork non déclaré de Direct’EC. Ce projet n'as aucune autorisation de reprendre ou de modifier **Direct’EC Cores** , **Direct'Doctor** ou **Direct Shader Delivery**. GitHub ne répertorie pas DirectGames comme fork et les [éléments disponibles](docs/ORIGINE.md) ne permettent pas d’établir une copie de ces moteurs.
 
 **APK officiel** — SpetNaz971 utilise ses propres contributions sous un régime distinct pour distribuer l’application complète. Les droits sur les sources libres restent inchangés. Cette distinction ne donne pas aux tiers le droit de diffuser les moteurs réservés. Voir les [conditions de distribution](docs/DISTRIBUTION.md).
 
