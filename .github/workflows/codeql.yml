@@ -3,6 +3,7 @@
 name: CodeQL
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, develop]
   pull_request:
@@ -15,6 +16,7 @@ permissions:
 
 jobs:
   analyze:
+    name: Analyze (${{ matrix.language }})
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -33,6 +35,10 @@ jobs:
             build-mode: none
           - language: c-cpp
             build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
           - language: java-kotlin
             build-mode: manual
     steps:
@@ -45,7 +51,8 @@ jobs:
       - name: Fetch the sources compiled into DirectEC
         if: matrix.language == 'rust' || matrix.language == 'c-cpp'
         run: bash tools/fetch_sources.sh
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      - name: Set up Temurin 21 for Android
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         if: matrix.language == 'java-kotlin'
         with:
           distribution: temurin
@@ -60,12 +67,17 @@ jobs:
             third_party/downloads
           key: gradle-none
           restore-keys: gradle-
+      - name: Verify the Android build JDK
+        if: matrix.language == 'java-kotlin'
+        run: |
+          java -version
+          test "$(javac -version | cut -d' ' -f2 | cut -d. -f1)" = 21
       - name: Fetch the plugins of Gradle
         if: matrix.language == 'java-kotlin'
         working-directory: android-app
         run: |
           for attempt in 1 2 3; do
-            ./gradlew --console=plain --no-daemon --quiet help && exit 0
+            ./gradlew --console=plain --no-daemon "-Dorg.gradle.java.home=$JAVA_HOME" --quiet help && exit 0
             sleep $((attempt * 20))
           done
           exit 1
@@ -80,7 +92,10 @@ jobs:
       - name: Compile the application
         if: matrix.language == 'java-kotlin'
         working-directory: android-app
-        run: ./gradlew --console=plain --no-daemon --no-build-cache --rerun-tasks :app:compileReleaseKotlin
+        run: |
+          ./gradlew --console=plain --no-daemon "-Dorg.gradle.java.home=$JAVA_HOME" \
+            --no-configuration-cache --no-build-cache --rerun-tasks \
+            :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:${{ matrix.language }}
