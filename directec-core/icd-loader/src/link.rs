@@ -625,6 +625,9 @@ impl Dispatch<DirectecSurfaceSyncV1, ()> for Events {
                 let images = if sync.version() >= 6 { images } else { 1 };
                 let former = std::mem::replace(&mut timeline.choice, Choice::new(images, flow));
                 if former.images != timeline.choice.images {
+                    timeline.turn = None;
+                    timeline.planned.clear();
+                    timeline.pacer.on_surface_lost();
                     timeline.reconfigure(|_| ());
                     timeline.pacer.restart();
                 }

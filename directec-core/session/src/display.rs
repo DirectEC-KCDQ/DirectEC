@@ -202,7 +202,7 @@ struct Awaited {
     fence: OwnedFd,
     surface: SurfaceId,
     commit: u32,
-    count_on_present: bool,
+    count_on_present: Option<bool>,
     latch_time: u64,
 }
 
@@ -314,8 +314,8 @@ impl Loop {
                     .name("directec-copy".into())
                     .spawn(move || read_copy(File::from(copied)).map(|text| on_copy(text)));
             }
-            for (surface, time) in self.server.take_made() {
-                self.count(surface, time);
+            for (surface, time, generated) in self.server.take_submissions() {
+                self.count(surface, time, generated);
             }
             self.report()?;
             if self.server.wants_vsync() {
@@ -437,14 +437,28 @@ impl Loop {
         }
     }
 
-    fn presented(&mut self, surface: SurfaceId, commit: u32, time: u64, count_on_present: bool) {
-        if count_on_present {
-            self.count(surface, time);
+    fn presented(
+        &mut self,
+        surface: SurfaceId,
+        commit: u32,
+        time: u64,
+        count_on_present: Option<bool>,
+    ) {
+        if let Some(game) = count_on_present {
+            self.count(surface, time, !game);
         }
         self.server.presented(surface, commit, time);
     }
 
-    fn count(&mut self, surface: SurfaceId, time: u64) {
+    fn count(&mut self, surface: SurfaceId, time: u64, generated: bool) {
+        if generated {
+            self.status
+                .frames
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .generated(surface, time);
+            return;
+        }
         let step = time.saturating_sub(std::mem::replace(&mut self.last, time));
         self.shown.push([step as i64 / 1000]);
         let frames = &self.status.frames;

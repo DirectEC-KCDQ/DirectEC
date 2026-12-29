@@ -198,6 +198,8 @@ impl Pacer {
     pub fn restart(&mut self) {
         self.divisor = self.base_divisor();
         self.patience = Self::FAST_VOTES;
+        self.last_ready = None;
+        self.resumed_at = None;
         self.trial = None;
         self.reset_votes();
         self.reset_measures();
@@ -256,12 +258,14 @@ impl Pacer {
         self.observe(ready);
         let is_followed = self.interval.samples > 0;
         let images = if is_followed { factor.max(1) } else { 1 };
-        let step = self.interval.mean / f64::from(images);
         let mut last = self.last_present_at.unwrap_or(ready);
+        let start = ready.max(last);
+        let overlap = (start - ready) as f64;
+        let step = ((self.interval.mean - overlap) / f64::from(images)).max(1.0);
         let moments = (1..=images)
             .map(|index| {
                 let after = f64::from(index - 1) * step;
-                last = last.max(ready + after as Nanos);
+                last = start + after as Nanos;
                 (last, index as f32 / images as f32)
             })
             .collect();

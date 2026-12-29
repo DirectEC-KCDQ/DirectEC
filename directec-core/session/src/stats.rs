@@ -18,14 +18,34 @@ pub struct Smoothness {
 pub struct FrameTimes {
     window: u64,
     times: VecDeque<u64>,
+    generated: VecDeque<u64>,
 }
 
 impl FrameTimes {
-    pub fn push(&mut self, window: u64, time: u64) -> bool {
+    fn select_window(&mut self, window: u64) {
         if self.window != window {
             self.window = window;
             self.times.clear();
+            self.generated.clear();
         }
+    }
+
+    pub fn generated(&mut self, window: u64, time: u64) {
+        self.select_window(window);
+        if self.generated.back().is_some_and(|&last| time <= last) {
+            return;
+        }
+        let since = time.saturating_sub(SECOND);
+        while self.generated.front().is_some_and(|&stamp| stamp <= since)
+            || self.generated.len() >= 2 * CAPACITY
+        {
+            self.generated.pop_front();
+        }
+        self.generated.push_back(time);
+    }
+
+    pub fn push(&mut self, window: u64, time: u64) -> bool {
+        self.select_window(window);
         if self.times.back().is_some_and(|&last| time <= last) {
             return false;
         }
@@ -64,7 +84,13 @@ impl FrameTimes {
         let slowest = &gaps[..gaps.len().div_ceil(100)];
         let total: u64 = slowest.iter().sum();
         Smoothness {
-            fps: recent as f64,
+            fps: (recent
+                + self
+                    .generated
+                    .iter()
+                    .rev()
+                    .take_while(|&&stamp| stamp > since)
+                    .count()) as f64,
             one_percent_low: if total == 0 {
                 0.0
             } else {
@@ -80,6 +106,40 @@ mod tests {
     use super::*;
 
     const FRAME: u64 = SECOND / 100;
+
+    #[test]
+    fn actual_submissions_follow_switches_without_changing_game_timing() {
+        let mut frames = FrameTimes::default();
+        for (second, factor) in [1u64, 2, 3, 1, 3].into_iter().enumerate() {
+            for i in 1..=250 {
+                let t = second as u64 * SECOND + i * 4_000_000;
+                for extra in 1..factor {
+                    frames.generated(7, t - extra.abs_diff(factor) * 1000);
+                }
+                assert!(!frames.push(7, t));
+            }
+            let stats = frames.smoothness((second as u64 + 1) * SECOND);
+            assert_eq!(stats.fps, 250.0 * factor as f64);
+            assert_eq!(stats.one_percent_low, 250.0);
+            assert_eq!(stats.worst_ms, 4.0);
+        }
+        frames.push(8, 6 * SECOND);
+        assert_eq!(frames.smoothness(6 * SECOND).fps, 1.0);
+    }
+
+    #[test]
+    fn missing_interpolations_never_inflate_the_rate() {
+        let mut frames = FrameTimes::default();
+        for i in 1..=30 {
+            if i % 2 == 0 {
+                frames.generated(1, i * 30_000_000 - 1);
+                frames.generated(1, i * 30_000_000 - 1);
+            }
+            frames.push(1, i * 30_000_000);
+        }
+        assert_eq!(frames.smoothness(SECOND).fps, 45.0);
+        assert_eq!(frames.smoothness(2 * SECOND).fps, 0.0);
+    }
 
     #[test]
     fn a_steady_game_is_steady() {

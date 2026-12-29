@@ -27,7 +27,7 @@ pub enum Event {
     Presented {
         surface: SurfaceId,
         commit: u32,
-        count_on_present: bool,
+        count_on_present: Option<bool>,
         fence: Option<OwnedFd>,
         latch_time: u64,
     },
@@ -53,7 +53,7 @@ struct Shown {
 
 struct Completed {
     replaced: Vec<(SurfaceId, Held, Option<OwnedFd>)>,
-    shown: Vec<(SurfaceId, u32, bool)>,
+    shown: Vec<(SurfaceId, u32, Option<bool>)>,
     fence: Option<OwnedFd>,
     latch_time: u64,
 }
@@ -313,7 +313,11 @@ impl Presenter for SurfacePresenter {
             }
             let held = std::mem::replace(&mut shown.held, Held::Rendered);
             replaced.push((frame.surface, held, shown.control.clone()));
-            presented.push((frame.surface, frame.commit, frame.count_on_present));
+            presented.push((
+                frame.surface,
+                frame.commit,
+                frame.target_time.map(|_| frame.count_on_present),
+            ));
         }
         for layer in layers {
             let Some(upload) = self.uploads.remove(&layer.surface) else {

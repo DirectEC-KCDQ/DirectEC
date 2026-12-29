@@ -195,7 +195,7 @@ pub struct Compositor<P: Presenter> {
     keymap: String,
     pixels: Vec<u8>,
     dirty: bool,
-    made: Vec<(SurfaceId, u64)>,
+    made: Vec<(SurfaceId, u64, bool)>,
     cursor_moved: bool,
 }
 
@@ -340,8 +340,8 @@ impl<P: Presenter> Compositor<P> {
             let former = state.next.take();
             if let Some(buffer) = &buffer {
                 if state.attach_hardware(id, buffer, acquire, target_time, generated) {
-                    if state.is_free && !generated {
-                        self.made.push((id, now()));
+                    if state.is_free && state.next.is_some() {
+                        self.made.push((id, now(), generated));
                     }
                     match moment.filter(|&moment| moment > soon) {
                         Some(moment) => state.put_off(moment, former),
@@ -600,10 +600,17 @@ impl<P: Presenter> Server<P> {
     }
 
     pub fn take_made(&mut self) -> Vec<(SurfaceId, u64)> {
+        self.take_submissions()
+            .into_iter()
+            .filter_map(|(id, time, generated)| (!generated).then_some((id, time)))
+            .collect()
+    }
+
+    pub fn take_submissions(&mut self) -> Vec<(SurfaceId, u64, bool)> {
         let mut made = std::mem::take(&mut self.state.made);
         if !made.is_empty() {
             let layers = self.state.scene.layers();
-            made.retain(|(surface, _)| layers.iter().any(|layer| layer.surface == *surface));
+            made.retain(|(surface, _, _)| layers.iter().any(|layer| layer.surface == *surface));
         }
         made
     }

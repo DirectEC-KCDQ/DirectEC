@@ -407,6 +407,19 @@ fn a_game_that_does_not_wait_for_the_screen_gets_all_its_images() {
 }
 
 #[test]
+fn an_early_batch_keeps_distinct_slots_and_a_switch_restarts_sampling() {
+    let mut pacer = at_120_hz();
+    pacer.spread(0, 3);
+    pacer.spread(18_000_000, 3);
+    let moments = pacer.spread(20_000_000, 3);
+    assert_eq!(moments.len(), 3);
+    assert!(moments.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    pacer.restart();
+    assert_eq!(pacer.spread(24_000_000, 2), [(24_000_000, 1.0)]);
+    assert_eq!(pacer.spread(28_000_000, 2).len(), 2);
+}
+
+#[test]
 fn free_images_never_go_back_in_time() {
     let mut noise = Noise(0x9E37_79B9_7F4A_7C15);
     let mut pacer = Pacer::new(PacerConfig::default());
