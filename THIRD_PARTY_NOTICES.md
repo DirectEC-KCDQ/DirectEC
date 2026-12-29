@@ -60,9 +60,9 @@ via the public mirror repository or accompanying source archive.
 | Component | Status & Action Required |
 | :--- | :--- |
 | Proton 11 - ARM64 fork | Multi-license assembly. Audit exact fork commit line by line before importing any component; export all LGPL/GPL modifications to `patches/copyleft-export/proton/`. |
-| Steam | Steam is a trademark of Valve. Plain labels identify the service. No affiliation or endorsement is implied. |
-| Epic Games | Epic Games is a trademark of Epic Games. Plain labels identify the service. No affiliation or endorsement is implied. |
-| Discord | Discord is a trademark of Discord. Plain labels identify the service. No affiliation or endorsement is implied. |
+| Steam | Steam is a trademark of Valve. The Steam logo belongs to Valve Corporation and identifies the Steam service. [Steam branding guidelines](https://partner.steamgames.com/doc/marketing/branding). No affiliation or endorsement is implied. |
+| Epic Games | Epic Games is a trademark of Epic Games. The Steam logo belongs to Valve Corporation and identifies the Steam service. [Steam branding guidelines](https://partner.steamgames.com/doc/marketing/branding). No affiliation or endorsement is implied. |
+| Discord | Discord is a trademark of Discord. The Steam logo belongs to Valve Corporation and identifies the Steam service. [Steam branding guidelines](https://partner.steamgames.com/doc/marketing/branding). No affiliation or endorsement is implied. |
 | Steam Client / Big Picture | **PROPRIETARY (Valve).** DO NOT commit into this repository or bundle inside the APK. Download strictly client-side from official Valve endpoints. |
 | Pages, sounds and symbols of Big Picture | **PROPRIETARY (Valve).** They belong to Valve. The phone downloads them from Valve; DirectEC does not distribute them: DO NOT commit them into this repository nor bundle them inside the APK. |
 | Microsoft DirectX (June 2010) and Visual C++ redistributables | **PROPRIETARY (Microsoft).** DO NOT commit into this repository, host, or bundle inside the APK. Downloaded by the phone from the servers of Microsoft, at the request of the player. |
