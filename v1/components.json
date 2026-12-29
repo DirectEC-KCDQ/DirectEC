@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 24,
+  "revision": 25,
   "components": [
     {
       "id": "proton-11.0-3_direct-ec-v8",
@@ -1259,16 +1259,21 @@
       "note": "Pour les jeux OpenGL, comme les plus anciens."
     },
     {
-      "id": "wine-mono-10.4.1",
+      "id": "wine-mono-10.4.1-directec-v1",
       "kind": "mono",
       "name": "Mono 10.4.1",
-      "url": "https://dl.winehq.org/wine/wine-mono/10.4.1/wine-mono-10.4.1-x86.tar.xz",
-      "sha256": "a16606ef0724202e6a6848ece6e0cbba64d11e2f11aefe744af1d93c6d9f99bb",
-      "bytes": 39590692,
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC-API/releases/download/components/wine-mono-10.4.1-DirectEC-v1.zip",
+      "sha256": "95e72d419c2ff4ef93506e1d4ccec031fb38fc0ba29f4d76414ac5750e99c384",
+      "bytes": 86540144,
       "license": "MIT, LGPL-2.1, MS-PL, Zlib",
       "homepage": "https://github.com/wine-mono/wine-mono",
       "required": true,
-      "note": "Pour les programmes et les jeux .NET ou XNA, et pour Epic Games."
+      "note": "Pour les programmes et les jeux .NET ou XNA, et pour Epic Games.",
+      "source": {
+        "name": "wine-mono-10.4.1-DirectEC-v1",
+        "repository": "https://github.com/wine-mono/wine-mono",
+        "commit": "9265ad1416e250ba394fbc2903275a30e725b29e"
+      }
     },
     {
       "id": "fsr-4.1.2-amd",
