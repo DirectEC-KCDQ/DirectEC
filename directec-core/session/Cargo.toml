@@ -18,15 +18,13 @@ directec-steam = { path = "../steam" }
 directec-steam-agent = { path = "../steam-agent" }
 directec-shader-delivery = { path = "../shader-delivery" }
 libc.workspace = true
+tempfile = "3"
 serde.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 directec-compositor = { path = "../wayland-compositor" }
 directec-presenter = { path = "../surface-presenter" }
 rustix = { version = "1", features = ["event", "time"] }
-
-[target.'cfg(unix)'.dev-dependencies]
-tempfile = "3"
 
 [[test]]
 name = "ghost"

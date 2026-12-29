@@ -210,6 +210,54 @@ impl ProfileDb {
             let modules: Map<_, _> = modules.map(|id| (id.clone(), true.into())).collect();
             needed.insert("modules".into(), modules.into());
         }
+        let mut schedule = Map::new();
+        if game.schedule_i
+            && game.engine == Engine::Unity
+            && game.executable.eq_ignore_ascii_case("Schedule I.exe")
+        {
+            schedule.insert("use_wined3d".into(), false.into());
+            let manual_winmm = player
+                .get("dll_overrides")
+                .and_then(Value::as_object)
+                .is_some_and(|rules| {
+                    rules.keys().any(|name| {
+                        matches!(name.to_ascii_lowercase().as_str(), "winmm" | "winmm.dll")
+                    })
+                });
+            let local_winmm = player
+                .get("modules")
+                .and_then(|v| v.get("local-winmm-x64"))
+                .and_then(Value::as_bool)
+                == Some(true);
+            if !manual_winmm && !local_winmm {
+                schedule.insert("dll_overrides".into(), serde_json::json!({"winmm": "b"}));
+            }
+            let mut args = Vec::new();
+            let player_args = player
+                .get("arguments")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let flags: Vec<_> = player_args
+                .split_ascii_whitespace()
+                .map(str::to_ascii_lowercase)
+                .collect();
+            if !flags.iter().any(|flag| flag.starts_with("-force-")) {
+                args.push("-force-d3d11");
+            }
+            if !flags
+                .iter()
+                .any(|flag| matches!(flag.as_str(), "-screen-width" | "-screen-height"))
+            {
+                args.push("-screen-width 960 -screen-height 540");
+            }
+            if !flags
+                .iter()
+                .any(|flag| flag == "-screen-fullscreen" || flag == "-popupwindow")
+            {
+                args.push("-screen-fullscreen 0");
+            }
+            schedule.insert("engine_arguments".into(), args.join(" ").into());
+        }
         let sources = self
             .rules
             .iter()
@@ -217,6 +265,11 @@ impl ProfileDb {
             .map(|rule| (&rule.set, rule.reason.as_str(), false))
             .chain([
                 (&needed, NEEDED_REASON, false),
+                (
+                    &schedule,
+                    "Schedule I utilise Direct3D 11 avec DXVK.",
+                    false,
+                ),
                 (player, PLAYER_REASON, true),
             ]);
         for (set, reason, by_player) in sources {
@@ -290,6 +343,7 @@ mod tests {
             },
             apis: apis.iter().copied().collect(),
             engine,
+            schedule_i: false,
             anti_cheats: BTreeSet::new(),
             enabled_for_linux: BTreeSet::new(),
             uses_steam: false,

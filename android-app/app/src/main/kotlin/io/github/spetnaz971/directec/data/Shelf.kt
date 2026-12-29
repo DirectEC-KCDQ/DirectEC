@@ -33,7 +33,11 @@ class Shelf(
         mutex.withLock { core.artwork(folder, executable, icon.path).name }
 
     suspend fun readAgain() {
-        for (game in library.games.value.filter { it.reading < READING }) {
+        val pending = library.games.value.filter {
+            it.reading < READING ||
+                (File(it.executable).name.equals("Schedule I.exe", ignoreCase = true) && "schedule_i" !in it.inspection)
+        }
+        for (game in pending) {
             val found = try {
                 core.inspect(File(game.folder, game.executable).path)
             } catch (_: CoreException) {

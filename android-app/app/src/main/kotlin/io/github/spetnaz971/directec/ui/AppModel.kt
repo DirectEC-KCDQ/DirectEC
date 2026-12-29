@@ -506,6 +506,62 @@ class AppModel @JvmOverloads constructor(
 
     suspend fun modules(): List<WindowsModule> = modules.await()
 
+    private fun localFolder(module: WindowsModule): File {
+        require(module.id == "local-winmm-x64" || module.id == "local-dxgi-x64")
+        return File(context.filesDir, "components/.local-x64/${module.id}")
+    }
+
+    suspend fun hasLocalModule(module: WindowsModule) = withContext(Dispatchers.IO) {
+        module.files.all { File(localFolder(module), it).isFile }
+    }
+
+    fun importLocalModule(module: WindowsModule, sources: List<Uri>, ready: () -> Unit) = attempt(tr("Import impossible")) {
+        withContext(Dispatchers.IO) {
+            val files = sources.associateBy { nameOf(it)?.lowercase() }
+            if (files.keys != module.files.toSet() || sources.size != module.files.size) {
+                throw IOException(module.files.joinToString())
+            }
+            val folder = localFolder(module)
+            val parent = folder.parentFile ?: throw IOException()
+            parent.mkdirs()
+            val staging = File(parent, java.util.UUID.randomUUID().toString())
+            if (!staging.mkdir()) throw IOException()
+            try {
+                for (name in module.files) {
+                    val target = File(staging, name)
+                    val stream = context.contentResolver.openInputStream(files.getValue(name)) ?: throw IOException()
+                    stream.use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(65536)
+                            var size = 0
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                size += count
+                                if (size > 32 * 1024 * 1024) throw IOException(name)
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    }
+                    java.io.RandomAccessFile(target, "r").use { pe ->
+                        if (pe.readUnsignedShort() != 0x4d5a) throw IOException(name)
+                        pe.seek(60)
+                        val offset = Integer.reverseBytes(pe.readInt()).toLong()
+                        if (offset !in 64L..(pe.length() - 26)) throw IOException(name)
+                        pe.seek(offset)
+                        if (pe.readInt() != 0x50450000 || pe.readUnsignedShort() != 0x6486) throw IOException(name)
+                        pe.seek(offset + 22)
+                        if ((pe.readUnsignedShort() and 0x20) == 0 || pe.readUnsignedShort() != 0x0b02) throw IOException(name)
+                    }
+                }
+                if (!staging.renameTo(folder)) throw IOException(module.id)
+            } finally {
+                staging.deleteRecursively()
+            }
+        }
+        ready()
+    }
+
     fun useModule(game: Game, module: WindowsModule, isOn: Boolean) = attempt {
         library.update(game.id) { current ->
             val chosen = current.player["modules"] as? JsonObject ?: JsonObject(emptyMap())

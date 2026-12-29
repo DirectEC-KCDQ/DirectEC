@@ -122,6 +122,47 @@ pub trait Host {
     }
 }
 
+fn clean_view(
+    folder: &Path,
+    executable: &str,
+    prefix: &Path,
+) -> io::Result<Option<tempfile::TempDir>> {
+    if !executable.eq_ignore_ascii_case("Schedule I.exe") || !folder.is_absolute() {
+        return Ok(None);
+    }
+    let marker = folder.join("Schedule I_Data/app.info");
+    if !marker.metadata().is_ok_and(|m| m.len() <= 256)
+        || !std::fs::read_to_string(marker).is_ok_and(|text| {
+            text.trim_start_matches('\u{feff}')
+                .lines()
+                .map(str::trim)
+                .eq(["TVGS", "Schedule I"])
+        })
+    {
+        return Ok(None);
+    }
+    let files = std::fs::read_dir(folder)?.collect::<io::Result<Vec<_>>>()?;
+    let winmm = |entry: &std::fs::DirEntry| entry.file_name().eq_ignore_ascii_case("winmm.dll");
+    if !files.iter().any(winmm) {
+        return Ok(None);
+    }
+    let view = tempfile::Builder::new()
+        .prefix("schedule-")
+        .tempdir_in(prefix)?;
+    for item in files {
+        if winmm(&item) {
+            continue;
+        }
+        let dest = view.path().join(item.file_name());
+        if item.file_name().eq_ignore_ascii_case(executable) {
+            std::fs::copy(item.path(), dest)?;
+        } else {
+            std::os::unix::fs::symlink(item.path(), dest)?;
+        }
+    }
+    Ok(Some(view))
+}
+
 impl Launch {
     pub fn plan(&self, target: &Target) -> LaunchPlan {
         self.plan_in(&self.prefix, target)
@@ -188,8 +229,25 @@ impl Launch {
                 host.note(&format!("a former Windows stays: {error}"));
             }
         }
-        prefix.map_drives(self.folder())?;
-        let plan = self.plan(&self.target);
+        let view = match &self.target {
+            Target::Program { folder, executable }
+                if self
+                    .settings
+                    .dll_overrides
+                    .get("winmm")
+                    .is_some_and(|s| s == "b")
+                    || self.settings.modules.get("local-winmm-x64") == Some(&true) =>
+            {
+                clean_view(folder, executable, &self.prefix)?
+            }
+            _ => None,
+        };
+        let folder = view.as_ref().map(|dir| dir.path());
+        prefix.map_drives(folder.or_else(|| self.folder()))?;
+        let mut plan = self.plan(&self.target);
+        if let Some(dir) = folder {
+            plan.working_directory = dir.to_owned();
+        }
         prefix.update(&self.stack, &self.settings, &plan)?;
         for directory in ["cpu", "gpu"] {
             let cache = self.layout.cache(&self.fingerprint).join(directory);
@@ -266,6 +324,7 @@ impl Launch {
     ) -> Result<Option<Exit>, LaunchError> {
         let cache = self.layout.cache(&self.fingerprint);
         let mut lesson = Lesson::load(&cache);
+        let initial_directory = plan.working_directory.clone();
         let mut usual = plan.clone();
         loop {
             let mut plan = usual.clone();
@@ -285,6 +344,7 @@ impl Launch {
             if is_stillborn && !host.is_cancelled() && self.forget_code(&usual, host) {
                 host.stop_all();
                 usual = self.plan(&self.target);
+                usual.working_directory = initial_directory.clone();
                 self.arrange_code(&usual, host, true);
                 continue;
             }

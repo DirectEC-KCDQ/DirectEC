@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Spetnaz971.
 package io.github.spetnaz971.directec.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -72,9 +76,17 @@ private fun offers(model: AppModel, game: Game, resolved: Resolved?): List<Offer
     val needed = game.inspection.texts("needed_modules")
     val used = game.inspection.texts("redistributables")
     val loaded = game.inspection.texts("libraries").toSet()
-    return modules?.mapNotNull { module ->
+    val local = if (game.is32Bit) emptyList() else listOf(
+        WindowsModule("local-winmm-x64", "sound", "WinMM Microsoft x64",
+            tr("Sélectionnez les deux DLL x64 de confiance ensemble. Désactivez ce module pour rétablir Wine."),
+            listOf("local-winmm-x64"), emptyList(), listOf("winmm.dll", "winmmbase.dll")),
+        WindowsModule("local-dxgi-x64", "direct3d", "DXGI Microsoft x64",
+            tr("Remplace DXGI de DXVK pour ce jeu. Importez uniquement une DLL x64 de confiance."),
+            listOf("local-dxgi-x64"), emptyList(), listOf("dxgi.dll")),
+    )
+    return (modules ?: return null).plus(local).mapNotNull { module ->
         if (!module.isIncluded && module.packagesFor(game.is32Bit).isEmpty()) return@mapNotNull null
-        val absent = module.packagesFor(game.is32Bit).filter { it !in present }
+        val absent = if (module in local) emptyList() else module.packagesFor(game.is32Bit).filter { it !in present }
         val entries = absent.mapNotNull { id -> catalog.components.find { it.id == id } }
         if (entries.size < absent.size) return@mapNotNull null
         Offer(
@@ -181,6 +193,20 @@ private fun ModuleRow(model: AppModel, game: Game, offer: Offer) = Column(Modifi
     if (offer.isNew) NewMark(if (offer.isOn) tr("Nouveau : utilisé au prochain lancement.") else tr("Nouveau : active-le pour l'utiliser."))
     val note = "${tr(module.note)}\n${filesOf(module)}"
     when {
+        module.id in setOf("local-winmm-x64", "local-dxgi-x64") -> key(module.id) {
+            var imported by remember { mutableStateOf(false) }
+            val installed by produceState(false, module.id, imported) {
+                value = imported || model.hasLocalModule(module)
+            }
+            val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { files ->
+                if (files.isNotEmpty()) model.importLocalModule(module, files) { imported = true }
+            }
+            if (installed) {
+                SwitchRow(tr(module.name), offer.isOn, { model.useModule(game, module, it) }, note)
+            } else {
+                Line(tr(module.name), note) { ActionButton(tr("Importer"), { picker.launch(arrayOf("*/*")) }) }
+            }
+        }
         module.isIncluded -> Line(tr(module.name), note) { Badge(tr("Inclus")) }
         offer.missing.isEmpty() -> SwitchRow(tr(module.name), offer.isOn, { model.useModule(game, module, it) }, note)
         else -> {

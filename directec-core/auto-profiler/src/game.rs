@@ -70,6 +70,8 @@ pub struct GameReport {
     pub pe: PeInfo,
     pub apis: BTreeSet<GraphicsApi>,
     pub engine: Engine,
+    #[serde(default)]
+    pub schedule_i: bool,
     pub anti_cheats: BTreeSet<AntiCheat>,
     #[serde(default)]
     pub enabled_for_linux: BTreeSet<AntiCheat>,
@@ -227,7 +229,23 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     }
 
     let engine = detect_engine(&name, &pe, &listing);
-    let apis = detect_apis(&modules, engine, &listing);
+    let schedule_i = engine == Engine::Unity
+        && name == "schedule i.exe"
+        && File::open(folder.join("Schedule I_Data/app.info")).is_ok_and(|file| {
+            let mut info = String::new();
+            file.take(257).read_to_string(&mut info).is_ok()
+                && info.len() <= 256
+                && info
+                    .trim_start_matches('\u{feff}')
+                    .lines()
+                    .map(str::trim)
+                    .eq(["TVGS", "Schedule I"])
+        });
+    let apis = if schedule_i {
+        BTreeSet::from([GraphicsApi::D3d11])
+    } else {
+        detect_apis(&modules, engine, &listing)
+    };
     let libraries = modules.iter().filter(|module| !listing.file(module));
     Ok(GameReport {
         fingerprint: fingerprint(executable, &pe)?,
@@ -240,6 +258,7 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
         libraries: libraries.cloned().collect(),
         executable: name,
         engine,
+        schedule_i,
         apis,
         pe,
     })
@@ -520,6 +539,57 @@ mod tests {
             fs::write(path, content).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn schedule_i_prefers_d3d11_only_for_the_identified_unity_game() {
+        let exe = synthetic(Arch::X64, &["opengl32.dll"], b".idata\0\0");
+        let dir = folder(&[
+            ("Schedule I.exe", &exe),
+            ("Schedule I_Data/app.info", b"TVGS\r\nSchedule I\r\n"),
+        ]);
+        let path = dir.path().join("Schedule I.exe");
+        let game = inspect(&path).unwrap();
+        assert_eq!(game.main_api(), Some(GraphicsApi::D3d11));
+        let db = crate::ProfileDb::builtin().unwrap();
+        let resolve = |game, player| {
+            db.resolve(game, &crate::Hardware::default(), &player)
+                .unwrap()
+                .settings
+        };
+        let settings = resolve(&game, serde_json::Map::new());
+        assert!(!settings.use_wined3d);
+        assert_eq!(settings.dll_overrides["winmm"], "b");
+        let native = resolve(
+            &game,
+            serde_json::from_str(r#"{"modules":{"local-winmm-x64":true}}"#).unwrap(),
+        );
+        assert!(!native.dll_overrides.contains_key("winmm"));
+        assert_eq!(native.modules.get("local-winmm-x64"), Some(&true));
+        assert_ne!(native.modules.get("local-dxgi-x64"), Some(&true));
+        let choices =
+            serde_json::from_str(r#"{"dll_overrides":{"WINMM.dll":"n,b","dinput8":"n"}}"#).unwrap();
+        let explicit = resolve(&game, choices);
+        assert_eq!(explicit.dll_overrides["WINMM.dll"], "n,b");
+        assert_eq!(explicit.dll_overrides["dinput8"], "n");
+        assert!(!explicit.dll_overrides.contains_key("winmm"));
+        assert_eq!(
+            settings.engine_arguments,
+            "-force-d3d11 -screen-width 960 -screen-height 540 -screen-fullscreen 0"
+        );
+        let choices = serde_json::from_str(r#"{"arguments":"-force-vulkan -screen-width 1280 -screen-height 720 -screen-fullscreen 1","use_wined3d":true}"#).unwrap();
+        let manual = resolve(&game, choices);
+        assert!(manual.use_wined3d);
+        assert!(manual.engine_arguments.is_empty());
+        fs::write(dir.path().join("Schedule I_Data/app.info"), "Other").unwrap();
+        let other = inspect(&path).unwrap();
+        assert_eq!(other.main_api(), Some(GraphicsApi::Opengl));
+        assert!(!resolve(&other, serde_json::Map::new())
+            .dll_overrides
+            .contains_key("winmm"));
+        assert!(resolve(&other, serde_json::Map::new())
+            .engine_arguments
+            .is_empty());
     }
 
     #[test]

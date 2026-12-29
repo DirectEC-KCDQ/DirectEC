@@ -553,7 +553,11 @@ fn overrides(stack: &Stack, modules: &[Component], settings: &Settings) -> Strin
         .flat_map(|package| &package.info.files)
         .filter_map(|file| file.library().strip_suffix(".dll"))
         .collect();
-    entries.extend(names.into_iter().map(|name| (name.into(), "n,b".into())));
+    for name in names {
+        if !entries.iter().any(|(module, _)| module == name) {
+            entries.push((name.into(), "n,b".into()));
+        }
+    }
     if stack.dlss != Dlss::Off {
         entries.extend(dlss::MODULES.map(|name| (name.into(), "n".into())));
     }

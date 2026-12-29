@@ -266,6 +266,58 @@ fn folder_size(path: &Path) -> u64 {
         .sum()
 }
 
+fn local_windows_modules(
+    root: &Path,
+    settings: &Settings,
+    stack: &mut Stack,
+) -> Result<(), Failure> {
+    use directec_components::{FileMapping, PackageInfo, Target as FileTarget};
+    let packages: [(&str, &[&str]); 2] = [
+        ("local-winmm-x64", &["winmm.dll", "winmmbase.dll"]),
+        ("local-dxgi-x64", &["dxgi.dll"]),
+    ];
+    for (id, libraries) in packages {
+        if settings.modules.get(id) != Some(&true) {
+            continue;
+        }
+        let path = root.join(".local-x64").join(id);
+        if !libraries.iter().all(|name| path.join(name).is_file()) {
+            continue;
+        }
+        let mut files = Vec::new();
+        let mut hashes = Vec::new();
+        let mut size = 0;
+        for &name in libraries {
+            let file = path.join(name);
+            size += file.metadata()?.len();
+            hashes.push(directec_components::sha256_file(&file)?);
+            files.push(FileMapping {
+                source: name.into(),
+                target: FileTarget::System32,
+                name: name.into(),
+            });
+        }
+        stack.modules.push(Component {
+            id: id.into(),
+            path,
+            sha256: hashes.join("-"),
+            imported: true,
+            traits: None,
+            unpacked_bytes: size,
+            info: PackageInfo {
+                kind: Kind::WindowsModules,
+                version: id.into(),
+                description: String::new(),
+                wine: None,
+                library: None,
+                min_api: None,
+                files,
+            },
+        });
+    }
+    Ok(())
+}
+
 impl Core {
     pub fn new(files: &str, native_libs: &str) -> Result<Self, Failure> {
         let layout = Layout::new(files, native_libs);
@@ -668,7 +720,8 @@ impl Core {
             ..Hardware::default()
         };
         let installed = self.store.list()?;
-        let stack = Stack::select(&installed, &request.settings, hardware.gpu_family())?;
+        let mut stack = Stack::select(&installed, &request.settings, hardware.gpu_family())?;
+        local_windows_modules(self.store.root(), &request.settings, &mut stack)?;
         #[cfg(target_os = "android")]
         let stack = Stack {
             compilers: directec_cores::compilers(),

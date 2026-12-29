@@ -339,6 +339,8 @@
  "Sauvegardes remises en place": "Сохранения восстановлены",
  "L'état précédent a été gardé dans la liste.": "Предыдущее состояние осталось в списке.",
  "Export impossible": "Не удалось экспортировать",
+ "Sélectionnez les deux DLL x64 de confiance ensemble. Désactivez ce module pour rétablir Wine.": "Выберите обе доверенные DLL x64 одновременно. Отключите этот модуль, чтобы вернуться к Wine.",
+ "Remplace DXGI de DXVK pour ce jeu. Importez uniquement une DLL x64 de confiance.": "Заменяет DXGI из DXVK для этой игры. Импортируйте только доверенную DLL x64.",
  "Import impossible": "Не удалось импортировать",
  "Shaders non reçus": "Шейдеры не получены",
  "{0} shader|{0} shaders": "{0} шейдер|{0} шейдера|{0} шейдеров",
