@@ -14,6 +14,12 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 pub(crate) const SERVER: &str = "https://client-update.fastly.steamstatic.com";
+const SERVERS: [&str; 3] = [
+    SERVER,
+    "https://client-update.akamai.steamstatic.com",
+    "https://client-update.steamstatic.com",
+];
+const RECEIPT: &str = "package/directec-prepared.json";
 const SYSTEM: &str = "win64";
 const REALM: &str = "steamrow";
 const ATTEMPTS: u32 = 5;
@@ -39,7 +45,18 @@ pub(crate) type Open<'a> = &'a dyn Fn(&str, u64) -> Result<(u16, Body)>;
 
 impl Official {
     pub fn find(web: &Web) -> Result<Self> {
-        let (status, list) = web.get(&format!("{SERVER}/steam_client_{SYSTEM}"))?;
+        let mut last = Error::Network("Steam client".into());
+        for server in SERVERS {
+            match Self::find_on(web, server) {
+                Ok(official) => return Ok(official),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
+    fn find_on(web: &Web, server: &str) -> Result<Self> {
+        let (status, list) = web.get(&format!("{server}/steam_client_{SYSTEM}"))?;
         if status != 200 {
             return Err(Error::Network(format!("list of the client: {status}")));
         }
@@ -83,10 +100,54 @@ impl Official {
     }
 
     pub fn download(&self, web: &Web, steam: &Path, progress: &Progress) -> Result<()> {
-        let open = |name: &str, from| Ok(web.open(&format!("{SERVER}/{name}"), from)?);
+        let mirror = std::cell::Cell::new(0);
+        let previous = std::cell::RefCell::new(String::new());
+        let open = |name: &str, from| {
+            let server = next_server(&mirror, &previous, name);
+            Ok(web.open_file(
+                &format!("{server}/{name}"),
+                from,
+                Some(Duration::from_secs(30)),
+            )?)
+        };
         let folder = steam.join("package");
         self.fetch(&open, &folder, progress, Duration::from_secs(2))?;
-        self.put_program(steam)
+        self.put_program(steam)?;
+        self.mark_prepared(steam)
+    }
+
+    fn mark_prepared(&self, steam: &Path) -> Result<()> {
+        let files: Vec<_> = self.packages.iter().map(|p| (&p.name, p.size)).collect();
+        let data =
+            serde_json::to_vec(&files).map_err(|error| Error::Unexpected(error.to_string()))?;
+        let temp = steam.join("package/directec-prepared.tmp");
+        fs::write(&temp, data).map_err(pieces::Error::Io)?;
+        fs::rename(temp, steam.join(RECEIPT)).map_err(pieces::Error::Io)?;
+        Ok(())
+    }
+
+    pub fn is_prepared(steam: &Path) -> bool {
+        let Ok(file) = File::open(steam.join(RECEIPT)) else {
+            return false;
+        };
+        let Ok(files) = serde_json::from_reader::<_, Vec<(String, u64)>>(file.take(128 << 10))
+        else {
+            return false;
+        };
+        let folder = steam.join("package");
+        directec_steam::program_in(steam).is_some()
+            && files
+                .iter()
+                .any(|(name, _)| name.starts_with(PROGRAM_PACKAGE))
+            && files.iter().all(|(name, size)| {
+                *size > 0
+                    && !name.starts_with('.')
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+                    && fs::metadata(folder.join(name))
+                        .is_ok_and(|f| f.is_file() && f.len() == *size)
+            })
     }
 
     fn put_program(&self, steam: &Path) -> Result<()> {
@@ -111,6 +172,19 @@ impl Official {
     }
 }
 
+fn next_server(
+    index: &std::cell::Cell<usize>,
+    previous: &std::cell::RefCell<String>,
+    name: &str,
+) -> &'static str {
+    if *previous.borrow() == name {
+        index.set((index.get() + 1) % SERVERS.len());
+    } else {
+        name.clone_into(&mut previous.borrow_mut());
+    }
+    SERVERS[index.get()]
+}
+
 pub(crate) fn fetch(
     packages: &[Package],
     open: Open,
@@ -126,6 +200,9 @@ pub(crate) fn fetch(
         let mut attempts = 0;
         let mut had = package.already(folder);
         loop {
+            if progress.is_cancelled.load(Ordering::Relaxed) {
+                return Err(pieces::Error::Cancelled.into());
+            }
             let failure = match package.fetch(open, folder, before, progress) {
                 Ok(()) => break,
                 Err(error @ Error::Content(pieces::Error::Cancelled | pieces::Error::Io(_))) => {
@@ -282,6 +359,13 @@ mod tests {
         assert_eq!(names, ["strings.zip.ab", "row.zip.vz.ef_300000"]);
 
         let folder = tempfile::tempdir().unwrap();
+        let index = std::cell::Cell::new(0);
+        let previous = RefCell::new(String::new());
+        assert_eq!(next_server(&index, &previous, "a"), SERVERS[0]);
+        assert_eq!(next_server(&index, &previous, "a"), SERVERS[1]);
+        assert_eq!(next_server(&index, &previous, "b"), SERVERS[1]);
+        assert_eq!(next_server(&index, &previous, "b"), SERVERS[2]);
+        assert_eq!(next_server(&index, &previous, "b"), SERVERS[0]);
         let asked = RefCell::new(Vec::new());
         let open = |name: &str, from: u64| -> Result<(u16, Body)> {
             asked.borrow_mut().push((name.to_owned(), from));
@@ -366,6 +450,15 @@ mod tests {
         assert_eq!(fs::read(&old).unwrap(), program);
         assert_eq!(fs::read_dir(steam.path()).unwrap().count(), 2);
 
+        assert!(!Official::is_prepared(steam.path()));
+        official.mark_prepared(steam.path()).unwrap();
+        assert!(Official::is_prepared(steam.path()));
+        let archive = steam
+            .path()
+            .join("package")
+            .join(&official.packages[0].name);
+        fs::write(archive, "cut").unwrap();
+        assert!(!Official::is_prepared(steam.path()));
         let installed = steam.path().join("package/steam_client_win64.installed");
         fs::write(installed, "").unwrap();
         fs::write(&old, "MZ newer").unwrap();

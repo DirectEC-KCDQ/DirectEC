@@ -62,7 +62,19 @@ impl Web {
     }
 
     pub fn open(&self, address: &str, from: u64) -> Result<(u16, Box<dyn Read>)> {
+        self.open_file(address, from, None)
+    }
+
+    pub fn open_file(
+        &self,
+        address: &str,
+        from: u64,
+        limit: Option<Duration>,
+    ) -> Result<(u16, Box<dyn Read>)> {
         let mut request = self.agent().get(address);
+        if let Some(limit) = limit {
+            request = request.config().timeout_recv_body(Some(limit)).build();
+        }
         if from > 0 {
             request = request.header("Range", format!("bytes={from}-"));
         }
@@ -70,6 +82,19 @@ impl Web {
             .call()
             .map_err(|error| Error::Network(error.to_string()))?;
         let status = answer.status().as_u16();
+        if status == 206 && limit.is_some() {
+            let range = answer
+                .headers()
+                .get("Content-Range")
+                .and_then(|value| value.to_str().ok());
+            let start = range
+                .and_then(|value| value.strip_prefix("bytes "))
+                .and_then(|value| value.split_once('-'))
+                .and_then(|(start, _)| start.parse::<u64>().ok());
+            if start != Some(from) {
+                return Err(Error::Network("unexpected range".into()));
+            }
+        }
         Ok((status, Box::new(answer.into_body().into_reader())))
     }
 

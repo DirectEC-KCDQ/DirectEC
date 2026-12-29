@@ -81,14 +81,26 @@ fn servers() -> Vec<String> {
         .into_iter()
         .flatten()
         .filter(|s| s.realm == "steamglobal");
-    (found.map(|server| server.endpoint))
-        .chain(KNOWN.map(str::to_owned))
-        .collect()
+    let mut endpoints = Vec::new();
+    for server in found.map(|server| server.endpoint) {
+        if !endpoints.contains(&server) {
+            endpoints.push(server);
+        }
+        if endpoints.len() >= TRIES {
+            break;
+        }
+    }
+    for server in KNOWN.map(str::to_owned) {
+        if !endpoints.contains(&server) {
+            endpoints.push(server);
+        }
+    }
+    endpoints
 }
 
 pub fn connect() -> Result<Box<dyn Line>> {
     let mut failure = Error::Network("no server".into());
-    for server in servers().iter().take(TRIES) {
+    for server in &servers() {
         match open(server) {
             Ok(socket) => return Ok(Box::new(socket)),
             Err(error) => failure = error,

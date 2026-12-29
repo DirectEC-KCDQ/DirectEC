@@ -624,7 +624,7 @@ impl Core {
             .collect();
         json!({
             "is_installed": true,
-            "is_complete": steam.is_complete(),
+            "is_complete": steam.is_complete() || directec_steam_network::Official::is_prepared(&self.steam_folder()),
             "program": steam.program(),
             "apps": apps,
         })
