@@ -8,6 +8,7 @@ import io.github.spetnaz971.directec.data.Feed
 import io.github.spetnaz971.directec.data.News
 import io.github.spetnaz971.directec.data.NewsProblem
 import io.github.spetnaz971.directec.data.REQUESTS_PER_HOUR
+import io.github.spetnaz971.directec.data.Update
 import io.github.spetnaz971.directec.data.isNewer
 import io.github.spetnaz971.directec.data.plainText
 import java.io.File
@@ -25,6 +26,22 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class NewsTest {
+    @Test
+    fun `updates are selected by exact application id`() {
+        val packages = listOf("com.direct.EC", "com.miHoYo.Yuanshen", "com.antutu.ABenchMark")
+        val updates = packages.associateWith { Update("3.1.6", "https://example.org/$it.apk", it, 1L) }
+        val original = updates.getValue(packages.first())
+        val legacy = Feed(1, emptyList(), update = original)
+        assertSame(original, legacy.updateFor(packages.first()))
+        packages.drop(1).forEach { assertNull(legacy.updateFor(it)) }
+        val feed = legacy.copy(updates = updates)
+        packages.forEach { assertSame(updates[it], feed.updateFor(it)) }
+        assertNull(feed.updateFor("com.direct.ec"))
+        assertNull(feed.copy(updates = updates - packages.first()).updateFor(packages.first()))
+        assertTrue(isNewer(original.version, "3.1.5"))
+        assertFalse(isNewer(original.version, "3.1.6"))
+    }
+
     @get:Rule
     val folder = TemporaryFolder()
 

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Spetnaz971.
 package io.github.spetnaz971.directec.data
 
+import io.github.spetnaz971.directec.BuildConfig
 import io.github.spetnaz971.directec.core.json
 import java.io.File
 import java.io.IOException
@@ -59,7 +60,16 @@ data class Article(
 data class Update(val version: String, val url: String, val sha256: String, val bytes: Long)
 
 @Serializable
-data class Feed(val schema: Int, val news: List<Article>, val catalog: Catalog? = null, val update: Update? = null)
+data class Feed(
+    val schema: Int,
+    val news: List<Article>,
+    val catalog: Catalog? = null,
+    val update: Update? = null,
+    val updates: Map<String, Update> = emptyMap(),
+) {
+    fun updateFor(packageName: String): Update? =
+        if (updates.isEmpty() && packageName == "com.direct.EC") update else updates[packageName]
+}
 
 @Serializable
 private data class Kept(
@@ -86,7 +96,7 @@ class News(private val file: File, private val url: String = FEED, private val n
 
     val catalog: Catalog? get() = kept.feed?.catalog?.takeIf { it.schema == Catalog.SCHEMA }
 
-    val update: Update? get() = kept.feed?.update
+    val update: Update? get() = kept.feed?.updateFor(BuildConfig.APPLICATION_ID)
 
     suspend fun refresh(isAsked: Boolean) = mutex.withLock {
         val time = now().toEpochMilli()
