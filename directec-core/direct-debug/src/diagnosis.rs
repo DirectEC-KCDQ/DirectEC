@@ -62,6 +62,7 @@ fn finding(
 #[derive(Debug, Clone, Default)]
 pub struct Watcher {
     is_busy: bool,
+    dungeons: bool,
     missing: Vec<(String, String)>,
 }
 
@@ -73,9 +74,31 @@ impl Watcher {
         if let Some(phase) = line.text.strip_prefix("phase ") {
             if line.source == Source::Directec {
                 self.is_busy = phase != RUNNING;
+                if phase == "preparing" {
+                    self.dungeons = false;
+                }
             }
         }
         let text = line.text;
+        if text.starts_with("warn:directec:dungeons-ii wingdk ") {
+            self.dungeons = true;
+        }
+        if self.dungeons
+            && !self.is_busy
+            && line.source == Source::Wine
+            && line.channel == "sync"
+            && text.contains("RtlpWaitForCriticalSection")
+            && text.contains("loader_section")
+            && text.contains("wait timed out")
+        {
+            return finding(
+                "dungeons-ii-loader-timeout",
+                Severity::Degraded,
+                "Minecraft Dungeons II attend le chargeur de DLL",
+                "Vérifiez les fichiers du jeu et les dépendances WinGDK et Visual C++ 2015–2022 x64.",
+                None,
+            );
+        }
         if text.contains("No space left on device") {
             return finding(
                 "disk-full",
@@ -360,6 +383,14 @@ mod tests {
 
     fn ids(log: &str) -> Vec<String> {
         read(log).into_iter().map(|found| found.id).collect()
+    }
+
+    #[test]
+    fn loader_timeout_is_scoped_to_dungeons_ii() {
+        let timeout = "0110:err:sync:RtlpWaitForCriticalSection section loader_section wait timed out in thread 0110, blocked by 0024";
+        let marker = "warn:directec:dungeons-ii wingdk winmm=b";
+        let log = format!("{timeout}\n{marker}\n[DirectEC] phase running\n{timeout}\n[DirectEC] phase preparing\n[DirectEC] phase running\n{timeout}");
+        assert_eq!(ids(&log), ["dungeons-ii-loader-timeout"]);
     }
 
     fn worst(log: &str) -> Option<String> {

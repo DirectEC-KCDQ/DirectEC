@@ -230,23 +230,33 @@ impl Launch {
             }
         }
         let view = match &self.target {
-            Target::Program { folder, executable }
-                if self
+            Target::Program { folder, executable } => {
+                if let Some(view) = crate::dungeons::view(folder, executable, &self.prefix)? {
+                    host.note("dungeons-ii isolated-view winmm=system onlinefix64=excluded");
+                    Some(view)
+                } else if self
                     .settings
                     .dll_overrides
                     .get("winmm")
                     .is_some_and(|s| s == "b")
-                    || self.settings.modules.get("local-winmm-x64") == Some(&true) =>
-            {
-                clean_view(folder, executable, &self.prefix)?
+                    || self.settings.modules.get("local-winmm-x64") == Some(&true)
+                {
+                    clean_view(folder, executable, &self.prefix)?
+                } else {
+                    None
+                }
             }
             _ => None,
         };
         let folder = view.as_ref().map(|dir| dir.path());
         prefix.map_drives(folder.or_else(|| self.folder()))?;
         let mut plan = self.plan(&self.target);
-        if let Some(dir) = folder {
-            plan.working_directory = dir.to_owned();
+        if let (Some(dir), Some(original)) = (folder, self.folder()) {
+            let relative = plan
+                .working_directory
+                .strip_prefix(original)
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+            plan.working_directory = dir.join(relative);
         }
         prefix.update(&self.stack, &self.settings, &plan)?;
         for directory in ["cpu", "gpu"] {
@@ -399,7 +409,18 @@ impl Launch {
                 return Ok((None, None));
             }
         }
-        if matches!(self.target, Target::Program { .. }) {
+        let mut dungeons = false;
+        let started = std::time::SystemTime::now();
+        if let Target::Program { folder, executable } = &self.target {
+            if let Some(report) =
+                crate::dungeons::apply(folder, executable, &self.prefix, &mut plan.environment)
+            {
+                host.note(&report);
+                dungeons = true;
+                if let Some((_, error)) = crate::dungeons::crash(&self.prefix) {
+                    host.note(&format!("dungeons-ii previous-ue-error {error}"));
+                }
+            }
             plan.arguments.extend(host.last_words()?);
             if host.is_cancelled() {
                 return Ok((None, None));
@@ -426,6 +447,13 @@ impl Launch {
             return Ok((exit, None));
         }
         let exit = wait(&program, host, Duration::MAX);
+        if dungeons {
+            if let Some((_, error)) =
+                crate::dungeons::crash(&self.prefix).filter(|(time, _)| *time >= started)
+            {
+                host.note(&format!("dungeons-ii ue-error {error}"));
+            }
+        }
         let mut quiet_since = Instant::now();
         while !host.is_cancelled() && quiet_since.elapsed() < host.patience() {
             std::thread::sleep(TICK);

@@ -7,6 +7,8 @@ mod big_picture;
 mod copies;
 #[cfg(target_os = "android")]
 pub mod display;
+#[cfg(any(unix, test))]
+mod dungeons;
 #[cfg(unix)]
 pub mod launch;
 #[cfg(target_os = "android")]

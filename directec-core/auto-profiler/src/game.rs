@@ -194,6 +194,22 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     let folder = executable.parent().unwrap_or(Path::new("."));
+    let dungeons = match name.as_str() {
+        "dungeons-wingdk-shipping.exe" => folder.ancestors().nth(3),
+        "dungeons.exe" => Some(folder),
+        _ => None,
+    }
+    .filter(|root| {
+        let shipping = root.join("Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe");
+        shipping.is_file()
+            && (executable == shipping || executable == root.join("Dungeons.exe"))
+            && File::open(root.join("MicrosoftGame.config")).is_ok_and(|config| {
+                let mut text = String::new();
+                config.take(262145).read_to_string(&mut text).is_ok()
+                    && text.len() <= 262144
+                    && text.contains("AppMinecraftDungeonsIIShipping")
+            })
+    });
     let root = match folder.to_string_lossy().to_ascii_lowercase() {
         f if f.ends_with("binaries/win64")
             || f.ends_with("binaries\\win64")
@@ -246,6 +262,14 @@ pub fn inspect(executable: &Path) -> Result<GameReport, PeError> {
     } else {
         detect_apis(&modules, engine, &listing)
     };
+    if let Some(root) = dungeons {
+        if !root
+            .join("Dungeons/Binaries/WinGDK/xgameruntime.dll")
+            .is_file()
+        {
+            modules.insert("xgameruntime.dll".to_owned());
+        }
+    }
     let libraries = modules.iter().filter(|module| !listing.file(module));
     Ok(GameReport {
         fingerprint: fingerprint(executable, &pe)?,
@@ -590,6 +614,33 @@ mod tests {
         assert!(resolve(&other, serde_json::Map::new())
             .engine_arguments
             .is_empty());
+    }
+
+    #[test]
+    fn dungeons_ii_uses_a_dynamic_runtime() {
+        let pe = synthetic(Arch::X64, &["kernel32.dll"], b".idata\0\0");
+        let game = "Dungeons/Binaries/WinGDK/Dungeons-WinGDK-Shipping.exe";
+        let dir = folder(&[
+            ("Dungeons.exe", &pe),
+            (game, &pe),
+            ("MicrosoftGame.config", b"AppMinecraftDungeonsIIShipping"),
+        ]);
+        for exe in [game, "Dungeons.exe"] {
+            let report = inspect(&dir.path().join(exe)).unwrap();
+            assert!(report.needed_modules.contains("xgameruntime"));
+        }
+        let path = dir.path().join(game);
+        fs::write(path.with_file_name("xgameruntime.dll"), &pe).unwrap();
+        assert!(!inspect(&path)
+            .unwrap()
+            .needed_modules
+            .contains("xgameruntime"));
+        fs::remove_file(path.with_file_name("xgameruntime.dll")).unwrap();
+        fs::write(dir.path().join("MicrosoftGame.config"), "other").unwrap();
+        assert!(!inspect(&path)
+            .unwrap()
+            .needed_modules
+            .contains("xgameruntime"));
     }
 
     #[test]
