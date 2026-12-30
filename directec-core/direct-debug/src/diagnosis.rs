@@ -115,6 +115,24 @@ impl Watcher {
             return self.fallen(text);
         }
         if self.is_about_game(line) {
+            if line.source == Source::Wine
+                && line.channel == "module"
+                && text.starts_with("load_dll Failed to load module ")
+                && text.ends_with("status=c0000135")
+            {
+                if let Some(path) = quoted(text).next() {
+                    let name = base(&path);
+                    if matches!(name, "3dm_ceg.dll" | "3dmchs.dll") {
+                        return finding(
+                            format!("probe-{name}"),
+                            Severity::Notice,
+                            format!("Chargement impossible de {name}"),
+                            "Cette bibliothèque tierce ne fait pas partie de Windows. Cet avertissement seul ne prouve pas un arrêt du jeu. Vérifie les fichiers depuis la source d’installation.",
+                            None,
+                        );
+                    }
+                }
+            }
             self.missing_library(text)
                 .or_else(|| diagnose(line.source, text))
         } else {
@@ -194,10 +212,12 @@ impl Watcher {
     }
 }
 
-fn quoted(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split("L\"").skip(1).map(|rest| {
-        let path = rest.split('"').next().unwrap_or_default();
-        path.replace("\\\\", "\\").to_lowercase()
+fn quoted(mut text: &str) -> impl Iterator<Item = String> + '_ {
+    std::iter::from_fn(move || {
+        let (_, rest) = text.split_once("L\"")?;
+        let (path, tail) = rest.split_once('"')?;
+        text = tail;
+        Some(path.replace("\\\\", "\\").to_lowercase())
     })
 }
 
@@ -373,6 +393,25 @@ pub fn module_of(library: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use crate::parse_line;
+
+    #[test]
+    fn a_game_library_probe_is_not_a_windows_module_or_a_fatal_import() {
+        let log = r#"0024:warn:module:load_dll Failed to load module L"3dm_ceg.dll"; status=c0000135
+0024:warn:module:load_dll Failed to load module L"G:\\Binaries\\Retail\\3DMCHS.DLL"; status=c0000135
+0024:warn:module:load_dll Failed to load module L"nvapi64.dll"; status=c0000135"#;
+        let found = read(log);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].id, "probe-3dm_ceg.dll");
+        assert_eq!(found[1].id, "probe-3dmchs.dll");
+        assert!(found
+            .iter()
+            .all(|f| f.severity == Severity::Notice && f.action.is_none()));
+        let log = r#"0024:err:module:import_dll Library 3dmchs.dll (which is needed by L"G:\\MK10.exe") not found
+0024:err:module:LdrInitializeThunk Importing dlls for L"G:\\MK10.exe" failed, status c0000135"#;
+        let found = read(log);
+        assert_eq!(found.last().unwrap().severity, Severity::Fatal);
+        assert!(found.last().unwrap().action.is_none());
+    }
 
     fn read(log: &str) -> Vec<Finding> {
         let mut watcher = Watcher::default();

@@ -1064,6 +1064,33 @@ class ScreensTest {
     }
 
     @Test
+    fun doctorProbableCauseRequiresConfirmation() {
+        val core = FakeCore.ready()
+        val probable = object : Backend by core {
+            override fun call(method: String, request: String): String {
+                val result = core.call(method, request)
+                return if (method == "doctor/consult") result.replace("\"sure\"", "\"likely\"") else result
+            }
+        }
+        val model = show(probable, Theme.Night, games)
+        model.open(Screen.Main(Tab.Doctor))
+        waitFor("Jeu à analyser")
+        click("Analyser")
+        waitFor("Cause probable")
+        compose.onAllNodes(hasText("Corriger")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Unhandled page fault", substring = true)).assertCountEquals(0)
+        click("Extraits du journal")
+        waitFor("Unhandled page fault")
+        click("Masquer le journal")
+        click("Essayer")
+        waitFor("Essayer cette solution ?")
+        assertTrue("doctor/treat" !in core.calls)
+        compose.onNode(hasText("Annuler") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
+        assertTrue("doctor/treat" !in core.calls)
+    }
+
+    @Test
     fun `the doctor names the cause and repairs it`() {
         val core = FakeCore.ready()
         val model = show(core, Theme.Night, games)

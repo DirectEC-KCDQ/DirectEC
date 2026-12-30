@@ -4,6 +4,7 @@ package io.github.spetnaz971.directec.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,8 +49,6 @@ import io.github.spetnaz971.directec.data.DoctorWork
 import io.github.spetnaz971.directec.data.Game
 import io.github.spetnaz971.directec.data.readableVersion
 
-private const val SHOWN_GAMES = 8
-
 private const val FIRST_RESULT = 2
 
 private val DoctorBlue = Color(0xFF037FE3)
@@ -78,8 +78,8 @@ private fun originName(origin: String): String = when (origin) {
 
 private fun certaintyOf(cause: Cause): String = when (cause.certainty) {
     "sure" -> tr("Constaté")
-    "likely" -> tr("Probable")
-    else -> tr("Possible")
+    "likely" -> tr("Cause probable")
+    else -> tr("Cause possible")
 }
 
 @Composable
@@ -90,8 +90,20 @@ fun DoctorScreen(model: AppModel) {
     var chosen by rememberSaveable { mutableStateOf(state.gameId) }
     var symptom by rememberSaveable { mutableStateOf(state.symptom) }
     val game = games.find { it.id == chosen } ?: games.firstOrNull()
+    val found = state.consultation?.takeIf { game != null && state.gameId == game.id && state.symptom == symptom }
+    val idle = state.work == null
+    var history by rememberSaveable(game?.id, symptom) { mutableStateOf(false) }
+    val applied = found?.treatments?.map { it.id }?.toSet()
+    var previousIds by remember(game?.id, symptom) { mutableStateOf(applied) }
+    LaunchedEffect(applied) {
+        val before = previousIds
+        if (before != null && applied != null && applied.any { it !in before }) history = true
+        previousIds = applied
+    }
     val place = rememberLazyListState()
-    LaunchedEffect(state.consultation) { if (state.consultation != null) place.animateScrollToItem(FIRST_RESULT) }
+    LaunchedEffect(state.consultation) {
+        if (found != null) place.animateScrollToItem(FIRST_RESULT)
+    }
     LazyColumn(Modifier.fillMaxSize(), place, screenPadding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { Header() }
         if (game == null) {
@@ -104,25 +116,44 @@ fun DoctorScreen(model: AppModel) {
         }
         item {
             Panel(Modifier.fillMaxWidth().tip(Tip.Doctor), tr("Jeu à analyser")) {
-                Choice(games.take(SHOWN_GAMES).map { it.id to it.name }, game.id, { chosen = it })
+                Choice(games.map { it.id to it.name }, game.id, { chosen = it }, isEnabled = { idle })
                 Text(tr("Problème rencontré"), style = MaterialTheme.typography.titleMedium)
-                Choice(symptoms, symptom, { symptom = it })
+                Choice(symptoms, symptom, { symptom = it }, isEnabled = { idle })
                 ActionButton(
-                    workName(state.work) ?: tr("Analyser"), { model.examine(game, symptom) },
-                    Modifier.fillMaxWidth(), isMain = true, isEnabled = state.work == null,
+                    workName(state.work) ?: tr("Analyser"), {
+                        history = false
+                        model.examine(game, symptom)
+                    },
+                    Modifier.fillMaxWidth(), isMain = true, isEnabled = idle,
                 )
             }
         }
-        val found = state.consultation?.takeIf { state.gameId == game.id } ?: return@LazyColumn
-        if (found.treatments.isNotEmpty()) {
-            item {
-                Panel(Modifier.fillMaxWidth(), tr("Corrections appliquées")) {
-                    Ruled(found.treatments) { AppliedRow(model, game, it, state, modules) }
+        if (found == null) return@LazyColumn
+        val hasHistory = found.treatments.isNotEmpty()
+        item {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(game.name, style = MaterialTheme.typography.titleLarge)
+                    Badge(symptoms.firstOrNull { it.first == symptom }?.second ?: tr("Détection automatique"), isSoft = true)
+                }
+                if (hasHistory) {
+                    Choice(
+                        listOf(false to tr("Diagnostic"), true to tr("Corrections appliquées")),
+                        history, { history = it }, isEnabled = { idle }, fills = true,
+                    )
                 }
             }
         }
-        if (found.causes.isEmpty()) item { NothingWrong(found.hasLog) }
-        items(found.causes, key = { "${game.id}/${it.id}" }) { CausePanel(model, game, it, state, modules) }
+        if (history && hasHistory) {
+            items(found.treatments, key = { it.id }) { treatment ->
+                Panel(Modifier.fillMaxWidth()) { AppliedRow(model, game, treatment, state, modules) }
+            }
+        } else {
+            if (found.causes.isEmpty()) item { NothingWrong(found.hasLog) }
+            items(found.causes, key = { game.id + "/" + symptom + "/" + it.id }) { cause ->
+                CausePanel(model, game, cause, state, modules)
+            }
+        }
     }
 }
 
@@ -162,21 +193,31 @@ private fun NothingWrong(hasLog: Boolean) = Panel(Modifier.fillMaxWidth(), if (h
 }
 
 @Composable
-private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorState, modules: List<WindowsModule>) {
+private fun CausePanel(
+    model: AppModel,
+    game: Game,
+    cause: Cause,
+    state: DoctorState,
+    modules: List<WindowsModule>,
+) {
     val catalog by model.setup.catalog.collectAsStateWithLifecycle()
     val states by model.setup.states.collectAsStateWithLifecycle()
-    var asked by remember { mutableStateOf<Treatment?>(null) }
-    val treat = { treatment: Treatment ->
-        if (treatment.files.isEmpty()) model.treat(game, cause, treatment) else asked = treatment
+    val installed by model.setup.installed.collectAsStateWithLifecycle()
+    var asked by remember(cause) { mutableStateOf<Treatment?>(null) }
+    var details by rememberSaveable(cause.id) { mutableStateOf(false) }
+    val certain = cause.certainty == "sure"
+    val idle = state.work == null
+    val apply: (Treatment) -> Unit = { treatment ->
+        if (idle) model.treat(game, cause, treatment)
     }
-    Panel(Modifier.fillMaxWidth(), trCore(cause.title)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Badge(originName(cause.origin), isWarning = cause.severity == "fatal" && cause.certainty == "sure")
-            Badge(certaintyOf(cause))
+    Panel(Modifier.fillMaxWidth()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Badge(certaintyOf(cause), isWarning = certain && cause.severity == "fatal")
+            Badge(originName(cause.origin), isSoft = true)
         }
-        Text(tr(cause.advice))
-        for (line in cause.evidence) {
-            Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(trCore(cause.title), style = MaterialTheme.typography.titleLarge)
+            Text(tr(cause.advice), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when (cause.opens) {
             "storage" -> ActionButton(tr("Voir le stockage"), { model.open(Screen.Storage) })
@@ -184,34 +225,90 @@ private fun CausePanel(model: AppModel, game: Game, cause: Cause, state: DoctorS
             "components" -> ActionButton(tr("Voir les composants"), { model.open(Screen.Main(Tab.Components)) })
         }
         for ((index, treatment) in cause.treatments.withIndex()) {
-            val needed = model.doctor.needs(game, treatment, modules)
+            val needed = remember(game, treatment, modules, catalog, installed) { model.doctor.needs(game, treatment, modules) }
+            val previous = state.consultation?.treatments?.firstOrNull {
+                it.treatment == treatment.key && it.files == treatment.files && it.title == cause.title
+            }
             if (index == 1) Text(tr("Autres solutions"), style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(nameOf(treatment.key, treatment.label, treatment.files, catalog.components, modules))
-                    if (needed.isNotEmpty()) Help(tr("À télécharger : {0}", readableSize(needed.sumOf { it.bytes })))
-                    if (treatment.hasWorked) Help(tr("Déjà efficace sur ce téléphone"))
+            val label = nameOf(treatment.key, treatment.label, treatment.files, catalog.components, modules)
+            val action = when {
+                !certain -> tr("Essayer")
+                index == 0 -> tr("Corriger")
+                else -> tr("Appliquer")
+            }
+            TreatmentRow(label, action, certain && index == 0, idle, {
+                if (certain && treatment.files.isEmpty()) apply(treatment) else asked = treatment
+            }) {
+                if (needed.isNotEmpty()) Help(tr("À télécharger : {0}", readableSize(needed.sumOf { it.bytes })))
+                when {
+                    previous?.hasWorked == false -> Help(tr("Essai non concluant"))
+                    previous?.isTried == true && previous.hasWorked == null -> Help(tr("Déjà essayé"))
+                    treatment.hasWorked -> Help(tr("Déjà efficace sur ce téléphone"))
                 }
-                ActionButton(if (index == 0) tr("Corriger") else tr("Appliquer"), { treat(treatment) }, isMain = index == 0, isEnabled = state.work == null)
             }
             for (entry in needed) states[entry.id]?.let { InstallProgress(entry.name, it) }
         }
+        if (cause.evidence.isNotEmpty()) {
+            TextButton(onClick = { details = !details }) {
+                Text(if (details) tr("Masquer le journal") else tr("Extraits du journal"))
+            }
+            if (details) for (line in cause.evidence.distinct()) {
+                Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
     asked?.let { treatment ->
+        val files = treatment.files.isNotEmpty()
         Window(
             onDismissRequest = { asked = null },
-            title = { Text(tr("Sauvegarde recommandée")) },
+            title = { Text(if (files) tr("Sauvegarde recommandée") else tr("Essayer cette solution ?")) },
             text = {
-                Text(tr("Fichiers du jeu désactivés : {0}. DirectEC copie d'abord les sauvegardes détectées ; conserve aussi ta propre copie. Modification réversible.", treatment.files.joinToString(", ")))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(game.name, style = MaterialTheme.typography.titleMedium)
+                    if (files) {
+                        Text(tr("Fichiers du jeu désactivés : {0}. DirectEC copie d'abord les sauvegardes détectées ; conserve aussi ta propre copie. Modification réversible.", treatment.files.joinToString(", ")))
+                    } else {
+                        Text(trCore(cause.title))
+                        Text(nameOf(treatment.key, treatment.label, treatment.files, catalog.components, modules))
+                    }
+                }
             },
             confirmButton = {
-                ActionButton(tr("Continuer"), {
+                ActionButton(if (files) tr("Continuer") else tr("Appliquer"), {
                     asked = null
-                    model.treat(game, cause, treatment)
-                }, isMain = true)
+                    apply(treatment)
+                }, isMain = true, isEnabled = idle)
             },
             dismissButton = { ActionButton(tr("Annuler"), { asked = null }) },
         )
+    }
+}
+
+@Composable
+private fun TreatmentRow(
+    label: String,
+    action: String,
+    primary: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    detail: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val description: @Composable () -> Unit = {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            detail()
+        }
+        if (maxWidth < 380.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                description()
+                ActionButton(action, onClick, Modifier.fillMaxWidth(), isMain = primary, isEnabled = enabled)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { description() }
+                ActionButton(action, onClick, isMain = primary, isEnabled = enabled)
+            }
+        }
     }
 }
 

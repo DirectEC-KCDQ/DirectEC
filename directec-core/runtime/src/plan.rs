@@ -137,6 +137,18 @@ pub enum Target {
     Boot,
 }
 
+impl Target {
+    pub fn is_mk10(&self) -> bool {
+        let Self::Program { executable, .. } = self else {
+            return false;
+        };
+        executable
+            .replace('\\', "/")
+            .trim_start_matches('/')
+            .eq_ignore_ascii_case("Binaries/Retail/MK10.exe")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LaunchPlan {
     pub program: PathBuf,
@@ -384,6 +396,12 @@ pub fn plan(
         }
     }
 
+    if target.is_mk10() {
+        env.insert(
+            "WINEDEBUG".into(),
+            format!("{},warn+seh,warn+file", verbosity.winedebug()),
+        );
+    }
     if settings.translation_preset == TranslationPreset::Custom {
         env.extend(settings.translation_env.clone());
     }
@@ -473,6 +491,12 @@ fn target_arguments(
             arguments.push(format!("G:\\{}", relative.trim_start_matches('\\')));
             arguments.extend(split_arguments(&settings.arguments));
             arguments.extend(split_arguments(&settings.engine_arguments));
+            if target.is_mk10()
+                && folder.join("Asset/Startup.xxx").is_file()
+                && !folder.join("Binaries/Retail/Asset/Startup.xxx").is_file()
+            {
+                return folder.clone();
+            }
             match executable.replace('\\', "/").rsplit_once('/') {
                 Some((directory, _)) => folder.join(directory),
                 None => folder.clone(),
@@ -661,6 +685,37 @@ mod tests {
             folder: "/storage/emulated/0/Jeux/DMC4SE".into(),
             executable: "DevilMayCry4SpecialEdition.exe".into(),
         }
+    }
+
+    #[test]
+    fn mk10_reads_startup_from_the_game_root_without_changing_the_executable() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path();
+        let retail = folder.join("Binaries/Retail");
+        std::fs::create_dir_all(&retail).unwrap();
+        let game = Target::Program {
+            folder: folder.into(),
+            executable: r"Binaries\Retail\mk10.EXE".into(),
+        };
+        let mut settings = Settings::default();
+        settings.arguments = "-fullscreen".into();
+        settings.env.insert("WINEDEBUG".into(), "-all".into());
+        assert_eq!(launch(&settings, &game).working_directory, retail);
+        std::fs::create_dir(folder.join("Asset")).unwrap();
+        std::fs::write(folder.join("Asset/Startup.xxx"), b"startup").unwrap();
+        let plan = launch(&settings, &game);
+        assert_eq!(plan.working_directory, folder);
+        assert_eq!(plan.arguments[1], r"G:\Binaries\Retail\mk10.EXE");
+        assert_eq!(&plan.arguments[2..], ["-fullscreen"]);
+        assert_eq!(plan.environment["WINEDEBUG"], "-all");
+        let launcher = Target::Program {
+            folder: folder.into(),
+            executable: "Binaries/Retail/MKXLauncher.exe".into(),
+        };
+        assert_eq!(launch(&settings, &launcher).working_directory, retail);
+        std::fs::create_dir(retail.join("Asset")).unwrap();
+        std::fs::write(retail.join("Asset/Startup.xxx"), b"local").unwrap();
+        assert_eq!(launch(&settings, &game).working_directory, retail);
     }
 
     #[test]

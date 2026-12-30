@@ -447,6 +447,13 @@ impl Launch {
             return Ok((exit, None));
         }
         let exit = wait(&program, host, Duration::MAX);
+        if self.target.is_mk10() {
+            host.note(&format!(
+                "mk10 exit={exit:?} elapsed_ms={} cancelled={}",
+                started.elapsed().unwrap_or_default().as_millis(),
+                host.is_cancelled()
+            ));
+        }
         if dungeons {
             if let Some((_, error)) =
                 crate::dungeons::crash(&self.prefix).filter(|(time, _)| *time >= started)
