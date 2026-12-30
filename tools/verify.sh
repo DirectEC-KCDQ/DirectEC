@@ -8,10 +8,20 @@ step() { printf '\n== %s\n' "$1"; }
 
 step "licence headers"
 missing=$(git ls-files -co --exclude-standard '*.rs' '*.zig' '*.kt' '*.c' '*.cpp' '*.h' '*.comp' '*.wgsl' |
-    while read -r file; do
-        [ ! -f "$file" ] || head -n 3 "$file" | grep -q 'SPDX-License-Identifier' || echo "$file"
+    while IFS= read -r file; do
+        [ -f "$file" ] || continue
+        if head -n 3 "$file" | grep -q 'SPDX-License-Identifier'; then
+            continue
+        fi
+        license=GPL-3.0-only
+        if grep -Fqx -- "- $file" LICENSE.scope; then
+            license=LicenseRef-DirectEC-Proprietary
+        fi
+        if [ ! -f "$file.license" ] || [ "$(grep '^SPDX-License-Identifier:' "$file.license")" != "SPDX-License-Identifier: $license" ]; then
+            echo "$file"
+        fi
     done)
-[ -z "$missing" ] || { echo "missing header:"; echo "$missing"; exit 1; }
+[ -z "$missing" ] || { echo "missing or invalid licence metadata:"; echo "$missing"; exit 1; }
 
 step "no secret is tracked"
 if git ls-files | grep -E '(^|/)\.secrets/|\.env$|\.(key|pem|p12|pfx|jks|keystore)$'; then
