@@ -697,8 +697,10 @@ mod tests {
             folder: folder.into(),
             executable: r"Binaries\Retail\mk10.EXE".into(),
         };
-        let mut settings = Settings::default();
-        settings.arguments = "-fullscreen".into();
+        let mut settings = Settings {
+            arguments: "-fullscreen".into(),
+            ..Settings::default()
+        };
         settings.env.insert("WINEDEBUG".into(), "-all".into());
         assert_eq!(launch(&settings, &game).working_directory, retail);
         std::fs::create_dir(folder.join("Asset")).unwrap();
