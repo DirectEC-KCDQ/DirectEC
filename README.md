@@ -93,8 +93,6 @@ SpetNaz971 conserve les droits d’auteur sur ses contributions originales à Ga
 
 **Tous droits réservés sur Direct’EC Cores et Direct Shader Delivery.** Ces deux modules et leurs fichiers dédiés restent sous [licence propriétaire](LICENSE.proprietary). Sous réserve des droits impératifs, des conditions d’hébergement et des autorisations nécessaires au titre de la LGPL, leur extraction, leur rétro-ingénierie, leur modification, leur reproduction, leur redistribution et leur réutilisation publique ou commerciale nécessitent l’autorisation écrite préalable de SpetNaz971.
 
-**À propos de [The412Banner/DirectGames](https://github.com/The412Banner/DirectGames)** — Ce projet n'as aucune autorisation de reprendre ou de modifier **Direct’EC Cores** , **Direct'Doctor** ou **Direct Shader Delivery**.
-
 **APK officiel** — SpetNaz971 utilise ses propres contributions sous un régime distinct pour distribuer l’application complète. Les droits sur les sources libres restent inchangés. Cette distinction ne donne pas aux tiers le droit de diffuser les moteurs réservés. Voir les [conditions de distribution](docs/DISTRIBUTION.md).
 
 **Partie libre de Direct’EC** — Les autres sources originales sont placées sous la [GNU GPL version 3 uniquement](LICENSE) (`GPL-3.0-only`). La [liste des fichiers réservés](LICENSE.scope) délimite les deux périmètres. Les sources externes, y compris les bibliothèques intégrées et les composants téléchargés, conservent leurs licences d’origine et leurs mentions d’auteur. Cette décision ne change pas la licence des versions antérieures de GameHubLite Plus.
