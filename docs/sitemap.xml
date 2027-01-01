@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://directec-kcdq.github.io/DirectEC/</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://directec-kcdq.github.io/DirectEC/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://directec-kcdq.github.io/DirectEC/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://directec-kcdq.github.io/DirectEC/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://directec-kcdq.github.io/DirectEC/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="zh" href="https://directec-kcdq.github.io/DirectEC/?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://directec-kcdq.github.io/DirectEC/"/>
+  </url>
+  <url>
+    <loc>https://directec-kcdq.github.io/DirectEC/?lang=es</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://directec-kcdq.github.io/DirectEC/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://directec-kcdq.github.io/DirectEC/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://directec-kcdq.github.io/DirectEC/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://directec-kcdq.github.io/DirectEC/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="zh" href="https://directec-kcdq.github.io/DirectEC/?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://directec-kcdq.github.io/DirectEC/"/>
+  </url>
+  <url>
+    <loc>https://directec-kcdq.github.io/DirectEC/?lang=pt</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://directec-kcdq.github.io/DirectEC/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://directec-kcdq.github.io/DirectEC/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://directec-kcdq.github.io/DirectEC/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://directec-kcdq.github.io/DirectEC/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="zh" href="https://directec-kcdq.github.io/DirectEC/?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://directec-kcdq.github.io/DirectEC/"/>
+  </url>
+  <url>
+    <loc>https://directec-kcdq.github.io/DirectEC/?lang=ru</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://directec-kcdq.github.io/DirectEC/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://directec-kcdq.github.io/DirectEC/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://directec-kcdq.github.io/DirectEC/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://directec-kcdq.github.io/DirectEC/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="zh" href="https://directec-kcdq.github.io/DirectEC/?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://directec-kcdq.github.io/DirectEC/"/>
+  </url>
+  <url>
+    <loc>https://directec-kcdq.github.io/DirectEC/?lang=zh</loc>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://directec-kcdq.github.io/DirectEC/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://directec-kcdq.github.io/DirectEC/?lang=es"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://directec-kcdq.github.io/DirectEC/?lang=pt"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://directec-kcdq.github.io/DirectEC/?lang=ru"/>
+    <xhtml:link rel="alternate" hreflang="zh" href="https://directec-kcdq.github.io/DirectEC/?lang=zh"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://directec-kcdq.github.io/DirectEC/"/>
+  </url>
+</urlset>

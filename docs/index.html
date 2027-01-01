@@ -1,0 +1,3493 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Direct’EC — Jeux PC Windows sur Android sans root</title>
+<meta name="description" content="Jouez à vos jeux Windows sur Android ARM64 sans root avec Direct’EC 3.2.2. Vérifiez la compatibilité de votre téléphone et téléchargez l’APK sur GitHub.">
+<meta name="keywords" content="Direct'EC, DirectEC, jeux PC sur Android, Windows sur Android, émulateur PC Android sans root, ARM64EC, Opti'FrameGen, Direct Shader Delivery, Direct'Doctor, benchmarks Windows Android, gaming mobile Android 12 Android 14">
+<meta name="author" content="Direct’EC">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="googlebot" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#060607" id="themeColorMeta">
+<script>(function(){try{if(localStorage.getItem('directec-theme')==='light'){document.documentElement.setAttribute('data-theme','light');var m=document.getElementById('themeColorMeta');if(m)m.setAttribute('content','#f6f4f1');}}catch(e){}})();</script>
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://directec-kcdq.github.io/DirectEC/">
+<link rel="alternate" hreflang="fr" href="https://directec-kcdq.github.io/DirectEC/">
+<link rel="alternate" hreflang="es" href="https://directec-kcdq.github.io/DirectEC/?lang=es">
+<link rel="alternate" hreflang="pt" href="https://directec-kcdq.github.io/DirectEC/?lang=pt">
+<link rel="alternate" hreflang="ru" href="https://directec-kcdq.github.io/DirectEC/?lang=ru">
+<link rel="alternate" hreflang="zh" href="https://directec-kcdq.github.io/DirectEC/?lang=zh">
+<link rel="alternate" hreflang="x-default" href="https://directec-kcdq.github.io/DirectEC/">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon.png">
+<link rel="apple-touch-icon" href="assets/directec-mark.png">
+<link rel="manifest" href="site.webmanifest">
+<link rel="preload" href="fonts/jetbrainsmono.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Direct’EC">
+<meta property="og:title" content="Direct’EC — Vos jeux PC Windows sur Android sans root">
+<meta property="og:description" content="Couche d’exécution ARM64EC et outils gaming pour Android : bibliothèque, profils, Opti’FrameGen, Direct’Doctor et rapports de benchmarks Windows.">
+<meta property="og:url" content="https://directec-kcdq.github.io/DirectEC/">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="es_ES">
+<meta property="og:locale:alternate" content="pt_PT">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:image" content="https://directec-kcdq.github.io/DirectEC/assets/og-cover.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Direct’EC — Couche de compatibilité Windows pour Android ARM64EC">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Direct’EC — Vos jeux PC Windows sur Android sans root">
+<meta name="twitter:description" content="Découvrez Direct’EC 3.2.2 : architecture ARM64EC, outils de diagnostic, compatibilité Android et benchmarks communautaires.">
+<meta name="twitter:image" content="https://directec-kcdq.github.io/DirectEC/assets/og-cover.jpg">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "name": "Direct’EC",
+      "url": "https://directec-kcdq.github.io/DirectEC/",
+      "inLanguage": ["fr", "es", "pt", "ru", "zh"],
+      "description": "Présentation officielle de Direct’EC 3.2.2, couche de compatibilité ARM64EC pour exécuter des jeux Windows sur Android sans root."
+    },
+    {
+      "@type": "Organization",
+      "name": "Direct’EC",
+      "url": "https://github.com/DirectEC-KCDQ/DirectEC",
+      "logo": "https://directec-kcdq.github.io/DirectEC/assets/directec-mark.png",
+      "sameAs": [
+        "https://github.com/DirectEC-KCDQ/DirectEC",
+        "https://github.com/DirectEC-KCDQ/DirectEC/releases",
+        "https://github.com/DirectEC-KCDQ/DirectEC/issues"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "Direct’EC",
+      "applicationCategory": "UtilitiesApplication",
+      "applicationSubCategory": "Compatibility Layer",
+      "url": "https://directec-kcdq.github.io/DirectEC/",
+      "isAccessibleForFree": true,
+      "image": "https://directec-kcdq.github.io/DirectEC/assets/og-cover.jpg",
+      "operatingSystem": "Android 12+ (API 31, ARM64)",
+      "softwareVersion": "3.2.2",
+      "downloadUrl": "https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/DirectEC-3.2.2-Original.apk",
+      "releaseNotes": "https://github.com/DirectEC-KCDQ/DirectEC/releases/latest",
+      "description": "Application Android ARM64EC sans root dédiée à l’exécution de jeux Windows sur mobile avec Direct’EC Cores, Direct Shader Delivery, Opti’FrameGen et Direct’Doctor.",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "EUR"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Est-ce que Direct’EC fonctionne sur tous les téléphones ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Non. Il faut un appareil Android compatible ARM64, avec Android 12 minimum et Android 14 ou plus recommandé. Les performances et la compatibilité varient selon le matériel et les pilotes."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Est-ce que j’ai besoin de root ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Non, Direct’EC s’utilise sans root."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Est-ce que tous les jeux Windows fonctionnent ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Non. Certains jeux fonctionnent, d’autres peuvent être lents, présenter des bugs ou ne pas démarrer. La compatibilité doit être vérifiée jeu par jeu."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Est-ce que Direct’EC fournit les jeux ou Windows ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Non. L’APK ne contient ni Windows ni jeux. Vous devez disposer légalement de vos propres fichiers."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Opti’FrameGen garantit-il plus de FPS ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Non. La génération d’images peut améliorer la sensation de fluidité selon le jeu et le GPU, mais ne remplace pas une puissance graphique suffisante."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Que faire si un jeu ne démarre pas ?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Vérifiez les composants et le profil utilisés, puis consultez les journaux avec Direct’Doctor."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<link rel="preload" href="fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/spacegrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx3cwhsk.woff2) format('woff2'); unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxTcwhsk.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxPcwhsk.woff2) format('woff2'); unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx_cwhsk.woff2) format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx7cwhsk.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400 600; font-display: swap; src: url(fonts/jetbrainsmono.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggqxSuXd.woff2) format('woff2'); unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F; }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(fonts/manrope-ext.woff2) format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggSxSuXd.woff2) format('woff2'); unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF; }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggixSuXd.woff2) format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggmxSuXd.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Manrope'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(fonts/manrope.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 500 700; font-display: swap; src: url(https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPb54C-s0.woff2) format('woff2'); unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB; }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 500 700; font-display: swap; src: url(https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPb94C-s0.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Space Grotesk'; font-style: normal; font-weight: 500 700; font-display: swap; src: url(fonts/spacegrotesk.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Noto Color Emoji'; font-style: normal; font-weight: 400; font-display: swap; src: local('Noto Color Emoji'), local('Apple Color Emoji'), url(fonts/flags.woff2) format('woff2'); unicode-range: U+1f1e8, U+1f1ea-1f1eb, U+1f1f3, U+1f1f5, U+1f1f7-1f1fa; }
+body {
+  --google-font-color-notocoloremoji:colrv1;
+}
+
+:root{
+  --bg:#060607;
+  --bg-elev:#0c0d10;
+  --surface:#101216;
+  --surface-hi:#16191f;
+  --ink:#f5f6f8;
+  --ink-soft:#cfd4dc;
+  --muted:#8f97a4;
+  --orange:#ff7418;
+  --orange-bright:#ff9442;
+  --amber:#ffc184;
+  --orange-dim:rgba(255,116,24,.14);
+  --line:rgba(255,255,255,.085);
+  --line-hi:rgba(255,116,24,.42);
+  --line-soft:rgba(255,255,255,.05);
+  --green:#52d195;
+  --danger:#ff6b57;
+  --font-display:'Space Grotesk','Manrope',system-ui,sans-serif;
+  --font-sans:'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --font-mono:'JetBrains Mono',ui-monospace,monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --radius-sm:10px;
+  --radius:16px;
+  --radius-lg:24px;
+  --container:1240px;
+  --nav-h:76px;
+}
+:root[data-theme="light"]{
+  --bg:#f6f4f1;
+  --bg-elev:#ffffff;
+  --surface:#efece8;
+  --surface-hi:#e7e2dc;
+  --ink:#141312;
+  --ink-soft:#43403c;
+  --muted:#645f59;
+  --orange:#ff7418;
+  --orange-bright:#e05a00;
+  --amber:#b84500;
+  --orange-dim:rgba(255,116,24,.12);
+  --line:rgba(20,19,18,.11);
+  --line-hi:rgba(224,90,0,.48);
+  --line-soft:rgba(20,19,18,.07);
+  --green:#148050;
+  --danger:#c93b2a;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--font-sans);
+  scroll-padding-top:96px;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+}
+html.lenis,html.lenis body{height:auto}
+.lenis.lenis-smooth{scroll-behavior:auto!important}
+.lenis.lenis-stopped{overflow:clip}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  line-height:1.6;
+  overflow-x:clip;
+  scrollbar-color:var(--orange) var(--bg);
+}
+::selection{background:var(--orange);color:#090603}
+a{color:inherit;text-decoration:none}
+button,input,select{font:inherit;color:inherit}
+img,video{display:block;max-width:100%}
+ul{list-style:none}
+:focus-visible{outline:2px solid var(--orange-bright);outline-offset:3px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+.progress-rail{
+  position:fixed;
+  top:0;
+  left:0;
+  right:0;
+  height:2px;
+  z-index:120;
+  pointer-events:none;
+  background:rgba(255,255,255,.04);
+}
+.progress-bar{
+  height:100%;
+  width:100%;
+  background:linear-gradient(90deg,var(--orange),var(--amber));
+  transform-origin:0 50%;
+  transform:scaleX(0);
+}
+
+.topbar{
+  position:fixed;
+  top:0;
+  left:0;
+  right:0;
+  height:var(--nav-h);
+  z-index:90;
+  transition:background .35s var(--ease),border-color .35s var(--ease),backdrop-filter .35s var(--ease);
+  border-bottom:1px solid transparent;
+}
+.topbar.scrolled{
+  background:rgba(6,6,7,.82);
+  border-bottom-color:var(--line);
+  backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);
+}
+.nav-inner{
+  max-width:var(--container);
+  height:100%;
+  margin:0 auto;
+  padding:0 24px;
+  display:grid;
+  grid-template-columns:auto 1fr auto;
+  align-items:center;
+  gap:24px;
+}
+.brand{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  font-family:var(--font-display);
+  font-size:19px;
+  font-weight:700;
+  letter-spacing:-.03em;
+  white-space:nowrap;
+}
+.brand img{
+  width:32px;
+  height:32px;
+  object-fit:contain;
+  transition:transform .4s var(--ease);
+}
+.brand:hover img{transform:scale(1.06)}
+.brand-accent{color:var(--orange)}
+.nav-links{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:26px;
+  font-size:13px;
+  font-weight:500;
+  color:var(--muted);
+}
+.nav-links a{
+  position:relative;
+  padding:6px 0;
+  transition:color .22s ease;
+  white-space:nowrap;
+}
+.nav-links a::after{
+  content:"";
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:1.5px;
+  background:var(--orange);
+  transform:scaleX(0);
+  transform-origin:0 50%;
+  transition:transform .3s var(--ease);
+}
+.nav-links a:hover,.nav-links a[aria-current="location"]{color:var(--ink)}
+.nav-links a[aria-current="location"]::after,.nav-links a:hover::after{transform:scaleX(1)}
+.nav-actions{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  white-space:nowrap;
+}
+
+.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  height:42px;
+  padding:0 18px;
+  border-radius:999px;
+  font-size:13px;
+  font-weight:600;
+  letter-spacing:-.005em;
+  cursor:pointer;
+  border:1px solid var(--line);
+  background:var(--surface);
+  color:var(--ink);
+  transition:transform .25s var(--ease),background .25s ease,border-color .25s ease,box-shadow .25s ease;
+  white-space:nowrap;
+}
+.btn:hover{border-color:rgba(255,255,255,.24);background:var(--surface-hi);transform:translateY(-1px)}
+.btn:active{transform:translateY(0) scale(.985)}
+.btn-primary{
+  background:var(--orange);
+  border-color:var(--orange);
+  color:#0a0602;
+  font-weight:700;
+}
+.btn-primary:hover{
+  background:var(--orange-bright);
+  border-color:var(--orange-bright);
+  box-shadow:0 10px 28px rgba(255,116,24,.24);
+}
+.btn-ghost{
+  background:transparent;
+  border-color:transparent;
+  color:var(--ink-soft);
+  padding:0 10px;
+}
+.btn-ghost:hover{background:transparent;border-color:transparent;color:var(--orange-bright);transform:none}
+.btn-lg{height:48px;padding:0 24px;font-size:14px}
+.btn-nav{height:38px;padding:0 16px;font-size:12.5px}
+
+.lang-wrap{position:relative}
+.lang-btn{
+  height:38px;
+  padding:0 12px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:rgba(16,18,22,.85);
+  color:var(--ink);
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  font-weight:500;
+  cursor:pointer;
+  transition:border-color .2s ease,background .2s ease;
+}
+.lang-btn:hover,.lang-btn[aria-expanded="true"]{border-color:var(--line-hi);background:var(--surface-hi)}
+.lang-flag{
+  font-family:"Noto Color Emoji","Apple Color Emoji","Twemoji Mozilla","Segoe UI Emoji",sans-serif;
+  font-size:16px;
+  line-height:1;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+}
+.theme-btn{
+  width:38px;
+  height:38px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:rgba(16,18,22,.85);
+  color:var(--ink);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  transition:border-color .2s ease,background .2s ease,color .2s ease,transform .25s var(--ease);
+}
+.theme-btn:hover{border-color:var(--line-hi);background:var(--surface-hi);color:var(--orange-bright);transform:translateY(-1px)}
+.theme-btn svg{width:16px;height:16px;display:block}
+.theme-btn .icon-moon{display:none}
+:root[data-theme="light"] .theme-btn .icon-sun{display:none}
+:root[data-theme="light"] .theme-btn .icon-moon{display:block}
+.logo-dark{display:none}
+:root[data-theme="light"] .logo-light{display:none}
+:root[data-theme="light"] .logo-dark{display:block}
+.lang-opt-label{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+}
+.lang-chevron{width:12px;height:12px;transition:transform .25s var(--ease);color:var(--muted)}
+.lang-btn[aria-expanded="true"] .lang-chevron{transform:rotate(180deg);color:var(--orange-bright)}
+.lang-menu{
+  position:absolute;
+  top:calc(100% + 8px);
+  right:0;
+  min-width:176px;
+  padding:6px;
+  border-radius:14px;
+  border:1px solid var(--line);
+  background:rgba(12,13,16,.96);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  box-shadow:0 24px 60px rgba(0,0,0,.65);
+  opacity:0;
+  visibility:hidden;
+  transform:translateY(-6px) scale(.98);
+  transform-origin:top right;
+  transition:opacity .2s var(--ease),transform .2s var(--ease),visibility .2s;
+  z-index:110;
+}
+.lang-menu.open{opacity:1;visibility:visible;transform:none}
+.lang-opt{
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:9px 11px;
+  border:0;
+  border-radius:9px;
+  background:transparent;
+  color:var(--ink-soft);
+  font-size:13px;
+  font-weight:500;
+  cursor:pointer;
+  text-align:left;
+  transition:background .16s ease,color .16s ease;
+}
+.lang-opt:hover{background:rgba(255,255,255,.06);color:var(--ink)}
+.lang-opt[aria-checked="true"]{background:var(--orange-dim);color:var(--amber)}
+.lang-code{font-family:var(--font-mono);font-size:11px;color:var(--muted)}
+.lang-opt[aria-checked="true"] .lang-code{color:var(--orange-bright)}
+
+.burger{
+  display:none;
+  width:38px;
+  height:38px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:rgba(16,18,22,.85);
+  cursor:pointer;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  gap:5px;
+}
+.burger span{
+  width:16px;
+  height:1.5px;
+  background:var(--ink);
+  transition:transform .32s var(--ease),opacity .2s ease;
+}
+.burger[aria-expanded="true"] span:first-child{transform:translateY(3.25px) rotate(45deg)}
+.burger[aria-expanded="true"] span:last-child{transform:translateY(-3.25px) rotate(-45deg)}
+
+.drawer{
+  position:fixed;
+  inset:0;
+  z-index:85;
+  background:rgba(6,6,7,.96);
+  backdrop-filter:blur(22px);
+  -webkit-backdrop-filter:blur(22px);
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  padding:96px 28px 40px;
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .32s var(--ease),visibility .32s;
+}
+.drawer.open{opacity:1;visibility:visible}
+.drawer-links{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.drawer-links a{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:18px 0;
+  font-family:var(--font-display);
+  font-size:26px;
+  font-weight:600;
+  letter-spacing:-.025em;
+  border-bottom:1px solid var(--line);
+  color:var(--ink);
+}
+.drawer-links a:hover{color:var(--orange-bright)}
+.drawer-foot{margin-top:28px;display:flex;flex-wrap:wrap;gap:12px}
+
+.container{
+  max-width:var(--container);
+  margin:0 auto;
+  padding:0 24px;
+}
+
+.hero{
+  position:relative;
+  min-height:100svh;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  padding-top:calc(var(--nav-h) + 32px);
+  padding-bottom:28px;
+  overflow:clip;
+  isolation:isolate;
+}
+.hero-bg{
+  position:absolute;
+  inset:0;
+  z-index:-2;
+  background:
+    radial-gradient(ellipse 62% 58% at 76% 42%,rgba(255,116,24,.15),transparent 65%),
+    radial-gradient(ellipse 46% 44% at 12% 85%,rgba(255,116,24,.07),transparent 65%),
+    linear-gradient(180deg,#060607 0%,#08090b 65%,#060607 100%);
+}
+.hero-grid{
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.032) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.032) 1px,transparent 1px);
+  background-size:64px 64px;
+  mask-image:radial-gradient(ellipse 85% 75% at 50% 42%,#000 30%,transparent 85%);
+  -webkit-mask-image:radial-gradient(ellipse 85% 75% at 50% 42%,#000 30%,transparent 85%);
+}
+.hero-stage{
+  width:100%;
+  max-width:var(--container);
+  margin:auto;
+  padding:20px 24px 36px;
+  display:grid;
+  grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);
+  align-items:center;
+  gap:48px;
+}
+.eyebrow{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  padding:6px 12px;
+  border-radius:999px;
+  border:1px solid rgba(255,116,24,.32);
+  background:rgba(255,116,24,.08);
+  color:var(--amber);
+  font-family:var(--font-mono);
+  font-size:11px;
+  font-weight:500;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+}
+.pulse-dot{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--orange);
+  box-shadow:0 0 0 4px rgba(255,116,24,.22);
+}
+.hero-title{
+  margin-top:22px;
+  font-family:var(--font-display);
+  font-size:clamp(42px,6.1vw,80px);
+  font-weight:700;
+  line-height:.97;
+  letter-spacing:-.045em;
+  color:var(--ink);
+}
+.hero-title .accent{
+  display:block;
+  color:var(--orange);
+}
+.hero-lead{
+  margin-top:22px;
+  max-width:540px;
+  font-size:clamp(15.5px,1.2vw,17.5px);
+  line-height:1.65;
+  color:var(--muted);
+}
+.hero-cta{
+  margin-top:32px;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:12px;
+}
+.hero-meta{
+  margin-top:22px;
+  display:flex;
+  flex-wrap:wrap;
+  gap:18px;
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  color:var(--muted);
+}
+.hero-meta span{display:inline-flex;align-items:center;gap:7px}
+.hero-meta i{width:4px;height:4px;border-radius:50%;background:var(--orange);display:inline-block}
+
+.phone-stage{
+  position:relative;
+  display:grid;
+  place-items:center;
+  min-height:604px;
+  padding-bottom:44px;
+  perspective:1500px;
+  user-select:none;
+  touch-action:pan-y;
+}
+.phone-halo{
+  position:absolute;
+  width:380px;
+  height:380px;
+  border-radius:50%;
+  background:radial-gradient(circle,rgba(255,116,24,.22),rgba(255,116,24,.04) 48%,transparent 72%);
+  filter:blur(26px);
+  pointer-events:none;
+}
+.phone-floor{
+  position:absolute;
+  bottom:20px;
+  width:250px;
+  height:36px;
+  border-radius:50%;
+  background:radial-gradient(ellipse at center,rgba(0,0,0,.88),transparent 72%);
+  filter:blur(8px);
+  transform:rotateX(75deg);
+  pointer-events:none;
+}
+.phone-rig{
+  position:relative;
+  width:276px;
+  height:560px;
+  transform-style:preserve-3d;
+  transform:rotateY(-18deg) rotateX(8deg) rotateZ(2deg);
+  transition:transform .16s ease-out;
+  will-change:transform;
+}
+.phone-rig.resting{transition:transform .75s var(--ease)}
+.p-layer{
+  position:absolute;
+  inset:0;
+  border-radius:46px;
+  pointer-events:none;
+}
+.p-back{
+  transform:translateZ(-18px);
+  background:linear-gradient(155deg,#1f2128,#0b0c10 60%,#19130f);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 36px 80px rgba(0,0,0,.78);
+}
+.p-rail{
+  background:linear-gradient(160deg,#3d3f47 0%,#17181d 35%,#2d2825 68%,#553827 100%);
+  border:1px solid rgba(255,255,255,.08);
+}
+.p-rail.r1{transform:translateZ(-16px)}
+.p-rail.r2{transform:translateZ(-13px)}
+.p-rail.r3{transform:translateZ(-10px)}
+.p-rail.r4{transform:translateZ(-7px)}
+.p-rail.r5{transform:translateZ(-4px)}
+.p-rail.r6{transform:translateZ(-1px)}
+.p-btn-pwr{
+  position:absolute;
+  right:-3.5px;
+  top:156px;
+  width:4px;
+  height:68px;
+  border-radius:0 3px 3px 0;
+  background:linear-gradient(180deg,#595d68,#ff8f3a 50%,#32353d);
+  transform:translateZ(-9px);
+}
+.p-btn-vol1,.p-btn-vol2{
+  position:absolute;
+  left:-3.5px;
+  width:4px;
+  height:44px;
+  border-radius:3px 0 0 3px;
+  background:linear-gradient(180deg,#4a4e58,#23252b);
+  transform:translateZ(-9px);
+}
+.p-btn-vol1{top:138px}
+.p-btn-vol2{top:194px}
+.p-front{
+  transform:translateZ(2px);
+  background:linear-gradient(145deg,#1d1f26,#0a0b0e 48%,#141110);
+  border:1px solid rgba(255,255,255,.22);
+  padding:9px;
+  box-shadow:inset 0 0 0 1px rgba(255,148,66,.22),inset 0 2px 12px rgba(255,255,255,.08);
+  pointer-events:auto;
+}
+.p-screen{
+  position:relative;
+  width:100%;
+  height:100%;
+  border-radius:36px;
+  overflow:hidden;
+  background:#0a0a0b;
+  border:1px solid rgba(255,255,255,.08);
+  font-family:"Space Grotesk","Inter",system-ui,sans-serif;
+}
+.p-pixels-canvas{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  display:block;
+  z-index:0;
+  pointer-events:none;
+}
+.p-view{
+  position:absolute;
+  left:0;
+  right:0;
+  top:0;
+  bottom:10.5%;
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .26s var(--ease),visibility .26s var(--ease);
+  z-index:2;
+}
+.p-view.active{
+  opacity:1;
+  visibility:visible;
+}
+.p-view-img{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:top center;
+  display:block;
+  pointer-events:none;
+  user-select:none;
+  -webkit-user-drag:none;
+}
+.p-screen:not([data-active-tab="jeux"]) .p-view{
+  background:#0a0a0b;
+}
+.p-view[data-screen="plateformes"],
+.p-view[data-screen="composants"],
+.p-view[data-screen="doctor"],
+.p-view[data-screen="parametres"]{
+  padding-top:12px;
+}
+.p-home-view{
+  display:flex;
+  flex-direction:column;
+  background:transparent;
+}
+.p-hdr{
+  height:19.6%;
+  min-height:95px;
+  padding:15px 5.6% 9px;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  border-bottom:1px solid rgba(38,38,44,.9);
+  background:rgba(10,10,11,.94);
+}
+.p-hdr-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px;
+}
+.p-hdr-brand{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  min-width:0;
+}
+.p-hdr-brand img{
+  width:22px;
+  height:25px;
+  object-fit:contain;
+  flex:none;
+}
+.p-hdr-brand span{
+  color:#f5f5f7;
+  font-size:14.2px;
+  font-weight:700;
+  letter-spacing:-.03em;
+  line-height:1;
+}
+.p-add-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  height:28px;
+  padding:0 9px;
+  border-radius:999px;
+  background:#ff7a1a;
+  color:#0c0c0e;
+  font-size:8.6px;
+  font-weight:700;
+  letter-spacing:-.01em;
+  white-space:nowrap;
+  flex:none;
+}
+.p-add-btn svg{width:10px;height:10px;flex:none}
+.p-seg{
+  display:inline-flex;
+  align-items:center;
+  align-self:flex-start;
+  padding:3px;
+  border-radius:999px;
+  background:#1c1d21;
+  gap:2px;
+}
+.p-seg-btn{
+  padding:5px 12px;
+  border-radius:999px;
+  font-size:8.8px;
+  font-weight:600;
+  color:#b9bbc2;
+  line-height:1;
+  background:transparent;
+}
+.p-seg-btn.active{
+  background:#422512;
+  color:#ff9345;
+}
+.p-grid{
+  flex:1;
+  padding:2.2% 5.35% 0;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  grid-auto-rows:max-content;
+  gap:11px 11px;
+  overflow:hidden;
+  background:transparent;
+}
+.p-card{
+  display:block;
+  width:100%;
+  aspect-ratio:2/3;
+  border-radius:14px;
+  overflow:hidden;
+  background:#111216;
+  box-shadow:0 4px 12px rgba(0,0,0,.45);
+}
+.p-card img{
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  display:block;
+  pointer-events:none;
+  user-select:none;
+  -webkit-user-drag:none;
+}
+.p-card-peek{
+  aspect-ratio:auto;
+  height:32px;
+  border-radius:14px 14px 0 0;
+}
+.p-card-peek img{object-position:top center}
+.p-tab-bar{
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:10.5%;
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  align-items:center;
+  padding:0 2px 3px;
+  border-top:1px solid rgba(58,42,30,.55);
+  background:rgba(12,9,8,.76);
+  backdrop-filter:blur(2px);
+  -webkit-backdrop-filter:blur(2px);
+  z-index:6;
+  transition:background .22s var(--ease);
+}
+.p-screen:not([data-active-tab="jeux"]) .p-tab-bar{
+  background:linear-gradient(180deg,rgba(15,12,11,.96),rgba(13,10,9,.98));
+  border-top-color:rgba(38,34,32,.9);
+}
+.p-tab-hit{
+  height:100%;
+  border:0;
+  background:transparent;
+  cursor:pointer;
+  padding:4px 1px 2px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:3px;
+  color:#c2c4ca;
+  font-family:inherit;
+  font-size:6.3px;
+  font-weight:600;
+  letter-spacing:-.01em;
+  line-height:1;
+  transition:color .18s var(--ease);
+}
+.p-tab-pill{
+  width:38px;
+  height:22px;
+  border-radius:999px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:transparent;
+  transition:background .18s var(--ease);
+}
+.p-tab-pill svg{
+  width:15px;
+  height:15px;
+  display:block;
+}
+.p-tab-pill img{
+  width:13px;
+  height:18px;
+  object-fit:contain;
+  display:block;
+}
+.p-tab-hit[aria-selected="true"]{color:#ff8f3a}
+.p-tab-hit[aria-selected="true"] .p-tab-pill{background:rgba(68,37,16,.92)}
+.p-tab-hit:focus-visible{
+  outline:2px solid var(--orange-bright);
+  outline-offset:-3px;
+  border-radius:8px;
+}
+.p-glare{
+  position:absolute;
+  inset:0;
+  border-radius:36px;
+  pointer-events:none;
+  background:linear-gradient(122deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,.02) 24%,transparent 48%,rgba(255,116,24,.05) 86%,transparent 100%);
+  z-index:7;
+  transition:background .2s ease;
+}
+
+.hero-strip{
+  max-width:var(--container);
+  width:100%;
+  margin:0 auto;
+  padding:20px 24px 0;
+  border-top:1px solid var(--line-soft);
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:16px;
+}
+.strip-item{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  font-family:var(--font-mono);
+  font-size:12px;
+  color:var(--muted);
+}
+.strip-item strong{color:var(--ink);font-weight:600}
+.strip-index{color:var(--orange);font-size:11px}
+
+.section{
+  position:relative;
+  padding:104px 0;
+}
+.section-head{
+  max-width:720px;
+  margin-bottom:48px;
+}
+.section-head.center{margin:0 auto 52px;text-align:center}
+.kicker{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  font-weight:500;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--orange-bright);
+}
+.kicker::before{
+  content:"";
+  width:18px;
+  height:1.5px;
+  background:var(--orange);
+}
+.section-head.center .kicker::before{display:none}
+.section-head h2{
+  margin-top:14px;
+  font-family:var(--font-display);
+  font-size:clamp(30px,4vw,50px);
+  font-weight:700;
+  line-height:1.05;
+  letter-spacing:-.035em;
+  color:var(--ink);
+}
+.section-head p{
+  margin-top:14px;
+  font-size:16px;
+  line-height:1.65;
+  color:var(--muted);
+}
+.text-orange{color:var(--orange)}
+
+.panel{
+  background:var(--bg-elev);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:30px;
+}
+.panel h3{
+  font-family:var(--font-display);
+  font-size:21px;
+  font-weight:600;
+  letter-spacing:-.025em;
+  margin-bottom:10px;
+}
+.panel p{color:var(--muted);font-size:14.5px;line-height:1.68}
+.split{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:20px;
+  align-items:stretch;
+}
+.steps{display:grid;margin-top:8px}
+.step{
+  display:grid;
+  grid-template-columns:38px 1fr;
+  gap:16px;
+  padding:16px 0;
+  border-bottom:1px solid var(--line-soft);
+}
+.step:last-child{border-bottom:0;padding-bottom:0}
+.step-num{
+  font-family:var(--font-mono);
+  font-size:12px;
+  font-weight:600;
+  color:var(--orange-bright);
+  width:38px;
+  height:30px;
+  border-radius:8px;
+  border:1px solid rgba(255,116,24,.32);
+  background:var(--orange-dim);
+  display:grid;
+  place-items:center;
+}
+.step b{display:block;font-size:14.5px;margin-bottom:3px;color:var(--ink)}
+.step p{font-size:13.5px;color:var(--muted);line-height:1.55}
+
+.callout{
+  margin-top:20px;
+  padding:16px 18px;
+  border-radius:12px;
+  border:1px solid rgba(255,148,66,.28);
+  background:rgba(255,116,24,.065);
+  color:#f2d2b5;
+  font-size:13.5px;
+  line-height:1.6;
+}
+.callout b{color:var(--amber)}
+.info{
+  margin-top:18px;
+  padding:16px 18px;
+  border-radius:12px;
+  border:1px solid rgba(82,209,149,.28);
+  background:rgba(82,209,149,.06);
+  color:#c8f0dc;
+  font-size:13.5px;
+  line-height:1.6;
+}
+.info b{color:var(--green)}
+
+.features-grid{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:16px;
+}
+.f-card{
+  position:relative;
+  background:var(--bg-elev);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:26px 24px;
+  display:flex;
+  flex-direction:column;
+  transition:border-color .3s var(--ease),transform .3s var(--ease),background .3s ease;
+  overflow:hidden;
+}
+.f-card::before{
+  content:"";
+  position:absolute;
+  top:0;
+  left:24px;
+  width:42px;
+  height:2px;
+  background:var(--orange);
+  transition:width .35s var(--ease);
+}
+.f-card:hover{
+  border-color:var(--line-hi);
+  background:var(--surface);
+  transform:translateY(-4px);
+}
+.f-card:hover::before{width:76px}
+.f-ico{
+  width:42px;
+  height:42px;
+  border-radius:11px;
+  display:grid;
+  place-items:center;
+  background:var(--orange-dim);
+  border:1px solid rgba(255,116,24,.32);
+  color:var(--orange-bright);
+  margin-bottom:20px;
+}
+.f-ico svg{width:20px;height:20px}
+.f-card h3{
+  font-family:var(--font-display);
+  font-size:18px;
+  font-weight:600;
+  letter-spacing:-.02em;
+  margin-bottom:10px;
+}
+.f-card p{font-size:13.5px;color:var(--muted);line-height:1.62}
+.f-tag{
+  margin-top:auto;
+  padding-top:18px;
+  font-family:var(--font-mono);
+  font-size:10.5px;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+
+.library-banner{
+  margin-top:16px;
+  background:linear-gradient(115deg,#0f1116 0%,#15100c 100%);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:28px 30px;
+  display:grid;
+  grid-template-columns:1fr auto;
+  align-items:center;
+  gap:28px;
+}
+.library-banner h3{
+  font-family:var(--font-display);
+  font-size:21px;
+  letter-spacing:-.02em;
+  margin-bottom:8px;
+}
+.library-banner p{color:var(--muted);font-size:14px;max-width:720px}
+.library-logo{
+  width:112px;
+  height:108px;
+  object-fit:contain;
+  filter:drop-shadow(0 14px 28px rgba(0,0,0,.6));
+}
+
+.table-wrap{
+  overflow-x:auto;
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  background:var(--bg-elev);
+}
+table{width:100%;border-collapse:collapse}
+.compat-table{min-width:600px}
+.compat-table th,.compat-table td,.bench-table th,.bench-table td{
+  padding:16px 20px;
+  text-align:left;
+  border-bottom:1px solid var(--line-soft);
+  font-size:13.5px;
+  vertical-align:top;
+}
+.compat-table th,.bench-table th{
+  font-family:var(--font-mono);
+  font-size:11px;
+  font-weight:600;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:var(--amber);
+  background:rgba(255,255,255,.025);
+}
+.compat-table td:first-child{font-weight:600;color:var(--ink)}
+.compat-table td:nth-child(2){font-family:var(--font-mono);font-size:12.5px;color:var(--ink-soft)}
+.compat-table td:last-child{color:var(--muted)}
+.compat-table tr:last-child td,.bench-table tr:last-child td{border-bottom:0}
+
+.bench-layout{
+  display:grid;
+  grid-template-columns:1.02fr .98fr;
+  gap:20px;
+  align-items:start;
+}
+.bench-form{
+  margin-top:20px;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:14px;
+}
+.field{
+  display:grid;
+  gap:6px;
+  min-width:0;
+}
+.field-wide{grid-column:1/-1}
+.field span{
+  font-size:12px;
+  font-weight:600;
+  color:var(--ink-soft);
+}
+.field input,.field select,.search-input{
+  width:100%;
+  min-width:0;
+  height:44px;
+  padding:0 13px;
+  border-radius:10px;
+  border:1px solid var(--line);
+  background:#08090c;
+  color:var(--ink);
+  font-size:13.5px;
+  transition:border-color .2s ease,background .2s ease;
+}
+.field input:hover,.field select:hover,.search-input:hover{border-color:rgba(255,255,255,.18)}
+.field input:focus,.field select:focus,.search-input:focus{
+  outline:none;
+  border-color:var(--orange);
+  background:#0c0e13;
+  box-shadow:0 0 0 3px rgba(255,116,24,.16);
+}
+.bench-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-top:4px;
+}
+.bench-actions .btn-primary{flex:1;min-width:220px;height:46px}
+.bench-feedback{
+  margin-top:16px;
+  padding:15px 16px;
+  border-radius:12px;
+  border:1px solid rgba(255,148,66,.35);
+  background:rgba(255,116,24,.09);
+  color:#f6dfc9;
+  font-size:13px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.bench-feedback[hidden]{display:none}
+.bench-feedback.error{
+  border-color:rgba(255,107,87,.45);
+  background:rgba(255,107,87,.09);
+  color:#ffd5cf;
+}
+.bench-feedback a{
+  align-self:flex-start;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  color:var(--amber);
+  font-weight:700;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+
+.bench-stats{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:10px;
+  margin-bottom:16px;
+}
+.stat-box{
+  padding:16px 14px;
+  border-radius:12px;
+  border:1px solid var(--line);
+  background:#08090c;
+}
+.stat-box strong{
+  display:block;
+  font-family:var(--font-mono);
+  font-size:26px;
+  font-weight:600;
+  color:var(--orange-bright);
+  line-height:1.1;
+}
+.stat-box span{
+  display:block;
+  margin-top:5px;
+  font-family:var(--font-mono);
+  font-size:10px;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:var(--muted);
+}
+.bench-toolbar{
+  display:flex;
+  gap:10px;
+  align-items:center;
+  margin-bottom:14px;
+}
+.bench-toolbar .search-input{flex:1}
+.bench-table th,.bench-table td{
+  padding:13px 14px;
+}
+.bench-table th{
+  white-space:nowrap;
+}
+.bench-table td{color:var(--ink-soft);font-size:12.5px}
+.bench-table td small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.bench-empty{
+  text-align:center!important;
+  padding:30px 18px!important;
+  color:var(--muted)!important;
+  font-size:13px;
+}
+.bench-cards{display:none;gap:10px}
+.bench-card{
+  padding:14px;
+  border-radius:12px;
+  border:1px solid var(--line);
+  background:#08090c;
+  font-size:12.5px;
+}
+.bench-card strong{color:var(--amber)}
+.bench-card p{margin-top:4px;color:var(--muted)}
+.bench-note{
+  margin-top:14px;
+  font-size:12px;
+  color:var(--muted);
+  line-height:1.55;
+}
+
+.faq-pill-wrap{
+  max-width:520px;
+  margin:0 auto 32px;
+}
+.faq-pill{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  height:50px;
+  padding:0 10px 0 18px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--bg-elev);
+  transition:border-color .2s ease,box-shadow .2s ease;
+}
+.faq-pill:focus-within{border-color:var(--orange);box-shadow:0 0 0 3px rgba(255,116,24,.15)}
+.faq-pill input{
+  flex:1;
+  min-width:0;
+  border:0;
+  outline:0;
+  background:transparent;
+  color:var(--ink);
+  font-size:14px;
+}
+.faq-pill-ico{
+  width:34px;
+  height:34px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  background:var(--orange);
+  color:#0a0602;
+  flex-shrink:0;
+}
+.faq-pill-ico svg{width:15px;height:15px}
+.faq-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+}
+.faq-grid details{
+  background:var(--bg-elev);
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:18px 20px;
+  transition:border-color .25s ease,background .25s ease;
+}
+.faq-grid details:hover{border-color:rgba(255,255,255,.18)}
+.faq-grid details[open]{border-color:var(--line-hi);background:var(--surface)}
+.faq-grid details[hidden]{display:none}
+.faq-grid summary{
+  list-style:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  cursor:pointer;
+  font-weight:600;
+  font-size:14.5px;
+  color:var(--ink);
+}
+.faq-grid summary::-webkit-details-marker{display:none}
+.faq-plus{
+  width:22px;
+  height:22px;
+  border-radius:50%;
+  border:1px solid var(--line);
+  display:grid;
+  place-items:center;
+  font-family:var(--font-mono);
+  font-size:14px;
+  color:var(--orange-bright);
+  flex-shrink:0;
+  transition:transform .28s var(--ease),background .2s ease;
+}
+.faq-grid details[open] .faq-plus{transform:rotate(45deg);background:var(--orange-dim);border-color:var(--line-hi)}
+.faq-grid details p{
+  margin-top:12px;
+  font-size:13.5px;
+  line-height:1.65;
+  color:var(--muted);
+}
+.faq-empty{
+  display:none;
+  text-align:center;
+  padding:28px;
+  border:1px dashed var(--line-hi);
+  border-radius:14px;
+  color:var(--muted);
+  margin-top:14px;
+}
+.faq-empty.show{display:block}
+
+.cta-box{
+  position:relative;
+  border-radius:var(--radius-lg);
+  padding:64px 32px;
+  text-align:center;
+  overflow:hidden;
+  border:1px solid rgba(255,148,66,.34);
+  background:radial-gradient(ellipse 60% 80% at 88% 12%,rgba(255,116,24,.28),transparent 60%),radial-gradient(ellipse 50% 60% at 10% 90%,rgba(255,116,24,.12),transparent 60%),#0e0c0a;
+}
+.cta-box h2{
+  margin-top:14px;
+  font-family:var(--font-display);
+  font-size:clamp(30px,4vw,46px);
+  font-weight:700;
+  letter-spacing:-.035em;
+}
+.cta-box p{
+  max-width:560px;
+  margin:14px auto 28px;
+  color:#c8c0b8;
+  font-size:15.5px;
+}
+.cta-actions{
+  display:flex;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:12px;
+}
+
+.site-footer{
+  border-top:1px solid var(--line);
+  padding:32px 0 40px;
+  color:var(--muted);
+  font-size:12.5px;
+}
+.foot-inner{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:20px;
+  flex-wrap:wrap;
+}
+.foot-brand{display:flex;align-items:center;gap:10px}
+.foot-brand img{width:22px;height:22px;object-fit:contain}
+.foot-links{display:flex;flex-wrap:wrap;gap:20px}
+.foot-links a:hover{color:var(--orange-bright)}
+
+.backtop{
+  position:fixed;
+  right:20px;
+  bottom:20px;
+  z-index:70;
+  width:42px;
+  height:42px;
+  border-radius:999px;
+  border:1px solid var(--line-hi);
+  background:rgba(12,13,16,.9);
+  color:var(--amber);
+  display:grid;
+  place-items:center;
+  cursor:pointer;
+  opacity:0;
+  pointer-events:none;
+  transform:translateY(10px);
+  transition:opacity .25s ease,transform .25s var(--ease),background .2s ease;
+  backdrop-filter:blur(10px);
+}
+.backtop.visible{opacity:1;pointer-events:auto;transform:none}
+.backtop:hover{background:var(--orange);color:#0a0602}
+
+@media(max-width:1080px){
+  .features-grid{grid-template-columns:repeat(2,1fr)}
+  .bench-layout{grid-template-columns:1fr}
+  .hero-stage{gap:28px}
+}
+@media(max-width:920px){
+  .nav-links{display:none}
+  .burger{display:inline-flex}
+  .nav-inner{grid-template-columns:auto auto;justify-content:space-between}
+  .hero-stage{grid-template-columns:1fr;text-align:left;padding-top:16px}
+  .phone-stage{min-height:552px;padding-bottom:40px}
+  .phone-rig{width:248px;height:504px;transform:rotateY(-12deg) rotateX(6deg) rotateZ(1.5deg)}
+  .hero-strip{grid-template-columns:repeat(2,1fr)}
+  .split,.faq-grid{grid-template-columns:1fr}
+  .library-banner{grid-template-columns:1fr;text-align:left}
+  .library-logo{width:88px;height:84px}
+}
+@media(max-width:640px){
+  .section{padding:76px 0}
+  .features-grid,.bench-form{grid-template-columns:1fr}
+  .field-wide{grid-column:auto}
+  .btn-nav{display:none}
+  .bench-table-wrap{display:none}
+  .bench-cards{display:grid}
+  .bench-toolbar{flex-direction:column;align-items:stretch}
+  .stat-box strong{font-size:21px}
+  .cta-box{padding:48px 22px}
+  .phone-stage{min-height:520px;padding-bottom:38px}
+  .phone-rig{width:232px;height:472px}
+  .panel{padding:22px}
+  .backtop{right:8px;bottom:12px;width:34px;height:34px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .p-view{transition:none}
+}
+:root[data-theme="light"] body{transition:background .28s var(--ease),color .28s var(--ease)}
+:root[data-theme="light"] .progress-rail{background:rgba(20,19,18,.07)}
+:root[data-theme="light"] .topbar.scrolled{background:rgba(246,244,241,.86);border-bottom-color:var(--line)}
+:root[data-theme="light"] .btn:hover{border-color:rgba(20,19,18,.26);background:var(--surface-hi)}
+:root[data-theme="light"] .btn-primary{color:#120b05}
+:root[data-theme="light"] .btn-primary:hover{background:#ff8433;border-color:#ff8433}
+:root[data-theme="light"] .lang-btn,:root[data-theme="light"] .theme-btn,:root[data-theme="light"] .burger{background:rgba(255,255,255,.88)}
+:root[data-theme="light"] .lang-menu{background:rgba(255,255,255,.97);box-shadow:0 20px 50px rgba(20,19,18,.14)}
+:root[data-theme="light"] .lang-opt:hover{background:rgba(20,19,18,.06);color:var(--ink)}
+:root[data-theme="light"] .drawer{background:rgba(246,244,241,.97)}
+:root[data-theme="light"] .hero-bg{background:radial-gradient(ellipse 62% 58% at 76% 42%,rgba(255,116,24,.14),transparent 65%),radial-gradient(ellipse 46% 44% at 12% 85%,rgba(255,116,24,.08),transparent 65%),linear-gradient(180deg,#f6f4f1 0%,#eee9e2 65%,#f6f4f1 100%)}
+:root[data-theme="light"] .hero-grid{background-image:linear-gradient(rgba(20,19,18,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(20,19,18,.05) 1px,transparent 1px)}
+:root[data-theme="light"] .eyebrow{border-color:rgba(224,90,0,.32);background:rgba(255,116,24,.09);color:#b84500}
+:root[data-theme="light"] .phone-floor{background:radial-gradient(ellipse at center,rgba(20,19,18,.34),transparent 72%)}
+:root[data-theme="light"] .phone-halo{opacity:.65}
+:root[data-theme="light"] .panel,:root[data-theme="light"] .f-card{box-shadow:0 10px 30px rgba(20,19,18,.045)}
+:root[data-theme="light"] .callout{border-color:rgba(224,90,0,.3);background:rgba(255,116,24,.08);color:#5c2805}
+:root[data-theme="light"] .info{border-color:rgba(20,128,80,.28);background:rgba(20,128,80,.08);color:#0f5132}
+:root[data-theme="light"] .library-banner{background:linear-gradient(115deg,#ffffff 0%,#fff2e8 100%);box-shadow:0 12px 34px rgba(20,19,18,.05)}
+:root[data-theme="light"] .compat-table th,:root[data-theme="light"] .bench-table th{background:rgba(20,19,18,.035)}
+:root[data-theme="light"] .field input,:root[data-theme="light"] .field select,:root[data-theme="light"] .search-input{background:#ffffff}
+:root[data-theme="light"] .field input:hover,:root[data-theme="light"] .field select:hover,:root[data-theme="light"] .search-input:hover{border-color:rgba(20,19,18,.24)}
+:root[data-theme="light"] .field input:focus,:root[data-theme="light"] .field select:focus,:root[data-theme="light"] .search-input:focus{background:#ffffff;border-color:var(--orange-bright)}
+:root[data-theme="light"] .bench-feedback{border-color:rgba(224,90,0,.35);background:rgba(255,116,24,.09);color:#5c2805}
+:root[data-theme="light"] .bench-feedback.error{border-color:rgba(201,59,42,.4);background:rgba(201,59,42,.08);color:#842029}
+:root[data-theme="light"] .stat-box,:root[data-theme="light"] .bench-card{background:#ffffff}
+:root[data-theme="light"] .faq-grid details:hover{border-color:rgba(20,19,18,.22)}
+:root[data-theme="light"] .cta-box{border-color:rgba(224,90,0,.28);background:radial-gradient(ellipse 60% 80% at 88% 12%,rgba(255,116,24,.22),transparent 60%),radial-gradient(ellipse 50% 60% at 10% 90%,rgba(255,116,24,.1),transparent 60%),#fff4eb}
+:root[data-theme="light"] .cta-box p{color:#524840}
+:root[data-theme="light"] .backtop{background:rgba(255,255,255,.92);box-shadow:0 8px 24px rgba(20,19,18,.12)}
+:root[data-theme="light"] .backtop:hover{background:var(--orange);color:#120b05}
+canvas#directec-snow-layer{
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  pointer-events:none!important;
+  z-index:92;
+  contain:strict;
+}
+.snow-host{
+  position:relative!important;
+  overflow:visible!important;
+}
+.snow-cap{
+  position:absolute;
+  pointer-events:none!important;
+  user-select:none;
+  overflow:visible;
+  z-index:2;
+  display:block;
+  filter:drop-shadow(0 1px 1.2px rgba(0,0,0,.22));
+}
+.snow-cap path.snow-fill{
+  fill:url(#directecSnowDark);
+  stroke:rgba(255,255,255,.22);
+  stroke-width:.35;
+  stroke-linejoin:round;
+  stroke-linecap:round;
+}
+.snow-cap path.snow-lip{
+  display:none;
+}
+:root[data-theme="light"] .snow-cap{
+  filter:drop-shadow(0 1px 1.2px rgba(58,86,124,.2));
+}
+:root[data-theme="light"] .snow-cap path.snow-fill{
+  fill:url(#directecSnowLight);
+  stroke:rgba(110,138,176,.34);
+  stroke-width:.5;
+}
+:root[data-theme="light"] .snow-cap path.snow-lip{
+  display:none;
+}
+:root[data-theme="light"] .p-screen{color:#f5f5f7}
+@media (prefers-reduced-motion:no-preference){
+  @keyframes hero-entry{from{opacity:0;translate:0 22px}}
+  [data-hero-anim]{animation:hero-entry .85s cubic-bezier(.165,.84,.44,1) backwards}
+  .hero-title{animation-delay:.08s}
+  .hero-lead{animation-delay:.16s}
+  .hero-cta{animation-delay:.24s}
+  .hero-meta{animation-delay:.32s}
+  .phone-stage{animation-delay:.4s}
+}
+</style>
+</head>
+<body>
+<div class="progress-rail" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+
+<header class="topbar" id="topbar">
+  <div class="nav-inner">
+    <a class="brand" href="#accueil" aria-label="Direct’EC">
+      <img src="assets/favicon.png" alt="Logo Direct’EC" width="32" height="32" decoding="async">
+      <span>Direct’<span class="brand-accent">EC</span></span>
+    </a>
+    <nav class="nav-links" id="desktopNav" aria-label="Navigation principale">
+      <a href="#fonctionnement" data-i18n="nav_how">Fonctionnement</a>
+      <a href="#fonctionnalites" data-i18n="nav_features">Fonctionnalités</a>
+      <a href="#compatibilite" data-i18n="nav_compat">Compatibilité</a>
+      <a href="#benchmarks" data-i18n="nav_bench">Benchmarks</a>
+      <a href="#batterie" data-i18n="nav_battery">Batterie</a>
+      <a href="#faq" data-i18n="nav_faq">FAQ</a>
+    </nav>
+    <div class="nav-actions">
+      <a class="btn btn-primary btn-nav" href="https://github.com/DirectEC-KCDQ/DirectEC/releases/latest" target="_blank" rel="noopener" data-i18n="nav_dl">Télécharger ↗</a>
+      <button class="theme-btn" id="themeToggle" type="button" aria-label="Activer le mode jour" aria-pressed="false">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      <div class="lang-wrap" id="langWrap">
+        <button class="lang-btn" id="langTrigger" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="langMenu" data-i18n-aria="lang_aria">
+          <span class="lang-flag" id="currentFlag" aria-hidden="true">🇫🇷</span>
+          <span id="currentLang">FR</span>
+          <svg class="lang-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="lang-menu" id="langMenu" role="menu" aria-label="Langue">
+          <button class="lang-opt" type="button" role="menuitemradio" aria-checked="true" data-lang="fr"><span class="lang-opt-label"><span class="lang-flag" aria-hidden="true">🇫🇷</span><span>Français</span></span><span class="lang-code">FR</span></button>
+          <button class="lang-opt" type="button" role="menuitemradio" aria-checked="false" data-lang="es"><span class="lang-opt-label"><span class="lang-flag" aria-hidden="true">🇪🇸</span><span>Español</span></span><span class="lang-code">ES</span></button>
+          <button class="lang-opt" type="button" role="menuitemradio" aria-checked="false" data-lang="pt"><span class="lang-opt-label"><span class="lang-flag" aria-hidden="true">🇵🇹</span><span>Português</span></span><span class="lang-code">PT</span></button>
+          <button class="lang-opt" type="button" role="menuitemradio" aria-checked="false" data-lang="ru"><span class="lang-opt-label"><span class="lang-flag" aria-hidden="true">🇷🇺</span><span>Русский</span></span><span class="lang-code">RU</span></button>
+          <button class="lang-opt" type="button" role="menuitemradio" aria-checked="false" data-lang="zh"><span class="lang-opt-label"><span class="lang-flag" aria-hidden="true">🇨🇳</span><span>中文</span></span><span class="lang-code">ZH</span></button>
+        </div>
+      </div>
+      <button class="burger" id="burger" type="button" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="mobileDrawer">
+        <span></span><span></span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="drawer" id="mobileDrawer" aria-hidden="true" aria-label="Menu mobile">
+  <ul class="drawer-links">
+    <li><a href="#fonctionnement" data-i18n="nav_how">Fonctionnement</a></li>
+    <li><a href="#fonctionnalites" data-i18n="nav_features">Fonctionnalités</a></li>
+    <li><a href="#compatibilite" data-i18n="nav_compat">Compatibilité</a></li>
+    <li><a href="#benchmarks" data-i18n="nav_bench">Benchmarks</a></li>
+    <li><a href="#batterie" data-i18n="nav_battery">Batterie</a></li>
+    <li><a href="#faq" data-i18n="nav_faq">FAQ</a></li>
+  </ul>
+  <div class="drawer-foot">
+    <a class="btn btn-primary btn-lg" href="https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/DirectEC-3.2.2-Original.apk" data-i18n="hero_dl">↓ Télécharger Direct’EC 3.2.2</a>
+    <a class="btn btn-lg" href="https://github.com/DirectEC-KCDQ/DirectEC" target="_blank" rel="noopener" data-i18n="hero_repo">Découvrir le projet ↗</a>
+  </div>
+</nav>
+
+<main>
+  <section class="hero" id="accueil">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="hero-stage">
+      <div class="hero-copy">
+        <span class="eyebrow" data-hero-anim><span class="pulse-dot" aria-hidden="true"></span> <span data-i18n="hero_badge">Android · ARM64EC · Sans root</span></span>
+        <h1 class="hero-title" data-hero-anim>
+          <span data-i18n="hero_h1_a">Vos jeux PC.</span>
+          <span class="accent" data-i18n="hero_h1_b">Sur Android.</span>
+        </h1>
+        <p class="hero-lead" data-hero-anim data-i18n="hero_lead">Direct’EC est une application Android conçue pour faciliter l’exécution de jeux Windows sur un appareil mobile compatible. Elle réunit des composants de compatibilité, des outils de réglage et un espace pour organiser vos jeux.</p>
+        <div class="hero-cta" data-hero-anim>
+          <a class="btn btn-primary btn-lg" href="https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/DirectEC-3.2.2-Original.apk" data-i18n="hero_dl">↓ Télécharger Direct’EC 3.2.2</a>
+          <a class="btn btn-lg" href="https://github.com/DirectEC-KCDQ/DirectEC" target="_blank" rel="noopener" data-i18n="hero_repo">Découvrir le projet ↗</a>
+        </div>
+        <div class="hero-meta" data-hero-anim>
+          <span><i></i><span data-i18n="meta_proj">Projet indépendant</span></span>
+          <span><i></i><span>ARM64EC</span></span>
+          <span><i></i><span data-i18n="meta_min">Android 12+ · API 31</span></span>
+        </div>
+      </div>
+
+      <div class="phone-stage" id="phoneStage" data-hero-anim aria-label="Aperçu interactif 3D de l’interface Direct’EC sur smartphone">
+        <div class="phone-halo" aria-hidden="true"></div>
+        <div class="phone-floor" aria-hidden="true"></div>
+        <div class="phone-rig resting" id="phoneRig">
+          <div class="p-layer p-back" aria-hidden="true"></div>
+          <div class="p-layer p-rail r1" aria-hidden="true"></div>
+          <div class="p-layer p-rail r2" aria-hidden="true"></div>
+          <div class="p-layer p-rail r3" aria-hidden="true"></div>
+          <div class="p-layer p-rail r4" aria-hidden="true"></div>
+          <div class="p-layer p-rail r5" aria-hidden="true"></div>
+          <div class="p-layer p-rail r6" aria-hidden="true"></div>
+          <div class="p-btn-pwr" aria-hidden="true"></div>
+          <div class="p-btn-vol1" aria-hidden="true"></div>
+          <div class="p-btn-vol2" aria-hidden="true"></div>
+          <div class="p-layer p-front">
+            <div class="p-screen" id="phoneScreen" data-active-tab="jeux">
+              <canvas class="p-pixels-canvas" id="pixelsWallpaper" aria-hidden="true"></canvas>
+              <div class="p-view p-home-view active" data-screen="jeux">
+                <div class="p-hdr">
+                  <div class="p-hdr-top">
+                    <div class="p-hdr-brand">
+                      <img src="assets/screens/dec-icon.png" alt="Direct’EC" width="25" height="28" decoding="async">
+                      <span>DirectEC</span>
+                    </div>
+                    <span class="p-add-btn">
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+                      Ajouter un jeu
+                    </span>
+                  </div>
+                  <div class="p-seg" aria-hidden="true">
+                    <span class="p-seg-btn active">Vertical</span>
+                    <span class="p-seg-btn">Console</span>
+                  </div>
+                </div>
+                <div class="p-grid">
+                  <span class="p-card"><img fetchpriority="low" src="assets/screens/card-kz.webp" alt="KZ — DirectX 12" width="300" height="450" decoding="async"></span>
+                  <span class="p-card"><img fetchpriority="low" src="assets/screens/card-schedule.webp" alt="Schedule I — DirectX 11" width="300" height="450" decoding="async"></span>
+                  <span class="p-card"><img fetchpriority="low" src="assets/screens/card-minecraft.webp" alt="Minecraft Dungeons II — DirectX 12" width="300" height="450" decoding="async"></span>
+                  <span class="p-card"><img fetchpriority="low" src="assets/screens/card-cyberpunk.webp" alt="Cyberpunk 2077 — DirectX 12" width="300" height="450" decoding="async"></span>
+                  <span class="p-card p-card-peek"><img src="assets/screens/card-rocket.webp" alt="Rocket League" width="300" height="59" decoding="async"></span>
+                </div>
+              </div>
+              <div class="p-view" data-screen="plateformes">
+                <img class="p-view-img" data-src="assets/screens/screen-plateformes.webp" alt="Direct’EC — Plateformes Steam et Epic Games" width="608" height="1126" loading="lazy" decoding="async">
+              </div>
+              <div class="p-view" data-screen="composants">
+                <img class="p-view-img" data-src="assets/screens/screen-composants.webp" alt="Direct’EC — Composants et pilotes graphiques" width="608" height="1126" loading="lazy" decoding="async">
+              </div>
+              <div class="p-view" data-screen="doctor">
+                <img class="p-view-img" data-src="assets/screens/screen-doctor.webp" alt="Direct’EC — Diagnostic Direct’Doctor" width="608" height="1126" loading="lazy" decoding="async">
+              </div>
+              <div class="p-view" data-screen="parametres">
+                <img class="p-view-img" data-src="assets/screens/screen-parametres.webp" alt="Direct’EC — Paramètres" width="608" height="1126" loading="lazy" decoding="async">
+              </div>
+              <div class="p-glare" id="phoneGlare" aria-hidden="true"></div>
+              <div class="p-tab-bar" role="tablist" aria-label="Navigation dans l’aperçu Direct’EC">
+                <button class="p-tab-hit" type="button" role="tab" aria-selected="true" aria-label="Jeux" data-tab="jeux">
+                  <span class="p-tab-pill" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5h11a4.5 4.5 0 0 1 4.4 5.4l-.6 2.6a2.3 2.3 0 0 1-3.9 1.1L15 16H9l-2.4 2.6a2.3 2.3 0 0 1-3.9-1.1l-.6-2.6A4.5 4.5 0 0 1 6.5 9.5Z"/><path d="M7.5 12v3M6 13.5h3"/><circle cx="16.5" cy="13.5" r=".7" fill="currentColor"/></svg></span>
+                  <span>Jeux</span>
+                </button>
+                <button class="p-tab-hit" type="button" role="tab" aria-selected="false" aria-label="Plateformes" data-tab="plateformes">
+                  <span class="p-tab-pill" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 4.8-9 4.8L3 7.8 12 3Z"/><path d="m3 12 9 4.8 9-4.8"/><path d="m3 16.2 9 4.8 9-4.8"/></svg></span>
+                  <span>Plateformes</span>
+                </button>
+                <button class="p-tab-hit" type="button" role="tab" aria-selected="false" aria-label="Composants" data-tab="composants">
+                  <span class="p-tab-pill" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4L12 2.8Z"/><path d="m4 7.4 8 4.6 8-4.6M12 12v9.2"/></svg></span>
+                  <span>Composants</span>
+                </button>
+                <button class="p-tab-hit" type="button" role="tab" aria-selected="false" aria-label="Direct’Doctor" data-tab="doctor">
+                  <span class="p-tab-pill" aria-hidden="true"><img src="assets/screens/doctor-icon.png" alt="" width="13" height="18" decoding="async"></span>
+                  <span>Direct'Doctor</span>
+                </button>
+                <button class="p-tab-hit" type="button" role="tab" aria-selected="false" aria-label="Paramètres" data-tab="parametres">
+                  <span class="p-tab-pill" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7.5h16M4 16.5h16"/><circle cx="15" cy="7.5" r="2.6" fill="#120d0a"/><circle cx="9" cy="16.5" r="2.6" fill="#120d0a"/></svg></span>
+                  <span>Paramètres</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-strip">
+      <div class="strip-item"><span class="strip-index">01</span><span><strong>ARM64EC</strong> <span data-i18n="strip_1">Exécution native</span></span></div>
+      <div class="strip-item"><span class="strip-index">02</span><span><strong>Android 12+</strong> <span data-i18n="strip_2">Recommandé 14+</span></span></div>
+      <div class="strip-item"><span class="strip-index">03</span><span><strong data-i18n="strip_3_t">Sans root</strong> <span data-i18n="strip_3_s">Installation APK</span></span></div>
+      <div class="strip-item"><span class="strip-index">04</span><span><strong>v3.2.2</strong> <span data-i18n="strip_4">Édition Original</span></span></div>
+    </div>
+  </section>
+
+  <section class="section" id="fonctionnement">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <span class="kicker" data-i18n="how_kicker">Comprendre avant d’installer</span>
+        <h2 data-i18n="how_h2">Comment fonctionne Direct’EC ?</h2>
+        <p data-i18n="how_p">Le but est de rendre l’exécution de certains jeux Windows possible sur Android, mais le résultat dépend de chaque appareil et de chaque jeu.</p>
+      </div>
+      <div class="split">
+        <article class="panel" data-reveal>
+          <h3 data-i18n="how_c1_h">Une couche de compatibilité, pas un PC Windows complet</h3>
+          <p data-i18n="how_c1_p">Direct’EC s’appuie sur des composants logiciels qui aident Android à faire fonctionner des applications et jeux conçus pour Windows. Le téléphone reste sous Android : l’application ne le transforme pas en ordinateur Windows.</p>
+          <div class="callout"><b data-i18n="how_note_b">À retenir :</b> <span data-i18n="how_note_t">Direct’EC ne fournit ni Windows, ni les jeux. Il faut disposer légalement des fichiers nécessaires et respecter les conditions d’utilisation des éditeurs.</span></div>
+        </article>
+        <article class="panel" data-reveal>
+          <h3 data-i18n="how_c2_h">Ce qui influence le résultat</h3>
+          <div class="steps">
+            <div class="step"><span class="step-num">01</span><div><b data-i18n="s1_b">Le processeur et le GPU</b><p data-i18n="s1_p">Ils déterminent une grande partie de la capacité de calcul et du rendu graphique.</p></div></div>
+            <div class="step"><span class="step-num">02</span><div><b data-i18n="s2_b">La mémoire disponible</b><p data-i18n="s2_p">Un jeu gourmand peut manquer de mémoire, même si l’application démarre correctement.</p></div></div>
+            <div class="step"><span class="step-num">03</span><div><b data-i18n="s3_b">Les pilotes et composants</b><p data-i18n="s3_p">La compatibilité des pilotes graphiques et des couches logicielles est essentielle.</p></div></div>
+            <div class="step"><span class="step-num">04</span><div><b data-i18n="s4_b">Le jeu lui-même</b><p data-i18n="s4_p">Deux jeux Windows peuvent avoir des résultats très différents sur le même téléphone.</p></div></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="fonctionnalites">
+    <div class="container">
+      <div class="section-head center" data-reveal>
+        <span class="kicker" data-i18n="feat_kicker">Les outils de l’application</span>
+        <h2 data-i18n="feat_h2">Les fonctionnalités Direct’EC</h2>
+        <p data-i18n="feat_p">Chaque outil répond à un besoin précis dans la préparation, le lancement ou le suivi d’une session.</p>
+      </div>
+      <div class="features-grid">
+        <article class="f-card" data-reveal>
+          <div class="f-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+          </div>
+          <h3>Direct’EC Cores</h3>
+          <p data-i18n="f1_p">La famille de composants Nano et Pico accompagne le suivi et les ajustements de la session. Leur effet concret dépend du matériel et du profil utilisé.</p>
+          <span class="f-tag">NANO · PICO</span>
+        </article>
+        <article class="f-card" data-reveal>
+          <div class="f-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          </div>
+          <h3>Direct Shader Delivery</h3>
+          <p data-i18n="f2_p">Une fonction liée à la gestion des shaders et des pipelines graphiques. Elle vise à mieux préparer certains éléments de rendu, sans supprimer toutes les saccades.</p>
+          <span class="f-tag">SHADERS · PIPELINE</span>
+        </article>
+        <article class="f-card" data-reveal>
+          <div class="f-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="M18 7h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2"/><path d="m7 12 2-2 2 2-2 2-2-2Z"/></svg>
+          </div>
+          <h3>Opti’FrameGen</h3>
+          <p data-i18n="f3_p">Une fonction de génération d’images intermédiaires. Le gain visuel et la fluidité peuvent varier selon le GPU, le jeu et les réglages.</p>
+          <span class="f-tag">FRAME GENERATION</span>
+        </article>
+        <article class="f-card" data-reveal>
+          <div class="f-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          </div>
+          <h3>Direct’Doctor</h3>
+          <p data-i18n="f4_p">Un outil de diagnostic qui aide à examiner les journaux de lancement et à comprendre pourquoi un jeu ou un composant rencontre une erreur.</p>
+          <span class="f-tag">LOGS · DIAGNOSTIC</span>
+        </article>
+      </div>
+      <div class="library-banner" data-reveal>
+        <div>
+          <h3 data-i18n="lib_h">Bibliothèque et profils de jeu</h3>
+          <p data-i18n="lib_p">Direct’EC permet de retrouver et organiser les jeux ajoutés, puis d’utiliser des profils et réglages adaptés. Un profil peut aider à trouver un compromis, mais ne rend pas compatible un jeu qui ne l’est pas.</p>
+        </div>
+        <img class="library-logo logo-light" src="assets/directec-logo-light.png" alt="Logo officiel Direct’EC" width="112" height="108" loading="lazy">
+        <img class="library-logo logo-dark" src="assets/directec-logo.png" alt="Logo officiel Direct’EC" width="112" height="108" loading="lazy">
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="compatibilite">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <span class="kicker" data-i18n="comp_kicker">Avant de télécharger</span>
+        <h2 data-i18n="comp_h2">Mon téléphone est-il compatible ?</h2>
+        <p data-i18n="comp_p">Voici les repères généraux à connaître. Ils ne garantissent pas qu’un jeu précis fonctionnera.</p>
+      </div>
+      <div class="table-wrap" data-reveal>
+        <table class="compat-table">
+          <thead>
+            <tr>
+              <th data-i18n="th_item">Élément</th>
+              <th data-i18n="th_ref">Repère</th>
+              <th data-i18n="th_mean">Ce que cela signifie</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td data-i18n="c1_a">Installation minimale</td><td>Android 12 · API 31</td><td data-i18n="c1_c">Version minimale indiquée pour installer l’APK.</td></tr>
+            <tr><td data-i18n="c2_a">Pour jouer</td><td data-i18n="c2_b">Android 14 ou plus recommandé</td><td data-i18n="c2_c">Une version Android récente est préférable pour l’expérience de jeu.</td></tr>
+            <tr><td data-i18n="c3_a">Architecture</td><td>ARM64</td><td data-i18n="c3_c">L’appareil doit utiliser une architecture compatible.</td></tr>
+            <tr><td data-i18n="c4_a">Processeur et GPU</td><td data-i18n="c4_b">À vérifier selon le modèle</td><td data-i18n="c4_c">La puissance et les pilotes graphiques influencent fortement les résultats.</td></tr>
+            <tr><td data-i18n="c5_a">Mémoire vive</td><td data-i18n="c5_b">Plus il y en a, mieux c’est</td><td data-i18n="c5_c">La mémoire nécessaire varie selon le jeu et les applications ouvertes.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="info" data-reveal><b data-i18n="comp_imp_b">Important :</b> <span data-i18n="comp_imp_t">« L’application s’installe » ne veut pas dire « tous les jeux fonctionneront ». Le meilleur indicateur reste un test du jeu concerné sur le modèle exact du téléphone.</span></div>
+    </div>
+  </section>
+
+  <section class="section" id="benchmarks">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <span class="kicker" data-i18n="bm_kicker">Résultats communautaires · Windows sur Android</span>
+        <h2>Benchmarks <span class="text-orange">Windows</span></h2>
+        <p data-i18n="bm_p">Compare les performances déclarées de jeux Windows sur différents téléphones Android. Publie ton rapport localement et partage-le directement en New Issue GitHub.</p>
+      </div>
+      <div class="bench-layout">
+        <div class="panel" data-reveal>
+          <h3 data-i18n="bm_form_h">Ajouter un rapport de benchmark</h3>
+          <p data-i18n="bm_form_p">Renseigne les conditions du test pour que les résultats soient comparables.</p>
+          <form id="benchmarkForm" class="bench-form">
+            <label class="field field-wide"><span data-i18n="f_device">Appareil mobile</span><input id="benchDevice" required maxlength="90" data-i18n-ph="ph_device" placeholder="Ex. : Xiaomi 14"></label>
+            <label class="field"><span data-i18n="f_soc">Processeur / SoC</span><input id="benchSoc" required maxlength="90" data-i18n-ph="ph_soc" placeholder="Ex. : Snapdragon 8 Gen 3"></label>
+            <label class="field"><span data-i18n="f_ram">RAM (Go)</span><input id="benchRam" type="number" min="1" max="64" value="12" required></label>
+            <label class="field field-wide"><span data-i18n="f_game">Jeu Windows testé</span><input id="benchGame" required maxlength="100" data-i18n-ph="ph_game" placeholder="Ex. : GTA V"></label>
+            <label class="field"><span data-i18n="f_ver">Version du jeu</span><input id="benchVersion" maxlength="50" data-i18n-ph="ph_ver" placeholder="Ex. : 1.0.3095"></label>
+            <label class="field"><span data-i18n="f_avg">FPS moyen</span><input id="benchAvg" type="number" min="0" max="1000" step="0.1" value="30" required></label>
+            <label class="field"><span data-i18n="f_min">FPS minimum</span><input id="benchMin" type="number" min="0" max="1000" step="0.1" value="18" required></label>
+            <label class="field"><span data-i18n="f_res">Résolution</span>
+              <select id="benchResolution">
+                <option value="800 × 600">800 × 600</option>
+                <option value="960 × 540">960 × 540</option>
+                <option value="1280 × 720" selected>1280 × 720</option>
+                <option value="1600 × 900">1600 × 900</option>
+                <option value="1920 × 1080">1920 × 1080</option>
+                <option value="other" data-i18n="opt_other">Autre / inconnue</option>
+              </select>
+            </label>
+            <label class="field"><span data-i18n="f_qual">Réglages graphiques</span>
+              <select id="benchQuality">
+                <option value="very_low" data-i18n="q_vlow">Très bas</option>
+                <option value="low" selected data-i18n="q_low">Bas</option>
+                <option value="medium" data-i18n="q_med">Moyen</option>
+                <option value="high" data-i18n="q_high">Élevé</option>
+                <option value="ultra" data-i18n="q_ultra">Ultra</option>
+                <option value="custom" data-i18n="q_custom">Personnalisé</option>
+              </select>
+            </label>
+            <label class="field field-wide"><span data-i18n="f_stab">Stabilité du jeu</span>
+              <select id="benchStability">
+                <option value="stable" data-i18n="st_ok">Stable</option>
+                <option value="playable" data-i18n="st_play">Jouable avec quelques saccades</option>
+                <option value="unstable" data-i18n="st_bad">Instable</option>
+                <option value="no_boot" data-i18n="st_no">Ne démarre pas</option>
+              </select>
+            </label>
+            <label class="field field-wide"><span data-i18n="f_notes">Notes du test (facultatif)</span><input id="benchNotes" maxlength="400" data-i18n-ph="ph_notes" placeholder="Température, pilote GPU, version Android…"></label>
+            <div class="field-wide bench-actions">
+              <button class="btn btn-primary" type="submit" data-i18n="bm_submit">＋ Publier le rapport sur cet appareil</button>
+            </div>
+          </form>
+          <div id="benchmarkFeedback" class="bench-feedback" hidden aria-live="polite"></div>
+        </div>
+
+        <div class="panel" data-reveal>
+          <div class="bench-stats">
+            <div class="stat-box"><strong id="benchCount">0</strong><span data-i18n="stat_reports">Rapports</span></div>
+            <div class="stat-box"><strong id="benchDevices">0</strong><span data-i18n="stat_devices">Appareils</span></div>
+            <div class="stat-box"><strong id="benchGames">0</strong><span data-i18n="stat_games">Jeux Windows</span></div>
+          </div>
+          <div class="bench-toolbar">
+            <input id="benchmarkSearch" class="search-input" type="search" data-i18n-ph="ph_bsearch" placeholder="Rechercher un appareil, un jeu, un SoC…">
+            <button id="benchmarkExport" class="btn" type="button" data-i18n="bm_export">Exporter JSON</button>
+          </div>
+          <div class="table-wrap bench-table-wrap">
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th data-i18n="bth_dev">Appareil / SoC</th>
+                  <th data-i18n="bth_game">Jeu</th>
+                  <th>FPS</th>
+                  <th data-i18n="bth_set">Réglages</th>
+                  <th data-i18n="bth_res">Résultat</th>
+                </tr>
+              </thead>
+              <tbody id="benchmarkRows"></tbody>
+            </table>
+          </div>
+          <div id="benchmarkCards" class="bench-cards"></div>
+          <p class="bench-note" data-i18n="bm_note">Les rapports sont enregistrés dans le navigateur de cet appareil et préparés en New Issue GitHub pour partage communautaire. N’ajoute que des mesures réellement effectuées.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="batterie">
+    <div class="container">
+      <div class="section-head" data-reveal>
+        <span class="kicker" data-i18n="bat_kicker">Autonomie et température</span>
+        <h2 data-i18n="bat_h2">Et la batterie, est-ce que ça va la vider ?</h2>
+        <p data-i18n="bat_p">La réponse honnête : jouer à un jeu PC sur mobile peut solliciter davantage le téléphone qu’un jeu Android léger.</p>
+      </div>
+      <div class="split">
+        <article class="panel" data-reveal>
+          <h3 data-i18n="bat_c1_h">Pourquoi la consommation peut augmenter</h3>
+          <p data-i18n="bat_c1_p">Le processeur et le GPU peuvent travailler fortement, l’écran reste allumé et certains jeux sollicitent beaucoup la mémoire. La luminosité, le réseau et la durée de la session comptent aussi.</p>
+        </article>
+        <article class="panel" data-reveal>
+          <h3 data-i18n="bat_c2_h">Comment mieux gérer sa session</h3>
+          <div class="steps">
+            <div class="step"><span class="step-num">01</span><div><b data-i18n="b1_b">Commencer avec des réglages modérés</b><p data-i18n="b1_p">Réduire la résolution ou les options graphiques si le jeu est trop exigeant.</p></div></div>
+            <div class="step"><span class="step-num">02</span><div><b data-i18n="b2_b">Éviter la chaleur excessive</b><p data-i18n="b2_p">Retirer une coque épaisse si elle retient la chaleur et faire une pause si le téléphone devient très chaud.</p></div></div>
+            <div class="step"><span class="step-num">03</span><div><b data-i18n="b3_b">Surveiller l’autonomie</b><p data-i18n="b3_p">Tester une session courte pour observer la consommation réelle de son appareil.</p></div></div>
+          </div>
+        </article>
+      </div>
+      <div class="callout" data-reveal><b data-i18n="bat_note_b">Pas de promesse inventée :</b> <span data-i18n="bat_note_t">l’autonomie exacte dépend du téléphone, du jeu, des réglages et de l’état de la batterie. Direct’EC ne peut pas garantir une durée de jeu universelle ni empêcher la chauffe.</span></div>
+    </div>
+  </section>
+
+  <section class="section" id="faq">
+    <div class="container">
+      <div class="section-head center" data-reveal>
+        <span class="kicker" data-i18n="faq_kicker">Questions fréquentes</span>
+        <h2 data-i18n="faq_h2">Les réponses aux questions qu’on se pose</h2>
+        <p data-i18n="faq_p">Direct’EC expliqué simplement, sans promettre des performances impossibles.</p>
+      </div>
+      <div class="faq-pill-wrap" data-reveal>
+        <label class="sr-only" for="faqSearch" data-i18n="faq_lbl">Trouver une réponse</label>
+        <div class="faq-pill">
+          <input id="faqSearch" type="search" autocomplete="off" data-i18n-ph="ph_faq" placeholder="Rechercher : root, chauffe, jeu…">
+          <span class="faq-pill-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </span>
+        </div>
+      </div>
+      <div class="faq-grid" id="faqList" data-reveal>
+        <details><summary><span data-i18n="fq1">Est-ce que Direct’EC fonctionne sur tous les téléphones ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa1">Non. Il faut un appareil Android compatible ARM64, avec une version Android adaptée. Même si l’application s’installe, les performances et la compatibilité des jeux varient selon le matériel et les pilotes.</p></details>
+        <details><summary><span data-i18n="fq2">Est-ce que j’ai besoin de root ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa2">Non, Direct’EC est présenté comme une application utilisable sans root.</p></details>
+        <details><summary><span data-i18n="fq3">Est-ce que tous les jeux Windows fonctionnent ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa3">Non. Certains jeux peuvent fonctionner, d’autres être lents, présenter des bugs ou ne pas démarrer. La compatibilité doit être vérifiée jeu par jeu.</p></details>
+        <details><summary><span data-i18n="fq4">Est-ce que Direct’EC fournit les jeux ou Windows ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa4">Non. L’APK ne contient ni Windows ni jeux. Vous devez fournir vos propres fichiers et respecter les licences et conditions des éditeurs.</p></details>
+        <details><summary><span data-i18n="fq5">Mon téléphone va-t-il chauffer ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa5">C’est possible, surtout avec un jeu exigeant ou une longue session. La chauffe dépend du modèle, de la température ambiante, des réglages et de la charge de travail.</p></details>
+        <details><summary><span data-i18n="fq6">Est-ce que la batterie va se vider rapidement ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa6">La consommation peut être importante, mais elle varie beaucoup d’un téléphone et d’un jeu à l’autre. Faites un essai court pour mesurer votre autonomie réelle.</p></details>
+        <details><summary><span data-i18n="fq7">Opti’FrameGen garantit-il plus de FPS ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa7">Non. La génération d’images peut améliorer la sensation de fluidité dans certains cas, mais le résultat dépend du jeu et du matériel. Elle ne remplace pas une puissance GPU suffisante.</p></details>
+        <details><summary><span data-i18n="fq8">Que faire si un jeu ne démarre pas ?</span><span class="faq-plus" aria-hidden="true">+</span></summary><p data-i18n="fa8">Vérifiez les composants et le profil utilisés, puis consultez les journaux avec Direct’Doctor. Un échec peut venir du jeu, des pilotes ou d’une incompatibilité.</p></details>
+      </div>
+      <p class="faq-empty" id="faqEmpty" role="status" data-i18n="faq_empty">Aucun résultat. Essaie un autre mot-clé.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="cta-box" data-reveal>
+        <span class="kicker">Direct’EC 3.2.2</span>
+        <h2 data-i18n="cta_h2">Envie de découvrir le projet ?</h2>
+        <p data-i18n="cta_p">Consultez les versions, les notes de publication, les sources et les informations techniques sur le dépôt officiel.</p>
+        <div class="cta-actions">
+          <a class="btn btn-primary btn-lg" href="https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/DirectEC-3.2.2-Original.apk" data-i18n="hero_dl">↓ Télécharger Direct’EC 3.2.2</a>
+          <a class="btn btn-lg" href="https://github.com/DirectEC-KCDQ/DirectEC/releases/latest" target="_blank" rel="noopener" data-i18n="cta_rel">Voir la version 3.2.2 ↗</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container foot-inner">
+    <div class="foot-brand">
+      <img src="assets/favicon.png" alt="Direct’EC" width="22" height="22" loading="lazy">
+      <span data-i18n="foot_copy">© 2026 Direct’EC — Site de présentation indépendant.</span>
+    </div>
+    <div class="foot-links">
+      <span><span data-i18n="foot_credit">Contributions</span> · <a href="https://github.com/stevenfrr" target="_blank" rel="noopener">stevenfrr</a> · <a href="https://github.com/Waldox972" target="_blank" rel="noopener">Waldox972</a></span>
+      <a href="https://github.com/DirectEC-KCDQ/DirectEC" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/DirectEC-KCDQ/DirectEC/releases" target="_blank" rel="noopener" data-i18n="foot_rel">Versions</a>
+      <a href="https://github.com/DirectEC-KCDQ/DirectEC/issues" target="_blank" rel="noopener">Issues</a>
+      <a href="https://github.com/DirectEC-KCDQ/DirectEC/blob/main/README.md" target="_blank" rel="noopener" data-i18n="foot_doc">Documentation</a>
+    </div>
+  </div>
+</footer>
+
+<button class="backtop" id="backtop" type="button" aria-label="Retour en haut">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+</button>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const initialHeight = window.innerHeight;
+  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const GITHUB_NEW_ISSUE_URL = 'https://github.com/DirectEC-KCDQ/DirectEC/issues/new';
+  const STORAGE_KEY = 'directec-windows-mobile-benchmarks-v2';
+
+  const i18n = {
+    fr: {
+      doc_title: 'Direct’EC — Jeux PC Windows sur Android sans root',
+      doc_desc: 'Jouez à vos jeux Windows sur Android ARM64 sans root avec Direct’EC 3.2.2. Vérifiez la compatibilité de votre téléphone et téléchargez l’APK sur GitHub.',
+      nav_how: 'Fonctionnement', nav_features: 'Fonctionnalités', nav_compat: 'Compatibilité', nav_bench: 'Benchmarks', nav_battery: 'Batterie', nav_faq: 'FAQ', nav_dl: 'Télécharger ↗',
+      lang_aria: 'Choisir la langue', theme_to_light: 'Activer le mode jour', theme_to_dark: 'Activer le mode nuit',
+      hero_badge: 'Android · ARM64EC · Sans root', hero_h1_a: 'Vos jeux PC.', hero_h1_b: 'Sur Android.',
+      hero_lead: 'Direct’EC est une application Android conçue pour faciliter l’exécution de jeux Windows sur un appareil mobile compatible. Elle réunit des composants de compatibilité, des outils de réglage et un espace pour organiser vos jeux.',
+      hero_dl: '↓ Télécharger Direct’EC 3.2.2', hero_repo: 'Découvrir le projet ↗',
+      meta_proj: 'Projet indépendant', meta_min: 'Android 12+ · API 31',
+      phone_kicker: 'BIBLIOTHÈQUE / SESSION', phone_title: 'Mes jeux', phone_sub: 'Couche ARM64EC · Profil actif', phone_plat: 'PLATEFORME', phone_android: 'ANDROID 12+', phone_var: 'Variable', phone_logs: 'Journaux',
+      strip_1: 'Exécution native', strip_2: 'Recommandé 14+', strip_3_t: 'Sans root', strip_3_s: 'Installation APK', strip_4: 'Édition Original',
+      how_kicker: 'Comprendre avant d’installer', how_h2: 'Comment fonctionne Direct’EC ?', how_p: 'Le but est de rendre l’exécution de certains jeux Windows possible sur Android, mais le résultat dépend de chaque appareil et de chaque jeu.',
+      how_c1_h: 'Une couche de compatibilité, pas un PC Windows complet', how_c1_p: 'Direct’EC s’appuie sur des composants logiciels qui aident Android à faire fonctionner des applications et jeux conçus pour Windows. Le téléphone reste sous Android : l’application ne le transforme pas en ordinateur Windows.',
+      how_note_b: 'À retenir :', how_note_t: 'Direct’EC ne fournit ni Windows, ni les jeux. Il faut disposer légalement des fichiers nécessaires et respecter les conditions d’utilisation des éditeurs.',
+      how_c2_h: 'Ce qui influence le résultat',
+      s1_b: 'Le processeur et le GPU', s1_p: 'Ils déterminent une grande partie de la capacité de calcul et du rendu graphique.',
+      s2_b: 'La mémoire disponible', s2_p: 'Un jeu gourmand peut manquer de mémoire, même si l’application démarre correctement.',
+      s3_b: 'Les pilotes et composants', s3_p: 'La compatibilité des pilotes graphiques et des couches logicielles est essentielle.',
+      s4_b: 'Le jeu lui-même', s4_p: 'Deux jeux Windows peuvent avoir des résultats très différents sur le même téléphone.',
+      feat_kicker: 'Les outils de l’application', feat_h2: 'Les fonctionnalités Direct’EC', feat_p: 'Chaque outil répond à un besoin précis dans la préparation, le lancement ou le suivi d’une session.',
+      f1_p: 'La famille de composants Nano et Pico accompagne le suivi et les ajustements de la session. Leur effet concret dépend du matériel et du profil utilisé.',
+      f2_p: 'Une fonction liée à la gestion des shaders et des pipelines graphiques. Elle vise à mieux préparer certains éléments de rendu, sans supprimer toutes les saccades.',
+      f3_p: 'Une fonction de génération d’images intermédiaires. Le gain visuel et la fluidité peuvent varier selon le GPU, le jeu et les réglages.',
+      f4_p: 'Un outil de diagnostic qui aide à examiner les journaux de lancement et à comprendre pourquoi un jeu ou un composant rencontre une erreur.',
+      lib_h: 'Bibliothèque et profils de jeu', lib_p: 'Direct’EC permet de retrouver et organiser les jeux ajoutés, puis d’utiliser des profils et réglages adaptés. Un profil peut aider à trouver un compromis, mais ne rend pas compatible un jeu qui ne l’est pas.',
+      comp_kicker: 'Avant de télécharger', comp_h2: 'Mon téléphone est-il compatible ?', comp_p: 'Voici les repères généraux à connaître. Ils ne garantissent pas qu’un jeu précis fonctionnera.',
+      th_item: 'Élément', th_ref: 'Repère', th_mean: 'Ce que cela signifie',
+      c1_a: 'Installation minimale', c1_c: 'Version minimale indiquée pour installer l’APK.',
+      c2_a: 'Pour jouer', c2_b: 'Android 14 ou plus recommandé', c2_c: 'Une version Android récente est préférable pour l’expérience de jeu.',
+      c3_a: 'Architecture', c3_c: 'L’appareil doit utiliser une architecture compatible.',
+      c4_a: 'Processeur et GPU', c4_b: 'À vérifier selon le modèle', c4_c: 'La puissance et les pilotes graphiques influencent fortement les résultats.',
+      c5_a: 'Mémoire vive', c5_b: 'Plus il y en a, mieux c’est', c5_c: 'La mémoire nécessaire varie selon le jeu et les applications ouvertes.',
+      comp_imp_b: 'Important :', comp_imp_t: '« L’application s’installe » ne veut pas dire « tous les jeux fonctionneront ». Le meilleur indicateur reste un test du jeu concerné sur le modèle exact du téléphone.',
+      bm_kicker: 'Résultats communautaires · Windows sur Android', bm_p: 'Compare les performances déclarées de jeux Windows sur différents téléphones Android. Publie ton rapport localement et partage-le directement en New Issue GitHub.',
+      bm_form_h: 'Ajouter un rapport de benchmark', bm_form_p: 'Renseigne les conditions du test pour que les résultats soient comparables.',
+      f_device: 'Appareil mobile', f_soc: 'Processeur / SoC', f_ram: 'RAM (Go)', f_game: 'Jeu Windows testé', f_ver: 'Version du jeu', f_avg: 'FPS moyen', f_min: 'FPS minimum', f_res: 'Résolution', f_qual: 'Réglages graphiques', f_stab: 'Stabilité du jeu', f_notes: 'Notes du test (facultatif)',
+      ph_device: 'Ex. : Xiaomi 14', ph_soc: 'Ex. : Snapdragon 8 Gen 3', ph_game: 'Ex. : GTA V', ph_ver: 'Ex. : 1.0.3095', ph_notes: 'Température, pilote GPU, version Android…', ph_bsearch: 'Rechercher un appareil, un jeu, un SoC…', ph_faq: 'Rechercher : root, chauffe, jeu…',
+      opt_other: 'Autre / inconnue', q_vlow: 'Très bas', q_low: 'Bas', q_med: 'Moyen', q_high: 'Élevé', q_ultra: 'Ultra', q_custom: 'Personnalisé',
+      st_ok: 'Stable', st_play: 'Jouable avec quelques saccades', st_bad: 'Instable', st_no: 'Ne démarre pas',
+      bm_submit: '＋ Publier le rapport sur cet appareil',
+      stat_reports: 'Rapports', stat_devices: 'Appareils', stat_games: 'Jeux Windows', bm_export: 'Exporter JSON',
+      bth_dev: 'Appareil / SoC', bth_game: 'Jeu', bth_set: 'Réglages', bth_res: 'Résultat',
+      bm_empty: 'Aucun rapport pour le moment.', bm_no_match: 'Aucun rapport correspondant.', bm_note: 'Les rapports sont enregistrés dans le navigateur de cet appareil et préparés en New Issue GitHub pour partage communautaire. N’ajoute que des mesures réellement effectuées.',
+      bm_err_fps: 'Vérifie les FPS : le minimum doit être inférieur ou égal à la moyenne.', bm_err_store: 'Le stockage local est indisponible sur ce navigateur.',
+      bm_ok: 'Rapport enregistré sur cet appareil. La New Issue GitHub préremplie est prête :', bm_open_issue: 'Ouvrir la New Issue préremplie sur GitHub ↗', bm_ram_unit: 'Go', bm_no_ver: 'Version non précisée', bm_avg_lbl: 'FPS moyen', bm_min_lbl: 'min',
+      bat_kicker: 'Autonomie et température', bat_h2: 'Et la batterie, est-ce que ça va la vider ?', bat_p: 'La réponse honnête : jouer à un jeu PC sur mobile peut solliciter davantage le téléphone qu’un jeu Android léger.',
+      bat_c1_h: 'Pourquoi la consommation peut augmenter', bat_c1_p: 'Le processeur et le GPU peuvent travailler fortement, l’écran reste allumé et certains jeux sollicitent beaucoup la mémoire. La luminosité, le réseau et la durée de la session comptent aussi.',
+      bat_c2_h: 'Comment mieux gérer sa session',
+      b1_b: 'Commencer avec des réglages modérés', b1_p: 'Réduire la résolution ou les options graphiques si le jeu est trop exigeant.',
+      b2_b: 'Éviter la chaleur excessive', b2_p: 'Retirer une coque épaisse si elle retient la chaleur et faire une pause si le téléphone devient très chaud.',
+      b3_b: 'Surveiller l’autonomie', b3_p: 'Tester une session courte pour observer la consommation réelle de son appareil.',
+      bat_note_b: 'Pas de promesse inventée :', bat_note_t: 'l’autonomie exacte dépend du téléphone, du jeu, des réglages et de l’état de la batterie. Direct’EC ne peut pas garantir une durée de jeu universelle ni empêcher la chauffe.',
+      faq_kicker: 'Questions fréquentes', faq_h2: 'Les réponses aux questions qu’on se pose', faq_p: 'Direct’EC expliqué simplement, sans promettre des performances impossibles.', faq_lbl: 'Trouver une réponse', faq_empty: 'Aucun résultat. Essaie un autre mot-clé.',
+      fq1: 'Est-ce que Direct’EC fonctionne sur tous les téléphones ?', fa1: 'Non. Il faut un appareil Android compatible ARM64, avec une version Android adaptée. Même si l’application s’installe, les performances et la compatibilité des jeux varient selon le matériel et les pilotes.',
+      fq2: 'Est-ce que j’ai besoin de root ?', fa2: 'Non, Direct’EC est présenté comme une application utilisable sans root.',
+      fq3: 'Est-ce que tous les jeux Windows fonctionnent ?', fa3: 'Non. Certains jeux peuvent fonctionner, d’autres être lents, présenter des bugs ou ne pas démarrer. La compatibilité doit être vérifiée jeu par jeu.',
+      fq4: 'Est-ce que Direct’EC fournit les jeux ou Windows ?', fa4: 'Non. L’APK ne contient ni Windows ni jeux. Vous devez fournir vos propres fichiers et respecter les licences et conditions des éditeurs.',
+      fq5: 'Mon téléphone va-t-il chauffer ?', fa5: 'C’est possible, surtout avec un jeu exigeant ou une longue session. La chauffe dépend du modèle, de la température ambiante, des réglages et de la charge de travail.',
+      fq6: 'Est-ce que la batterie va se vider rapidement ?', fa6: 'La consommation peut être importante, mais elle varie beaucoup d’un téléphone et d’un jeu à l’autre. Faites un essai court pour mesurer votre autonomie réelle.',
+      fq7: 'Opti’FrameGen garantit-il plus de FPS ?', fa7: 'Non. La génération d’images peut améliorer la sensation de fluidité dans certains cas, mais le résultat dépend du jeu et du matériel. Elle ne remplace pas une puissance GPU suffisante.',
+      fq8: 'Que faire si un jeu ne démarre pas ?', fa8: 'Vérifiez les composants et le profil utilisés, puis consultez les journaux avec Direct’Doctor. Un échec peut venir du jeu, des pilotes ou d’une incompatibilité.',
+      cta_h2: 'Envie de découvrir le projet ?', cta_p: 'Consultez les versions, les notes de publication, les sources et les informations techniques sur le dépôt officiel.', cta_rel: 'Voir la version 3.2.2 ↗',
+      foot_credit: 'Contributions', foot_copy: '© 2026 Direct’EC — Site de présentation indépendant.', foot_rel: 'Versions', foot_doc: 'Documentation'
+    },
+    es: {
+      doc_title: 'Direct’EC — Juegos de PC Windows en Android sin root',
+      doc_desc: 'Ejecuta juegos de Windows en Android ARM64 sin root con Direct’EC 3.2.2. Comprueba la compatibilidad de tu móvil y descarga el APK desde GitHub.',
+      nav_how: 'Funcionamiento', nav_features: 'Funciones', nav_compat: 'Compatibilidad', nav_bench: 'Benchmarks', nav_battery: 'Batería', nav_faq: 'FAQ', nav_dl: 'Descargar ↗',
+      lang_aria: 'Elegir idioma', theme_to_light: 'Activar modo día', theme_to_dark: 'Activar modo noche',
+      hero_badge: 'Android · ARM64EC · Sin root', hero_h1_a: 'Tus juegos de PC.', hero_h1_b: 'En Android.',
+      hero_lead: 'Direct’EC es una aplicación Android diseñada para facilitar la ejecución de juegos de Windows en un dispositivo móvil compatible. Reúne componentes de compatibilidad, ajustes y un espacio para organizar tus juegos.',
+      hero_dl: '↓ Descargar Direct’EC 3.2.2', hero_repo: 'Ver el proyecto ↗',
+      meta_proj: 'Proyecto independiente', meta_min: 'Android 12+ · API 31',
+      phone_kicker: 'BIBLIOTECA / SESIÓN', phone_title: 'Mis juegos', phone_sub: 'Capa ARM64EC · Perfil activo', phone_plat: 'PLATAFORMA', phone_android: 'ANDROID 12+', phone_var: 'Variable', phone_logs: 'Registros',
+      strip_1: 'Ejecución nativa', strip_2: 'Recomendado 14+', strip_3_t: 'Sin root', strip_3_s: 'Instalación APK', strip_4: 'Edición Original',
+      how_kicker: 'Infórmate antes de instalar', how_h2: '¿Cómo funciona Direct’EC?', how_p: 'El objetivo es hacer posible la ejecución de algunos juegos de Windows en Android, pero el resultado depende de cada dispositivo y de cada juego.',
+      how_c1_h: 'Una capa de compatibilidad, no un PC Windows completo', how_c1_p: 'Direct’EC usa componentes de software que ayudan a Android a ejecutar aplicaciones y juegos de Windows. El teléfono sigue siendo Android: no se convierte en un PC Windows.',
+      how_note_b: 'A recordar:', how_note_t: 'Direct’EC no incluye Windows ni juegos. Debes poseer legalmente los archivos necesarios y respetar las condiciones de los editores.',
+      how_c2_h: 'Qué influye en el resultado',
+      s1_b: 'Procesador y GPU', s1_p: 'Determinan gran parte de la capacidad de cálculo y del renderizado gráfico.',
+      s2_b: 'Memoria disponible', s2_p: 'Un juego exigente puede quedarse sin memoria aunque la aplicación se inicie correctamente.',
+      s3_b: 'Controladores y componentes', s3_p: 'La compatibilidad de los controladores gráficos y las capas de software es esencial.',
+      s4_b: 'El propio juego', s4_p: 'Dos juegos de Windows pueden ofrecer resultados muy distintos en el mismo teléfono.',
+      feat_kicker: 'Herramientas de la aplicación', feat_h2: 'Funciones de Direct’EC', feat_p: 'Cada herramienta cubre una necesidad concreta al preparar, iniciar o supervisar una sesión.',
+      f1_p: 'La familia de componentes Nano y Pico acompaña el seguimiento y ajuste de la sesión. Su efecto real depende del hardware y el perfil usado.',
+      f2_p: 'Función orientada a la gestión de shaders y pipelines gráficos. Ayuda a preparar elementos de renderizado sin eliminar todos los tirones.',
+      f3_p: 'Función de generación de fotogramas intermedios. La fluidez y mejora visual varían según la GPU, el juego y los ajustes.',
+      f4_p: 'Herramienta de diagnóstico que ayuda a revisar registros de inicio y entender por qué falla un juego o un componente.',
+      lib_h: 'Biblioteca y perfiles de juego', lib_p: 'Direct’EC permite organizar los juegos añadidos y aplicar perfiles adecuados. Un perfil ayuda a encontrar equilibrio, pero no hace compatible un juego que no lo es.',
+      comp_kicker: 'Antes de descargar', comp_h2: '¿Es compatible mi teléfono?', comp_p: 'Estas son las referencias generales. No garantizan que un juego concreto vaya a funcionar.',
+      th_item: 'Elemento', th_ref: 'Referencia', th_mean: 'Qué significa',
+      c1_a: 'Instalación mínima', c1_c: 'Versión mínima indicada para instalar el APK.',
+      c2_a: 'Para jugar', c2_b: 'Android 14 o superior recomendado', c2_c: 'Una versión reciente de Android es preferible para jugar.',
+      c3_a: 'Arquitectura', c3_c: 'El dispositivo debe usar arquitectura compatible.',
+      c4_a: 'Procesador y GPU', c4_b: 'Comprobar según el modelo', c4_c: 'La potencia y los controladores gráficos influyen mucho en el resultado.',
+      c5_a: 'Memoria RAM', c5_b: 'Cuanta más, mejor', c5_c: 'La memoria necesaria varía según el juego y las apps abiertas.',
+      comp_imp_b: 'Importante:', comp_imp_t: '«La aplicación se instala» no significa «todos los juegos funcionarán». El mejor indicador es probar el juego en el modelo exacto.',
+      bm_kicker: 'Resultados comunitarios · Windows en Android', bm_p: 'Compara el rendimiento reportado de juegos de Windows en móviles Android. Guarda tu informe y compártelo como New Issue en GitHub.',
+      bm_form_h: 'Añadir informe de benchmark', bm_form_p: 'Indica las condiciones de la prueba para poder comparar resultados.',
+      f_device: 'Dispositivo móvil', f_soc: 'Procesador / SoC', f_ram: 'RAM (GB)', f_game: 'Juego de Windows', f_ver: 'Versión del juego', f_avg: 'FPS medio', f_min: 'FPS mínimo', f_res: 'Resolución', f_qual: 'Ajustes gráficos', f_stab: 'Estabilidad', f_notes: 'Notas de la prueba (opcional)',
+      ph_device: 'Ej.: Xiaomi 14', ph_soc: 'Ej.: Snapdragon 8 Gen 3', ph_game: 'Ej.: GTA V', ph_ver: 'Ej.: 1.0.3095', ph_notes: 'Temperatura, driver GPU, versión Android…', ph_bsearch: 'Buscar dispositivo, juego, SoC…', ph_faq: 'Buscar: root, calor, juego…',
+      opt_other: 'Otra / desconocida', q_vlow: 'Muy bajo', q_low: 'Bajo', q_med: 'Medio', q_high: 'Alto', q_ultra: 'Ultra', q_custom: 'Personalizado',
+      st_ok: 'Estable', st_play: 'Jugable con algunos tirones', st_bad: 'Inestable', st_no: 'No inicia',
+      bm_submit: '＋ Publicar informe en este dispositivo',
+      stat_reports: 'Informes', stat_devices: 'Dispositivos', stat_games: 'Juegos Windows', bm_export: 'Exportar JSON',
+      bth_dev: 'Dispositivo / SoC', bth_game: 'Juego', bth_set: 'Ajustes', bth_res: 'Resultado',
+      bm_empty: 'Aún no hay informes.', bm_no_match: 'Ningún informe coincide.', bm_note: 'Los informes se guardan en el navegador de este dispositivo y se preparan como New Issue en GitHub. Añade solo mediciones reales.',
+      bm_err_fps: 'Revisa los FPS: el mínimo debe ser menor o igual a la media.', bm_err_store: 'El almacenamiento local no está disponible en este navegador.',
+      bm_ok: 'Informe guardado en este dispositivo. La New Issue en GitHub está lista:', bm_open_issue: 'Abrir New Issue prerrellenada en GitHub ↗', bm_ram_unit: 'GB', bm_no_ver: 'Versión no indicada', bm_avg_lbl: 'FPS medio', bm_min_lbl: 'mín',
+      bat_kicker: 'Autonomía y temperatura', bat_h2: '¿Y la batería, se gastará rápido?', bat_p: 'La respuesta sincera: ejecutar un juego de PC en el móvil exige más al dispositivo que un juego Android ligero.',
+      bat_c1_h: 'Por qué puede subir el consumo', bat_c1_p: 'La CPU y la GPU trabajan con mayor carga, la pantalla permanece encendida y muchos juegos usan bastante memoria. El brillo, la red y la duración también influyen.',
+      bat_c2_h: 'Cómo gestionar mejor la sesión',
+      b1_b: 'Empieza con ajustes moderados', b1_p: 'Baja la resolución o gráficos si el juego es muy exigente.',
+      b2_b: 'Evita el calor excesivo', b2_p: 'Retira una funda gruesa si retiene calor y haz una pausa si se calienta demasiado.',
+      b3_b: 'Controla la autonomía', b3_p: 'Haz una sesión corta para observar el consumo real.',
+      bat_note_b: 'Sin promesas falsas:', bat_note_t: 'la autonomía depende del teléfono, juego, ajustes y estado de la batería. Direct’EC no garantiza una duración universal ni evita el calentamiento.',
+      faq_kicker: 'Preguntas frecuentes', faq_h2: 'Respuestas a las dudas habituales', faq_p: 'Direct’EC explicado con claridad, sin prometer rendimientos imposibles.', faq_lbl: 'Buscar respuesta', faq_empty: 'No hay resultados. Prueba otra palabra clave.',
+      fq1: '¿Funciona Direct’EC en todos los teléfonos?', fa1: 'No. Se requiere un Android ARM64 compatible con versión adecuada. Aun instalándose, el rendimiento varía según el hardware y controladores.',
+      fq2: '¿Necesito acceso root?', fa2: 'No, Direct’EC está diseñado para usarse sin root.',
+      fq3: '¿Funcionan todos los juegos de Windows?', fa3: 'No. Algunos funcionan, otros van lentos, tienen fallos o no arrancan. La compatibilidad debe comprobarse juego por juego.',
+      fq4: '¿Direct’EC incluye juegos o Windows?', fa4: 'No. El APK no incluye Windows ni juegos. Debes aportar tus propios archivos respetando las licencias.',
+      fq5: '¿Se calentará mi teléfono?', fa5: 'Es posible en juegos exigentes o sesiones largas. Depende del modelo, temperatura ambiente y ajustes.',
+      fq6: '¿Se descargará la batería rápido?', fa6: 'El consumo puede ser elevado según el dispositivo y el juego. Haz una prueba corta para medirlo.',
+      fq7: '¿Opti’FrameGen garantiza más FPS?', fa7: 'No. Puede mejorar la sensación de fluidez en ciertos casos, pero no sustituye una GPU suficiente.',
+      fq8: '¿Qué hago si un juego no inicia?', fa8: 'Revisa los componentes y el perfil, y consulta los registros con Direct’Doctor.',
+      cta_h2: '¿Quieres descubrir el proyecto?', cta_p: 'Consulta versiones, notas de lanzamiento, código fuente y documentación técnica en el repositorio oficial.', cta_rel: 'Ver la versión 3.2.2 ↗',
+      foot_credit: 'Contribuciones', foot_copy: '© 2026 Direct’EC — Sitio de presentación independiente.', foot_rel: 'Versiones', foot_doc: 'Documentación'
+    },
+    pt: {
+      doc_title: 'Direct’EC — Jogos de PC Windows no Android sem root',
+      doc_desc: 'Joga títulos Windows no Android ARM64 sem root com o Direct’EC 3.2.2. Verifica a compatibilidade do teu telemóvel e transfere o APK do GitHub.',
+      nav_how: 'Funcionamento', nav_features: 'Funcionalidades', nav_compat: 'Compatibilidade', nav_bench: 'Benchmarks', nav_battery: 'Bateria', nav_faq: 'FAQ', nav_dl: 'Transferir ↗',
+      lang_aria: 'Escolher idioma', theme_to_light: 'Ativar modo claro', theme_to_dark: 'Ativar modo escuro',
+      hero_badge: 'Android · ARM64EC · Sem root', hero_h1_a: 'Os teus jogos PC.', hero_h1_b: 'No Android.',
+      hero_lead: 'O Direct’EC é uma aplicação Android criada para facilitar a execução de jogos Windows num dispositivo móvel compatível. Reúne componentes de compatibilidade, ajustes e um espaço para organizar os teus jogos.',
+      hero_dl: '↓ Transferir Direct’EC 3.2.2', hero_repo: 'Ver o projeto ↗',
+      meta_proj: 'Projeto independente', meta_min: 'Android 12+ · API 31',
+      phone_kicker: 'BIBLIOTECA / SESSÃO', phone_title: 'Os meus jogos', phone_sub: 'Camada ARM64EC · Perfil ativo', phone_plat: 'PLATAFORMA', phone_android: 'ANDROID 12+', phone_var: 'Variável', phone_logs: 'Registos',
+      strip_1: 'Execução nativa', strip_2: 'Recomendado 14+', strip_3_t: 'Sem root', strip_3_s: 'Instalação APK', strip_4: 'Edição Original',
+      how_kicker: 'Perceber antes de instalar', how_h2: 'Como funciona o Direct’EC?', how_p: 'O objetivo é permitir executar alguns jogos Windows no Android, mas o resultado depende de cada dispositivo e jogo.',
+      how_c1_h: 'Uma camada de compatibilidade, não um PC Windows completo', how_c1_p: 'O Direct’EC usa componentes de software que ajudam o Android a correr aplicações e jogos Windows. O telemóvel continua a usar Android.',
+      how_note_b: 'A lembrar:', how_note_t: 'O Direct’EC não fornece Windows nem jogos. Tens de possuir legalmente os ficheiros necessários.',
+      how_c2_h: 'O que influencia o resultado',
+      s1_b: 'Processador e GPU', s1_p: 'Determinam grande parte da capacidade de cálculo e renderização gráfica.',
+      s2_b: 'Memória disponível', s2_p: 'Um jogo exigente pode ficar sem memória mesmo que a app inicie.',
+      s3_b: 'Controladores e componentes', s3_p: 'A compatibilidade dos controladores gráficos e camadas de software é essencial.',
+      s4_b: 'O próprio jogo', s4_p: 'Dois jogos Windows podem ter resultados muito diferentes no mesmo telemóvel.',
+      feat_kicker: 'Ferramentas da aplicação', feat_h2: 'Funcionalidades Direct’EC', feat_p: 'Cada ferramenta responde a uma necessidade específica ao preparar, iniciar ou acompanhar uma sessão.',
+      f1_p: 'Os componentes Nano e Pico apoiam a monitorização e os ajustes da sessão. O efeito depende do hardware e perfil.',
+      f2_p: 'Funcionalidade ligada à gestão de shaders e pipelines gráficos, ajudando a preparar renderização sem eliminar todos os soluços.',
+      f3_p: 'Geração de fotogramas intermédios. A fluidez varia conforme a GPU, o jogo e os ajustes.',
+      f4_p: 'Ferramenta de diagnóstico para analisar registos de arranque e perceber erros de jogos ou componentes.',
+      lib_h: 'Biblioteca e perfis de jogo', lib_p: 'Permite organizar jogos adicionados e aplicar perfis adequados, sem tornar compatível um jogo que não o é.',
+      comp_kicker: 'Antes de transferir', comp_h2: 'O meu telemóvel é compatível?', comp_p: 'Referências gerais a ter em conta. Não garantem que um jogo específico funcione.',
+      th_item: 'Elemento', th_ref: 'Referência', th_mean: 'O que significa',
+      c1_a: 'Instalação mínima', c1_c: 'Versão mínima indicada para instalar o APK.',
+      c2_a: 'Para jogar', c2_b: 'Android 14 ou superior recomendado', c2_c: 'Uma versão recente do Android é preferível para jogar.',
+      c3_a: 'Arquitetura', c3_c: 'O aparelho deve usar arquitetura compatível.',
+      c4_a: 'Processador e GPU', c4_b: 'Verificar conforme o modelo', c4_c: 'A potência e controladores gráficos influenciam fortemente os resultados.',
+      c5_a: 'Memória RAM', c5_b: 'Quanto mais, melhor', c5_c: 'A memória necessária varia conforme o jogo e apps abertas.',
+      comp_imp_b: 'Importante:', comp_imp_t: '«A app instala» não significa «todos os jogos funcionam». Testa sempre o jogo no modelo exato.',
+      bm_kicker: 'Resultados comunitários · Windows no Android', bm_p: 'Compara o desempenho de jogos Windows em telemóveis Android. Guarda o relatório e partilha-o como New Issue no GitHub.',
+      bm_form_h: 'Adicionar relatório de benchmark', bm_form_p: 'Indica as condições do teste para comparar resultados.',
+      f_device: 'Telemóvel', f_soc: 'Processador / SoC', f_ram: 'RAM (GB)', f_game: 'Jogo Windows', f_ver: 'Versão do jogo', f_avg: 'FPS médio', f_min: 'FPS mínimo', f_res: 'Resolução', f_qual: 'Gráficos', f_stab: 'Estabilidade', f_notes: 'Notas do teste (opcional)',
+      ph_device: 'Ex.: Xiaomi 14', ph_soc: 'Ex.: Snapdragon 8 Gen 3', ph_game: 'Ex.: GTA V', ph_ver: 'Ex.: 1.0.3095', ph_notes: 'Temperatura, driver GPU, versão Android…', ph_bsearch: 'Pesquisar aparelho, jogo, SoC…', ph_faq: 'Pesquisar: root, calor, jogo…',
+      opt_other: 'Outra / desconhecida', q_vlow: 'Muito baixo', q_low: 'Baixo', q_med: 'Médio', q_high: 'Alto', q_ultra: 'Ultra', q_custom: 'Personalizado',
+      st_ok: 'Estável', st_play: 'Jogável com alguns soluços', st_bad: 'Instável', st_no: 'Não inicia',
+      bm_submit: '＋ Publicar relatório neste aparelho',
+      stat_reports: 'Relatórios', stat_devices: 'Aparelhos', stat_games: 'Jogos Windows', bm_export: 'Exportar JSON',
+      bth_dev: 'Aparelho / SoC', bth_game: 'Jogo', bth_set: 'Ajustes', bth_res: 'Resultado',
+      bm_empty: 'Ainda não existem relatórios.', bm_no_match: 'Nenhum relatório encontrado.', bm_note: 'Os relatórios ficam guardados neste navegador e prontos como New Issue no GitHub. Adiciona apenas medições reais.',
+      bm_err_fps: 'Verifica os FPS: o mínimo deve ser inferior ou igual à média.', bm_err_store: 'O armazenamento local não está disponível.',
+      bm_ok: 'Relatório guardado neste aparelho. A New Issue do GitHub está pronta:', bm_open_issue: 'Abrir New Issue pré-preenchida no GitHub ↗', bm_ram_unit: 'GB', bm_no_ver: 'Versão não indicada', bm_avg_lbl: 'FPS médio', bm_min_lbl: 'mín',
+      bat_kicker: 'Autonomia e temperatura', bat_h2: 'E a bateria, vai acabar depressa?', bat_p: 'Jogar um título de PC no telemóvel exige mais energia do que um jogo Android leve.',
+      bat_c1_h: 'Porque o consumo pode aumentar', bat_c1_p: 'CPU e GPU trabalham mais, o ecrã fica ligado e a memória é exigida. Brilho, rede e duração também contam.',
+      bat_c2_h: 'Como gerir melhor a sessão',
+      b1_b: 'Começar com ajustes moderados', b1_p: 'Reduzir resolução ou gráficos se o jogo exigir demasiado.',
+      b2_b: 'Evitar calor excessivo', b2_p: 'Retirar capas grossas e fazer pausas se aquecer muito.',
+      b3_b: 'Monitorizar a autonomia', b3_p: 'Testar uma sessão curta para medir o consumo real.',
+      bat_note_b: 'Sem promessas inventadas:', bat_note_t: 'a autonomia depende do aparelho, jogo, ajustes e estado da bateria.',
+      faq_kicker: 'Perguntas frequentes', faq_h2: 'Respostas às perguntas mais comuns', faq_p: 'Direct’EC explicado de forma simples e realista.', faq_lbl: 'Encontrar resposta', faq_empty: 'Sem resultados. Tenta outra palavra-chave.',
+      fq1: 'O Direct’EC funciona em todos os telemóveis?', fa1: 'Não. Requer um Android ARM64 compatível. O desempenho varia conforme o hardware e controladores.',
+      fq2: 'Preciso de root?', fa2: 'Não, o Direct’EC é utilizável sem root.',
+      fq3: 'Todos os jogos Windows funcionam?', fa3: 'Não. A compatibilidade deve ser testada jogo a jogo.',
+      fq4: 'O Direct’EC inclui jogos ou Windows?', fa4: 'Não. Tens de fornecer os teus próprios ficheiros legais.',
+      fq5: 'O telemóvel vai aquecer?', fa5: 'Pode aquecer em jogos exigentes ou sessões longas.',
+      fq6: 'A bateria vai descarregar depressa?', fa6: 'O consumo pode ser elevado dependendo do aparelho e jogo.',
+      fq7: 'O Opti’FrameGen garante mais FPS?', fa7: 'Não. Pode melhorar a fluidez visual, mas não substitui potência GPU.',
+      fq8: 'O que fazer se um jogo não iniciar?', fa8: 'Verifica componentes e perfil, e consulta os registos no Direct’Doctor.',
+      cta_h2: 'Queres descobrir o projeto?', cta_p: 'Consulta versões, notas de lançamento, código-fonte e documentação oficial.', cta_rel: 'Ver a versão 3.2.2 ↗',
+      foot_credit: 'Contribuições', foot_copy: '© 2026 Direct’EC — Site de apresentação independente.', foot_rel: 'Versões', foot_doc: 'Documentação'
+    },
+    ru: {
+      doc_title: 'Direct’EC — Игры для Windows на Android без root',
+      doc_desc: 'Запускайте игры Windows на Android ARM64 без root с Direct’EC 3.2.2. Проверьте совместимость смартфона и скачайте APK с GitHub.',
+      nav_how: 'Как это работает', nav_features: 'Возможности', nav_compat: 'Совместимость', nav_bench: 'Бенчмарки', nav_battery: 'Батарея', nav_faq: 'FAQ', nav_dl: 'Скачать ↗',
+      lang_aria: 'Выбрать язык', theme_to_light: 'Включить светлую тему', theme_to_dark: 'Включить тёмную тему',
+      hero_badge: 'Android · ARM64EC · Без root', hero_h1_a: 'Ваши игры ПК.', hero_h1_b: 'На Android.',
+      hero_lead: 'Direct’EC — приложение для Android, помогающее запускать игры Windows на совместимом смартфоне. Оно объединяет компоненты совместимости, инструменты настройки и библиотеку игр.',
+      hero_dl: '↓ Скачать Direct’EC 3.2.2', hero_repo: 'Открыть проект ↗',
+      meta_proj: 'Независимый проект', meta_min: 'Android 12+ · API 31',
+      phone_kicker: 'БИБЛИОТЕКА / СЕССИЯ', phone_title: 'Мои игры', phone_sub: 'Слой ARM64EC · Активный профиль', phone_plat: 'ПЛАТФОРМА', phone_android: 'ANDROID 12+', phone_var: 'Зависит', phone_logs: 'Логи',
+      strip_1: 'Нативное исполнение', strip_2: 'Реком. 14+', strip_3_t: 'Без root', strip_3_s: 'Установка APK', strip_4: 'Издание Original',
+      how_kicker: 'Перед установкой', how_h2: 'Как работает Direct’EC?', how_p: 'Цель — сделать запуск некоторых игр Windows возможным на Android, но результат зависит от устройства и игры.',
+      how_c1_h: 'Слой совместимости, а не полноценный ПК Windows', how_c1_p: 'Direct’EC использует компоненты, помогающие Android запускать приложения и игры Windows. Устройство остаётся на Android.',
+      how_note_b: 'Важно:', how_note_t: 'Direct’EC не содержит Windows и игр. Используйте собственные легальные файлы.',
+      how_c2_h: 'Что влияет на результат',
+      s1_b: 'Процессор и GPU', s1_p: 'Определяют основную вычислительную и графическую производительность.',
+      s2_b: 'Свободная память', s2_p: 'Требовательной игре может не хватить ОЗУ даже после запуска.',
+      s3_b: 'Драйверы и компоненты', s3_p: 'Критически важна совместимость графических драйверов и слоёв.',
+      s4_b: 'Сама игра', s4_p: 'Две игры Windows могут работать совершенно по-разному на одном телефоне.',
+      feat_kicker: 'Инструменты приложения', feat_h2: 'Возможности Direct’EC', feat_p: 'Каждый модуль решает конкретную задачу при подготовке, запуске и диагностике сессии.',
+      f1_p: 'Компоненты Nano и Pico помогают отслеживать и настраивать сессию. Эффект зависит от железа и профиля.',
+      f2_p: 'Управление шейдерами и графическими конвейерами. Помогает подготовить рендер, но не убирает все статтеры.',
+      f3_p: 'Генерация промежуточных кадров. Итоговая плавность зависит от GPU, игры и настроек.',
+      f4_p: 'Инструмент диагностики для анализа логов запуска и поиска причин ошибок.',
+      lib_h: 'Библиотека и профили игр', lib_p: 'Позволяет организовать добавленные игры и применять профили настроек, но не делает несовместимую игру рабочей.',
+      comp_kicker: 'Перед загрузкой', comp_h2: 'Совместим ли мой телефон?', comp_p: 'Общие ориентиры. Они не гарантируют работу конкретной игры.',
+      th_item: 'Параметр', th_ref: 'Ориентир', th_mean: 'Что это значит',
+      c1_a: 'Минимум для установки', c1_c: 'Минимальная версия Android для установки APK.',
+      c2_a: 'Для игр', c2_b: 'Рекомендуется Android 14 или новее', c2_c: 'Свежая версия Android предпочтительнее для игр.',
+      c3_a: 'Архитектура', c3_c: 'Устройство должно поддерживать ARM64.',
+      c4_a: 'Процессор и GPU', c4_b: 'Проверять по модели', c4_c: 'Мощность и драйверы сильно влияют на FPS.',
+      c5_a: 'Оперативная память', c5_b: 'Чем больше, тем лучше', c5_c: 'Требования зависят от игры и фоновых приложений.',
+      comp_imp_b: 'Важно:', comp_imp_t: '«APK устанавливается» не значит «все игры запустятся». Лучший показатель — тест конкретной игры на вашей модели.',
+      bm_kicker: 'Результаты сообщества · Windows на Android', bm_p: 'Сравнивайте производительность игр Windows на смартфонах Android. Сохраняйте отчёт и отправляйте его как New Issue на GitHub.',
+      bm_form_h: 'Добавить отчёт бенчмарка', bm_form_p: 'Укажите условия теста для корректного сравнения.',
+      f_device: 'Смартфон', f_soc: 'Процессор / SoC', f_ram: 'ОЗУ (ГБ)', f_game: 'Игра Windows', f_ver: 'Версия игры', f_avg: 'Средний FPS', f_min: 'Мин. FPS', f_res: 'Разрешение', f_qual: 'Графика', f_stab: 'Стабильность', f_notes: 'Заметки (необязательно)',
+      ph_device: 'Напр.: Xiaomi 14', ph_soc: 'Напр.: Snapdragon 8 Gen 3', ph_game: 'Напр.: GTA V', ph_ver: 'Напр.: 1.0.3095', ph_notes: 'Температура, драйвер GPU, Android…', ph_bsearch: 'Поиск устройства, игры, SoC…', ph_faq: 'Поиск: root, нагрев, игра…',
+      opt_other: 'Другое / неизвестно', q_vlow: 'Очень низкие', q_low: 'Низкие', q_med: 'Средние', q_high: 'Высокие', q_ultra: 'Ультра', q_custom: 'Свои',
+      st_ok: 'Стабильно', st_play: 'Играбельно с редкими статтерами', st_bad: 'Нестабильно', st_no: 'Не запускается',
+      bm_submit: '＋ Опубликовать отчёт на устройстве',
+      stat_reports: 'Отчёты', stat_devices: 'Устройства', stat_games: 'Игры Windows', bm_export: 'Экспорт JSON',
+      bth_dev: 'Устройство / SoC', bth_game: 'Игра', bth_set: 'Настройки', bth_res: 'Итог',
+      bm_empty: 'Отчётов пока нет.', bm_no_match: 'Совпадений не найдено.', bm_note: 'Отчёты сохраняются в браузере этого устройства и готовятся для New Issue на GitHub. Добавляйте только реальные замеры.',
+      bm_err_fps: 'Проверьте FPS: минимум не должен превышать среднее.', bm_err_store: 'Локальное хранилище недоступно.',
+      bm_ok: 'Отчёт сохранён локально. Предзаполненная New Issue на GitHub готова:', bm_open_issue: 'Открыть New Issue на GitHub ↗', bm_ram_unit: 'ГБ', bm_no_ver: 'Версия не указана', bm_avg_lbl: 'сред. FPS', bm_min_lbl: 'мин',
+      bat_kicker: 'Автономность и нагрев', bat_h2: 'Быстро ли садится батарея?', bat_p: 'Честный ответ: игры для ПК нагружают смартфон сильнее обычных мобильных игр.',
+      bat_c1_h: 'Почему растёт расход', bat_c1_p: 'CPU и GPU работают под высокой нагрузкой, экран включён, используется много памяти.',
+      bat_c2_h: 'Как беречь заряд',
+      b1_b: 'Начинайте с умеренных настроек', b1_p: 'Снизьте разрешение или графику для тяжёлых игр.',
+      b2_b: 'Избегайте перегрева', b2_p: 'Снимайте толстый чехол и делайте паузы при сильном нагреве.',
+      b3_b: 'Следите за расходом', b3_p: 'Проведите короткую сессию для оценки реальной автономности.',
+      bat_note_b: 'Без лишних обещаний:', bat_note_t: 'время работы зависит от модели, игры, настроек и состояния аккумулятора.',
+      faq_kicker: 'Частые вопросы', faq_h2: 'Ответы на популярные вопросы', faq_p: 'О Direct’EC просто и без нереалистичных обещаний.', faq_lbl: 'Найти ответ', faq_empty: 'Ничего не найдено. Попробуйте другой запрос.',
+      fq1: 'Работает ли Direct’EC на всех телефонах?', fa1: 'Нет. Нужен совместимый смартфон ARM64 с подходящей версией Android.',
+      fq2: 'Нужны ли root-права?', fa2: 'Нет, Direct’EC работает без root.',
+      fq3: 'Все ли игры Windows работают?', fa3: 'Нет. Совместимость проверяется для каждой игры отдельно.',
+      fq4: 'Включает ли Direct’EC игры или Windows?', fa4: 'Нет. Вы должны использовать собственные файлы.',
+      fq5: 'Будет ли телефон греться?', fa5: 'Да, это возможно в тяжёлых играх и долгих сессиях.',
+      fq6: 'Батарея сядет быстро?', fa6: 'Расход может быть высоким в зависимости от игры и устройства.',
+      fq7: 'Гарантирует ли Opti’FrameGen рост FPS?', fa7: 'Нет. Он может улучшить ощущение плавности, но не заменяет мощность GPU.',
+      fq8: 'Что делать, если игра не запускается?', fa8: 'Проверьте компоненты, профиль и изучите логи в Direct’Doctor.',
+      cta_h2: 'Хотите изучить проект?', cta_p: 'Версии, примечания к релизам, исходный код и документация доступны в официальном репозитории.', cta_rel: 'Посмотреть версию 3.2.2 ↗',
+      foot_credit: 'Вклад в проект', foot_copy: '© 2026 Direct’EC — Независимый сайт-презентация.', foot_rel: 'Версии', foot_doc: 'Документация'
+    },
+    zh: {
+      doc_title: 'Direct’EC — 在 Android 上免 root 运行 Windows PC 游戏 (ARM64EC)',
+      doc_desc: 'Direct’EC 3.2.2 是面向 Android ARM64 的免 root 兼容层，支持 Direct’EC Cores、Opti’FrameGen、Direct Shader Delivery、Direct’Doctor 与社区基准测试。',
+      nav_how: '工作原理', nav_features: '功能', nav_compat: '兼容性', nav_bench: '基准测试', nav_battery: '电池', nav_faq: 'FAQ', nav_dl: '下载 ↗',
+      lang_aria: '选择语言', theme_to_light: '切换到浅色模式', theme_to_dark: '切换到深色模式',
+      hero_badge: 'Android · ARM64EC · 无需 root', hero_h1_a: '你的 PC 游戏。', hero_h1_b: '就在 Android。',
+      hero_lead: 'Direct’EC 是一款 Android 应用，用于在兼容的移动设备上运行 Windows 游戏。它集成了兼容组件、调优工具以及游戏库管理空间。',
+      hero_dl: '↓ 下载 Direct’EC 3.2.2', hero_repo: '浏览项目 ↗',
+      meta_proj: '独立项目', meta_min: 'Android 12+ · API 31',
+      phone_kicker: '游戏库 / 会话', phone_title: '我的游戏', phone_sub: 'ARM64EC 兼容层 · 当前配置', phone_plat: '平台', phone_android: 'ANDROID 12+', phone_var: '依设备', phone_logs: '日志',
+      strip_1: '原生执行', strip_2: '推荐 14+', strip_3_t: '无需 root', strip_3_s: 'APK 安装', strip_4: 'Original 版本',
+      how_kicker: '安装前了解', how_h2: 'Direct’EC 如何工作？', how_p: '它旨在让部分 Windows 游戏能够在 Android 上运行，但实际效果取决于设备与游戏本身。',
+      how_c1_h: '这是兼容层，而非完整的 Windows 电脑', how_c1_p: 'Direct’EC 借助软件组件帮助 Android 运行为 Windows 设计的应用与游戏，手机系统本身仍是 Android。',
+      how_note_b: '请注意：', how_note_t: 'Direct’EC 不提供 Windows 或任何游戏，请合法准备所需文件并遵守发行商条款。',
+      how_c2_h: '影响体验的因素',
+      s1_b: '处理器与 GPU', s1_p: '决定大部分计算能力与图形渲染表现。',
+      s2_b: '可用内存', s2_p: '大型游戏即使启动，也可能因内存不足而退出。',
+      s3_b: '驱动与组件', s3_p: '图形驱动与兼容层的匹配程度非常关键。',
+      s4_b: '游戏本身', s4_p: '同一台手机运行不同 Windows 游戏的结果可能截然不同。',
+      feat_kicker: '应用工具', feat_h2: 'Direct’EC 核心功能', feat_p: '每个模块都对应会话准备、启动或排查中的具体需求。',
+      f1_p: 'Nano 与 Pico 组件家族协助进行会话监测与调优，实际效果取决于硬件和配置。',
+      f2_p: '用于管理着色器与图形管线，有助于预先准备渲染元素，但无法完全消除所有卡顿。',
+      f3_p: '中间帧生成功能，画质与流畅度因 GPU、游戏和设置而异。',
+      f4_p: '诊断工具，可检查启动日志，帮助定位游戏或组件报错原因。',
+      lib_h: '游戏库与配置方案', lib_p: '可整理已添加的游戏并应用对应配置，但配置无法让不兼容的游戏变成兼容。',
+      comp_kicker: '下载前检查', comp_h2: '我的手机兼容吗？', comp_p: '以下为通用参考标准，不保证某个具体游戏一定可运行。',
+      th_item: '项目', th_ref: '参考标准', th_mean: '含义',
+      c1_a: '最低安装要求', c1_c: '安装 APK 所需的最低 Android 版本。',
+      c2_a: '游戏推荐', c2_b: '建议 Android 14 或更高', c2_c: '较新的 Android 版本通常更适合游戏体验。',
+      c3_a: '架构', c3_c: '设备必须采用 ARM64 架构。',
+      c4_a: '处理器与 GPU', c4_b: '按具体机型核实', c4_c: '性能与图形驱动对表现影响极大。',
+      c5_a: '运行内存', c5_b: '越大越好', c5_c: '需求取决于游戏和后台应用。',
+      comp_imp_b: '提示：', comp_imp_t: '“能够安装应用”不等于“所有游戏都能运行”。最可靠的依据是在目标机型上实测。',
+      bm_kicker: '社区数据 · Android 上的 Windows 游戏', bm_p: '对比不同 Android 手机运行 Windows 游戏的实测表现，支持本地保存并直接生成 GitHub New Issue。',
+      bm_form_h: '添加基准测试报告', bm_form_p: '填写测试条件以便与其他玩家的数据对比。',
+      f_device: '手机型号', f_soc: '处理器 / SoC', f_ram: '内存 (GB)', f_game: '测试的 Windows 游戏', f_ver: '游戏版本', f_avg: '平均 FPS', f_min: '最低 FPS', f_res: '分辨率', f_qual: '画质设置', f_stab: '稳定性', f_notes: '测试备注（可选）',
+      ph_device: '例如：Xiaomi 14', ph_soc: '例如：Snapdragon 8 Gen 3', ph_game: '例如：GTA V', ph_ver: '例如：1.0.3095', ph_notes: '温度、GPU 驱动、Android 版本…', ph_bsearch: '搜索设备、游戏或 SoC…', ph_faq: '搜索：root、发热、游戏…',
+      opt_other: '其他 / 未知', q_vlow: '极低', q_low: '低', q_med: '中', q_high: '高', q_ultra: '超高', q_custom: '自定义',
+      st_ok: '稳定', st_play: '可玩（偶有卡顿）', st_bad: '不稳定', st_no: '无法启动',
+      bm_submit: '＋ 在此设备上发布报告',
+      stat_reports: '报告数', stat_devices: '设备数', stat_games: 'Windows 游戏', bm_export: '导出 JSON',
+      bth_dev: '设备 / SoC', bth_game: '游戏', bth_set: '设置', bth_res: '结果',
+      bm_empty: '暂无报告。', bm_no_match: '没有匹配的报告。', bm_note: '报告会保存在当前浏览器本地，并可生成 GitHub New Issue 与社区分享。请仅提交真实测试数据。',
+      bm_err_fps: '请检查 FPS：最低帧率必须小于或等于平均帧率。', bm_err_store: '当前浏览器无法使用本地存储。',
+      bm_ok: '报告已保存在本设备。GitHub 预填 New Issue 已就绪：', bm_open_issue: '在 GitHub 打开预填 New Issue ↗', bm_ram_unit: 'GB', bm_no_ver: '未注明版本', bm_avg_lbl: '平均 FPS', bm_min_lbl: '最低',
+      bat_kicker: '续航与发热', bat_h2: '耗电会很快吗？', bat_p: '坦率说：在手机上运行 PC 游戏通常比轻量手游更耗电。',
+      bat_c1_h: '耗电增加的原因', bat_c1_p: 'CPU 与 GPU 负载更高，屏幕持续常亮且内存占用较大。',
+      bat_c2_h: '如何更好管理会话',
+      b1_b: '从适中设置开始', b1_p: '如果游戏负载过高，适当降低分辨率或画质。',
+      b2_b: '避免过热', b2_p: '必要时取下厚手机壳，机身过热时适时休息。',
+      b3_b: '关注续航', b3_p: '先进行短时间测试以了解实际耗电情况。',
+      bat_note_b: '不做夸大承诺：', bat_note_t: '续航取决于机型、游戏、设置与电池健康度。',
+      faq_kicker: '常见问题', faq_h2: '常见疑问解答', faq_p: '清晰说明 Direct’EC，不作不切实际的性能承诺。', faq_lbl: '查找答案', faq_empty: '没有找到结果，请尝试其他关键词。',
+      fq1: 'Direct’EC 支持所有手机吗？', fa1: '不支持。需要兼容 ARM64 且系统版本合适的 Android 手机。',
+      fq2: '需要 root 吗？', fa2: '不需要，Direct’EC 可在免 root 环境下使用。',
+      fq3: '所有 Windows 游戏都能运行吗？', fa3: '不能。兼容性需按具体游戏逐一验证。',
+      fq4: 'Direct’EC 内置游戏或 Windows 吗？', fa4: '不包含。请自行准备合法文件。',
+      fq5: '手机会发热吗？', fa5: '运行大型游戏或长时间游玩时可能发热。',
+      fq6: '电量消耗快吗？', fa6: '不同机型与游戏差异很大，建议先短测。',
+      fq7: 'Opti’FrameGen 一定提升 FPS 吗？', fa7: '不一定。它可改善部分场景的流畅观感，但不能替代 GPU 性能。',
+      fq8: '游戏无法启动怎么办？', fa8: '检查组件与配置，并通过 Direct’Doctor 查看日志。',
+      cta_h2: '想进一步了解项目？', cta_p: '前往官方仓库查看版本、更新日志、源码与技术文档。', cta_rel: '查看 3.2.2 版本 ↗',
+      foot_credit: '项目贡献者', foot_copy: '© 2026 Direct’EC — 独立展示网站。', foot_rel: '版本', foot_doc: '文档'
+    }
+  };
+
+  let currentLang = 'fr';
+  const qualityMap = { very_low: 'q_vlow', low: 'q_low', medium: 'q_med', high: 'q_high', ultra: 'q_ultra', custom: 'q_custom' };
+  const stabilityMap = { stable: 'st_ok', playable: 'st_play', unstable: 'st_bad', no_boot: 'st_no' };
+  const qualityReverse = { 'Très bas': 'very_low', 'Bas': 'low', 'Moyen': 'medium', 'Élevé': 'high', 'Ultra': 'ultra', 'Personnalisé': 'custom' };
+  const stabilityReverse = { 'Stable': 'stable', 'Jouable avec quelques saccades': 'playable', 'Instable': 'unstable', 'Ne démarre pas': 'no_boot' };
+
+  let latestVersion = '3.2.2';
+  const t = key => ((i18n[currentLang] && i18n[currentLang][key]) || i18n.fr[key] || key).replaceAll('3.2.2', latestVersion);
+
+  const langWrap = document.getElementById('langWrap');
+  const langTrigger = document.getElementById('langTrigger');
+  const langMenu = document.getElementById('langMenu');
+  const currentLangEl = document.getElementById('currentLang');
+  const currentFlagEl = document.getElementById('currentFlag');
+  const langFlags = { fr: '🇫🇷', es: '🇪🇸', pt: '🇵🇹', ru: '🇷🇺', zh: '🇨🇳' };
+  const themeToggle = document.getElementById('themeToggle');
+  const themeColorMeta = document.getElementById('themeColorMeta');
+  const syncThemeUi = theme => {
+    const isLight = theme === 'light';
+    if (isLight) document.documentElement.setAttribute('data-theme', 'light');
+    else document.documentElement.removeAttribute('data-theme');
+    if (themeToggle) {
+      themeToggle.setAttribute('aria-pressed', String(isLight));
+      themeToggle.setAttribute('aria-label', t(isLight ? 'theme_to_dark' : 'theme_to_light'));
+    }
+    if (themeColorMeta) themeColorMeta.setAttribute('content', isLight ? '#f6f4f1' : '#060607');
+  };
+  if (themeToggle) {
+    themeToggle.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      syncThemeUi(next);
+      try { localStorage.setItem('directec-theme', next); } catch {}
+    });
+  }
+  const topbar = document.getElementById('topbar');
+  const burger = document.getElementById('burger');
+  const drawer = document.getElementById('mobileDrawer');
+  const progressBar = document.getElementById('progressBar');
+  const backtop = document.getElementById('backtop');
+
+  const applyLanguage = code => {
+    if (!Object.prototype.hasOwnProperty.call(i18n, code)) code = 'fr';
+    currentLang = code;
+    document.documentElement.lang = code;
+    document.title = t('doc_title');
+    document.querySelector('meta[property="og:title"]').content = document.title;
+    document.querySelector('meta[property="og:description"]').content = t('doc_desc');
+    const pageUrl = document.querySelector('link[hreflang="' + code + '"]').href;
+    document.querySelector('link[rel="canonical"]').href = pageUrl;
+    document.querySelector('meta[property="og:url"]').content = pageUrl;
+    document.querySelector('meta[property="og:locale"]').content = {fr:'fr_FR',es:'es_ES',pt:'pt_PT',ru:'ru_RU',zh:'zh_CN'}[code];
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) desc.setAttribute('content', t('doc_desc'));
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const val = t(el.dataset.i18n);
+      if (el.lastElementChild?.classList.contains('snow-cap')) {
+        const textNode = [...el.childNodes].find(n => n.nodeType === 3);
+        if (textNode) textNode.nodeValue = val;
+        else el.insertBefore(document.createTextNode(val), el.firstChild);
+      } else if (el.textContent !== val) {
+        el.textContent = val;
+      }
+    });
+    document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+      el.setAttribute('placeholder', t(el.dataset.i18nPh));
+    });
+    document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+      el.setAttribute('aria-label', t(el.dataset.i18nAria));
+    });
+    currentLangEl.textContent = code.toUpperCase();
+    if (currentFlagEl) currentFlagEl.textContent = langFlags[code] || langFlags.fr;
+    syncThemeUi(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+    langMenu.querySelectorAll('[data-lang]').forEach(btn => {
+      btn.setAttribute('aria-checked', String(btn.dataset.lang === code));
+    });
+    langMenu.classList.remove('open');
+    langTrigger.setAttribute('aria-expanded', 'false');
+    renderBenchmarks();
+    try { localStorage.setItem('directec-language', code); } catch {}
+  };
+
+  langTrigger.addEventListener('click', () => {
+    const open = !langMenu.classList.contains('open');
+    langMenu.classList.toggle('open', open);
+    langTrigger.setAttribute('aria-expanded', String(open));
+  });
+  langMenu.querySelectorAll('[data-lang]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      applyLanguage(btn.dataset.lang);
+      const url = new URL(location.href);
+      url.searchParams.set('lang', currentLang);
+      history.replaceState(null, '', url);
+    });
+  });
+  document.addEventListener('click', e => {
+    if (!langWrap.contains(e.target)) {
+      langMenu.classList.remove('open');
+      langTrigger.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  const setDrawer = open => {
+    drawer.classList.toggle('open', open);
+    drawer.setAttribute('aria-hidden', String(!open));
+    burger.setAttribute('aria-expanded', String(open));
+    burger.setAttribute('aria-label', open ? 'Fermer le menu' : 'Ouvrir le menu');
+    if (window._lenis) {
+      if (open) window._lenis.stop();
+      else window._lenis.start();
+    }
+  };
+  burger.addEventListener('click', () => setDrawer(!drawer.classList.contains('open')));
+  drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => setDrawer(false)));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      setDrawer(false);
+      langMenu.classList.remove('open');
+      langTrigger.setAttribute('aria-expanded', 'false');
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 920) setDrawer(false);
+  });
+
+  const phoneStage = document.getElementById('phoneStage');
+  const phoneRig = document.getElementById('phoneRig');
+  const phoneGlare = document.getElementById('phoneGlare');
+  const phoneTabs = [...document.querySelectorAll('.p-tab-hit')];
+  const phoneScreen = document.getElementById('phoneScreen');
+  const phoneScreens = [...document.querySelectorAll('.p-view')];
+  if (phoneTabs.length) {
+    phoneTabs.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        const preview = phoneScreens.find(view => view.dataset.screen === target)?.querySelector('img[data-src]');
+        if (preview) {
+          preview.src = preview.dataset.src;
+          preview.removeAttribute('data-src');
+        }
+        if (phoneScreen) phoneScreen.dataset.activeTab = target;
+        phoneTabs.forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+        phoneScreens.forEach(view => view.classList.toggle('active', view.dataset.screen === target));
+      });
+    });
+  }
+  const pixelsCanvas = document.getElementById('pixelsWallpaper');
+  if (pixelsCanvas) {
+    const pCtx = pixelsCanvas.getContext('2d');
+    let pw = 0;
+    let ph = 0;
+    let pDpr = 1;
+    let pCells = [];
+    let pRaf = 0;
+    let pVisible = !('IntersectionObserver' in window);
+    const roundedPath = (x, y, s, r) => {
+      pCtx.beginPath();
+      pCtx.moveTo(x + r, y);
+      pCtx.lineTo(x + s - r, y);
+      pCtx.quadraticCurveTo(x + s, y, x + s, y + r);
+      pCtx.lineTo(x + s, y + s - r);
+      pCtx.quadraticCurveTo(x + s, y + s, x + s - r, y + s);
+      pCtx.lineTo(x + r, y + s);
+      pCtx.quadraticCurveTo(x, y + s, x, y + s - r);
+      pCtx.lineTo(x, y + r);
+      pCtx.quadraticCurveTo(x, y, x + r, y);
+      pCtx.closePath();
+    };
+    const buildGrid = () => {
+      const rect = pixelsCanvas.getBoundingClientRect();
+      pw = Math.max(120, Math.round(rect.width));
+      ph = Math.max(240, Math.round(rect.height));
+      pDpr = Math.min(2.5, window.devicePixelRatio || 1);
+      pixelsCanvas.width = Math.round(pw * pDpr);
+      pixelsCanvas.height = Math.round(ph * pDpr);
+      pCtx.setTransform(pDpr, 0, 0, pDpr, 0, 0);
+      const pitch = pw * (51 / 1216);
+      const tile = pitch * (32 / 51);
+      const cols = Math.ceil(pw / pitch) + 1;
+      const rows = Math.ceil(ph / pitch) + 1;
+      const startX = pw - cols * pitch + (pitch - tile) * 0.5 + pitch * 0.22;
+      const startY = ph - rows * pitch + (pitch - tile) * 0.5 + pitch * 0.14;
+      pCells = [];
+      for (let ry = 0; ry < rows; ry++) {
+        for (let cx = 0; cx < cols; cx++) {
+          const x = startX + cx * pitch;
+          const y = startY + ry * pitch;
+          const nx = (x + tile * 0.5) / pw;
+          const ny = (y + tile * 0.5) / ph;
+          const diag = (nx * 0.84 + ny * 0.92) - 0.72;
+          const dx = 1.04 - nx;
+          const dy = 1.04 - ny;
+          const dist = Math.hypot(dx * 0.88, dy * 0.74);
+          const corner = Math.max(0, 1 - dist * 0.96);
+          const base = Math.max(0, Math.min(1, diag * 0.65 + corner * 0.95));
+          if (base > 0.04) {
+            const hash = Math.sin(cx * 127.1 + ry * 311.7) * 43758.5453;
+            const seed = hash - Math.floor(hash);
+            pCells.push({ x, y, s: tile, base, seed, wave: cx * 0.48 + ry * 0.42, ripple: Math.hypot(1 - nx, 1 - ny) * 14 });
+          }
+        }
+      }
+    };
+    const renderPixels = now => {
+      const t = now * 0.001;
+      pCtx.fillStyle = '#0a0a0b';
+      pCtx.fillRect(0, 0, pw, ph);
+      const glow = pCtx.createRadialGradient(pw * 1.02, ph * 0.96, 6, pw * 0.9, ph * 0.86, Math.max(pw, ph) * 0.9);
+      glow.addColorStop(0, 'rgba(98, 44, 15, 0.96)');
+      glow.addColorStop(0.32, 'rgba(54, 24, 11, 0.78)');
+      glow.addColorStop(0.68, 'rgba(20, 12, 10, 0.36)');
+      glow.addColorStop(1, 'rgba(10, 10, 11, 0)');
+      pCtx.fillStyle = glow;
+      pCtx.fillRect(0, 0, pw, ph);
+      for (let i = 0; i < pCells.length; i++) {
+        const c = pCells[i];
+        const wave = Math.sin(c.wave - t * 2.1) * 0.5 + 0.5;
+        const ripple = Math.sin(c.ripple - t * 2.8) * 0.5 + 0.5;
+        const sparkle = Math.pow(Math.sin(t * (1.2 + c.seed * 1.6) + c.seed * 6.283) * 0.5 + 0.5, 3);
+        const energy = Math.min(1, c.base * (0.48 + wave * 0.32 + ripple * 0.22) + c.base * c.base * sparkle * 0.38);
+        if (energy < 0.05) continue;
+        const scale = 0.72 + energy * 0.3;
+        const s = c.s * Math.min(1.04, scale);
+        const x = c.x + (c.s - s) * 0.5;
+        const y = c.y + (c.s - s) * 0.5;
+        const r = Math.max(1.1, s * 0.16);
+        const alpha = Math.pow(energy, 1.38) * 0.96;
+        pCtx.globalAlpha = Math.min(1, alpha * 0.45);
+        pCtx.fillStyle = '#060302';
+        roundedPath(x + 0.8, y + 1.1, s, r);
+        pCtx.fill();
+        pCtx.globalAlpha = alpha;
+        const grad = pCtx.createLinearGradient(x, y, x, y + s);
+        const hiR = Math.round(145 + energy * 110);
+        const hiG = Math.round(68 + energy * 92);
+        const hiB = Math.round(18 + energy * 45);
+        const midR = Math.round(115 + energy * 112);
+        const midG = Math.round(52 + energy * 62);
+        const midB = Math.round(14 + energy * 16);
+        const loR = Math.round(58 + energy * 85);
+        const loG = Math.round(25 + energy * 40);
+        const loB = Math.round(10 + energy * 12);
+        grad.addColorStop(0, `rgb(${hiR},${hiG},${hiB})`);
+        grad.addColorStop(0.22, `rgb(${midR},${midG},${midB})`);
+        grad.addColorStop(0.86, `rgb(${Math.round(midR * 0.86)},${Math.round(midG * 0.85)},${Math.round(midB * 0.86)})`);
+        grad.addColorStop(1, `rgb(${loR},${loG},${loB})`);
+        roundedPath(x, y, s, r);
+        pCtx.fillStyle = grad;
+        pCtx.fill();
+        pCtx.strokeStyle = `rgba(255,${Math.round(158 + energy * 42)},${Math.round(68 + energy * 24)},${(0.3 + energy * 0.48).toFixed(2)})`;
+        pCtx.lineWidth = 0.65;
+        pCtx.beginPath();
+        pCtx.moveTo(x + r, y + 0.4);
+        pCtx.lineTo(x + s - r, y + 0.4);
+        pCtx.stroke();
+        pCtx.strokeStyle = `rgba(38,14,4,${(0.28 + energy * 0.25).toFixed(2)})`;
+        pCtx.lineWidth = 0.7;
+        pCtx.beginPath();
+        pCtx.moveTo(x + r, y + s - 0.35);
+        pCtx.lineTo(x + s - r, y + s - 0.35);
+        pCtx.stroke();
+      }
+      pCtx.globalAlpha = 1;
+    };
+    let lastPixels = -Infinity;
+    const tick = now => {
+      if (!pVisible || document.hidden) {
+        pRaf = 0;
+        return;
+      }
+      if (now - lastPixels >= 1000 / 30 - 1 && phoneScreen.dataset.activeTab === 'jeux') {
+        lastPixels = now;
+        renderPixels(now);
+      }
+      pRaf = requestAnimationFrame(tick);
+    };
+    const startPixels = () => {
+      if (prefersReduced || pRaf || !pVisible || document.hidden) return;
+      if (!pCells.length) buildGrid();
+      pRaf = requestAnimationFrame(tick);
+    };
+    if (prefersReduced) {
+      buildGrid();
+      renderPixels(1800);
+    }
+    if (!prefersReduced) {
+      startPixels();
+      window.addEventListener('resize', () => {
+        buildGrid();
+        if (pVisible) renderPixels(performance.now());
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && pRaf) {
+          cancelAnimationFrame(pRaf);
+          pRaf = 0;
+        } else {
+          startPixels();
+        }
+      });
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver(entries => {
+          pVisible = entries[0].isIntersecting && entries[0].intersectionRatio >= 0.05;
+          if (pVisible) startPixels();
+          else if (pRaf) {
+            cancelAnimationFrame(pRaf);
+            pRaf = 0;
+          }
+        }, { threshold: 0.05 });
+        io.observe(pixelsCanvas);
+      }
+    }
+  }
+  if (phoneStage && phoneRig && !prefersReduced) {
+    const restTransform = () => {
+      const mobile = window.innerWidth <= 920;
+      return mobile ? 'rotateY(-12deg) rotateX(6deg) rotateZ(1.5deg)' : 'rotateY(-18deg) rotateX(8deg) rotateZ(2deg)';
+    };
+    const onMove = (clientX, clientY) => {
+      const rect = phoneStage.getBoundingClientRect();
+      const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+      const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height) * 2 - 1));
+      const ry = nx * 24;
+      const rx = -ny * 16;
+      phoneRig.classList.remove('resting');
+      phoneRig.style.transform = `rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) rotateZ(${(nx * 1.6).toFixed(2)}deg)`;
+      const gx = 50 + nx * 35;
+      const gy = 30 + ny * 35;
+      phoneGlare.style.background = `radial-gradient(circle at ${gx.toFixed(1)}% ${gy.toFixed(1)}%, rgba(255,255,255,.22), rgba(255,148,66,.08) 32%, transparent 62%)`;
+    };
+    phoneStage.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse' || e.buttons > 0) onMove(e.clientX, e.clientY);
+    });
+    phoneStage.addEventListener('pointerleave', () => {
+      phoneRig.classList.add('resting');
+      phoneRig.style.transform = restTransform();
+      phoneGlare.style.background = '';
+    });
+  }
+
+  const readReports = () => {
+    try {
+      const val = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      return Array.isArray(val) ? val : [];
+    } catch {
+      return [];
+    }
+  };
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  const formatQuality = raw => {
+    if (qualityMap[raw]) return t(qualityMap[raw]);
+    if (qualityReverse[raw]) return t(qualityMap[qualityReverse[raw]]);
+    return raw || '';
+  };
+  const formatStability = raw => {
+    if (stabilityMap[raw]) return t(stabilityMap[raw]);
+    if (stabilityReverse[raw]) return t(stabilityMap[stabilityReverse[raw]]);
+    return raw || '';
+  };
+
+  const benchmarkRows = document.getElementById('benchmarkRows');
+  const benchmarkCards = document.getElementById('benchmarkCards');
+  const benchmarkSearch = document.getElementById('benchmarkSearch');
+  const benchmarkForm = document.getElementById('benchmarkForm');
+  const benchmarkFeedback = document.getElementById('benchmarkFeedback');
+
+  const renderBenchmarks = () => {
+    const all = readReports();
+    const q = benchmarkSearch.value.trim().toLocaleLowerCase(currentLang);
+    const list = all.filter(r => [r.device, r.soc, r.game, r.version, formatQuality(r.quality), formatStability(r.stability), r.notes].join(' ').toLocaleLowerCase(currentLang).includes(q));
+    document.getElementById('benchCount').textContent = all.length;
+    document.getElementById('benchDevices').textContent = new Set(all.map(r => String(r.device || '').toLowerCase())).size;
+    document.getElementById('benchGames').textContent = new Set(all.map(r => String(r.game || '').toLowerCase())).size;
+    const emptyText = all.length ? t('bm_no_match') : t('bm_empty');
+    if (!list.length) {
+      benchmarkRows.innerHTML = `<tr><td colspan="5" class="bench-empty">${esc(emptyText)}</td></tr>`;
+      benchmarkCards.innerHTML = `<div class="bench-empty">${esc(emptyText)}</div>`;
+      return;
+    }
+    benchmarkRows.innerHTML = list.map(r => {
+      const resLabel = r.resolution === 'other' ? t('opt_other') : r.resolution;
+      return `<tr><td><b>${esc(r.device)}</b><small>${esc(r.soc)} · ${esc(r.ram)} ${esc(t('bm_ram_unit'))}</small></td><td>${esc(r.game)}<small>${esc(r.version || t('bm_no_ver'))}</small></td><td><b>${Number(r.avg).toFixed(1)}</b> / ${Number(r.min).toFixed(1)}</td><td>${esc(resLabel)}<small>${esc(formatQuality(r.quality))}</small></td><td>${esc(formatStability(r.stability))}</td></tr>`;
+    }).join('');
+    benchmarkCards.innerHTML = list.map(r => {
+      const resLabel = r.resolution === 'other' ? t('opt_other') : r.resolution;
+      return `<article class="bench-card"><b>${esc(r.device)} · ${esc(r.soc)}</b><p>${esc(r.game)} — ${esc(r.version || t('bm_no_ver'))}</p><p><strong>${Number(r.avg).toFixed(1)} ${esc(t('bm_avg_lbl'))}</strong> · ${esc(t('bm_min_lbl'))} ${Number(r.min).toFixed(1)} FPS</p><p>${esc(resLabel)} · ${esc(formatQuality(r.quality))} · ${esc(formatStability(r.stability))}</p>${r.notes ? `<p>${esc(r.notes)}</p>` : ''}</article>`;
+    }).join('');
+  };
+
+  const buildIssueUrl = r => {
+    const resLabel = r.resolution === 'other' ? 'Autre / inconnue' : r.resolution;
+    const qLabel = i18n.fr[qualityMap[r.quality]] || r.quality;
+    const sLabel = i18n.fr[stabilityMap[r.stability]] || r.stability;
+    const title = `[Benchmark] ${r.game} — ${r.device} (${Number(r.avg).toFixed(1)} FPS avg)`;
+    const lines = [
+      '**Rapport de benchmark Windows sur Android (Direct’EC)**',
+      '',
+      `- **Appareil mobile :** ${r.device}`,
+      `- **Processeur / SoC :** ${r.soc}`,
+      `- **RAM :** ${r.ram} Go`,
+      `- **Jeu Windows testé :** ${r.game}`,
+      `- **Version du jeu :** ${r.version || 'Non précisée'}`,
+      `- **FPS moyen :** ${Number(r.avg).toFixed(1)}`,
+      `- **FPS minimum :** ${Number(r.min).toFixed(1)}`,
+      `- **Résolution :** ${resLabel}`,
+      `- **Réglages graphiques :** ${qLabel}`,
+      `- **Stabilité :** ${sLabel}`,
+      `- **Notes :** ${r.notes || 'Aucune'}`,
+      `- **Date :** ${r.date}`
+    ];
+    return `${GITHUB_NEW_ISSUE_URL}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(lines.join('\n'))}`;
+  };
+
+  benchmarkForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const avg = Number(document.getElementById('benchAvg').value);
+    const min = Number(document.getElementById('benchMin').value);
+    benchmarkFeedback.classList.remove('error');
+    if (!Number.isFinite(avg) || !Number.isFinite(min) || avg < 0 || min < 0 || min > avg) {
+      benchmarkFeedback.classList.add('error');
+      benchmarkFeedback.textContent = t('bm_err_fps');
+      benchmarkFeedback.hidden = false;
+      return;
+    }
+    const report = {
+      device: document.getElementById('benchDevice').value.trim(),
+      soc: document.getElementById('benchSoc').value.trim(),
+      ram: Number(document.getElementById('benchRam').value),
+      game: document.getElementById('benchGame').value.trim(),
+      version: document.getElementById('benchVersion').value.trim(),
+      avg,
+      min,
+      resolution: document.getElementById('benchResolution').value,
+      quality: document.getElementById('benchQuality').value,
+      stability: document.getElementById('benchStability').value,
+      notes: document.getElementById('benchNotes').value.trim(),
+      date: new Date().toISOString()
+    };
+    const all = readReports();
+    all.unshift(report);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(all.slice(0, 300)));
+    } catch {
+      benchmarkFeedback.classList.add('error');
+      benchmarkFeedback.textContent = t('bm_err_store');
+      benchmarkFeedback.hidden = false;
+      return;
+    }
+    const issueUrl = buildIssueUrl(report);
+    benchmarkFeedback.innerHTML = '';
+    const msg = document.createElement('span');
+    msg.textContent = t('bm_ok');
+    const link = document.createElement('a');
+    link.href = issueUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = t('bm_open_issue');
+    benchmarkFeedback.append(msg, link);
+    benchmarkFeedback.hidden = false;
+    benchmarkForm.reset();
+    document.getElementById('benchRam').value = '12';
+    document.getElementById('benchAvg').value = '30';
+    document.getElementById('benchMin').value = '18';
+    document.getElementById('benchResolution').value = '1280 × 720';
+    document.getElementById('benchQuality').value = 'low';
+    document.getElementById('benchStability').value = 'stable';
+    renderBenchmarks();
+    window.open(issueUrl, '_blank', 'noopener,noreferrer');
+  });
+
+  benchmarkSearch.addEventListener('input', renderBenchmarks);
+  document.getElementById('benchmarkExport').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(readReports(), null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'directec-benchmarks-windows-android.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  const faqSearch = document.getElementById('faqSearch');
+  const faqItems = [...document.querySelectorAll('#faqList details')];
+  const faqEmpty = document.getElementById('faqEmpty');
+  faqSearch.addEventListener('input', () => {
+    const q = faqSearch.value.trim().toLocaleLowerCase(currentLang);
+    let shown = 0;
+    faqItems.forEach(item => {
+      const hit = item.textContent.toLocaleLowerCase(currentLang).includes(q);
+      item.hidden = !hit;
+      if (hit) shown++;
+    });
+    faqEmpty.classList.toggle('show', shown === 0);
+  });
+
+  const onScrollUI = () => {
+    const y = window.scrollY || document.documentElement.scrollTop;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    progressBar.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`;
+    topbar.classList.toggle('scrolled', y > 24);
+    let showBacktop = y > 520;
+    if (showBacktop && window.innerWidth <= 640) {
+      const cs = getComputedStyle(backtop);
+      const bw = parseFloat(cs.width) || 34;
+      const bh = parseFloat(cs.height) || 34;
+      const btRight = window.innerWidth - (parseFloat(cs.right) || 8);
+      const btLeft = btRight - bw;
+      const btBottom = window.innerHeight - (parseFloat(cs.bottom) || 12);
+      const btTop = btBottom - bh;
+      const pad = 6;
+      const targets = document.querySelectorAll('main .btn, main .faq-pill, main summary');
+      for (let i = 0; i < targets.length; i++) {
+        const r = targets[i].getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) continue;
+        if (r.right + pad > btLeft && r.left - pad < btRight && r.bottom + pad > btTop && r.top - pad < btBottom) {
+          showBacktop = false;
+          break;
+        }
+      }
+    }
+    backtop.classList.toggle('visible', showBacktop);
+  };
+  window.addEventListener('scroll', onScrollUI, { passive: true });
+  window.addEventListener('pageshow', onScrollUI);
+
+  const navLinks = [...document.querySelectorAll('#desktopNav a[href^="#"]')];
+  const sections = navLinks.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window) {
+    const navObs = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting) {
+          navLinks.forEach(a => a.removeAttribute('aria-current'));
+          const hit = navLinks.find(a => a.getAttribute('href') === '#' + en.target.id);
+          if (hit) hit.setAttribute('aria-current', 'location');
+        }
+      });
+    }, { rootMargin: '-28% 0px -62% 0px' });
+    sections.forEach(s => navObs.observe(s));
+  }
+
+  backtop.addEventListener('click', () => {
+    if (window._lenis) window._lenis.scrollTo(0);
+    else window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+  });
+
+  document.querySelectorAll('a[href^="#"]').forEach(a => {
+    a.addEventListener('click', e => {
+      const id = a.getAttribute('href');
+      if (id.length < 2) return;
+      const target = document.querySelector(id);
+      if (!target) return;
+      e.preventDefault();
+      if (window._lenis) window._lenis.scrollTo(target, { offset: -72 });
+      else target.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth' });
+    });
+  });
+
+  const urlLang = new URLSearchParams(window.location.search).get('lang');
+  let initialLang = 'fr';
+  try {
+    const saved = localStorage.getItem('directec-language');
+    if (urlLang && i18n[urlLang]) initialLang = urlLang;
+    else if (saved && i18n[saved]) initialLang = saved;
+  } catch {
+    if (urlLang && i18n[urlLang]) initialLang = urlLang;
+  }
+  applyLanguage(initialLang);
+
+  const dlLinks = [...document.querySelectorAll('a[href*="/releases/download/"]')];
+  const relLinks = [...document.querySelectorAll('a[href*="/releases/latest"], a[href*="/releases/tag/"]')];
+  const applyLatestRelease = data => {
+    if (!data || !data.tag_name) return;
+    const rawTag = String(data.tag_name).trim();
+    const version = rawTag.replace(/^v/i, '');
+    if (!version) return;
+    const tag = rawTag.startsWith('v') || rawTag.startsWith('V') ? rawTag : 'v' + version;
+    const assets = Array.isArray(data.assets) ? data.assets : [];
+    const apk = assets.find(a => /-Original\.apk$/i.test(a.name || ''))
+      || assets.find(a => /\.apk$/i.test(a.name || ''));
+    const releaseUrl = data.html_url || 'https://github.com/DirectEC-KCDQ/DirectEC/releases/latest';
+    const downloadUrl = (apk && apk.browser_download_url) || releaseUrl;
+    const versionChanged = latestVersion !== version;
+    latestVersion = version;
+    document.querySelectorAll('.p-chip').forEach(el => { el.textContent = tag; });
+    document.querySelectorAll('.strip-item strong').forEach(el => {
+      if (/^v?\d+\.\d+\.\d+/.test(el.textContent.trim())) el.textContent = tag;
+    });
+    document.querySelectorAll('.cta-box .kicker').forEach(el => { el.textContent = `Direct’EC ${version}`; });
+    dlLinks.forEach(a => { a.href = downloadUrl; });
+    relLinks.forEach(a => { a.href = releaseUrl; });
+    const twDesc = document.querySelector('meta[name="twitter:description"]');
+    if (twDesc && twDesc.content) twDesc.setAttribute('content', twDesc.content.replace(/\d+\.\d+\.\d+/, version));
+    const ld = document.querySelector('script[type="application/ld+json"]');
+    if (ld) {
+      try {
+        const json = JSON.parse(ld.textContent);
+        if (Array.isArray(json['@graph'])) {
+          json['@graph'].forEach(node => {
+            if (node['@type'] === 'WebSite' && typeof node.description === 'string') {
+              node.description = node.description.replace(/\d+\.\d+\.\d+/, version);
+            }
+            if (node['@type'] === 'SoftwareApplication') {
+              node.softwareVersion = version;
+              node.downloadUrl = downloadUrl;
+              node.releaseNotes = releaseUrl;
+            }
+          });
+          ld.textContent = JSON.stringify(json, null, 2);
+        }
+      } catch {}
+    }
+    if (versionChanged) applyLanguage(currentLang);
+  };
+  const refreshRelease = () => fetch('https://api.github.com/repos/DirectEC-KCDQ/DirectEC/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json' },
+    priority: 'low'
+  }).then(r => (r.ok ? r.json() : null)).then(applyLatestRelease).catch(() => {});
+  if (window.requestIdleCallback) requestIdleCallback(refreshRelease, {timeout: 1500});
+  else window.addEventListener('load', refreshRelease, {once:true});
+
+  const bootMotion = () => {
+    if (prefersReduced) return;
+    if (matchMedia('(any-pointer:fine)').matches) {
+      const library = document.createElement('script');
+      library.src = 'https://cdn.jsdelivr.net/npm/lenis@1.3.32/dist/lenis.min.js';
+      library.onload = () => {
+        const lenis = new Lenis({ duration: 1.08, easing: x => Math.min(1, 1.001 - Math.pow(2, -10 * x)), smoothWheel: true, touchMultiplier: 1.4 });
+        window._lenis = lenis;
+        if (burger.getAttribute('aria-expanded') === 'true') lenis.stop();
+        const raf = t => { lenis.raf(t); requestAnimationFrame(raf); };
+        requestAnimationFrame(raf);
+      };
+      document.head.appendChild(library);
+    }
+    if ('IntersectionObserver' in window) {
+      const reveal = new IntersectionObserver(entries => {
+        for (const {target, isIntersecting} of entries) {
+          if (!isIntersecting) continue;
+          reveal.unobserve(target);
+          target.animate([{translate:'0 26px',opacity:0},{translate:'0 0',opacity:1}], {duration:720,easing:'cubic-bezier(.165,.84,.44,1)'});
+        }
+      }, {rootMargin:'0px 0px -'+Math.round(initialHeight * 0.12)+'px 0px'});
+      document.querySelectorAll('[data-reveal]').forEach(el => reveal.observe(el));
+    }
+    if (phoneStage) {
+      const hero = document.getElementById('accueil');
+      const parallax = () => {
+        const rect = hero.getBoundingClientRect();
+        phoneStage.style.transform = 'translateY(' + (-28 * Math.min(1, Math.max(0, -rect.top / rect.height))) + 'px)';
+      };
+      phoneStage.style.transition = 'transform .6s ease-out';
+      window.addEventListener('scroll', parallax, {passive:true});
+      window.addEventListener('pageshow', parallax);
+    }
+  };
+  bootMotion();
+  const isSnowSeason = d => {
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    return (m === 11 && day >= 15) || m === 12 || m === 1 || m === 2 || (m === 3 && day <= 15);
+  };
+  const startSnow = () => {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const defsHost = document.createElementNS(svgNs, 'svg');
+    defsHost.setAttribute('width', '0');
+    defsHost.setAttribute('height', '0');
+    defsHost.setAttribute('aria-hidden', 'true');
+    defsHost.style.cssText = 'position:fixed;width:0;height:0;pointer-events:none;overflow:hidden';
+    defsHost.innerHTML = '<defs><linearGradient id="directecSnowDark" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fffdf9" stop-opacity="0.99"/><stop offset="58%" stop-color="#e7f1ff" stop-opacity="0.95"/><stop offset="100%" stop-color="#adc4e0" stop-opacity="0.86"/></linearGradient><linearGradient id="directecSnowLight" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="1"/><stop offset="55%" stop-color="#e4effc" stop-opacity="0.98"/><stop offset="100%" stop-color="#a2bddb" stop-opacity="0.95"/></linearGradient></defs>';
+    document.body.appendChild(defsHost);
+    const snowCanvas = document.createElement('canvas');
+    snowCanvas.id = 'directec-snow-layer';
+    snowCanvas.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(snowCanvas);
+    const sCtx = snowCanvas.getContext('2d', { alpha: true });
+    if (sCtx) {
+      let sw = 0;
+      let sh = 0;
+      let sDpr = 1;
+      let flakes = [];
+      let bursts = [];
+      let ledges = [];
+      let lastTs = performance.now();
+      let lastScrollY = window.scrollY;
+      let scrollVel = 0;
+      let rafSnow = 0;
+      const snowBootTs = performance.now();
+      const topbarEl = document.getElementById('topbar');
+      const ledgeSpec = [
+        { sel: '.nav-actions .btn-nav', max: 5.8, bins: 20, fixed: true, seed: 0.78, slope: 0.72 },
+        { sel: '.nav-actions .lang-btn', max: 5.4, bins: 16, fixed: true, seed: 0.74, slope: 0.7 },
+        { sel: '.nav-actions .theme-btn', max: 4.8, bins: 14, fixed: true, seed: 0.72, slope: 0.7 },
+        { sel: '.hero-cta .btn', max: 6.4, bins: 26, fixed: false, seed: 0.8, slope: 0.74 },
+        { sel: '.eyebrow', max: 5.0, bins: 22, fixed: false, seed: 0.74, slope: 0.72 },
+        { sel: '.f-card', max: 8.6, bins: 30, fixed: false, seed: 0.76, slope: 0.86 },
+        { sel: '.panel', max: 9.0, bins: 34, fixed: false, seed: 0.74, slope: 0.86 },
+        { sel: '.library-banner', max: 9.4, bins: 40, fixed: false, seed: 0.76, slope: 0.88 },
+        { sel: '.cta-box', max: 10.2, bins: 40, fixed: false, seed: 0.78, slope: 0.86 },
+        { sel: '.faq-pill', max: 6.4, bins: 28, fixed: false, seed: 0.76, slope: 0.74 },
+        { sel: '.stat-box', max: 6.4, bins: 18, fixed: false, seed: 0.74, slope: 0.84 }
+      ];
+      const surfaceY = (lx, w, rL, rR) => {
+        if (lx < rL && rL > 0) {
+          const dx = rL - lx;
+          return rL - Math.sqrt(Math.max(0, rL * rL - dx * dx));
+        }
+        if (lx > w - rR && rR > 0) {
+          const dx = lx - (w - rR);
+          return rR - Math.sqrt(Math.max(0, rR * rR - dx * dx));
+        }
+        return 0;
+      };
+      const sampleBin = (bins, u) => {
+        const maxIdx = bins.length - 1;
+        const pos = Math.max(0, Math.min(maxIdx, u * maxIdx));
+        const i0 = Math.floor(pos);
+        const i1 = Math.min(maxIdx, i0 + 1);
+        const t = pos - i0;
+        const st = t * t * (3 - 2 * t);
+        return bins[i0] + (bins[i1] - bins[i0]) * st;
+      };
+      const syncLedgeLayout = lg => {
+        const w = lg.el.offsetWidth;
+        const h = lg.el.offsetHeight;
+        if (w < 24 || h < 18) {
+          lg.svg.style.display = 'none';
+          lg.w = 0;
+          return;
+        }
+        lg.svg.style.display = 'block';
+        const cs = getComputedStyle(lg.el);
+        const bL = parseFloat(cs.borderLeftWidth) || 0;
+        const bT = parseFloat(cs.borderTopWidth) || 0;
+        const rL = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, w * 0.5, h * 0.5);
+        const rR = Math.min(parseFloat(cs.borderTopRightRadius) || 0, w * 0.5, h * 0.5);
+        const sidePad = Math.ceil(lg.max + 2);
+        const topPad = Math.ceil(lg.max + 6);
+        const botPad = Math.ceil(Math.max(rL, rR) + 6);
+        lg.w = w;
+        lg.h = h;
+        lg.bT = bT;
+        lg.rL = rL;
+        lg.rR = rR;
+        lg.isPill = Math.max(rL, rR) >= h * 0.44;
+        lg.sidePad = sidePad;
+        lg.topPad = topPad;
+        lg.xStart = rL * (1 - lg.slope);
+        lg.xEnd = w - rR * (1 - lg.slope);
+        lg.span = Math.max(0, lg.xEnd - lg.xStart);
+        lg.svg.style.left = `${-(bL + sidePad)}px`;
+        lg.svg.style.top = `${-(bT + topPad)}px`;
+        lg.svg.style.width = `${w + sidePad * 2}px`;
+        lg.svg.style.height = `${topPad + botPad}px`;
+        lg.svg.setAttribute('viewBox', `${-sidePad} 0 ${w + sidePad * 2} ${topPad + botPad}`);
+        lg.dirty = true;
+      };
+      const surfaceNormal = (lx, w, rL, rR, sy) => {
+        if (lx < rL && rL > 0) {
+          return { nx: -(rL - lx) / rL, ny: -(rL - sy) / rL };
+        }
+        if (lx > w - rR && rR > 0) {
+          return { nx: (lx - (w - rR)) / rR, ny: -(rR - sy) / rR };
+        }
+        return { nx: 0, ny: -1 };
+      };
+      const renderCapSvg = lg => {
+        lg.dirty = false;
+        if (lg.w < 24 || lg.span < 10) {
+          lg.fillPath.setAttribute('d', '');
+          lg.lipPath.setAttribute('d', '');
+          return;
+        }
+        let peak = 0;
+        for (let i = 0; i < lg.bins.length; i++) if (lg.bins[i] > peak) peak = lg.bins[i];
+        if (peak < 0.35) {
+          lg.fillPath.setAttribute('d', '');
+          lg.lipPath.setAttribute('d', '');
+          return;
+        }
+        const segs = Math.max(36, Math.min(136, Math.ceil(lg.span / 2.5)));
+        const topParts = [];
+        const botParts = [];
+        const lipParts = [];
+        const inset = Math.max(0, lg.bT * 0.45);
+        const edgeSpan = lg.isPill ? 0.24 : 0.14;
+        const smoothEdge = u => {
+          const e = Math.min(u, 1 - u) / edgeSpan;
+          if (e >= 1) return 1;
+          const t = Math.max(0, e);
+          return t * t * (3 - 2 * t);
+        };
+        const topPts = [];
+        const botPts = [];
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const lx = lg.xStart + u * lg.span;
+          const sy = surfaceY(lx, lg.w, lg.rL, lg.rR);
+          const nrm = surfaceNormal(lx, lg.w, lg.rL, lg.rR, sy);
+          const slopeWeight = 0.28 + 0.72 * Math.pow(Math.max(0, -nrm.ny), 1.3);
+          const taper = smoothEdge(u);
+          const d = sampleBin(lg.bins, u) * taper * slopeWeight;
+          const bx = lx - nrm.nx * inset;
+          const by = lg.topPad + sy - nrm.ny * inset;
+          topPts.push([bx + nrm.nx * d, by + nrm.ny * d]);
+          botPts.push([bx, by]);
+        }
+        let dPath = `M${botPts[0][0].toFixed(2)},${botPts[0][1].toFixed(2)}`;
+        for (let i = 1; i < topPts.length - 1; i++) {
+          const mx = (topPts[i][0] + topPts[i + 1][0]) * 0.5;
+          const my = (topPts[i][1] + topPts[i + 1][1]) * 0.5;
+          dPath += `Q${topPts[i][0].toFixed(2)},${topPts[i][1].toFixed(2)},${mx.toFixed(2)},${my.toFixed(2)}`;
+        }
+        const last = topPts.length - 1;
+        dPath += `L${botPts[last][0].toFixed(2)},${botPts[last][1].toFixed(2)}`;
+        for (let i = last - 1; i >= 0; i--) {
+          dPath += `L${botPts[i][0].toFixed(2)},${botPts[i][1].toFixed(2)}`;
+        }
+        lg.fillPath.setAttribute('d', dPath + 'Z');
+        lg.lipPath.setAttribute('d', '');
+      };
+      const buildLedges = () => {
+        ledges.forEach(lg => {
+          if (lg.svg && lg.svg.parentNode) lg.svg.parentNode.removeChild(lg.svg);
+        });
+        ledges = [];
+        ledgeSpec.forEach(cfg => {
+          document.querySelectorAll(cfg.sel).forEach(el => {
+            el.classList.add('snow-host');
+            const svg = document.createElementNS(svgNs, 'svg');
+            svg.setAttribute('class', 'snow-cap');
+            svg.setAttribute('aria-hidden', 'true');
+            const fillPath = document.createElementNS(svgNs, 'path');
+            fillPath.setAttribute('class', 'snow-fill');
+            const lipPath = document.createElementNS(svgNs, 'path');
+            lipPath.setAttribute('class', 'snow-lip');
+            svg.appendChild(fillPath);
+            svg.appendChild(lipPath);
+            el.appendChild(svg);
+            const bins = new Float32Array(cfg.bins);
+            if (cfg.seed > 0) {
+              const p1 = Math.random() * Math.PI * 2;
+              const p2 = Math.random() * Math.PI * 2;
+              for (let i = 0; i < cfg.bins; i++) {
+                const u = i / (cfg.bins - 1);
+                const ridge = 0.8 + 0.12 * Math.sin(u * Math.PI * 2.2 + p1) + 0.08 * Math.cos(u * Math.PI * 4.1 + p2);
+                bins[i] = Math.max(0, Math.min(cfg.max, cfg.max * cfg.seed * ridge));
+              }
+              bins[0] = 0;
+              bins[cfg.bins - 1] = 0;
+            }
+            const lg = { el, svg, fillPath, lipPath, max: cfg.max, bins, fixed: cfg.fixed, slope: cfg.slope, w: 0, h: 0, bT: 1, rL: 0, rR: 0, isPill: false, topPad: 12, xStart: 0, xEnd: 0, span: 0, dirty: true };
+            ledges.push(lg);
+          });
+        });
+      };
+      const makeFlake = randomY => {
+        const layer = Math.random();
+        const r = layer < 0.55 ? 0.9 + Math.random() * 1.15 : layer < 0.88 ? 1.8 + Math.random() * 1.45 : 2.9 + Math.random() * 1.75;
+        return {
+          x: Math.random() * sw,
+          y: randomY ? Math.random() * sh : -8 - Math.random() * 24,
+          r,
+          vy: 0.42 + r * 0.34 + Math.random() * 0.28,
+          vx: (Math.random() - 0.5) * 0.32,
+          phase: Math.random() * Math.PI * 2,
+          sway: 0.18 + Math.random() * 0.42,
+          alpha: 0.36 + (1 - Math.abs(layer - 0.65)) * 0.52
+        };
+      };
+      const resizeSnow = () => {
+        sDpr = Math.min(window.devicePixelRatio || 1, 2);
+        sw = window.innerWidth;
+        sh = window.innerHeight;
+        snowCanvas.width = Math.round(sw * sDpr);
+        snowCanvas.height = Math.round(sh * sDpr);
+        sCtx.setTransform(sDpr, 0, 0, sDpr, 0, 0);
+        const count = Math.min(115, Math.max(46, Math.round((sw * sh) / 13000)));
+        flakes = Array.from({ length: count }, () => makeFlake(true));
+        ledges.forEach(lg => {
+          syncLedgeLayout(lg);
+          renderCapSvg(lg);
+        });
+      };
+      const relaxBins = lg => {
+        const bins = lg.bins;
+        for (let i = 1; i < bins.length - 1; i++) {
+          const avg = (bins[i - 1] + bins[i + 1]) * 0.5;
+          if (bins[i] - avg > 1.8) {
+            const shift = (bins[i] - avg) * 0.18;
+            bins[i] -= shift;
+            bins[i - 1] += shift * 0.5;
+            bins[i + 1] += shift * 0.5;
+            lg.dirty = true;
+          }
+        }
+      };
+      const tickSnow = now => {
+        rafSnow = requestAnimationFrame(tickSnow);
+        if (document.hidden || now - lastTs < 1000 / 30 - 1) return;
+        const dt = Math.min(2.4, Math.max(0.25, (now - lastTs) / 16.67));
+        lastTs = now;
+        const curY = window.scrollY;
+        const jump = curY - lastScrollY;
+        const rawDelta = Math.abs(jump) > 260 ? 0 : Math.max(-120, Math.min(120, jump));
+        lastScrollY = curY;
+        scrollVel = scrollVel * 0.72 + rawDelta * 0.28;
+        const absVel = Math.abs(scrollVel);
+        const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+        const navBottom = topbarEl ? topbarEl.getBoundingClientRect().bottom : 76;
+        sCtx.clearRect(0, 0, sw, sh);
+        const visibleLedges = [];
+        for (let i = 0; i < ledges.length; i++) {
+          const lg = ledges[i];
+          if (lg.w < 24) continue;
+          const rect = lg.el.getBoundingClientRect();
+          if (rect.width < 24 || rect.height < 18) continue;
+          if (rect.bottom < -10 || rect.top > sh + 20) continue;
+          if (!lg.fixed && rect.top < navBottom + 2) continue;
+          visibleLedges.push({ lg, rect });
+          if (absVel > 1.2 && now - snowBootTs > 450) {
+            const factor = lg.fixed ? 0.006 : 0.022;
+            const cut = Math.min(0.32, (absVel - 1.1) * factor * dt);
+            const n = lg.bins.length;
+            const step = lg.span / (n - 1);
+            for (let b = 0; b < n; b++) {
+              const prev = lg.bins[b];
+              if (prev < 0.08) continue;
+              const loss = prev * cut * (0.75 + Math.random() * 0.5);
+              if (loss > 0.01) {
+                lg.bins[b] = Math.max(0, prev - loss);
+                lg.dirty = true;
+              }
+              if (loss > 0.16 && bursts.length < 240 && Math.random() < 0.65) {
+                const lx = lg.xStart + b * step;
+                const sy = surfaceY(lx, lg.w, lg.rL, lg.rR);
+                bursts.push({
+                  x: rect.left + lx + (Math.random() - 0.5) * step * 0.7,
+                  y: rect.top + sy - prev * 0.45,
+                  vx: (Math.random() - 0.5) * 3.8 + (scrollVel > 0 ? 0.8 : -0.8) * Math.random() * 1.4,
+                  vy: -Math.sign(scrollVel || 1) * (1.1 + Math.min(4.8, absVel * 0.16) + Math.random() * 1.8),
+                  r: 1.0 + Math.random() * 1.8,
+                  life: 1,
+                  decay: 0.022 + Math.random() * 0.024
+                });
+              }
+            }
+          }
+          if (Math.random() < 0.15) relaxBins(lg);
+          if (lg.dirty) renderCapSvg(lg);
+        }
+        const wind = Math.max(-2.6, Math.min(2.6, scrollVel * 0.06));
+        const dragY = -Math.max(-4.5, Math.min(4.5, scrollVel * 0.18));
+        for (let i = 0; i < flakes.length; i++) {
+          const f = flakes[i];
+          const prevY = f.y;
+          f.y += (f.vy + dragY * 0.42) * dt;
+          f.x += (f.vx + Math.sin(now * 0.001 + f.phase) * f.sway + wind) * dt;
+          let landed = false;
+          if (absVel < 2.2 && f.vy > 0) {
+            for (let k = 0; k < visibleLedges.length; k++) {
+              const { lg, rect } = visibleLedges[k];
+              const left = rect.left + lg.xStart;
+              const right = rect.left + lg.xEnd;
+              if (f.x >= left && f.x <= right) {
+                const lx = f.x - rect.left;
+                const hitY = rect.top + surfaceY(lx, lg.w, lg.rL, lg.rR);
+                if (prevY <= hitY + 3 && f.y >= hitY - 1) {
+                  const idx = Math.max(1, Math.min(lg.bins.length - 2, Math.round(((lx - lg.xStart) / lg.span) * (lg.bins.length - 1))));
+                  if (lg.bins[idx] < lg.max) {
+                    const add = (0.34 + f.r * 0.18) * (lg.fixed ? 0.72 : 1.05);
+                    lg.bins[idx] = Math.min(lg.max, lg.bins[idx] + add);
+                    if (idx > 1) lg.bins[idx - 1] = Math.min(lg.max, lg.bins[idx - 1] + add * 0.45);
+                    if (idx < lg.bins.length - 2) lg.bins[idx + 1] = Math.min(lg.max, lg.bins[idx + 1] + add * 0.45);
+                    lg.dirty = true;
+                    landed = true;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+          if (landed || f.y > sh + 14) {
+            Object.assign(f, makeFlake(false));
+          } else if (f.y < -40) {
+            f.y = sh + 8;
+            f.x = Math.random() * sw;
+          }
+          if (f.x < -12) f.x = sw + 10;
+          else if (f.x > sw + 12) f.x = -10;
+          const grad = sCtx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r);
+          if (isLight) {
+            grad.addColorStop(0, `rgba(255,255,255,${Math.min(1, f.alpha + 0.18).toFixed(2)})`);
+            grad.addColorStop(0.45, `rgba(154,184,222,${(f.alpha * 0.88).toFixed(2)})`);
+            grad.addColorStop(0.82, `rgba(116,148,188,${(f.alpha * 0.45).toFixed(2)})`);
+            grad.addColorStop(1, 'rgba(116,148,188,0)');
+          } else {
+            grad.addColorStop(0, `rgba(255,252,246,${f.alpha.toFixed(2)})`);
+            grad.addColorStop(0.6, `rgba(232,240,255,${(f.alpha * 0.52).toFixed(2)})`);
+            grad.addColorStop(1, 'rgba(232,240,255,0)');
+          }
+          sCtx.fillStyle = grad;
+          sCtx.beginPath();
+          sCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          sCtx.fill();
+        }
+        for (let i = bursts.length - 1; i >= 0; i--) {
+          const b = bursts[i];
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.vy += 0.11 * dt;
+          b.vx *= 0.96;
+          b.life -= b.decay * dt;
+          if (b.life <= 0) {
+            bursts.splice(i, 1);
+            continue;
+          }
+          sCtx.fillStyle = isLight
+            ? `rgba(122,152,190,${(b.life * 0.85).toFixed(2)})`
+            : `rgba(246,250,255,${(b.life * 0.88).toFixed(2)})`;
+          sCtx.beginPath();
+          sCtx.arc(b.x, b.y, b.r * (0.65 + b.life * 0.45), 0, Math.PI * 2);
+          sCtx.fill();
+        }
+      };
+      buildLedges();
+      resizeSnow();
+      if ('ResizeObserver' in window) {
+        const ro = new ResizeObserver(() => {
+          ledges.forEach(lg => {
+            syncLedgeLayout(lg);
+            renderCapSvg(lg);
+          });
+        });
+        ledges.forEach(lg => ro.observe(lg.el));
+      }
+      window.addEventListener('resize', resizeSnow, { passive: true });
+      window.addEventListener('pagehide', () => cancelAnimationFrame(rafSnow), { once: true });
+      rafSnow = requestAnimationFrame(tickSnow);
+    } else {
+      defsHost.remove();
+      snowCanvas.remove();
+    }
+  };
+  if (!prefersReduced && isSnowSeason(new Date())) {
+    const snow = () => {
+      if (window.requestIdleCallback) requestIdleCallback(startSnow, {timeout: 750});
+      else requestAnimationFrame(startSnow);
+    };
+    requestAnimationFrame(() => {
+      const entry = phoneStage?.getAnimations().find(a => a.animationName === 'hero-entry');
+      Promise.allSettled([document.fonts.ready, entry?.finished]).then(snow);
+    });
+  }
+});
+</script>
+</body>
+</html>

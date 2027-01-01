@@ -990,3 +990,93 @@ software Vulkan driver: neither Adreno, SELinux, nor the services of a phone.
   with it. [EAC-TEST.md](EAC-TEST.md) tells what was seen.
 - Not in this version: 32-bit programs with the second engine; Box64 built by DirectEC; a safer memory on a file;
   the presentation times of Android 17.
+
+## 2027-01-01 · 3.2.0 baseline
+
+The local source tree at 80a6c9b contains the 3.1.9 driver catalogue, Direct Debug and Doctor changes,
+and the 3.2.0 Windows x64 module installer. The NX809J reports com.direct.EC 30200.
+The download links in the README identify the 3.1.3 archives. Subsequent in-app updates follow the
+installed package. A launch that reaches a menu does not establish that the game is playable.
+
+## 2027-01-01 · 3.2.1 local validation
+
+The Original build uses version code 30201. Add Game can open a nearby setup program in the
+game prefix while keeping the main executable selected. Direct Debug distinguishes repeated
+Wine lock waits, incomplete Unreal reports and a crashed RHI thread. Doctor offers reversible
+changes. The Khazan temporary settings option isolates GameUserSettings.ini in the steamuser
+prefix for a session. Changes made to that file during the session are temporary. The next
+launch also restores the original file after an interruption.
+
+On the NX809J with Android 16, DXVK 2.7.1, Turnip V41 and Direct3D 11, Khazan finished cold
+shader compilation in both modes. With recording enabled, Continue reached Mount Heinmach.
+Movement and camera input worked at a displayed 30 FPS. The Adreno 8xx FEX path uses page
+tracking and multiblock translation with vector TSO. Other GPU families retain their existing
+translation settings. See [DSD](DSD.md) for the comparison protocol.
+
+The profile test covers Direct3D 11 and 12 on Android 14 with 4 KiB pages and Android 15 with
+4 or 16 KiB pages. The figures below are memory reported to the game, in MiB.
+
+| SoC | GPU | Test input RAM (MiB) | Reported VRAM (MiB) |
+|---|---|---:|---:|
+| Snapdragon 870 | Adreno 650 | 11300 | 4096 |
+| Snapdragon 8 Gen 3 | Adreno 750 | 15200 | 6144 |
+| Dimensity 8100 | Mali-G610 MC6 | 11300 | 4096 |
+| Dimensity 9300 | Immortalis-G720 MC12 | 15200 | 4096 |
+| Exynos 2100 | Mali-G78 MP14 | 11300 | 4096 |
+| Exynos 2500 | Xclipse 950 | 15200 | 6144 |
+
+These are simulated profile inputs for 12 and 16 GB phones. The backend uses available system
+interfaces for thermal and sensor readings. Memory technology, UFS generation and external fan
+power remain hardware recommendations. Physical performance on the six SoCs remains unverified.
+
+On two cold starts with a local pack, Direct Debug recorded 6,643 compiled pipelines out
+of 6,643, then VK_ERROR_DEVICE_LOST during the game's own loading screen. Limiting DXVK
+to two compiler threads did not prevent the second failure. A clean start with recording
+on and no pack reached gameplay again. The cause of the device loss remains open.
+
+After the player chose Quit, Wine reported virtual_setup_exception stack overflow.
+The leader was a zombie while 37 workers remained. For directly launched programs,
+Direct Debug tracks this Wine error separately per launch. If the leader becomes a
+zombie within 30 seconds and stays in that state for eight seconds without a process
+exit, the session returns through normal cleanup with unknown exit status. This avoids
+waiting on a stale window. Steam, installers and shader preparation keep their own
+lifecycles. This recovery does not repair the exception inside the game.
+
+## 3.2.1 frame limits
+
+The launcher and Android display loop used to replace both zero and values above
+60 with 60 FPS. This could leave the game drawing only 30 FPS with ×2 or 20 FPS
+with ×3. With both automatic controls off and the game set to Unlimited, the
+launcher now omits `DIRECTEC_FPS_CAP`. The compositor forwards zero when the player
+removes a limit during play. A positive sidebar limit includes generated images.
+
+In the Performances sidebar, Vitesse stable adjusts the rate in steps. Anti-surchauffe
+targets 30 game frames per second on compatible display modes when the phone
+overheats. At ×2 or ×3 that target corresponds to 60 or 90 output frames per
+second. A lower manual limit still wins. Neither switch changes the other.
+
+Rust tests cover 42 launch combinations for local and Steam games, including
+90, 120 and 144 FPS. The frame pacer tests check that releasing a limit removes
+the wait with ×2 and ×3. Linux compositor tests exercise 72 → 30 → unlimited
+and 240 FPS on a simulated 60 Hz display. These tests do not measure game
+performance on the phone.
+
+## 2027-01-01 · 3.2.2 Arabic interface
+
+The interface supports Modern Standard Arabic (العربية). On first use, an
+Arabic primary Android locale selects System. A saved language takes priority.
+On an upgrade, select System to follow Android or العربية to keep Arabic
+regardless of the system language. The PC game language remains independent.
+
+Arabic menus and the session sidebar read from right to left. The HUD keeps
+its physical screen corner. The catalog contains 1,412 messages, including
+seven counters with six Arabic plural forms, and both legal notices have
+Arabic editions. Run `python tools/check_texts.py` to check the catalog and
+`LanguagesTest` to exercise locale selection, layout and screen translations.
+
+The local Android suite passed 389 tests. Two image decoder tests skip Windows.
+Release lint reported no issues. All 21 selected tests passed again after the
+last wording changes. Robolectric covered Arabic in portrait and landscape,
+including the HUD position when switching languages. On the Redmagic phone,
+the signed Original update preserved the app identity and opened the same
+library in French. The phone's system language was left unchanged.

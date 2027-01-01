@@ -8,7 +8,7 @@
 <h1 align="center">Direct’EC</h1>
 <p align="center"><strong>Tus juegos de PC en Android, sin root.</strong><br>Una biblioteca, perfiles para cada juego y diagnóstico integrado.</p>
 <p align="center">
-  <img alt="Versión 3.1.3" src="https://img.shields.io/badge/Direct'EC-3.1.3-2563eb?style=for-the-badge">
+  <img alt="Versión 3.2.2" src="https://img.shields.io/badge/Direct'EC-3.2.2-2563eb?style=for-the-badge">
   <img alt="Se recomienda Android 14 o posterior" src="https://img.shields.io/badge/Android-14%2B-15803d?style=for-the-badge">
   <img alt="ARM64" src="https://img.shields.io/badge/CPU-ARM64-6d28d9?style=for-the-badge">
   <img alt="Sin root" src="https://img.shields.io/badge/Root-No_requerido-0f766e?style=for-the-badge">
@@ -37,13 +37,15 @@ Direct’EC combina una capa de ejecución ARM64EC con un compositor que muestra
 <a id="editions"></a>
 ## 📦 Ediciones para Android
 
-Consulta las [notas de la versión y los archivos de código fuente](https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v3.1.3) y compara el SHA-256 del archivo descargado con las [sumas de verificación de la versión 3.1.3](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.1.3/SHA256SUMS.txt).
+Consulta las [notas de la versión y los archivos de código fuente](https://github.com/DirectEC-KCDQ/DirectEC/releases/tag/v3.2.2) y compara el SHA-256 del archivo descargado con las [sumas de verificación de la versión 3.2.2](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/SHA256SUMS.txt).
+
+Las próximas versiones estarán disponibles en «Buscar actualizaciones» según el paquete instalado.
 
 | Edición | Identificador de Android | Uso |
 | --- | --- | --- |
-| [**Original**](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.1.3/DirectEC-3.1.3-Original.apk) | `com.direct.EC` | Instalación estándar y actualizaciones de Direct’EC |
-| [**REDMAGIC**](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.1.3/DirectEC-3.1.3-REDMAGIC.apk) | `com.miHoYo.Yuanshen` | Variante de compatibilidad para pruebas en un dispositivo dedicado |
-| [**AnTuTu**](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.1.3/DirectEC-3.1.3-AnTuTu.apk) | `com.antutu.ABenchMark` | Variante de compatibilidad para pruebas en un dispositivo dedicado |
+| [**Original**](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/DirectEC-3.2.2-Original.apk) | `com.direct.EC` | Instalación estándar y actualizaciones de Direct’EC |
+| [**REDMAGIC**](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/DirectEC-3.2.2-REDMAGIC.apk) | `com.miHoYo.Yuanshen` | Variante de compatibilidad para pruebas en un dispositivo dedicado |
+| [**AnTuTu**](https://github.com/DirectEC-KCDQ/DirectEC/releases/download/v3.2.2/DirectEC-3.2.2-AnTuTu.apk) | `com.antutu.ABenchMark` | Variante de compatibilidad para pruebas en un dispositivo dedicado |
 
 > [!WARNING]
 > Las dos variantes usan identificadores que también utilizan aplicaciones de terceros. No están vinculadas a esos editores ni están diseñadas para sustituir sus aplicaciones. Si hay un conflicto, elige Original. No desinstales una aplicación existente para forzar la instalación. Cada identificador tiene sus propios datos y actualizaciones.

@@ -26,6 +26,22 @@ application tells the player to come back later. Reading needs nothing. Files ar
 aside, sent to the storage, then renamed; a pack that is not whole is downloaded again. The
 recipes of a version of DXVK or VKD3D-Proton that was not used for 30 days are deleted.
 
+With delivery disabled, a launch skips preparation and recording, including when a custom
+environment points to an archive. An unavailable library lock prevents a second writer.
+Existing recipes survive a change of mode.
+
+Every game uses the same foreground preparation policy. The ten-second inactivity
+timer starts when the list is ready and resets as the processed count advances.
+An active batch can run beyond ten seconds. Skipping and cancellation remain available.
+Background preparation keeps its worker watchdog. Direct Debug logs processed and total
+counts for each batch. Check compiled, refused and blocked counts in the driver state
+to confirm how many pipelines actually compiled.
+
+Cold comparisons must isolate the game's cache before each launch. In Khazan, also check
+the DX11 first-load entry under `[PrecacheShader]` in `Game.ini`. It can survive a cache clear.
+Check the in-game progress indicator separately from delivery replay. For replay tests,
+import the same recipe pack into each empty cache and compare completed and pending counts.
+
 For tests, the variable `DSD_OVERRIDE_DB` of a game names a folder of
 `<translator>-<version>/*.foz` to use instead of what the library gave.
 
