@@ -1080,3 +1080,15 @@ last wording changes. Robolectric covered Arabic in portrait and landscape,
 including the HUD position when switching languages. On the Redmagic phone,
 the signed Original update preserved the app identity and opened the same
 library in French. The phone's system language was left unchanged.
+
+## 2027-01-02 · 3.2.3
+
+Direct Shaders Delivery 1.1 updates shader preparation. The virtual gamepad
+includes LS and RS for stick clicks. The Compatible FEX preset uses mtrack.
+Stable speed and overheating protection now adjust rendering speed separately
+from the manual frame limit and the selected frame generation factor.
+
+The signed Original APK replaced the previous installation on the NX809J.
+On this device, Schedule I held 30 FPS for 85 seconds with both controls active.
+A heavier scene averaged 27.8 FPS over 111 seconds. The thermal limit cleared
+when the controls were disabled.
